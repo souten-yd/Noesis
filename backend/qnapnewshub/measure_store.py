@@ -29,11 +29,15 @@ def _cond_pairs(conds) -> list[tuple[str, str]]:
     return sorted((str(k), str(v)) for k, v in items if v not in (None, ""))
 
 
-def fingerprint(doc_id, entity_id, subject_text, metric_id, value, unit, conds, block_id, span_start) -> str:
+def fingerprint(doc_id, entity_id, subject_text, metric_id, value, unit, conds, block_id, span_start,
+                claim_id=None) -> str:
     """MEASUREMENT 2.7 の式。対象は entity_id（無ければ subject_text）、位置は block_id（無ければ span_start）。
-    値は 6 桁の文字列、条件は (key, value_norm) を整列するので、同じ入力なら必ず同じ鍵になる。"""
+    値は repr(float)（6 桁で丸めず 7 桁以上でも衝突させない）、条件は (key, value_norm) を整列するので、
+    同じ入力なら必ず同じ鍵になる。claim_id は移行分だけが持ち、同じ値・同じ条件の別の主張を 1 件にまとめない。"""
     identity = [doc_id, entity_id if entity_id is not None else subject_text, metric_id,
-                f"{float(value):.6g}", unit, _cond_pairs(conds), block_id if block_id else span_start]
+                repr(float(value)), unit, _cond_pairs(conds), block_id if block_id else span_start]
+    if claim_id is not None:
+        identity.append(claim_id)
     raw = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -76,8 +80,10 @@ def migrate_claims(db: Session, *, dry_run: bool = False, undo: bool = False, li
     undo=True は extractor='legacy:claims' の測定だけを消す（conds/conflicts は CASCADE。claims は触らない）。
     dry_run は数えるだけで何も書かない（文書の同期もしない）。戻し値は scanned/added/skipped/undone。
     条件は claims.cond だけを写し、文からの規則は足さない（2.1「推測で埋めない」・④「元の cond と同じ」）。
-    そのため cond の空な旧行では compare の実効条件より疎になり、同一対象・同一値で条件だけが違う主張が
-    同じ fingerprint に成り得る。C5 で compare を測定の表へ移すときに見直す（C2 では compare は claims のまま）。"""
+    指紋には claim_id を入れるので、cond の空な旧行でも主張と 1:1 になり、同じ値・同じ条件の別の主張を
+    1 件にまとめない（P1）。同じ主張を 2 回流したときだけ skip する（旧版の指紋で移行済みの DB でも
+    claim_id と中身で判定して増やさない。指紋の式を変えても冪等）。
+    C5 で compare を測定の表へ移すときに見直す（C2 では compare は claims のまま）。"""
     if undo:
         return _undo(db, dry_run=dry_run, limit=limit)
     result = {"scanned": 0, "added": 0, "skipped": 0, "undone": 0}
@@ -85,6 +91,14 @@ def migrate_claims(db: Session, *, dry_run: bool = False, undo: bool = False, li
     if limit is not None:
         claims = claims[:limit]
     existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 旧版の指紋（claim_id 無し・6 桁丸め）で移行済みの DB でも増やさない。
+    # 判定は「claim_id と中身（文書・文・値・単位・指標）が同じ」とき。claim を作り直して id が
+    # 再利用されても、中身が違えば別の主張として写す。--undo で消した後は再び写せる。
+    migrated = {tuple(row) for row in db.execute(
+        select(Measurement.claim_id, Measurement.doc_id, Measurement.subject_text,
+               Measurement.value, Measurement.unit, Measurement.metric_id)
+        .where(Measurement.extractor == LEGACY_EXTRACTOR,
+               Measurement.claim_id.is_not(None))).all()}
 
     usable: list[tuple[Claim, float, str]] = []
     for claim in claims:
@@ -119,11 +133,17 @@ def migrate_claims(db: Session, *, dry_run: bool = False, undo: bool = False, li
         cond = bench.clean_cond(bench.cond_of(claim.cond))
         norm = {key: mv.normalize_condition(key, text) for key, text in cond.items()}
         metric = metric_of(claim.kind, claim.text, unit)
-        fp = fingerprint(doc_id, claim.entity_id, claim.text, metric, value, unit, norm, "", None)
+        fp = fingerprint(doc_id, claim.entity_id, claim.text, metric, value, unit, norm, "", None,
+                         claim_id=claim.id)
+        key = (claim.id, doc_id, claim.text[:2000], value, unit, metric)
+        if key in migrated:
+            result["skipped"] += 1
+            continue
         if fp in existing:
             result["skipped"] += 1
             continue
         existing.add(fp)
+        migrated.add(key)
         result["added"] += 1
         if dry_run:
             continue
@@ -161,12 +181,21 @@ def claim_cond_from_measurements(db: Session, claim_id: int) -> dict:
     return {key: found[key][0] for key in bench.COND_KEYS if found.get(key)}
 
 
+def _extractor_family(extractor: str) -> str:
+    """取り出し器の一族（版より前の部分）。'rule:c3' と 'rule:c3b' は同じ一族。"""
+    return str(extractor or "").split(":", 1)[0]
+
+
 def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule:c3",
                 conflicts=None, supersede: bool = True) -> dict:
     """C3b の下書きを測定の表へ保存する（MEASUREMENT 2.2・2.7・6 章 C3b）。
 
-    fingerprint が同じなら足さない（冪等）。同じ文書・同じ取り出し器で、今回の fingerprint に
-    無い active の測定は superseded にする（消さない）。食い違いは MeasurementConflict に残し、
+    fingerprint が同じなら足さない（冪等。指紋は一意なので版が上がっても同じ指紋の行は増やさない）。
+    同じ文書・同じ取り出し器の一族で、同じ本文の取り出し直しか、まだ記録の無い本文で今回 active に
+    できる行があるときに、今回の取り出しに無い active の測定を superseded にする（消さない）。
+    古い本文・古い版の保存し直しや、新しい本文でも superseded と重なるだけの取り出しでは
+    active を減らさない（新しい版の測定を失わない）。superseded の行は再保存で active に戻さない。
+    別の文書・別の一族の行は失効させない。食い違いは MeasurementConflict に残し、
     その欄は下書きから落とす。区分は文書から引き継ぐ（緩めない）。コミットは呼び出し側が行う。
     conflicts は analyze の戻し値をそのまま渡す（下書き側の 'conflicts' も読む）。
     supersede=False は一部分だけを渡す表示用の呼び出し（--limit で切った場合など）で使い、
@@ -179,7 +208,10 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     ai_use = doc.ai_use if doc else "local_only"
     stated_at = doc.published_at if doc else None
 
+    # 指紋は DB で一意。別の版・別の文書の指紋とも混ぜず、既にある指紋は足さない。
     existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 失効の判定は保存の前の状態で行う（この回で足した行を「同じ本文」と数えない）。
+    before = list(db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)))
     planned: set[str] = set()
     rows: dict[int, Measurement] = {}
     for index, draft in enumerate(drafts):
@@ -214,7 +246,7 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
                 measurement_id=row.id, key=cond["key"], value_text=cond.get("value_text", ""),
                 value_norm=cond.get("value_norm", ""), scope=cond.get("scope", "explicit"),
                 span_start=cond.get("span_start"), span_end=cond.get("span_end"),
-                extractor=extractor, confidence="exact",
+                extractor=extractor, confidence=cond.get("confidence", "exact"),
             ))
         result["added"] += 1
 
@@ -245,12 +277,24 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
         ))
         result["conflicts"] += 1
 
-    if supersede:
-        old = db.scalars(select(Measurement).where(
-            Measurement.doc_id == doc_id, Measurement.extractor == extractor,
-            Measurement.status == "active")).all()
-        for row in old:
-            if row.fingerprint not in planned:
+    if supersede and drafts:
+        # 失効させるのは、同じ本文の取り出し直し（いま active な本文と同じ doc_hash）か、
+        # まだ記録の無い本文で今回 active にできる行があるとき（新規行を足した、または今回の
+        # 指紋が既存の active 行に対応する）だけ。古い本文・古い版の保存し直しや、新しい本文でも
+        # 既存の superseded と重なるだけの取り出しでは active を減らさない（新しい版の測定を失わない）。
+        # 0 件の保存では何もしない（本文の新旧を順序づける情報が無く、取り出しの失敗と区別できない。C6b）。
+        family = _extractor_family(extractor)
+        active = [row for row in before if row.status == "active"
+                  and _extractor_family(row.extractor) == family]
+        same_body = any(row.doc_hash == doc_hash for row in active)
+        # 失効してよいかの判定も同じ一族だけで見る（別の一族の行があると失効が止まらない。M-2(b)）。
+        known_body = any(row.doc_hash == doc_hash for row in before
+                         if _extractor_family(row.extractor) == family)
+        live = set(planned) & {row.fingerprint for row in active}
+        if same_body or (not known_body and (result["added"] or live)):
+            for row in active:
+                if row.fingerprint in planned:
+                    continue                      # 同じ指紋は今回も残る（superseded を active に戻さない）
                 row.status = "superseded"
                 result["superseded"] += 1
     return result

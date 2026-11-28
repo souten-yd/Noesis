@@ -213,3 +213,193 @@ def test_align_keeps_source_offsets_when_nfkc_expands_a_character():
     text = "ﬂ 印のある文で R9700 が出た。\n"
     start, end = mx.align(text, "r9700")
     assert text[start:end] == "R9700"
+
+
+# ---- ⑫ 単位も指標も無い数は測定にしない（重大 C-1） ----
+
+def test_number_without_unit_and_metric_is_not_a_measurement():
+    """目的: MEASUREMENT 2.4 の指標に当たらない数（3 人・2026 年・13 件）を測定にしない。
+
+    根拠: 全体レビューの重大 C-1（2026-11-29）。単位も指標も無い数は比較の組を作れない。
+    「数が出てきたから測定」ではなく、2.4 の指標に当たるものだけを測定とする。
+    """
+    out = mx.analyze("参加者は 3 人、2026 年に 13 件の発表があった。\n")
+    assert out["measurements"] == []
+    assert out["ambiguous"] == []
+
+
+def test_number_with_unit_or_metric_is_kept():
+    """目的: 単位（tok/s・$・GB）か指標（MMLU）がある数は残す（C-1 の正例）。
+
+    根拠: 重大 C-1（2026-11-29）。捨てるのは単位も指標も無い数だけ。
+    """
+    text = ("R9700 で 60 tok/s が出た。\n"
+            "価格は $699 だった。\n"
+            "32 GB を積む。\n"
+            "MMLU スコアは 80。\n")
+    drafts = mx.analyze(text)["measurements"]
+    by_value = {draft["value"]: draft["metric_id"] for draft in drafts}
+    assert by_value[60.0].startswith("llm.")
+    assert by_value[699.0] == "price.amount"
+    assert by_value[32.0] == "hw.memory_size"
+    assert by_value[80.0] == "llm.score"
+
+
+def test_percent_score_keeps_score_metric():
+    """目的: スコアを % で書いた数は llm.score のまま（単位 % と指標の語が食い違わない）。
+
+    根拠: レビュー小（2026-11-29）。MMLU スコア 80 % が percent に落ちていた。
+    """
+    drafts = mx.analyze("MMLU スコアは 80 %。\n")["measurements"]
+    assert _by_value(drafts, 80.0)["metric_id"] == "llm.score"
+
+
+# ---- ⑬ 単位の次元と指標の語を食い違わせない（重大 C-2） ----
+
+def test_metric_word_must_match_unit_dimension():
+    """目的: 同じ文の指標の語でも、単位の次元と合わなければ採らず、単位の次元から指標を決める。
+
+    根拠: 重大 C-2（2026-11-29）。「32 GB の decode 版」で 32 GB に llm.decode_tps が付いていた。
+    MEASUREMENT 2.4・2.5: 次元の違う量を同じ組にしない。
+    """
+    drafts = mx.analyze("32 GB の decode 版だった。\n")["measurements"]
+    assert _by_value(drafts, 32.0)["metric_id"] == "hw.memory_size"
+
+
+def test_price_and_speed_in_one_sentence_get_separate_metrics():
+    """目的: 同じ文にある価格と速度が、単位の次元どおり別の指標になる。
+
+    根拠: 重大 C-2（2026-11-29）。「速度は 60 tok/s」が、価格の $ の語だけで price.amount に
+    なっていた。1 つの数に、その単位と合わない指標を付けない。
+    """
+    drafts = mx.analyze("価格は $1,599、速度は 60 tok/s だった。\n")["measurements"]
+    assert _by_value(drafts, 1599.0)["metric_id"] == "price.amount"
+    assert _by_value(drafts, 60.0)["metric_id"] == "llm.tps_unspecified"
+
+
+# ---- ⑭ 共通候補は記事ごとに 1 回（要修正 M-3） ----
+
+def test_shared_candidates_are_computed_once_per_analyze(monkeypatch):
+    """目的: 節・表題・脚注の共通候補を、数値のループの中で作り直さず記事ごとに 1 回だけ作る。
+
+    根拠: 要修正 M-3（2026-11-29）。数値 120 件で同じ走査を 120 回していた。
+    """
+    calls: list[int] = []
+    original = mx._shared_candidates
+
+    def counted(ctx):
+        calls.append(1)
+        return original(ctx)
+
+    monkeypatch.setattr(mx, "_shared_candidates", counted)
+    text = "".join(f"R9700 で {value} tok/s が出た。\n" for value in range(60, 70))
+    assert mx.analyze(text)["measurements"]
+    assert len(calls) == 1
+
+
+# ---- ⑮ 条件の原文・確かさ（小 6a・6b） ----
+
+def test_fullwidth_condition_keeps_original_slice_not_nfkc_text():
+    """目的: 条件の value_text を NFKC 後の文字列にせず、原文の切片にする（全角を書き換えない）。
+
+    根拠: 小 6a（2026-11-29）。原文の根拠を示す欄は原文のままにする（MEASUREMENT 2.2）。
+    """
+    text = "Ｒ９７００ で 60 tok/s が出た。\n"
+    draft = mx.analyze(text)["measurements"][0]
+    cond = next(c for c in draft["conds"] if c["key"] == "hw")
+    assert cond["value_text"] == "Ｒ９７００"
+    assert text[cond["span_start"]:cond["span_end"]] == "Ｒ９７００"
+
+
+def test_condition_confidence_separates_exact_and_aligned():
+    """目的: 原文と同じ切片で取れた条件は exact、全角などを寄せて揃えた条件は aligned にする。
+
+    根拠: 小 6b（2026-11-29）。MEASUREMENT 2.2 の confidence。今までは常に exact だった。
+    """
+    exact = mx.analyze("R9700 で 60 tok/s が出た。\n")["measurements"][0]
+    assert {c["confidence"] for c in exact["conds"]} == {"exact"}
+    folded = mx.analyze("Ｒ９７００ で 60 tok/s が出た。\n")["measurements"][0]
+    assert {c["confidence"] for c in folded["conds"]} == {"aligned"}
+    ctx = mx.analyze("32K ctx で 60 tok/s が出た。\n")["measurements"][0]
+    assert {c["key"]: c["confidence"] for c in ctx["conds"]} == {"ctx": "exact"}
+
+
+def test_fullwidth_ctx_condition_is_not_marked_exact():
+    """目的: 組み立てた値（ctx）でも、原文が全角なら aligned にする（exact にしない）。
+
+    根拠: 小 6b（2026-11-29）。大小の差だけなら exact、全角・空白を寄せて揃えたら aligned。
+    ctx も原文を書き換えているので、揃えた一致として扱う。
+    """
+    full = mx.analyze("３２Ｋコンテキスト で 60 tok/s が出た。\n")["measurements"][0]
+    assert {c["key"]: c["confidence"] for c in full["conds"]} == {"ctx": "aligned"}
+    lower = mx.analyze("32k ctx で 60 tok/s が出た。\n")["measurements"][0]
+    assert {c["key"]: c["confidence"] for c in lower["conds"]} == {"ctx": "exact"}
+
+
+# ---- ⑯ 単位の無い数は同じ節の指標の語だけを採る（重大 C-1 の追加） ----
+
+def test_unitless_number_does_not_take_a_metric_word_from_another_clause():
+    """目的: 単位の無い数（人数）に、同じ文の別の節にある指標の語（decode）を付けない。
+    単位も指標も無い数は測定にしない（MEASUREMENT 2.4）。
+
+    根拠: レビュー重大 C-1（2026-11-29）。「参加者は 3 人で、デコードは 60 tok/s」の 3 が
+    llm.decode_tps の測定として残っていた。文・ブロックへのフォールバックを unit 付きだけにする。
+    """
+    drafts = mx.analyze("参加者は 3 人で、デコードは 60 tok/s だった。\n")["measurements"]
+    assert [d["value"] for d in drafts] == [60.0]
+    assert drafts[0]["metric_id"] == "llm.decode_tps"
+
+
+def test_date_numbers_do_not_take_the_price_word_of_the_same_sentence():
+    """目的: 日付の数（年・月・日）に、同じ文の価格の語（$）を付けない。
+
+    根拠: レビュー重大 C-1（2026-11-29）。「2026年11月29日、価格は $1,999。」の 2026・11・29 が
+    price.amount の測定になっていた。
+    """
+    drafts = mx.analyze("2026年11月29日、価格は $1,999。\n")["measurements"]
+    assert [d["value"] for d in drafts] == [1999.0]
+    assert drafts[0]["metric_id"] == "price.amount"
+
+
+def test_heading_metric_still_applies_to_a_unitless_value():
+    """目的: 節の見出しが指標を名指すとき（「MMLU スコア」）、単位の無い値にもその指標を付ける。
+
+    根拠: レビュー重大（2026-11-29）。C-1 の節限定で見出しのフォールバックまで外し、
+    「MMLU スコア → この結果は 80」が 0 件になっていた。見出しは別の数値の節ではないので使う。
+    """
+    drafts = mx.analyze("## MMLU スコア\nこの結果は 80 だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in drafts] == [(80.0, "llm.score")]
+    speed = mx.analyze("## デコード速度\n今回の測定は 60 だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in speed] == [(60.0, "llm.decode_tps")]
+
+
+# ---- ⑰ 単位の次元で候補を先に絞る（重大 C-2 の追加） ----
+
+def test_dimension_filter_runs_before_uniqueness():
+    """目的: 同じ節に別の次元の指標の語があっても、単位の次元で候補を絞ってから一意に決める。
+
+    根拠: レビュー要修正（2026-11-29）。「メモリ 32 GB でデコードは 60 tok/s」の 60 が、
+    一意に決まらないため llm.tps_unspecified に落ちていた。次元で先に絞れば decode のまま。
+    """
+    drafts = mx.analyze("メモリ 32 GB でデコードは 60 tok/s だった。\n")["measurements"]
+    assert _by_value(drafts, 32.0)["metric_id"] == "hw.memory_size"
+    assert _by_value(drafts, 60.0)["metric_id"] == "llm.decode_tps"
+
+
+def test_japanese_unit_followed_by_japanese_text_is_kept():
+    """目的: 単位の直後が日本語でも単位として読む（「1.2 秒だった」を C-1 で落とさない）。
+
+    根拠: レビュー要修正（2026-11-29）。単位の後読み (?!\\w) が「秒だった」を拒み、単位なしの数として
+    C-1 で捨てていた。
+    """
+    draft = mx.analyze("応答は 1.2 秒だった。\n")["measurements"][0]
+    assert draft["value"] == 1.2 and draft["unit"] == "秒" and draft["metric_id"] == "time"
+
+
+def test_every_metric_rule_has_a_unit_dimension():
+    """目的: METRIC_RULES の指標すべてに単位の次元の対応があることを確かめる。
+
+    根拠: レビュー小（2026-11-29）。_METRIC_DIMS に無い指標は、単位つきの数に付かなくなる（安全側だが
+    取りこぼす）。指標を足したら次元も足す、を試験で縛る。
+    """
+    assert set(mv.METRIC_RULES) <= set(mx._METRIC_DIMS)

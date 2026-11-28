@@ -205,3 +205,234 @@ def test_cli_measure_extract_shows_and_saves_japanese(client, capsys):
 
     assert cli.main(["measure-extract", "--article", "999999"]) == 1
     assert "記事が見つかりません" in capsys.readouterr().err
+
+
+# ---- ⑦ 版を上げた保存で古い行を戻さない（要修正 M-2） ----
+
+def _save(db, doc_id, doc_hash, drafts, extractor="rule:c3"):
+    return measure_store.save_drafts(db, doc_id=doc_id, doc_hash=doc_hash,
+                                     drafts=drafts, extractor=extractor)
+
+
+def test_resave_of_old_version_does_not_reactivate_superseded(client):
+    """目的: 取り出し直しの後に古い版を保存し直しても、superseded の行を active に戻さない。
+
+    根拠: 要修正 M-2(a)（2026-11-29）。MEASUREMENT 2.7「古い記録を superseded にして消さない」。
+    古い版の再保存で行が active に戻ると、版の新しい測定と古い測定が同時に確定してしまう。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    assert v1 and v2
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        db.commit()
+    with news_db.session() as db:
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        again = _save(db, doc_id, "h1", v1)
+        db.commit()
+        assert again["added"] == 0
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (75.0, "active")]
+        assert not any(r.status == "active" and r.value == 60.0 for r in rows)
+
+
+def test_stale_body_with_new_rows_does_not_supersede_newer_body(client):
+    """目的: 古い本文を新しい取り出し器で保存し直して新規行が出ても、新しい本文の active を失効させない。
+
+    根拠: レビュー info（2026-11-29）。同じ回で足した行を「同じ本文」と数えると、古い本文の保存で
+    新しい本文の行まで superseded になっていた。失効の判定は保存の前の状態で行う。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v1_more = _drafts("R9700 で 60 tok/s、90 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        result = _save(db, doc_id, "h1", v1_more, extractor="rule:c3b")
+        db.commit()
+        assert result["added"] == 1 and result["superseded"] == 0
+        rows = {r.value: r.status for r in db.scalars(
+            select(Measurement).where(Measurement.doc_id == doc_id)).all()}
+        assert rows[75.0] == "active" and rows[60.0] == "superseded"
+
+
+def test_reappearing_old_value_in_new_body_does_not_clear_active(client):
+    """目的: 新しい本文で以前の値が再び出ても、superseded を active に戻さず、かつ active を空にしない。
+
+    根拠: レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+追記（新しい測定なし）で、
+    60 は既存指紋で skip、未知の doc_hash なので失効が走り、75 まで superseded になって
+    active 0 件になった。今回 active にできる行が無い保存では失効させない。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    v3 = _drafts("R9700 で 60 tok/s が出た。\n詳しくは後述する。\n")
+    assert v3 and v3[0]["value"] == 60.0
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        result = _save(db, doc_id, "h3", v3)
+        db.commit()
+        assert result["added"] == 0 and result["superseded"] == 0
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (75.0, "active")]
+
+
+def test_subset_reextraction_supersedes_removed_rows(client):
+    """目的: 同じ取り出し器で本文が変わって数が減ったとき、消えた数は superseded にする。
+
+    根拠: レビュー要修正（2026-11-29）。失効を「行を足したとき」だけに限ると、記事の修正や
+    新版で減った古い誤検出が active のまま残る（C6b の取り出し直しで精度が上がらない）。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s、120 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 60 tok/s が出た。\n")
+    assert len(v1) == 2 and len(v2) == 1
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        db.commit()
+    with news_db.session() as db:
+        result = _save(db, doc_id, "h2", v2)
+        db.commit()
+        assert result["added"] == 0 and result["superseded"] == 1
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "active"), (120.0, "superseded")]
+
+
+def test_same_drafts_under_raised_extractor_version_do_not_collide(client):
+    """目的: 指紋が同じまま extractor の版だけを上げて保存しても、一意の指紋と衝突しない。
+
+    根拠: レビュー重大（2026-11-29）。指紋に extractor が入っていないのに、版ごとに同じ指紋の行を
+    足そうとして IntegrityError になった。同じ内容なら行を増やさず、既存の行を失効させない。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("R9700 で 60 tok/s が出た。\n")
+    assert drafts
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts, extractor="rule:c3")
+        db.commit()
+    with news_db.session() as db:
+        raised = _save(db, doc_id, "h1", drafts, extractor="rule:c3b")
+        db.commit()
+        assert raised["added"] == 0 and raised["skipped"] == len(drafts)
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "active")]
+
+
+def test_supersede_is_scoped_to_document_and_extractor_family(client):
+    """目的: superseded にするのは同じ文書・同じ取り出し器の一族だけ。別の文書・別の一族は触らない。
+
+    根拠: 要修正 M-2(b)（2026-11-29）。版を上げた保存（rule:c3 → rule:c3b）で、古い版の行が
+    active のまま残ると同じ測定が二重に確定する。別の記事・別の取り出し器の行は失効させない。
+    """
+    first = art(1, [("Foo", "model")])
+    second = art(2, [("Foo", "model")])
+    doc1, doc2 = _doc_id(first), _doc_id(second)
+    with news_db.session() as db:
+        _save(db, doc1, "h1", _drafts("R9700 で 60 tok/s が出た。\n"), extractor="rule:c3")
+        _save(db, doc2, "h1", _drafts("R9700 で 90 tok/s が出た。\n"), extractor="llm:num2")
+        db.commit()
+    with news_db.session() as db:
+        result = _save(db, doc1, "h2", _drafts("R9700 で 75 tok/s が出た。\n"), extractor="rule:c3b")
+        db.commit()
+        assert result["added"] == 1 and result["superseded"] == 1
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc1)
+                          .order_by(Measurement.id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (75.0, "active")]
+        other = db.scalars(select(Measurement).where(Measurement.doc_id == doc2)).all()
+        assert [(r.value, r.status) for r in other] == [(90.0, "active")]
+
+
+def test_saving_same_batch_twice_keeps_statuses(client):
+    """目的: 同じ下書きを 2 回保存しても active／superseded の状態が変わらない。
+
+    根拠: 要修正 M-2(c)（2026-11-29）。2 回目で状態が動くと、夜の取り出し直しが結果を揺らす。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        before = [(r.value, r.status) for r in db.scalars(
+            select(Measurement).where(Measurement.doc_id == doc_id).order_by(Measurement.id)).all()]
+        again = _save(db, doc_id, "h2", v2)
+        db.commit()
+        after = [(r.value, r.status) for r in db.scalars(
+            select(Measurement).where(Measurement.doc_id == doc_id).order_by(Measurement.id)).all()]
+        assert before == after
+        assert again["added"] == 0 and again["superseded"] == 0
+
+
+def test_condition_confidence_is_saved(client):
+    """目的: 条件の confidence を実際の一致（exact／aligned）のまま保存する（小 6b）。
+
+    根拠: 小 6b（2026-11-29）。今までは保存側が常に exact にしていた。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("Ｒ９７００ で 60 tok/s が出た。\n")
+    assert drafts and drafts[0]["conds"][0]["confidence"] == "aligned"
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts)
+        db.commit()
+    with news_db.session() as db:
+        conds = db.scalars(select(MeasurementCond)).all()
+        assert conds and {c.confidence for c in conds} == {"aligned"}
+
+
+# ---- ⑧ 指紋は 6 桁で丸めない（小 6c） ----
+
+def test_fingerprint_keeps_more_than_six_significant_digits():
+    """目的: 値が 7 桁以上で違う測定を、同じ指紋にしない。
+
+    根拠: 小 6c（2026-11-29）。f"{value:.6g}" は 1234567.1 と 1234567.2 を同じ文字列にする。
+    MEASUREMENT 2.7「値が違えば別の測定」。
+    """
+    def fp(value):
+        return measure_store.fingerprint(1, None, "Foo", "hw.memory_size", value, "GB", [], "b", 0)
+
+    assert fp(1234567.1) != fp(1234567.2)
+    assert fp(60.0) == fp(60.0)
+
+
+# ---- ⑨ 失効してよいかの判定も一族の中で（要修正 M-2(b) の追加） ----
+
+def test_body_check_is_scoped_to_extractor_family(client):
+    """目的: 「この本文はもう記録にある」の判定を、同じ取り出し器の一族の中だけで行う。
+
+    根拠: レビュー重大（2026-11-29）。対象は一族で絞ってあるのに known_body だけ全一族を見ていたため、
+    別の一族（llm:num2）が同じ doc_hash の行を持っていると、rule の古い本文の行が active のまま残った。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", _drafts("R9700 で 60 tok/s が出た。\n"), extractor="rule:c3")
+        _save(db, doc_id, "h2", _drafts("R9700 で 90 tok/s が出た。\n"), extractor="llm:num2")
+        db.commit()
+    with news_db.session() as db:
+        result = _save(db, doc_id, "h2", _drafts("R9700 で 75 tok/s が出た。\n"), extractor="rule:c3b")
+        db.commit()
+        assert result["added"] == 1 and result["superseded"] == 1
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (90.0, "active"), (75.0, "active")]

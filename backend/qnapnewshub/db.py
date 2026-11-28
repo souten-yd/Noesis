@@ -1037,6 +1037,19 @@ def engine() -> Engine:
         return found
 
 
+def forget_engines() -> None:
+    """試験の後始末: 開いた DB の engine を閉じ、接続（fd）を残さない。
+
+    試験はデータの置き場を 1 件ごとに変えるので、閉じないと engine と接続が件数分たまる。
+    fd の上限が低い所では全体の試験が途中で EMFILE になる（2026-11-29 に実測）。
+    """
+    with _lock:
+        found = list(_engines.values())
+        _engines.clear()
+    for item in found:
+        item.dispose()
+
+
 def session() -> Session:
     return sessionmaker(bind=engine(), expire_on_commit=True)()
 
