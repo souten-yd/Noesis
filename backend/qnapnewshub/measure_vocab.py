@@ -178,7 +178,7 @@ def _unit_key(unit: object) -> str:
     s = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
     s = re.sub(r"[\s_]+", "", s)
     s = re.sub(r"^tokens?(?=/|per)", "tok", s)
-    s = s.replace("/sec", "/s").replace("/second", "/s")
+    s = re.sub(r"/sec(?:ond)?s?\b", "/s", s)
     s = re.sub(r"^tok(?:en)?s?persecond$", "tok/s", s)
     s = re.sub(r"^tok(?:en)?s?perminute$", "tok/min", s)
     return s

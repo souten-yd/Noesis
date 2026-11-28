@@ -426,18 +426,55 @@ def test_counter_and_date_numbers_do_not_borrow_a_metric_from_another_number():
     nearer = mx.analyze("デコードは 3 人で 60 tok/s だった。\n")["measurements"]
     assert [d["value"] for d in nearer] == [60.0]
 
+    slashed = mx.analyze("2026/11/29 メモリ 32 GB を積む。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in slashed] == [(32.0, "hw.memory_size")]
+    dashed = mx.analyze("2026-11-29 メモリ 32 GB を積む。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in dashed] == [(32.0, "hw.memory_size")]
 
-def test_numbers_in_a_heading_are_not_measurements_even_with_a_unit():
-    """目的: 節の見出しの中の数（「## 32 GB のメモリ」の 32）を測定にしない。
 
-    根拠: 再レビュー重大 C-1（2026-11-29）。見出しの数が値として残っていた。見出しの指標の語は
-    本文の数に使う（既存の test_heading_metric_still_applies_to_a_unitless_value）が、
-    見出し自身の数は測定ではない。
+def test_heading_numbers_are_not_measurements_but_unit_values_are_kept():
+    """目的: 節の見出しの番号（「## 3.2 デコード速度」の 3.2）を測定にしない。
+
+    根拠: 再レビュー重大 C-1（2026-11-29）。見出しの番号が、見出しの指標の語を借りて測定になっていた。
+    ただし見出しの中の単位つきの値（「## 32 GB のメモリ」）は仕様の値であり、全部は落とさない
+    （再レビューの小）。見出しの指標の語は本文の数にも使う（既存の
+    test_heading_metric_still_applies_to_a_unitless_value）。
     """
-    drafts = mx.analyze("## 32 GB のメモリ\n測定は 60 tok/s。\n")["measurements"]
-    assert [d["value"] for d in drafts] == [60.0]
-    numbered = mx.analyze("## 3.2 節\n測定は 60 tok/s。\n")["measurements"]
-    assert [d["value"] for d in numbered] == [60.0]
+    section = mx.analyze("## 3.2 デコード速度\n測定は 60 tok/s。\n")["measurements"]
+    assert [d["value"] for d in section] == [60.0]
+    spec = mx.analyze("## 32 GB のメモリ\n測定は 60 tok/s。\n")["measurements"]
+    assert {d["value"] for d in spec} == {32.0, 60.0}
+    assert next(d for d in spec if d["value"] == 32.0)["metric_id"] == "hw.memory_size"
+
+
+def test_from_to_change_is_two_values_and_a_shared_metric_word_covers_a_list():
+    """目的: 「from 2,397 ms to 725 ms」を 1 つの範囲として捨てず 2 つの値として読み、
+    「デコードは 60 tok/s と 75 tok/s」の指標の語を並んだ両方の値に付ける。
+
+    根拠: 再レビュー要修正（2026-11-29）。from-to の両端が範囲として除かれた後に値にも戻らず
+    0 件になっていた。また指標の語を「最も近い 1 つ」に限ると、並んだ 2 つ目の値が
+    llm.tps_unspecified に落ちていた（C-1 は助数詞・日付の除外だけで解ける）。
+    """
+    changed = mx.analyze("処理時間は from 2,397 ms to 725 ms に短縮した。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in changed] == [
+        (2397.0, "ms", "time"), (725.0, "ms", "time")]
+
+    shared = mx.analyze("デコードは 60 tok/s と 75 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in shared] == [
+        (60.0, "llm.decode_tps"), (75.0, "llm.decode_tps")]
+
+    # 別々の指標の語があるときは、それぞれの語に近い値へ分かれる（まとめて両方に付けない）。
+    split = mx.analyze("デコード 60 tok/s とプリフィル 250 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in split] == [
+        (60.0, "llm.decode_tps"), (250.0, "llm.prefill_tps")]
+
+    # 語が値より前に並ぶ並列（「A と B はそれぞれ X と Y」）は、順番で 1 対 1 に結ぶ。
+    paired = mx.analyze("TTFT と TPOT はそれぞれ 500 ms と 20 ms だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in paired] == [
+        (500.0, "llm.ttft_ms"), (20.0, "llm.tpot_ms")]
+    speeds = mx.analyze("prefill と decode の速度は 250 tok/s と 60 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in speeds] == [
+        (250.0, "llm.prefill_tps"), (60.0, "llm.decode_tps")]
 
 
 # ---- ⑲ 位取り・単位の正規化（再レビュー要修正） ----
@@ -457,6 +494,16 @@ def test_japanese_grouped_number_is_read_as_one_value():
     thousand = mx.analyze("価格は 3千500円。\n")["measurements"]
     assert [d["value"] for d in thousand] == [3500.0]
 
+    # 位取りの前の桁区切りも 1 つの係数として読む（「1,234万円」を 234万 にしない）。
+    comma = mx.analyze("価格は 1,234万円 だった。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["value_text"]) for d in comma] == [
+        (12340000.0, "JPY", "1,234万")]
+
+    # 「日本円」の「日」は助数詞ではなく単位の一部（価格を落とさない）。
+    nihon = mx.analyze("価格は 1,234日本円 だった。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in nihon] == [
+        (1234.0, "JPY", "price.amount")]
+
 
 def test_units_are_normalized_by_notation_rules():
     """目的: $ / USD / 円 / ¥ と tok/s / tokens/s を同じ単位に揃える。
@@ -470,6 +517,12 @@ def test_units_are_normalized_by_notation_rules():
     assert mv.canonical_unit("$") == "USD"
     assert mv.canonical_unit("円") == "JPY"
     assert mv.canonical_unit("tokens/s") == "tok/s"
+    assert mv.canonical_unit("tokens/second") == "tok/s"     # /sec を /second より先に置き換えない
+    assert mv.canonical_unit("tokens/seconds") == "tok/s"    # 複数形
+    assert mv.canonical_unit("tokens/sec") == "tok/s"
+    assert mv.canonical_unit("＄") == "USD"                 # 全角の記号
+    assert mv.canonical_unit("TOKENS/S") == "tok/s"          # 大小
+    assert mv.canonical_unit("ｇｂ") == "GB"                  # 全角の単位
     drafts = mx.analyze("価格は $699、速度は 60 tokens/s。\n")["measurements"]
     assert {d["value"]: d["unit"] for d in drafts} == {699.0: "USD", 60.0: "tok/s"}
 

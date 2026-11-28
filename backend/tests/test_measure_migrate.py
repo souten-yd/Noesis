@@ -281,6 +281,41 @@ def test_migrate_does_not_skip_a_new_claim_that_reused_the_id(client):
 
 # ---- ⑨ 条件だけが変わった主張を移行し直す（再レビュー要修正） ----
 
+def test_migration_is_idempotent_after_units_were_saved_in_an_older_notation(client):
+    """目的: 旧版が単位を小文字のまま保存した DB（gb・usd）を、単位を正規化する新版で移行し直しても
+    同じ測定を 2 件にしない。
+
+    根拠: 再レビュー要修正（2026-11-29）。移行済みの行を探す鍵に保存済みの単位をそのまま使うと、
+    gb→GB・usd→USD の正規化で鍵が変わり、同じ主張を新しい行として足していた（冪等の破れ）。
+    """
+    art(41, [("Foo", "model")], facts=[
+        fact("Foo", "メモリは 32 GB を積む", "32", hw="R9700"),
+        fact("Foo", "価格は $699 だった", "699", kind="price"),
+    ])
+    with news_db.session() as db:
+        first = measure_store.migrate_claims(db)
+        db.commit()
+        assert first["added"] == 2, first
+        assert {row.unit for row in db.scalars(select(Measurement))} == {"GB", "USD"}
+    # 旧版の保存の形（単位を小文字のままにし、その単位で指紋も計算した）にする。
+    with news_db.session() as db:
+        for row in db.scalars(select(Measurement)):
+            conds = set(db.execute(select(MeasurementCond.key, MeasurementCond.value_norm)
+                                   .where(MeasurementCond.measurement_id == row.id)))
+            old_unit = row.unit.casefold()
+            row.unit = old_unit
+            row.fingerprint = measure_store.fingerprint(
+                row.doc_id, row.entity_id, row.subject_text, row.metric_id, row.value,
+                old_unit, conds, row.block_id, row.span_start, claim_id=row.claim_id)
+        db.commit()
+        before = _counts(db)
+    with news_db.session() as db:
+        again = measure_store.migrate_claims(db)
+        db.commit()
+        assert again == {"scanned": 2, "added": 0, "skipped": 2, "undone": 0}, again
+        assert _counts(db) == before
+
+
 def test_changed_claim_cond_replaces_only_the_migrated_conditions(client):
     """目的: claims.cond だけが後から変わったとき、移行を流し直すと measurement_conds を入れ替える。
 

@@ -42,10 +42,14 @@ _COUNTER = re.compile(
     r"頭|匹|羽|杯|皿|組|対|通|話|字|行|頁|ページ|章|節|項|条|号|つ|種|類|割|年|月|日)")
 # 約・about など。値そのものは変えず、stat に近似として残す。
 _APPROX = re.compile(r"(?:約|およそ|about|around|approximately|approx\.?|~|〜)\s*$", re.I)
-# 位取りを含む日本語の数（5万9800・1億2000万・3千500）。数字だけの列より先に 1 つの数として読む。
+# 位取りを含む日本語の数（5万9800・1億2000万・3千500・1,234万）。数字だけの列より先に 1 つの数として読む。
 _JP_GROUP = re.compile(
-    r"(?<![\d.])((?:\d+(?:\.\d+)?[万億千])+\d+(?:,\d{3})*(?:\.\d+)?|(?:\d+(?:\.\d+)?[万億千])+)(?![\d.])")
+    r"(?<![\d.,])((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[万億千])+(?:\d+(?:,\d{3})*(?:\.\d+)?)?)(?![\d.])")
 _JP_SCALE = {"千": 1000, "万": 10000, "億": 100000000}
+# 日付・時刻の並び。年月日の助数詞の無い形（2026/11/29・2026-11-29・12:30）も測定の値にしない。
+_DATE_TOKEN = re.compile(
+    r"(?<!\d)(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|"
+    r"\d{4}年\d{1,2}月\d{1,2}日|\d{1,2}月\d{1,2}日|\d{1,2}:\d{2}(?::\d{2})?)(?!\d)")
 # 範囲（10〜20 tok/s・10 tok/s〜20 tok/s）。単位は片側だけでもよい。
 _RANGE = re.compile(
     r"(" + mq.NUMBER + r")\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")?\s*"
@@ -117,8 +121,19 @@ def _grouped_value(raw: str) -> float | None:
 
 
 def _counter_after(s: str, end: int) -> bool:
-    """数の直後が助数詞・日付・章番号なら True（測定の値ではない）。"""
-    return bool(_COUNTER.match(s, end))
+    """数の直後が助数詞・日付・章番号なら True（測定の値ではない）。
+
+    「1,234日本円」の「日」のように、より長い既知の単位の頭文字であるときは助数詞としない。
+    """
+    m = _COUNTER.match(s, end)
+    if not m:
+        return False
+    unit = _UNIT_AFTER.match(s, end)
+    return not (unit and len(unit.group(1)) > len(m.group(0).strip()))
+
+
+def _inside(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    return any(a <= start and end <= b for a, b in spans)
 
 
 def _approx_before(s: str, start: int) -> bool:
@@ -145,7 +160,8 @@ def _unit(s: str, start: int, end: int):
         raw = before.group(0)
         lead = len(raw) - len(raw.lstrip())
         shown = raw.strip()
-        return _unit_display(shown), (before.start() + lead, before.end())
+        begin = before.start() + lead
+        return _unit_display(shown), (begin, begin + len(shown))
     return "", None
 
 
@@ -172,8 +188,10 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
 
         # 数値。範囲と位取りのある数は 1 件として先に読み、数字だけの列からは除く。
         grouped = list(_JP_GROUP.finditer(s))
-        ranges = list(_RANGE.finditer(s))
+        # from X to Y は範囲ではなく変化（2 つの値）。範囲として除かず、数字の列から読ませる。
+        ranges = [m for m in _RANGE.finditer(s) if not _is_change(s, m.start(1))]
         special = [m.span() for m in grouped] + [m.span() for m in ranges]
+        date_spans = [m.span() for m in _DATE_TOKEN.finditer(s)]
         for m in mq.scalar_tokens(text, allow_qualified=True):
             if any(a < m.end() and m.start() < b for a, b in spans):
                 continue
@@ -192,7 +210,7 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": value, "value_min": None, "value_max": None,
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end()),
+                            "counter": _counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans),
                             "approx": _approx_before(s, m.start()),
                             "start": start, "end": end, "block_id": bid})
 
@@ -211,7 +229,7 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": value, "value_min": None, "value_max": None,
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end(1)),
+                            "counter": _counter_after(s, m.end(1)) or _inside(m.start(1), m.end(1), date_spans),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
@@ -242,7 +260,7 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": float(low), "value_min": float(low), "value_max": float(high),
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end(3)),
+                            "counter": _counter_after(s, m.end(3)) or _inside(m.start(1), m.end(3), date_spans),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
@@ -481,6 +499,53 @@ def _metric_fits_unit(metric: str, unit: str) -> bool:
     return dim == want
 
 
+def _gap(metric: dict[str, Any], number: dict[str, Any]) -> int:
+    """指標の語と数の間の文字数（重なれば 0）。"""
+    if metric["end"] <= number["start"]:
+        return number["start"] - metric["end"]
+    if number["end"] <= metric["start"]:
+        return metric["start"] - number["end"]
+    return 0
+
+
+def _bindable(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """測定の値になり得る数か（助数詞・日付・Markdown 見出しの番号を除く。C-1）。
+
+    見出しの中でも単位つきの値（「## 32 GB のメモリ」）は仕様の値なので残す。
+    """
+    block = ctx["by_id"].get(number["block_id"], {})
+    markdown_heading = (block.get("kind") == "heading"
+                        and str(block.get("text", "")).lstrip().startswith("#"))
+    if markdown_heading and not number["unit"]:
+        return False
+    return not number.get("counter")
+
+
+def _nearest_pool(ctx: dict[str, Any], metrics: list[dict[str, Any]], number: dict[str, Any],
+                  start: int, end: int, *, pair: bool = False) -> list[dict[str, Any]]:
+    """指標の語を、その範囲の数へ結ぶ（C-1）。
+
+    同じ節に語が 1 つだけなら、並んだ複数の値をまとめて修飾する（「デコードは 60 tok/s と
+    75 tok/s」）。語が複数あるときは、数と語の順が対応していれば（「TTFT と TPOT はそれぞれ
+    500 ms と 20 ms」「prefill と decode の速度は 250 tok/s と 60 tok/s」）順に 1 対 1 で結ぶ。
+    対応が取れないときは、数から見て最も近い語だけを候補に残す（決まらなければ既定へ）。
+    """
+    numbers = [n for n in ctx["cand"]["numbers"]
+               if start <= n["start"] < end and _bindable(ctx, n)]
+    if not numbers or not metrics:
+        return list(metrics)
+    if len({m["metric_id"] for m in metrics}) == 1:
+        return list(metrics)
+    if pair and len(metrics) == len(numbers):
+        ordered_metrics = sorted(metrics, key=lambda m: (m["start"], m["end"]))
+        ordered_numbers = sorted(numbers, key=lambda n: n["start"])
+        index = next(i for i, n in enumerate(ordered_numbers) if n is number)
+        return [ordered_metrics[index]]
+    nearest = min(metrics, key=lambda m: (_gap(m, number), abs(m["start"] - number["start"]), m["start"]))
+    gap = _gap(nearest, number)
+    return [m for m in metrics if _gap(m, number) == gap]
+
+
 def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     """同じ節・同じ表の行・その列の見出しの metric 候補から指標を決める。複数・無しは既定。"""
     pool: list[dict[str, Any]] = []
@@ -499,13 +564,16 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
             pool = [m for m in metrics if m["block_id"] == block["id"]]
     else:
         sent, clause = _span_in(ctx, number["start"], number["end"])
-        pool = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
+        clause_metrics = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
+        pool = _nearest_pool(ctx, clause_metrics, number, clause[0], clause[1], pair=True)
         # 単位の無い数は同じ節の語だけを採る。文・ブロックの語は別の数の指標であり得る
         # （「参加者は 3 人で、デコードは 60 tok/s」の 3 に decode を付けない。C-1）。
         if not pool and number["unit"]:
-            pool = [m for m in metrics if sent[0] <= m["start"] < sent[1]]
-            if not pool:
-                pool = [m for m in metrics if m["block_id"] == number["block_id"]]
+            sent_metrics = [m for m in metrics if sent[0] <= m["start"] < sent[1]]
+            pool = _nearest_pool(ctx, sent_metrics, number, sent[0], sent[1])
+            if not pool and block:
+                block_metrics = [m for m in metrics if m["block_id"] == number["block_id"]]
+                pool = _nearest_pool(ctx, block_metrics, number, block["start"], block["end"])
         # 節の見出し（「MMLU スコア」など）は、その節の数の指標として使う（単位の無い数も）。
         if not pool and block and block.get("heading"):
             pool = [m for m in metrics if ctx["by_id"].get(m["block_id"], {}).get("heading") == block["heading"]]
@@ -681,6 +749,53 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
     return conds_out, ambiguous, conflicts
 
 
+def _price_text_cond(ctx: dict[str, Any], number: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """価格の近く（同じ節 → 同じ文）の通貨・税の語を 1 つだけ条件にする。複数あれば確定しない。"""
+    text = ctx["text"]
+    sent = _span_at(ctx["sents"], number["start"], (number["start"], number["end"]))
+    clause = _span_at(_clause_spans(text, sent[0], sent[1]), number["start"], sent)
+    pattern = mv.PRICE_PATTERNS.get(key)
+    if pattern is None:
+        return None
+    for a, b in (clause, sent):
+        matches = list(pattern.finditer(mq.normalized(text[a:b])))
+        if not matches:
+            continue
+        if len({mv.normalize_condition(key, m.group(0)) for m in matches}) != 1:
+            return None
+        span = align(text, matches[0].group(0), a)
+        if span is None or span[0] >= b:
+            return None
+        value_text = text[span[0]:span[1]]
+        value_norm = (mv.canonical_unit(value_text) if key == "currency"
+                      else mv.normalize_condition(key, value_text))
+        return {"key": key, "value_text": value_text, "value_norm": value_norm,
+                "scope": "explicit", "span_start": span[0], "span_end": span[1],
+                "confidence": "exact" if value_text == matches[0].group(0) else "aligned"}
+    return None
+
+
+def _price_conditions(ctx: dict[str, Any], number: dict[str, Any]) -> list[dict[str, Any]]:
+    """price.amount に通貨（単位の記号）と税の条件を付ける（MEASUREMENT 2.3 の price の欄）。"""
+    out: list[dict[str, Any]] = []
+    raw = number.get("unit", "")
+    if raw and _unit_dim(raw).startswith("money:"):
+        span_start, span_end = number.get("unit_start"), number.get("unit_end")
+        value_text = ctx["text"][span_start:span_end] if span_start is not None else number.get("unit_text", raw)
+        out.append({"key": "currency", "value_text": value_text,
+                    "value_norm": mv.canonical_unit(raw), "scope": "explicit",
+                    "span_start": span_start, "span_end": span_end,
+                    "confidence": "exact" if value_text == raw else "aligned"})
+    else:
+        found = _price_text_cond(ctx, number, "currency")
+        if found:
+            out.append(found)
+    tax = _price_text_cond(ctx, number, "tax")
+    if tax:
+        out.append(tax)
+    return out
+
+
 def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | None = None) -> dict:
     """S4 + S6: 数値ごとの下書き・曖昧・衝突・予算を返す（LLM なし・外へ通信しない）。
 
@@ -696,8 +811,13 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
     conflicts: list[dict[str, str]] = []
     for number in cand["numbers"]:
         owner = ctx["by_id"].get(number["block_id"], {})
-        if owner.get("kind") in ("caption", "heading") and not number["unit"]:
-            continue                      # 「表 1」「第 3 章」は測定でなく見出しの番号
+        if (owner.get("kind") == "heading" and str(owner.get("text", "")).lstrip().startswith("#")
+                and not number["unit"]):
+            continue                      # Markdown の見出しの番号（「## 3.2」）は測定でない（単位つきの仕様値は残す）
+        if owner.get("kind") == "caption" and not number["unit"]:
+            continue                      # 「表 1」は測定でなく見出しの番号
+        if number.get("counter"):
+            continue                      # 3 人・2026 年・第 3 章は数える対象で、測定の値でない
         span = align(text, number["value_text"], number["start"])
         if span is None or span != (number["start"], number["end"]):
             continue                      # S6: 数値が原文に揃わなければ捨てる
@@ -709,14 +829,20 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
             conds = [c for c in conds if c["key"] in _PRICE_KEYS]
             amb = {k: v for k, v in amb.items() if k in _PRICE_KEYS}
             conf = [c for c in conf if c["key"] in _PRICE_KEYS]
+            for cond in _price_conditions(ctx, number):
+                if cond["key"] not in {c["key"] for c in conds}:
+                    conds.append(cond)
         draft = {
             "subject_text": _subject_for(ctx, number),
             "metric_id": metric, "metric_text": metric_text,
-            "value": number["value"], "value_text": number["value_text"],
-            "unit": number["unit"], "unit_text": number["unit_text"],
+            "value": number["value"],
+            "value_min": number.get("value_min"), "value_max": number.get("value_max"),
+            "value_text": number["value_text"],
+            "unit": mv.canonical_unit(number["unit"]), "unit_text": number["unit_text"],
             "span_start": number["start"], "span_end": number["end"],
             "block_id": number["block_id"],
-            "stat": "unknown", "method": "unknown", "scenario": "unknown",
+            "stat": "approx" if number.get("approx") else "unknown",
+            "method": "unknown", "scenario": "unknown",
             "conds": conds, "extractor": "rule:c3", "confidence": "exact",
         }
         if conf:
