@@ -88,10 +88,17 @@ measurement_conds          条件（疎）。1 測定に 0〜多
   key                条件の欄（2.3。分野の定義にある key だけ）
   value_text         原文の表記
   value_norm         正規化した値（2.5 の名寄せ・数値の正規化）
-  scope              explicit（同じ文・同じ表の行）・table_header（列や行の見出し）・shared（節・表題・脚注の共通の設定）・inferred（LLM が結んだ。原文の位置は必須）
+  scope              explicit（同じ文・同じ表の行）・table_header（列や行の見出し）・shared（節・表題・脚注の共通の設定）・inferred（LLM が結んだ。原文の位置は必須）・legacy（下の移行分だけ）
   span_start, span_end   条件の原文の位置（必須。位置の無い条件は保存しない）
   extractor, confidence
   索引: (key, value_norm)・(measurement_id)
+
+  **移行した古い条件の例外（C2・2026-11-28）**: `./hub.sh measure-migrate` が `claims.cond` から
+  写した行は `scope=legacy`・`confidence=none`・`span_start=span_end=null`（`claims.cond` に原文の
+  位置が無いため。位置の無い条件を新規の規則で作ることはしない）。測定本体も
+  `extractor=legacy:claims`・`confidence=none`・`span=null`・`doc_hash=""`。
+  これらの条件は**比較の確定には使わず**、C3 の揃え・C6b の取り出し直しで原文に揃えるまで
+  「不明」として扱う（C2 では `/metrics/compare` は `claims` を読むまま）。
 
 measurement_conflicts      黙って上書きしないための記録
   measurement_id, key, value_a, value_b, extractor_a, extractor_b, created_at
@@ -233,14 +240,31 @@ measure_domains            分野の定義（コードの中の辞書でもよ�
 |---|---|---|
 | **C1 直し** | P1（数値だけの統合をやめる）・P2（部分一致をやめ、型ごとの正規化と明示の別名の辞書で完全一致）・P3（全部の一致を拾い、複数あれば確定しない）・P4（条件は数値と同じ文・同じ行のものだけ確定）・P5 の最小（prefill/decode/合計の語を指標として取る）・P9（衝突を上書きしない）。価格に仕様を条件として付けない | 各々の不具合を再現する試験が先に落ち、直して通る。既存の試験・物差しが下がらない |
 | **C6a 物差し** | 5.1 の正解データと問い（C1 と並べて作る） | 正解の全件を原文と照らし済み |
-| **C2 形** | 2.2 の表・2.3〜2.5 の定義・`measure_vocab.py`・既存の claims.cond からの移行（加算・やり直し可能・戻せる） | 移行の前後で `/metrics/compare` の答えが壊れない |
-| **C3 結び付け** | S1〜S2・S4・S6（構造のブロック・全部の候補・規則の結び付け・原文の揃え）。適応の予算 | 結び付けの正確さ・原文に無い条件 0 を C6a で測る |
+| **C2 形** ☑ 2026-11-28 | 2.2 の表・2.3〜2.5 の定義・`measure_vocab.py`・既存の claims.cond からの移行（加算・やり直し可能・戻せる） | 移行の前後で `/metrics/compare` の答えが壊れない |
+| **C3 結び付け** ☑ 2026-11-28 | S1〜S2・S4・S6（構造のブロック・全部の候補・規則の結び付け・原文の揃え）。適応の予算 | 結び付けの正確さ・原文に無い条件 0 を C6a で測る（**物差しは未**。下記のとおり合成の試験だけ） |
 | **C4 表と構造** | S3（llama-bench・vLLM・HTML/Markdown の表・結合セル・列の見出し）。本文の取り出しで表を残す（ControlDeck W4 と部品を共有） | 表の記事で LLM を通さずに確定する割合 |
 | **C5 検索** | 4 の比較・問いの条件の読み取り・context | 条件つきの R@10 0.70 以上・通常の検索を下げない |
 | **C3b LLM の結び付け** | S5（候補の番号を選ばせる） | 曖昧なものの正解率・呼び出しの数 |
 | **C6b 取り出し直し** | 版を上げた古い記事の取り出し直しを、夜の既存の枠の中で段階的に | 誤統合 0・既存のデータを消さない |
 
 ControlDeck 側（ResearchDataHub・特許・論文の測定値）は、同じ形（measurements・measurement_conds・分野の定義）を使う。ハブを正本にし、ControlDeck は複製で分析する（統合の案 C）。
+
+### 6.1 C2・C3 で確かめたこと／確かめていないこと
+
+**実装したもの（☑ 2026-11-28）**
+- C2: `measure_vocab.py`（分野の条件・指標・単位・名寄せ。標準ライブラリだけ）と `bench` の委譲、`measure_store.py`（measurements／measurement_conds／measurement_conflicts の加算だけの表・`claims.cond` からの移行・fingerprint による冪等・`--dry-run`・`--undo`・`./hub.sh measure-migrate`）。
+- C3: `measure_blocks.py`（S1 構造のブロック）・`measure_extract.py`（S2 の全部の位置つき候補・3.3 の適応の予算・S4 の規則の結び付け・S6 の原文の揃え）・`measure_store.save_drafts`（保存・fingerprint 冪等・衝突の記録）・`./hub.sh measure-extract`。
+
+**確かめたこと（合成の試験だけ。2026-11-29 に手元で backend 全体 724 件合格）**
+- 移行の前後で `/metrics/compare` の答えが変わらないこと、同じ主張を 2 回流すと 2 回目は `added 0` になること、`--undo` が `legacy:claims` の測定と条件だけを消して `claims` を残すこと、移行分が `scope=legacy`・`confidence=none`・`span=null` であること。
+- 構造のブロックと候補の位置が原文と一致すること、全部の候補を拾うこと、同じ行・同じ文・共通の設定だけを条件として確定し、食い違いは確定せず衝突として残すこと、揃わない条件は捨てること、予算が曖昧な分だけ数えて上限を守ること。新規の保存は 2 回目に足さず、版が上がった分は `superseded` にして古い行を消さないこと。
+
+**確かめていないこと**
+- **実データの物差し（C6a）は未**。したがって「結び付けの正確さ・原文に無い条件 0」の数値は未測定で、§5.2 の目標は目標のまま。試験は合成の本文だけ。
+- `/metrics/compare` はまだ `claims`（と `metric_points`）を読む。measurements の表は比較に使っていない（C5 で移す）。
+- 夜の仕事・既存の数値パスには繋いでいない。呼び出しは `./hub.sh measure-migrate` と `./hub.sh measure-extract` の一度きりだけ。
+- `measure_domains` は表でなく `measure_vocab.DOMAINS` の辞書。価格の `region`・`edition`・`channel`・`period` は定義だけで規則は未実装（規則は通貨・税だけ）。
+- S5（曖昧な条件を LLM に選ばせる）・C4（表の構造の取り込み）・C6b（古い記事の取り出し直し）は未実装。§6 の表の「C3b」は S5 の段を指す（位置つきの候補・S4・S6 を含む C3 の統合とは別）。
 
 ---
 
