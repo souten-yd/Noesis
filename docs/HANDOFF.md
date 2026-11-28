@@ -56,12 +56,13 @@
 | 発見の応答（feat/lan-discovery） | LAN に出しているときだけ UDP 8788 で ControlDeck の「探す」に答える（名前・版・URL の候補・公開鍵の指紋。秘密なし・1 秒あたりの上限つき）。設定の「待ち受け」で切／ポート変更・「つなぐ」の画面に LAN の URL を表示。DESIGN 3.5。落とし穴: QTS のファイアウォールが UDP を止めると見つからない（URL を手で入れれば従来どおり） |
 | C2 形（☑ 2026-11-28） | **測定の記録の形を加算で**: `measure_vocab.py`（分野の条件・指標・単位・名寄せ。標準ライブラリだけ。bench が委譲）・`measure_store.py`（measurements／measurement_conds／measurement_conflicts の表・`claims.cond` からの移行・fingerprint で冪等・`--dry-run`・`--undo`・`./hub.sh measure-migrate`）。移行分は `scope=legacy`・`confidence=none`・`span=null` で比較の確定に使わない。`/metrics/compare` は claims のまま。backend 724 件合格（当時。現在は 774 件）。MEASUREMENT §2・6.1 |
 | C3 結び付け（☑ 実装のみ 2026-11-29・物差し C6a 未） | **S1〜S2・S4・S6**: `measure_blocks.py`（構造のブロック）・`measure_extract.py`（全部の位置つき候補・適応の予算・規則の結び付け・原文の揃え）・`measure_store.save_drafts`（fingerprint 冪等・衝突の記録・版を上げた行は `superseded`）・`./hub.sh measure-extract`。**合成の試験だけ**。実データの物差し（C6a）・結び付けの正確さ・原文に無い条件 0 の数値は未測定。MEASUREMENT §3・6.1 |
-| 再レビュー #9（2026-11-29） | 助数詞・日付・見出しの数の除外、指標を数値ごとに最も近い語へ（並列は順番で 1 対 1）、位取り（万・億・千・桁区切り）、単位の正規化（$ / USD / 円 / ¥・tok/s / tokens/s）、範囲と「約」、from…to… の両端、価格の通貨・税、値が戻ったときの active の逆転（古い本文の保存し直しで最新の本文を失効させない・戻す行と条件の位置も更新）、claims.cond が変わったときの移行分の条件の入れ替え、移行済み DB の旧い単位表記でも増やさない、CLI `--limit` の既定 0（全件）。backend 768 件合格。MEASUREMENT §6.1 |
+| 再レビュー #9（2026-11-29） | 助数詞・日付・見出しの数の除外、指標を数値ごとに最も近い語へ（並列は順番で 1 対 1）、位取り（万・億・千・桁区切り）、単位の正規化（$ / USD / 円 / ¥・tok/s / tokens/s）、範囲と「約」、from…to… の両端、価格の通貨・税、値が戻ったときの active の逆転（古い本文の保存し直しで最新の本文を失効させない・戻す行と条件の位置も更新）、claims.cond が変わったときの移行分の条件の入れ替え、移行済み DB の旧い単位表記でも増やさない、CLI `--limit` の既定 0（全件）。backend 774 件合格。MEASUREMENT §6.1 |
+| 最終レビュー M-1（2026-11-29） | C3 の単位の走査を `measure_vocab` の正規化に一本化（`t/s`・`tokens/second`・`msec` を落とさない・税込は同じ節の最も近い価格 1 つにだけ付ける）。backend 774 件合格。MEASUREMENT §6.1 |
 
 - 試験: backend 376 件（v0.7 前半の時点）・E2E 223 件（v0.5 で 211 件・v0.7 前半で `connectors.spec.ts` 12 件を足した）。QPKG は `packaging/qpkg/test/run-sim.sh` で合格。
-- 試験（2026-11-29・C2/C3 の統合後）: backend **768 件合格**（`../.venv/bin/python -m pytest -q -p no:cacheprovider`・警告 2 件は Starlette の非推奨と urllib3 の SOCKS 任意依存で、失敗ではない）。画面の build・E2E はこの回では流していない。
+- 試験（2026-11-29・C2/C3 の統合後）: backend **774 件合格**（`../.venv/bin/python -m pytest -q -p no:cacheprovider`・警告 2 件は Starlette の非推奨と urllib3 の SOCKS 任意依存で、失敗ではない）。C3 は夜の仕事・比較に繋いでいない・QNAP 実機の時間は未測定。画面の build・E2E はこの回では流していない。
 - 実測（開発の PC）: 待機中の書き込み 0 バイト／10 分、お休み中も 0、常駐 114〜190MB、待機 CPU 0.1〜0.4%。
-- **作業中**: なし（#9 の時点）。
+- **作業中**: なし（#13 の時点）。
 - まだ無いもの: **本物の ControlDeck とのつなぎ（ControlDeck 側の PR のあと）**・QNAP 実機での確認・長時間の連続運転・QNAP 実機・**本物の LLM での取り出しの質の評価**・本物の LLM でのイベントの要約・解説の質・イベントのしきい値の実データでの調整・一緒に出る分析（v0.5 で集計は済み）・知識グラフ（v0.5 で作った。実データ・本物の LLM での質は未）（分析の画面の「知識の地図」「物のノート」は空き枠だけ）。
 - 既知の小さなずれ: 古い設定ファイルに保存済みの 1 日 300 回は、そのまま残る（既定の 800 回は新しい設定だけ）。まとめ・一言要約はモデルの順番に乗っていない（固定のモデル）。試験で StarletteDeprecationWarning が 1 件出る（動作に影響なし）。
 
