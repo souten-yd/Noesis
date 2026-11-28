@@ -1,0 +1,382 @@
+"""既存の claims.cond → 測定の表への一度きりの移行（MEASUREMENT 2.2・2.7・C2）。
+
+目的: 既存の主張を消さずに測定の表へ写し、移行の前後で `/metrics/compare` の答えを変えない。
+根拠: MEASUREMENT 2.1（作り直せる形）・2.7（fingerprint で同じ測定だけを 1 件にする）・6 章 C2
+（加算・やり直し可能・戻せる）。夜の仕事にはまだ繋がない（呼び出しは CLI の一度きりの移行だけ）。
+外への通信・LLM は使わない。コミットは呼び出し側が行う。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from qnapnewshub import bench, kg
+from qnapnewshub import measure_vocab as mv
+from qnapnewshub.db import Claim, Document, Measurement, MeasurementCond, MeasurementConflict
+
+LEGACY_EXTRACTOR = "legacy:claims"
+
+
+def _cond_pairs(conds) -> list[tuple[str, str]]:
+    """fingerprint 用の (key, value_norm) の整列済みペア。空の値は数えない。"""
+    if not conds:
+        return []
+    items = conds.items() if isinstance(conds, dict) else conds
+    return sorted((str(k), str(v)) for k, v in items if v not in (None, ""))
+
+
+def fingerprint(doc_id, entity_id, subject_text, metric_id, value, unit, conds, block_id, span_start,
+                claim_id=None, value_min=None, value_max=None) -> str:
+    """MEASUREMENT 2.7 の式。対象は entity_id（無ければ subject_text）、位置は block_id（無ければ span_start）。
+    値は repr(float)（6 桁で丸めず 7 桁以上でも衝突させない）、条件は (key, value_norm) を整列するので、
+    同じ入力なら必ず同じ鍵になる。範囲は下限（value）と上限（value_max）を足して、下限が同じでも
+    上限の違う範囲・点を分ける。claim_id は移行分だけが持ち、同じ値・同じ条件の別の主張を 1 件にまとめない。"""
+    identity = [doc_id, entity_id if entity_id is not None else subject_text, metric_id,
+                repr(float(value)), unit, _cond_pairs(conds), block_id if block_id else span_start]
+    if value_min is not None or value_max is not None:
+        identity.append("range")
+        identity.append(None if value_min is None else repr(float(value_min)))
+        identity.append(None if value_max is None else repr(float(value_max)))
+    if claim_id is not None:
+        identity.append(claim_id)
+    raw = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def metric_of(kind: str, text: str, unit: str) -> str:
+    """単位が tok/s なら measure_vocab の指標（llm.*）、価格は price.amount、それ以外は kind のまま。"""
+    if unit == "tok/s":
+        return mv.metric_id("benchmark", text, unit)
+    if kind == "price":
+        return "price.amount"
+    return kind
+
+
+def _undo(db: Session, *, dry_run: bool, limit: int | None) -> dict:
+    rows = list(db.scalars(select(Measurement).where(Measurement.extractor == LEGACY_EXTRACTOR)))
+    if limit is not None:
+        rows = rows[:limit]
+    result = {"scanned": len(rows), "added": 0, "skipped": 0, "undone": len(rows)}
+    if not dry_run and rows:
+        ids = [row.id for row in rows]
+        # 明示的に子を消す（外部キーの ON DELETE CASCADE が無い DB でも戻せるように）。
+        db.execute(delete(MeasurementCond).where(MeasurementCond.measurement_id.in_(ids)))
+        db.execute(delete(MeasurementConflict).where(MeasurementConflict.measurement_id.in_(ids)))
+        db.execute(delete(Measurement).where(Measurement.id.in_(ids)))
+    return result
+
+
+def migrate_claims(db: Session, *, dry_run: bool = False, undo: bool = False, limit: int | None = None) -> dict:
+    """値の読める claims を測定へ写す。2 回流しても added は 0（fingerprint の集合で確かめる）。
+    undo=True は extractor='legacy:claims' の測定だけを消す（conds/conflicts は CASCADE。claims は触らない）。
+    dry_run は数えるだけで何も書かない（文書の同期もしない）。戻し値は scanned/added/skipped/undone。
+    条件は claims.cond だけを写し、文からの規則は足さない（2.1「推測で埋めない」・④「元の cond と同じ」）。
+    指紋には claim_id を入れるので、cond の空な旧行でも主張と 1:1 になり、同じ値・同じ条件の別の主張を
+    1 件にまとめない（P1）。同じ主張を 2 回流したときだけ skip する（旧版の指紋で移行済みの DB でも
+    claim_id と中身で判定して増やさない。指紋の式を変えても冪等）。保存済みの単位も正規化して
+    照合するので、旧版が小文字のまま保存した DB（gb・usd）でも 2 件に増やさない。
+    C5 で compare を測定の表へ移すときに見直す（C2 では compare は claims のまま）。"""
+    if undo:
+        return _undo(db, dry_run=dry_run, limit=limit)
+    result = {"scanned": 0, "added": 0, "skipped": 0, "undone": 0}
+    claims = list(db.scalars(select(Claim).where(Claim.value != "").order_by(Claim.id)))
+    if limit is not None:
+        claims = claims[:limit]
+    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 旧版の指紋（claim_id 無し・6 桁丸め）で移行済みの DB でも増やさない。
+    # 判定は「claim_id と中身（文書・文・値・単位・指標）が同じ」とき。claim を作り直して id が
+    # 再利用されても、中身が違えば別の主張として写す。--undo で消した後は再び写せる。
+    # 中身が同じでも claims.cond が後から変わっていたら、その測定の条件だけを入れ替える（claims は触らない）。
+    migrated: dict[tuple, Measurement] = {}
+    for row in db.scalars(select(Measurement).where(Measurement.extractor == LEGACY_EXTRACTOR,
+                                                   Measurement.claim_id.is_not(None))):
+        # 旧版は単位を小文字のまま保存した（usd・gb）。照合の鍵は今の正規化に揃える
+        # （揃えないと同じ測定を新しい行として足してしまう。冪等の破れ）。
+        migrated[(row.claim_id, row.doc_id, row.subject_text, row.value,
+                  mv.canonical_unit(row.unit), row.metric_id)] = row
+    old_conds: dict[int, dict[str, str]] = {}
+    for measurement_id, key, norm in db.execute(
+            select(Measurement.id, MeasurementCond.key, MeasurementCond.value_norm)
+            .join(Measurement, Measurement.id == MeasurementCond.measurement_id)
+            .where(Measurement.extractor == LEGACY_EXTRACTOR)):
+        old_conds.setdefault(measurement_id, {})[key] = norm
+
+    usable: list[tuple[Claim, float, str]] = []
+    for claim in claims:
+        result["scanned"] += 1
+        value, unit = bench.parse_value(claim.value, claim.text)
+        if value is None or not math.isfinite(value):
+            result["skipped"] += 1
+            continue
+        usable.append((claim, value, mv.canonical_unit(unit)))
+
+    docs = kg.docs_of_articles(db, [c.article_id for c, _, _ in usable if c.document_id is None and c.article_id is not None])
+    if not dry_run:
+        # 対応が無い記事だけを元の記事から冪等に対応づける（勝手に文書を作らない）。
+        missing = sorted({c.article_id for c, _, _ in usable if c.document_id is None and c.article_id is not None and c.article_id not in docs})
+        if missing:
+            kg.sync_documents(db, missing)
+            # 先に引いた対応済みの分を失わない（混在していても冪等に）。
+            docs = {**docs, **kg.docs_of_articles(db, missing)}
+
+    added: list[tuple[Measurement, Claim, dict]] = []
+    for claim, value, unit in usable:
+        doc_id = claim.document_id
+        if doc_id is None:
+            found = docs.get(claim.article_id)
+            doc_id = found[0] if found else None
+        if doc_id is None and dry_run and claim.article_id is not None:
+            # 確認だけなので文書を作らない。記事 id を負の置き換えにして「写せる主張」として数える。
+            doc_id = -claim.article_id
+        if doc_id is None:
+            result["skipped"] += 1
+            continue
+        cond = bench.clean_cond(bench.cond_of(claim.cond))
+        norm = {key: mv.normalize_condition(key, text) for key, text in cond.items()}
+        metric = metric_of(claim.kind, claim.text, unit)
+        fp = fingerprint(doc_id, claim.entity_id, claim.text, metric, value, unit, norm, "", None,
+                         claim_id=claim.id)
+        key = (claim.id, doc_id, claim.text[:2000], value, unit, metric)
+        prior = migrated.get(key)
+        if prior is not None:
+            if old_conds.get(prior.id, {}) == norm:
+                result["skipped"] += 1
+                continue
+            if not dry_run:
+                if fp != prior.fingerprint:
+                    if fp in existing:      # 同じ指紋の行が既にある（旧版の重複など）。増やさない
+                        result["skipped"] += 1
+                        continue
+                    existing.discard(prior.fingerprint)
+                    prior.fingerprint = fp
+                    existing.add(fp)
+                db.execute(delete(MeasurementCond).where(MeasurementCond.measurement_id == prior.id))
+                for cond_key in bench.COND_KEYS:
+                    if cond_key in cond:
+                        db.add(MeasurementCond(measurement_id=prior.id, key=cond_key,
+                                               value_text=cond[cond_key], value_norm=norm[cond_key],
+                                               scope="legacy", span_start=None, span_end=None,
+                                               extractor=LEGACY_EXTRACTOR, confidence="none"))
+                old_conds[prior.id] = dict(norm)
+            result["added"] += 1          # 条件を入れ替えた分も「書いた」として数える
+            continue
+        if fp in existing:
+            result["skipped"] += 1
+            continue
+        existing.add(fp)
+        result["added"] += 1
+        if dry_run:
+            continue
+        row = Measurement(doc_id=doc_id, doc_hash="", claim_id=claim.id, entity_id=claim.entity_id,
+                          subject_text=claim.text[:2000], metric_id=metric, metric_text="", value=value,
+                          value_text=claim.value[:120], unit=unit, unit_text="", stat="unknown", method="unknown",
+                          scenario="unknown", measured_at=None, stated_at=claim.stated_at,
+                          sensitivity=claim.sensitivity, ai_use=claim.ai_use, span_start=None, span_end=None,
+                          block_id="", extractor=LEGACY_EXTRACTOR, confidence="none", status="active", fingerprint=fp)
+        db.add(row)
+        db.flush()      # MeasurementCond の外部キーを埋める（コミットは呼び出し側）
+        added.append((row, claim, cond))
+
+    for row, _claim, cond in added:
+        for key in bench.COND_KEYS:
+            if key in cond:
+                db.add(MeasurementCond(measurement_id=row.id, key=key, value_text=cond[key],
+                                       value_norm=mv.normalize_condition(key, cond[key]), scope="legacy",
+                                       span_start=None, span_end=None, extractor=LEGACY_EXTRACTOR, confidence="none"))
+    return result
+
+
+def claim_cond_from_measurements(db: Session, claim_id: int) -> dict:
+    """移行した測定の条件から、claims.cond と同じ形（COND_KEYS 順の dict）を作り直す。
+    同じ欄に違う値があれば確定させない（MEASUREMENT 2.7）。コミットは不要（読むだけ）。"""
+    rows = db.execute(select(MeasurementCond.key, MeasurementCond.value_text, MeasurementCond.value_norm)
+                      .join(Measurement, Measurement.id == MeasurementCond.measurement_id)
+                      .where(Measurement.claim_id == claim_id, Measurement.extractor == LEGACY_EXTRACTOR)).all()
+    found: dict[str, tuple[str, str] | None] = {}
+    for key, text, norm in rows:
+        if key not in found:
+            found[key] = (text, norm)
+        elif found[key] is not None and found[key][1] != norm:
+            found[key] = None
+    return {key: found[key][0] for key in bench.COND_KEYS if found.get(key)}
+
+
+def _extractor_family(extractor: str) -> str:
+    """取り出し器の一族（版より前の部分）。'rule:c3' と 'rule:c3b' は同じ一族。"""
+    return str(extractor or "").split(":", 1)[0]
+
+
+def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule:c3",
+                conflicts=None, supersede: bool = True) -> dict:
+    """C3b の下書きを測定の表へ保存する（MEASUREMENT 2.2・2.7・6 章 C3b）。
+
+    fingerprint が同じなら足さない（冪等。指紋は一意なので版が上がっても同じ指紋の行は増やさない）。
+    同じ文書・同じ取り出し器の一族で、同じ本文の取り出し直しか、まだ記録の無い本文で今回 active に
+    できる行があるときに、今回の取り出しに無い active の測定を superseded にする（消さない）。
+    新しく見た本文で以前と同じ指紋（同じ測定）が再び出たときは、その superseded の行を最新の本文の
+    取り出しとして active に戻す（値が前の版に戻ったときに status が逆転しない。区分・位置・表示も
+    今回の下書きに合わせる）。古い本文・古い版の保存し直しや、新しい本文でも superseded と重なる
+    だけの取り出しでは active を減らさない（新しい版の測定を失わない）。古い本文を保存し直した
+    ときも、別の本文（最新の取り出し）の active は失効させない（失効は保存した本文の行だけ）。
+    同じ本文の再保存では superseded の行を active に戻さない（戻すのは、まだ記録の無い本文で
+    同じ指紋が再び出たときだけ）。
+    別の文書・別の一族の行は失効させない。食い違いは MeasurementConflict に残し、
+    その欄は下書きから落とす。区分は文書から引き継ぐ（緩めない）。コミットは呼び出し側が行う。
+    conflicts は analyze の戻し値をそのまま渡す（下書き側の 'conflicts' も読む）。
+    supersede=False は一部分だけを渡す表示用の呼び出し（--limit で切った場合など）で使い、
+    今回の下書きに無いからといって古い測定を失効させない。
+    """
+    result = {"added": 0, "skipped": 0, "superseded": 0, "conflicts": 0}
+    drafts = list(drafts or [])
+    doc = db.get(Document, doc_id)
+    sensitivity = doc.sensitivity if doc else "confidential"   # 文書が無いときは fail-closed
+    ai_use = doc.ai_use if doc else "local_only"
+    stated_at = doc.published_at if doc else None
+
+    # 指紋は DB で一意。別の版・別の文書の指紋とも混ぜず、既にある指紋は足さない。
+    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 失効の判定は保存の前の状態で行う（この回で足した行を「同じ本文」と数えない）。
+    before = list(db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)))
+    planned: set[str] = set()
+    rows: dict[int, Measurement] = {}
+    draft_by_fp: dict[str, dict] = {}
+    for index, draft in enumerate(drafts):
+        conds = draft.get("conds", [])
+        pairs = [(c["key"], c.get("value_norm", "")) for c in conds]
+        fp = fingerprint(doc_id, None, draft.get("subject_text", ""), draft["metric_id"],
+                         draft["value"], draft.get("unit", ""), pairs,
+                         draft.get("block_id", ""), draft.get("span_start"),
+                         value_min=draft.get("value_min"), value_max=draft.get("value_max"))
+        planned.add(fp)
+        draft_by_fp.setdefault(fp, draft)
+        if fp in existing:
+            result["skipped"] += 1
+            continue
+        existing.add(fp)
+        row = Measurement(
+            doc_id=doc_id, doc_hash=doc_hash, claim_id=None, entity_id=None,
+            subject_text=str(draft.get("subject_text", ""))[:2000],
+            metric_id=draft["metric_id"], metric_text=str(draft.get("metric_text", ""))[:2000],
+            value=float(draft["value"]),
+            value_min=None if draft.get("value_min") is None else float(draft["value_min"]),
+            value_max=None if draft.get("value_max") is None else float(draft["value_max"]),
+            value_text=str(draft.get("value_text", ""))[:120],
+            unit=draft.get("unit", ""), unit_text=str(draft.get("unit_text", ""))[:80],
+            stat=draft.get("stat", "unknown"), method=draft.get("method", "unknown"),
+            scenario=draft.get("scenario", "unknown"), measured_at=None, stated_at=stated_at,
+            sensitivity=sensitivity, ai_use=ai_use,
+            span_start=draft.get("span_start"), span_end=draft.get("span_end"),
+            block_id=draft.get("block_id", ""), extractor=extractor,
+            confidence=draft.get("confidence", "exact"), status="active", fingerprint=fp,
+        )
+        db.add(row)
+        db.flush()                          # MeasurementCond / Conflict の外部キーを埋める
+        rows[index] = row
+        for cond in conds:
+            db.add(MeasurementCond(
+                measurement_id=row.id, key=cond["key"], value_text=cond.get("value_text", ""),
+                value_norm=cond.get("value_norm", ""), scope=cond.get("scope", "explicit"),
+                span_start=cond.get("span_start"), span_end=cond.get("span_end"),
+                extractor=extractor, confidence=cond.get("confidence", "exact"),
+            ))
+        result["added"] += 1
+
+    found: list[tuple[int | None, dict]] = []
+    for entry in (conflicts or []):
+        found.append((entry.get("measurement_index"), entry))
+    for index, draft in enumerate(drafts):
+        for entry in draft.get("conflicts", []):
+            found.append((index, entry))
+    seen: set[tuple] = set()
+    unique_found: list[tuple[int | None, dict]] = []
+    for index, entry in found:
+        marker = (index, entry.get("key"), entry.get("value_a"), entry.get("value_b"),
+                  entry.get("scope_a"), entry.get("scope_b"))
+        if marker not in seen:
+            seen.add(marker)
+            unique_found.append((index, entry))
+    for index, entry in unique_found:
+        row = rows.get(index) if index is not None else None
+        if row is None:
+            continue                       # 上限で切られた下書きの衝突は保存しない
+        # 衝突した scope も残す（表に scope の列が無いので extractor_a/b に "scope:extractor" で入れる）。
+        db.add(MeasurementConflict(
+            measurement_id=row.id, key=entry["key"],
+            value_a=entry.get("value_a", ""), value_b=entry.get("value_b", ""),
+            extractor_a=f"{entry.get('scope_a', '')}:{extractor}",
+            extractor_b=f"{entry.get('scope_b', '')}:{extractor}",
+        ))
+        result["conflicts"] += 1
+
+    if supersede and drafts:
+        # 失効させるのは、同じ本文の取り出し直し（いま active な本文と同じ doc_hash）か、
+        # まだ記録の無い本文で今回 active にできる行があるとき（新規行を足した、今回の
+        # 指紋が既存の active 行に対応する、または以前 superseded にした同じ指紋の行を
+        # 最新の本文の取り出しとして戻す）だけ。古い本文・古い版の保存し直しや、新しい本文でも
+        # 既存の superseded と重なるだけの取り出しでは active を減らさない（新しい版の測定を失わない）。
+        # 0 件の保存では何もしない（本文の新旧を順序づける情報が無く、取り出しの失敗と区別できない。C6b）。
+        family = _extractor_family(extractor)
+        active = [row for row in before if row.status == "active"
+                  and _extractor_family(row.extractor) == family]
+        same_body = any(row.doc_hash == doc_hash for row in active)
+        # 失効してよいかの判定も同じ一族だけで見る（別の一族の行があると失効が止まらない。M-2(b)）。
+        known_body = any(row.doc_hash == doc_hash for row in before
+                         if _extractor_family(row.extractor) == family)
+        live = set(planned) & {row.fingerprint for row in active}
+        # まだ記録の無い本文で、以前と同じ測定（同じ指紋）が再び出たら、その行を最新の本文の
+        # 取り出しとして active に戻す（h1:60 → h2:75 → h3:60 で 75 が active のまま残る逆転を防ぐ）。
+        # 古い本文（既に記録のある doc_hash）の保存し直しでは戻さない（M-2(a)）。
+        revived = [row for row in before
+                   if not known_body and row.status == "superseded"
+                   and _extractor_family(row.extractor) == family
+                   and row.fingerprint in planned]
+        mixed_bodies = len({row.doc_hash for row in active}) > 1
+        if same_body or (not known_body and (result["added"] or (live and not mixed_bodies) or revived)):
+            revived_conds: dict[int, dict[str, dict]] = {}
+            for row in revived:
+                # 最新の本文の取り出しとして戻す。区分・位置・表示も今回の下書きに合わせる
+                # （古い本文の位置や区分を残さない）。
+                draft = draft_by_fp.get(row.fingerprint, {})
+                row.status = "active"
+                row.doc_hash = doc_hash
+                row.extractor = extractor
+                row.sensitivity = sensitivity
+                row.ai_use = ai_use
+                row.stated_at = stated_at
+                row.block_id = str(draft.get("block_id", ""))[:80]
+                row.span_start = draft.get("span_start")
+                row.span_end = draft.get("span_end")
+                row.value_text = str(draft.get("value_text", ""))[:120]
+                row.unit_text = str(draft.get("unit_text", ""))[:80]
+                row.metric_text = str(draft.get("metric_text", ""))[:2000]
+                row.stat = draft.get("stat", row.stat)
+                row.method = draft.get("method", row.method)
+                row.scenario = draft.get("scenario", row.scenario)
+                row.confidence = draft.get("confidence", row.confidence)
+                revived_conds[row.id] = {c["key"]: c for c in draft.get("conds", [])}
+            if revived_conds:
+                # 条件の位置も最新の本文に合わせる（古い本文の位置を残さない）。
+                for cond_row in db.scalars(select(MeasurementCond).where(
+                        MeasurementCond.measurement_id.in_(list(revived_conds)))):
+                    new = revived_conds.get(cond_row.measurement_id, {}).get(cond_row.key)
+                    if new is None:
+                        continue
+                    cond_row.value_text = new.get("value_text", cond_row.value_text)
+                    cond_row.scope = new.get("scope", cond_row.scope)
+                    cond_row.span_start = new.get("span_start")
+                    cond_row.span_end = new.get("span_end")
+                    cond_row.extractor = extractor
+                    cond_row.confidence = new.get("confidence", cond_row.confidence)
+            for row in active:
+                if row.fingerprint in planned:
+                    continue                      # 同じ指紋は今回も残る（superseded を active に戻さない）
+                # 古い本文を保存し直したときに、別の本文（最新の取り出し）の active を落とさない。
+                if same_body and row.doc_hash != doc_hash:
+                    continue
+                row.status = "superseded"
+                result["superseded"] += 1
+    return result

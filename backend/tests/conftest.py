@@ -44,6 +44,10 @@ def isolated_data(tmp_path, monkeypatch):
     metrics.reset()
     yield
     writer.forget_all()      # 書き手のスレッドを止める（バッファの未保存分は試験ごとに捨てる）
+    from qnapnewshub import db
+
+    db.forget_engines()      # DB の接続を閉じる（fd を試験の数だけ残さない）
+    auth.forget_connections()
 
 
 @pytest.fixture()

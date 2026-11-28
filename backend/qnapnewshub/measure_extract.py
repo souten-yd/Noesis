@@ -1,0 +1,965 @@
+"""S2（MEASUREMENT 3 章）: 構造ブロックから位置つきの候補を全部拾う。
+
+数値・指標の語・条件の語・物の名前を「最初の 1 つだけ」ではなく全部集める。
+``measure_quantity`` / ``measure_vocab`` の規則を使い、新しい依存・外部通信はしない。
+位置は ``parse_blocks`` と同じく元の本文の文字位置（絶対位置）で、
+``text[candidate["start"]:candidate["end"]]`` で原文を取り直せる。
+
+``budget`` は 3.3 の適応の予算。規則・表で確定しなかった測定の数だけを引数にし、
+表・JSON 由来の分は呼び側で数えない。単位は値の直後（価格は直前も可）だけを読む。
+"""
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from bisect import bisect_left, bisect_right
+from typing import Any, Callable
+
+from qnapnewshub import measure_blocks as mb
+from qnapnewshub import measure_quantity as mq
+from qnapnewshub import measure_vocab as mv
+
+# 3.3 の予算（上限はMEASUREMENT 3.3 の 4,000 文字・LLM 1 回分）。
+BUDGET_PER_MEASURE = 400
+BUDGET_MAX_CHARS = 4000
+BUDGET_MAX_CALLS = 1
+
+# 単位の走査も measure_vocab の正規化（_unit_key・canonical_unit）と同じ規則を使う（M-1）。
+# 数の直後にある「単位らしい並び」を一般に拾い、知らない単位も捨てずに残す。
+_UNIT_SYMBOL = r"[%％$€£¥µμ]"
+_UNIT_WORD = rf"(?:{_UNIT_SYMBOL}|[A-Za-z][A-Za-z0-9]*)"
+# tok/s・tokens/second・tokens per second のような 2 語の形も 1 つの単位として読む。
+_UNIT_TOKEN = rf"(?:{_UNIT_WORD})(?:(?:[ \t]*/[ \t]*|\s+per\s+)(?:{_UNIT_WORD}))?"
+# 日本語の単位（秒・円・ドル・日本円など）。長い語を先に試して「円」を「日本円」に分割しない。
+_UNIT_JA = "|".join(re.escape(u) for u in sorted(
+    {u for u in mv.UNIT_DIM if not u.isascii()}, key=len, reverse=True))
+_UNIT_ANY = rf"(?:{_UNIT_TOKEN}|{_UNIT_JA})"
+# 日本語の続き（「1.2 秒だった」）を単位の直後として認める。英数字が続くときは単位でない。
+_UNIT_AFTER = re.compile(rf"\s*({_UNIT_ANY})(?![A-Za-z0-9/])", re.I)
+_UNIT_BEFORE = re.compile(r"(?:(?:USD|EUR|GBP|JPY|\$|€|£|¥|円)\s*)$", re.I)
+# 知らない英字の語（overall・total・vs など）を単位にしない。日本語の文章は単位の直後が
+# 「12 flops だった」のように日本語になるので、そのときだけ単位として採る。
+_JP_AFTER = re.compile(r"\s*[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+_PER_WORD = re.compile(r"\bper\b", re.I)
+# 数字を含む製品名・量子化・版番号の中の数は測定の値ではない（RTX 4070 Ti の 4070 など）。
+_NAME_KEYS = ("hw", "quant", "engine", "backend")
+_MODEL_PARAM = re.compile(r"(?<![A-Za-z0-9])(?:\d+(?:\.\d+)?[BM]|A\d+[BM])(?![A-Za-z0-9])")
+_BEFORE_NAME = re.compile(r"([A-Za-z][A-Za-z0-9]*(?:[ ._-]+[A-Za-z0-9]+)*)[ ._-]*\s*$")
+
+# 助数詞・日付・章番号。数が「何個・いつ・何章」を指すだけで、測定の値ではない（C-1）。
+_COUNTER = re.compile(
+    r"\s*(?:人|名|件|台|個|本|枚|冊|回|度|番|位|社|国|都|道|府|県|市|区|町|村|駅|店|"
+    r"頭|匹|羽|杯|皿|組|対|通|話|字|行|頁|ページ|章|節|項|条|号|つ|種|類|割|年|月|日)")
+# 約・about など。値そのものは変えず、stat に近似として残す。
+_APPROX = re.compile(r"(?:約|およそ|about|around|approximately|approx\.?|~|〜)\s*$", re.I)
+# 位取りを含む日本語の数（5万9800・1億2000万・3千500・1,234万）。数字だけの列より先に 1 つの数として読む。
+_JP_GROUP = re.compile(
+    r"(?<![\d.,])((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[万億千])+(?:\d+(?:,\d{3})*(?:\.\d+)?)?)(?![\d.])")
+_JP_SCALE = {"千": 1000, "万": 10000, "億": 100000000}
+# 日付・時刻の並び。年月日の助数詞の無い形（2026/11/29・2026-11-29・12:30）も測定の値にしない。
+_DATE_TOKEN = re.compile(
+    r"(?<!\d)(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|"
+    r"\d{4}年\d{1,2}月\d{1,2}日|\d{1,2}月\d{1,2}日|\d{1,2}:\d{2}(?::\d{2})?)(?!\d)")
+# 範囲（10〜20 tok/s・10 tok/s〜20 tok/s）。単位は片側だけでもよい。
+_RANGE = re.compile(
+    r"(" + mq.NUMBER + r")\s*(" + _UNIT_ANY + r")?\s*"
+    r"(?:[–—−~〜～-]|\bto\b)\s*(" + mq.NUMBER + r")(?:\s*(" + _UNIT_ANY + r"))?", re.I)
+
+
+def _mapper(block: dict[str, Any]) -> Callable[[int], int]:
+    """NFKC 正規化後の位置 → そのブロックの元の文字位置。"""
+    text = block["text"]
+    bounds = [len(mq.normalized(text[:i])) for i in range(len(text) + 1)]
+
+    def at(pos: int) -> int:
+        pos = max(0, min(pos, bounds[-1]))
+        return min(bisect_right(bounds, pos) - 1, len(text))
+
+    return at
+
+
+def _source(block: dict[str, Any], at: Callable[[int], int], start: int, end: int):
+    a, b = block["start"] + at(start), block["start"] + at(end)
+    return a, b, block["text"][at(start):at(end)]
+
+
+def _name_spans(s: str, known_names: list[str]) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for key in _NAME_KEYS:
+        pat = mv.COND_PATTERNS.get(key)
+        if pat is not None:
+            spans.extend(m.span() for m in pat.finditer(s))
+    pat = mv.COND_PATTERNS.get("version")
+    if pat is not None:
+        spans.extend(m.span() for m in pat.finditer(s))
+    # モデル名の-Version と参数（Llama 3.2 3B など）は条件であって測定値ではない。
+    # 前の名前らしい句もまとめて名前の範囲にする（3.2 を数値にしない）。
+    for m in _MODEL_PARAM.finditer(s):
+        spans.append(m.span())
+        before = _BEFORE_NAME.search(s, 0, m.start())
+        if before:
+            spans.append(before.span(1))
+    for name in known_names or []:
+        needle = mq.normalized(name)
+        if not needle:
+            continue
+        start = 0
+        while True:
+            i = s.find(needle, start)
+            if i < 0:
+                break
+            spans.append((i, i + len(needle)))
+            start = i + len(needle)
+    return spans
+
+
+def _grouped_value(raw: str) -> float | None:
+    """位取りを含む日本語の数（5万9800）を 1 つの数にする。読めなければ None。"""
+    total = 0.0
+    pos = 0
+    for m in re.finditer(r"(\d+(?:\.\d+)?)([万億千])", raw.replace(",", "")):
+        total += float(m.group(1)) * _JP_SCALE[m.group(2)]
+        pos = m.end()
+    tail = raw.replace(",", "")[pos:]
+    if tail:
+        try:
+            total += float(tail)
+        except ValueError:
+            return None
+    return total if math.isfinite(total) else None
+
+
+def _counter_after(s: str, end: int) -> bool:
+    """数の直後が助数詞・日付・章番号なら True（測定の値ではない）。
+
+    「1,234日本円」の「日」のように、より長い既知の単位の頭文字であるときは助数詞としない。
+    """
+    m = _COUNTER.match(s, end)
+    if not m:
+        return False
+    unit = _UNIT_AFTER.match(s, end)
+    return not (unit and len(unit.group(1)) > len(m.group(0).strip()))
+
+
+def _inside(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    return any(a <= start and end <= b for a, b in spans)
+
+
+def _approx_before(s: str, start: int) -> bool:
+    """数の直前に「約」「about」などがあれば True（統計の値ではなく近似として残す）。"""
+    return bool(_APPROX.search(s[max(0, start - 20):start]))
+
+
+def _is_change(s: str, start: int) -> bool:
+    """「from X to Y」は範囲ではなく変化（2 つの値）なので範囲として扱わない。"""
+    return bool(re.search(r"\bfrom\s*$", s[max(0, start - 12):start], re.I))
+
+
+def _unit_plausible(s: str, raw: str, dim: str, end: int) -> bool:
+    """数の直後の並びを単位として採るか。普通の英語の語を単位にしない。
+
+    記号（/・%・通貨）や per を含む形、measure_vocab が知っている単位は採る。
+    知らない英字の語は、直後が日本語のときだけ採る（日本語の文章の「12 flops だった」）。
+    英語の文章の overall・total・vs などを単位にすると、指標の語を落として測定ごと消える。
+    """
+    if not dim.startswith("unit:"):
+        return True
+    if "/" in raw or "%" in raw or "％" in raw or _PER_WORD.search(raw):
+        return True
+    return bool(_JP_AFTER.match(s, end))
+
+
+def _unit_ok(s: str, raw: str, end: int) -> bool:
+    return _unit_plausible(s, raw, mv.unit_dim(raw), end)
+
+
+def _unit(s: str, start: int, end: int):
+    """値の直後（無ければ直前）の単位を (原文の表記, 原文の相対位置) で返す。
+
+    表記の正規化（tok/s・USD・JPY など）は保存・比較の側（mv.canonical_unit）で 1 回だけ行う。
+    ここでは measure_vocab の正規化を次元の判定にだけ使い、原文に無い表記を作らない。
+    """
+    after = _UNIT_AFTER.match(s, end)
+    if after:
+        raw = after.group(1)
+        dim = mv.unit_dim(raw)
+        if _unit_plausible(s, raw, dim, after.end(1)):
+            if dim.startswith("unit:"):
+                before = _UNIT_BEFORE.search(s, 0, start)
+                if before:
+                    # 知らない語より、数の前にある通貨の印（$100）を信じる。
+                    shown = before.group(0).strip()
+                    begin = before.start() + len(before.group(0)) - len(before.group(0).lstrip())
+                    return shown, (begin, begin + len(shown))
+            return raw, after.span(1)
+    before = _UNIT_BEFORE.search(s, 0, start)
+    if before:
+        raw = before.group(0)
+        lead = len(raw) - len(raw.lstrip())
+        shown = raw.strip()
+        begin = before.start() + lead
+        return shown, (begin, begin + len(shown))
+    return "", None
+
+
+def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = None) -> dict[str, list[dict]]:
+    """ブロック列から numbers / metrics / conditions / subjects の候補を全部返す。
+
+    known_names が空のときだけ、model_params（35B・A3B など）の直前の
+    「英数字と - の語」を対象の候補にする。
+    """
+    numbers: list[dict[str, Any]] = []
+    metrics: list[dict[str, Any]] = []
+    conditions: list[dict[str, Any]] = []
+    subjects: list[dict[str, Any]] = []
+    names = list(known_names or [])
+
+    for block in blocks:
+        text = block.get("text", "")
+        if not text:
+            continue
+        s = mq.normalized(text)
+        at = _mapper(block)
+        bid = block.get("id", "")
+        spans = _name_spans(s, names)
+
+        # 数値。範囲と位取りのある数は 1 件として先に読み、数字だけの列からは除く。
+        grouped = list(_JP_GROUP.finditer(s))
+        # from X to Y は範囲ではなく変化（2 つの値）。範囲として除かず、数字の列から読ませる。
+        ranges = [m for m in _RANGE.finditer(s) if not _is_change(s, m.start(1))]
+        special = [m.span() for m in grouped] + [m.span() for m in ranges]
+        date_spans = [m.span() for m in _DATE_TOKEN.finditer(s)]
+        for m in mq.scalar_tokens(text, allow_qualified=True):
+            if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            if any(a < m.end() and m.start() < b for a, b in special):
+                continue
+            unit, unit_span = _unit(s, m.start(), m.end())
+            start, end, value_text = _source(block, at, m.start(), m.end())
+            unit_text = ""
+            unit_start = unit_end = None
+            if unit_span is not None:
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
+            try:
+                value = float(mq.decimal_value(m.group()))
+            except ValueError:
+                continue
+            numbers.append({"value": value, "value_min": None, "value_max": None,
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans),
+                            "approx": _approx_before(s, m.start()),
+                            "start": start, "end": end, "block_id": bid})
+
+        for m in grouped:
+            if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            value = _grouped_value(m.group(1))
+            if value is None:
+                continue
+            unit, unit_span = _unit(s, m.start(1), m.end(1))
+            start, end, value_text = _source(block, at, m.start(1), m.end(1))
+            unit_text = ""
+            unit_start = unit_end = None
+            if unit_span is not None:
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
+            numbers.append({"value": value, "value_min": None, "value_max": None,
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end(1)) or _inside(m.start(1), m.end(1), date_spans),
+                            "approx": _approx_before(s, m.start(1)),
+                            "start": start, "end": end, "block_id": bid})
+
+        for m in ranges:
+            if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            if _is_change(s, m.start(1)):
+                continue
+            try:
+                low, high = (mq.decimal_value(m.group(i)) for i in (1, 3))
+            except ValueError:
+                continue
+            if low > high:
+                continue
+            unit, unit_span = "", None
+            for group in (2, 4):
+                if m.group(group) and _unit_ok(s, m.group(group), m.end(group)):
+                    unit, unit_span = m.group(group), m.span(group)
+                    break
+            if unit_span is None:
+                unit, unit_span = _unit(s, m.start(1), m.end(3))
+            start, end, value_text = _source(block, at, m.start(1), m.end(3))
+            unit_text = ""
+            unit_start = unit_end = None
+            if unit_span is not None:
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
+            numbers.append({"value": float(low), "value_min": float(low), "value_max": float(high),
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end(3)) or _inside(m.start(1), m.end(3), date_spans),
+                            "approx": _approx_before(s, m.start(1)),
+                            "start": start, "end": end, "block_id": bid})
+
+        # 指標の語（prefill / decode / TTFT / TPOT / ITL / 合計 / スコア / 価格 など）。
+        for metric_id, pat in mv.METRIC_RULES.items():
+            for m in pat.finditer(s):
+                if m.start() == m.end():
+                    continue
+                start, end, matched = _source(block, at, m.start(), m.end())
+                metrics.append({"metric_id": metric_id, "text": matched, "start": start,
+                                "end": end, "block_id": bid})
+
+        # 条件の語（measure_vocab の規則。位置は正規化後のものを元に戻す）。
+        for cond in mv.condition_candidates_at(text):
+            start, end, matched = _source(block, at, cond["start"], cond["end"])
+            # ctx・version は組み立てた値（"32K"・"b1234"）を使う。それ以外は原文の切片を残す
+            # （全角を書き換えない。小 6a）。値の照合は value_norm で行う。
+            value_text = cond["text"] if cond["key"] in ("ctx", "version") else matched
+            if matched == cond["text"]:
+                confidence = "exact"
+            elif cond["key"] in ("ctx", "version") and cond["text"].casefold() in matched.casefold():
+                confidence = "exact"           # 組み立てた値（"32K"）が原文にそのまま（大小の差だけ）ある
+            else:
+                confidence = "aligned"         # 全角・空白などを寄せて揃えた
+            conditions.append({"key": cond["key"], "value_text": value_text,
+                               "value_norm": cond["norm"], "start": start, "end": end,
+                               "confidence": confidence,
+                               "block_id": bid})
+
+        # 物の名前（呼び側が知っている名前は字句どおり。無いときは model_params の前）。
+        if names:
+            for name in names:
+                needle = mq.normalized(name)
+                if not needle:
+                    continue
+                at_pos = 0
+                while True:
+                    i = s.find(needle, at_pos)
+                    if i < 0:
+                        break
+                    start, end, matched = _source(block, at, i, i + len(needle))
+                    subjects.append({"text": matched, "start": start, "end": end, "block_id": bid})
+                    at_pos = i + len(needle)
+        else:
+            for m in _MODEL_PARAM.finditer(s):
+                before = _BEFORE_NAME.search(s, 0, m.start())
+                if not before:
+                    continue
+                start, end, matched = _source(block, at, before.start(1), before.end(1))
+                subjects.append({"text": matched, "start": start, "end": end, "block_id": bid})
+
+    numbers.sort(key=lambda n: (n["start"], n["end"]))
+
+    def dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        seen: set[tuple] = set()
+        unique: list[dict[str, Any]] = []
+        for item in items:
+            marker = (item["block_id"], item["start"], item["end"], item.get("metric_id", ""))
+            if marker in seen:
+                continue
+            seen.add(marker)
+            unique.append(item)
+        return unique
+
+    return {"numbers": dedupe(numbers), "metrics": dedupe(metrics),
+            "conditions": dedupe(conditions), "subjects": dedupe(subjects)}
+
+
+def budget(ambiguous_count: int) -> dict[str, int]:
+    """3.3: 曖昧な測定 × 周りの文（400 文字）を 4,000 文字・LLM 1 回までに抑える。"""
+    count = max(0, int(ambiguous_count))
+    chars = min(count * BUDGET_PER_MEASURE, BUDGET_MAX_CHARS)
+    return {"ambiguous": count, "chars": chars,
+            "calls": BUDGET_MAX_CALLS if chars else 0}
+
+
+# ---- S4（規則の結び付け）・S6（原文の揃え）: MEASUREMENT 3.2 / 3.3 ----
+
+_SENTENCE_END = re.compile(r"[。．！？!?\n]")
+_CLAUSE_SPLIT = re.compile(r"、|,|;|；|\bwith\b|\bon\b|\busing\b", re.I)
+_SHARED_WORDS = re.compile(r"すべて|共通|全体|\ball\b|\bsame\b|\balways\b", re.I)
+_PRICE_KEYS = frozenset(mv.DOMAINS["price"])
+_DEFAULT_METRIC = {"time": "time", "power": "power", "frequency": "frequency",
+                   "percent": "percent"}
+# 指標の語が前提にする単位の次元（MEASUREMENT 2.4・2.5）。次元の違う語は採らない。
+_METRIC_DIMS = {
+    "llm.decode_tps": "speed",
+    "llm.prefill_tps": "speed",
+    "llm.throughput_total_tps": "speed",
+    "llm.throughput_per_user_tps": "speed",
+    "llm.throughput_per_request_tps": "speed",
+    "llm.tps_unspecified": "speed",
+    "llm.ttft_ms": "time",
+    "llm.tpot_ms": "time",
+    "llm.itl_ms": "time",
+    "llm.score": "percent",
+    "price.amount": "money",
+    "hw.memory_size": "bytes",
+}
+
+
+# 単位が無いと値の意味が決まらない次元（単位の無い数にはこの次元の指標を付けない。表のセルを除く）
+_UNIT_REQUIRED = frozenset({"speed", "time", "money", "bytes"})
+
+
+def _fold_index(text: str) -> tuple[str, list[int]]:
+    """NFKC・小文字・空白/ハイフン/下線を除いた照合文字列と、元の位置への対応表。
+
+    正規化は **文字ごと** に行う（文字列全体を NFKC すると ﬁ や ﬂ が 2 文字に伸びて
+    後続の位置がずれる）。伸びた分は同じ元の位置を指す。
+    """
+    folded: list[str] = []
+    positions: list[int] = []
+    for i, ch in enumerate(str(text or "")):
+        for part in unicodedata.normalize("NFKC", ch).casefold():
+            if part.isspace() or part in "-_":
+                continue
+            folded.append(part)
+            positions.append(i)
+    return "".join(folded), positions
+
+
+def align(text: str, needle: str, hint: int = 0) -> tuple[int, int] | None:
+    """S6: needle を text に揃え、(start, end) を元の文字位置で返す。揃わなければ None。
+
+    完全一致を先に試し、だめなら NFKC・大文字小文字・空白を寄せて照合する（位置は元へ戻す）。
+    hint から先だけを探すので、別の場所の同じ語を拾わない。
+    """
+    text = str(text or "")
+    needle = str(needle or "")
+    if not needle:
+        return None
+    start = max(0, int(hint or 0))
+    found = text.find(needle, start)
+    if found >= 0:
+        return found, found + len(needle)
+    folded_text, positions = _fold_index(text)
+    folded_needle, _ = _fold_index(needle)
+    if not folded_needle:
+        return None
+    at = folded_text.find(folded_needle, bisect_left(positions, start))
+    if at < 0:
+        return None
+    last = at + len(folded_needle) - 1
+    return positions[at], positions[last] + 1
+
+
+def _sentence_spans(blocks: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """各行（表の行を含む）を句点・改行で文に分け、元の位置の範囲を返す。"""
+    out: list[tuple[int, int]] = []
+    for block in blocks:
+        text = block.get("text", "")
+        if not text:
+            continue
+        base = block["start"]
+        last = 0
+        for m in _SENTENCE_END.finditer(text):
+            if m.start() > last:
+                out.append((base + last, base + m.start()))
+            last = m.end()
+        if last < len(text):
+            out.append((base + last, base + len(text)))
+    return out
+
+
+def _clause_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
+    """3.2-2 の「同じ節」: 読点・,・;・with/on/using で区切る。"""
+    out: list[tuple[int, int]] = []
+    last = start
+    for m in _CLAUSE_SPLIT.finditer(text, start, end):
+        if m.start() > last:
+            out.append((last, m.start()))
+        last = m.end()
+    if last < end:
+        out.append((last, end))
+    return out or [(start, end)]
+
+
+def _span_at(spans: list[tuple[int, int]], pos: int, default: tuple[int, int]) -> tuple[int, int]:
+    return next(((a, b) for a, b in spans if a <= pos < b), default)
+
+
+def _cell_at(block: dict[str, Any], pos: int) -> dict[str, Any] | None:
+    for cell in block.get("cells", []):
+        if cell["start"] <= pos <= cell["end"]:
+            return cell
+    return None
+
+
+def _table_rows(ctx: dict[str, Any], block: dict[str, Any]):
+    rows = [b for b in ctx["blocks"] if b.get("table_id") == block.get("table_id")]
+    header = next((r for r in rows if r.get("header")), None)
+    return rows, header
+
+
+def _context(text: str, blocks: list[dict[str, Any]], cand: dict[str, list[dict]]) -> dict[str, Any]:
+    ctx = {"text": text, "blocks": blocks, "cand": cand,
+           "by_id": {b["id"]: b for b in blocks}, "sents": _sentence_spans(blocks)}
+    # 共通の設定は数値ごとに変わらない。記事ごとに 1 回だけ作る（M-3）。
+    ctx["shared"] = _shared_candidates(ctx)
+    return ctx
+
+
+def _span_in(ctx: dict[str, Any], a: int, b: int) -> tuple[int, int]:
+    """位置から所属する文・節を求める（節は文の中だけ）。"""
+    sent = _span_at(ctx["sents"], a, (a, b))
+    clause = _span_at(_clause_spans(ctx["text"], sent[0], sent[1]), a, sent)
+    return sent, clause
+
+
+def _unit_dim(unit: str) -> str:
+    """単位の次元（measure_vocab の正規化を通す）。単位が書かれていなければ ""（不明）。"""
+    return mv.unit_dim(unit)
+
+
+def _default_metric(unit: str) -> str:
+    dim = _unit_dim(unit)
+    if dim == "speed":
+        return "llm.tps_unspecified"
+    if dim.startswith("money:"):
+        return "price.amount"
+    if dim == "bytes":
+        return "hw.memory_size"
+    return _DEFAULT_METRIC.get(dim, "")
+
+
+def _metric_fits_unit(metric: str, unit: str) -> bool:
+    """語の指標が単位の次元と合うか。単位が無いときは語を採り、単位があるときだけ次元を見る。"""
+    dim = _unit_dim(unit)
+    if not dim:
+        return True                       # 単位が書かれていない → 指標の語だけで決めてよい（C-1）
+    want = _METRIC_DIMS.get(metric)
+    if want is None:
+        return False                      # 次元の分からない指標を、単位つきの数に付けない（安全側）
+    if want == "money":
+        return dim.startswith("money:")
+    return dim == want
+
+
+def _gap(metric: dict[str, Any], number: dict[str, Any]) -> int:
+    """指標の語と数の間の文字数（重なれば 0）。"""
+    if metric["end"] <= number["start"]:
+        return number["start"] - metric["end"]
+    if number["end"] <= metric["start"]:
+        return metric["start"] - number["end"]
+    return 0
+
+
+_SECTION_PREFIX = re.compile(r"[ \t\u3000]*(?:#{1,6}[ \t\u3000]+)?")
+_SECTION_PUNCT = re.compile(r"[.:：,，、・;；)）\]】]")
+_SECTION_PERIOD = re.compile(r"[.．]")
+_SECTION_WS = re.compile(r"(?:[ \t\u3000]+|$)")
+
+
+def _section_number(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """行頭の節番号（「2.1 Decode performance」「2.1. ...」「## 3.2 ...」の番号）か。
+
+    見出しの行頭は空白・区切り（「2.1: Decode performance」「2.1　デコード速度」「2.1、」）で
+    節番号にする。段落では行頭の番号の直後が「.」のときだけ節番号にする（「2.1. Decode
+    performance.」）。空白や読点だけでは節番号にしない（「75.3 was the MMLU score.」の 75.3 は
+    段落の文頭の値として残す。測定になるかは指標の語との結び付き（C-1）で決まる）。
+    見出しの中でも値（「MMLU スコア 75.3」の 75.3）は節番号でないので残す。
+    単位つきの数（「32 GB」）は仕様の値なので節番号として扱わない。
+    """
+    if number["unit"]:
+        return False
+    block = ctx["by_id"].get(number["block_id"])
+    if not block:
+        return False
+    text = str(block.get("text", ""))
+    lead = number["start"] - block.get("start", 0)
+    if lead < 0 or lead > len(text):
+        return False
+    if not _SECTION_PREFIX.fullmatch(text[:lead]):
+        return False
+    rest = text[lead + (number["end"] - number["start"]):]
+    if block.get("kind") != "heading":
+        return bool(_SECTION_PERIOD.match(rest))
+    return bool(_SECTION_PUNCT.match(rest) or _SECTION_WS.match(rest))
+
+
+def _bindable(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """測定の値になり得る数か（助数詞・日付・節番号を除く。C-1）。
+
+    Markdown の ``#`` の有無で分けず、行頭の節番号（「## 3.2」「2.1 Decode performance」の
+    2.1）は値にしない。見出しの中でも値（「MMLU スコア 75.3」）や単位つきの値
+    （「## 32 GB のメモリ」）は仕様の値なので残す。
+    """
+    if number.get("counter"):
+        return False
+    return not _section_number(ctx, number)
+
+
+def _nearest_pool(ctx: dict[str, Any], metrics: list[dict[str, Any]], number: dict[str, Any],
+                  start: int, end: int, *, pair: bool = False) -> list[dict[str, Any]]:
+    """指標の語を、その範囲の数へ結ぶ（C-1）。
+
+    同じ節に語が 1 つだけなら、並んだ複数の値をまとめて修飾する（「デコードは 60 tok/s と
+    75 tok/s」）。語が複数あるときは、数と語の順が対応していれば（「TTFT と TPOT はそれぞれ
+    500 ms と 20 ms」「prefill と decode の速度は 250 tok/s と 60 tok/s」）順に 1 対 1 で結ぶ。
+    対応が取れないときは、数から見て最も近い語だけを候補に残す（決まらなければ既定へ）。
+    """
+    numbers = [n for n in ctx["cand"]["numbers"]
+               if start <= n["start"] < end and _bindable(ctx, n)]
+    if not numbers or not metrics:
+        return list(metrics)
+    if len({m["metric_id"] for m in metrics}) == 1:
+        return list(metrics)
+    if pair and len(metrics) == len(numbers):
+        ordered_metrics = sorted(metrics, key=lambda m: (m["start"], m["end"]))
+        ordered_numbers = sorted(numbers, key=lambda n: n["start"])
+        index = next(i for i, n in enumerate(ordered_numbers) if n is number)
+        return [ordered_metrics[index]]
+    nearest = min(metrics, key=lambda m: (_gap(m, number), abs(m["start"] - number["start"]), m["start"]))
+    gap = _gap(nearest, number)
+    return [m for m in metrics if _gap(m, number) == gap]
+
+
+def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
+    """同じ節・同じ表の行・その列の見出しの metric 候補から指標を決める。複数・無しは既定。"""
+    pool: list[dict[str, Any]] = []
+    block = ctx["by_id"].get(number["block_id"])
+    metrics = ctx["cand"]["metrics"]
+    if block and block.get("kind") == "table_row":
+        _rows, header = _table_rows(ctx, block)
+        cell = _cell_at(block, number["start"])
+        col = cell["col"] if cell else 0
+        if header:
+            head_cell = next((c for c in header["cells"] if c["col"] == col), None)
+            if head_cell:
+                pool = [m for m in metrics if m["block_id"] == header["id"]
+                        and head_cell["start"] <= m["start"] <= head_cell["end"]]
+        if not pool:
+            pool = [m for m in metrics if m["block_id"] == block["id"]]
+    else:
+        sent, clause = _span_in(ctx, number["start"], number["end"])
+        clause_metrics = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
+        pool = _nearest_pool(ctx, clause_metrics, number, clause[0], clause[1], pair=True)
+        # 単位の無い数は同じ節の語だけを採る。文・ブロックの語は別の数の指標であり得る
+        # （「参加者は 3 人で、デコードは 60 tok/s」の 3 に decode を付けない。C-1）。
+        if not pool and number["unit"]:
+            sent_metrics = [m for m in metrics if sent[0] <= m["start"] < sent[1]]
+            pool = _nearest_pool(ctx, sent_metrics, number, sent[0], sent[1])
+            if not pool and block:
+                block_metrics = [m for m in metrics if m["block_id"] == number["block_id"]]
+                pool = _nearest_pool(ctx, block_metrics, number, block["start"], block["end"])
+        # 節の見出し（「MMLU スコア」など）は、その節の数の指標として使う（単位の無い数も）。
+        if not pool and block and block.get("heading"):
+            pool = [m for m in metrics if ctx["by_id"].get(m["block_id"], {}).get("heading") == block["heading"]]
+    # 単位の次元と食い違う語は候補から外す（$ に decode、GB に tok/s を付けない。C-2）。
+    # 一意に決まる前に外すので、「メモリ 32 GB でデコードは 60 tok/s」の 60 は decode のまま。
+    pool = [m for m in pool if _metric_fits_unit(m["metric_id"], number["unit"])]
+    if not number["unit"] and not (block and block.get("kind") == "table_row"):
+        # 単位の要る指標（速さ・時間・金額・大きさ）は、単位の無い数に付けない（表のセルは列の見出しが単位を持つので除く）。
+        # 2026-11-29 の Claude の評価: 節の見出しの「メモリ」「価格」が節の全部の数に付き、引用番号 [4]・
+        # 「Alpamayo 1.5」・層の数・設定値が hw.memory_size / price.amount になっていた（取り出しの多くが誤り）。
+        pool = [m for m in pool if _METRIC_DIMS.get(m["metric_id"]) not in _UNIT_REQUIRED]
+    found = {m["metric_id"] for m in pool} - {"llm.tps_unspecified"}
+    if len(found) == 1:
+        metric = found.pop()
+        return metric, next(m["text"] for m in pool if m["metric_id"] == metric)
+    return _default_metric(number["unit"]), ""
+
+
+def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
+    """数値と同じ節・同じ表の行の物の名前を原文から選ぶ（無ければ空）。"""
+    subjects = ctx["cand"]["subjects"]
+    _sent, clause = _span_in(ctx, number["start"], number["end"])
+    pool = [s for s in subjects if clause[0] <= s["start"] < clause[1]]
+    if not pool:
+        sent = _span_at(ctx["sents"], number["start"], clause)
+        pool = [s for s in subjects if sent[0] <= s["start"] < sent[1]]
+    block = ctx["by_id"].get(number["block_id"])
+    if not pool and block and block.get("kind") == "table_row":
+        cell = _cell_at(block, number["start"])
+        if cell and cell["col"] > 0:
+            pool = [s for s in subjects if any(c["col"] == 0 and c["start"] <= s["start"] <= c["end"]
+                                               for c in block["cells"])]
+    if not pool:
+        return ""
+    return min(pool, key=lambda s: abs(s["start"] - number["start"]))["text"]
+
+
+def _shared_candidates(ctx: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """節の見出し・表の題・キャプション・脚注・「すべて」の句の共通の設定。"""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for cond in ctx["cand"]["conditions"]:
+        block = ctx["by_id"].get(cond["block_id"], {})
+        phrase = False
+        if block.get("kind") in ("heading", "caption", "footnote"):
+            phrase = True
+        else:
+            _sent, clause = _span_in(ctx, cond["start"], cond["end"])
+            phrase = bool(_SHARED_WORDS.search(ctx["text"][clause[0]:clause[1]]))
+        if phrase:
+            out.setdefault(cond["key"], []).append(cond)
+    return out
+
+
+def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
+    """3.2 の順で scope を付ける。戻し値は (確定の欄, 曖昧, 衝突)。"""
+    text = ctx["text"]
+    block = ctx["by_id"].get(number["block_id"])
+    sent = _span_at(ctx["sents"], number["start"], (number["start"], number["end"]))
+    clause = _span_at(_clause_spans(text, sent[0], sent[1]), number["start"], sent)
+    all_conds = ctx["cand"]["conditions"]
+    sent_conds = [c for c in all_conds if sent[0] <= c["start"] < sent[1]]
+    article_values: dict[str, set[str]] = {}
+    article_texts: dict[str, list[str]] = {}
+    for cond in all_conds:
+        key = cond["key"]
+        article_values.setdefault(key, set()).add(cond["value_norm"])
+        texts = article_texts.setdefault(key, [])
+        if cond["value_text"] not in texts:
+            texts.append(cond["value_text"])
+    shared = ctx["shared"]
+    shared_ids = {id(c) for cs in shared.values() for c in cs}
+    # 3.2-4: 共通の設定は「記事全体でその key の値が 1 つだけ」のときだけ確定する。
+    # 別の場所に違う値があれば段 5（曖昧）か P9（食い違い）であり、推測で確定しない。
+    shared_unique = {k for k, cs in shared.items()
+                     if len({c["value_norm"] for c in cs}) == 1
+                     and article_values.get(k) == {cs[0]["value_norm"]}}
+
+    is_table = bool(block and block.get("kind") == "table_row")
+    if is_table:
+        _rows, header = _table_rows(ctx, block)
+        row_ids = {block["id"]} | ({header["id"]} if header else set())
+        cell = _cell_at(block, number["start"])
+        col = cell["col"] if cell else 0
+        head_cell = next((c for c in header["cells"] if c["col"] == col), None) if header else None
+        near = [c for c in all_conds
+                if (c["block_id"] in row_ids or sent[0] <= c["start"] < sent[1])]
+    else:
+        row_ids, header, head_cell = set(), None, None
+        near = list(sent_conds)
+
+    per_key_sent: dict[str, set[str]] = {}
+    for cond in sent_conds:
+        per_key_sent.setdefault(cond["key"], set()).add(cond["value_norm"])
+
+    scoped: dict[str, list[tuple[dict, str, int]]] = {}
+    unresolved: dict[str, list[dict]] = {}
+    for cond in near:
+        key = cond["key"]
+        scope, rank = "", 0
+        if is_table and cond["block_id"] in row_ids:
+            if cond["block_id"] == block["id"]:
+                if _cell_at(block, cond["start"]) is not None:
+                    scope, rank = "explicit", 3
+            elif header and head_cell is not None and head_cell["start"] <= cond["start"] <= head_cell["end"]:
+                scope, rank = "table_header", 2
+        if not scope:
+            if clause[0] <= cond["start"] < clause[1]:
+                scope, rank = "explicit", 3
+            elif len(per_key_sent.get(key, ())) == 1:
+                scope, rank = "explicit", 3
+            elif id(cond) in shared_ids:
+                scope, rank = "shared", 1
+        if scope:
+            scoped.setdefault(key, []).append((cond, scope, rank))
+        else:
+            unresolved.setdefault(key, []).append(cond)
+
+    # 離れた所にある共通の設定も結ぶ（一意でなければ後で曖昧／衝突に回す）。
+    for cond in all_conds:
+        if id(cond) in shared_ids and not any(c is cond for c in near):
+            scoped.setdefault(cond["key"], []).append((cond, "shared", 1))
+
+    conds_out: list[dict[str, Any]] = []
+    conflicts: list[dict[str, str]] = []
+    ambiguous: dict[str, list[str]] = {}
+    for key, entries in scoped.items():
+        values: dict[str, list[tuple[dict, str, int]]] = {}
+        for entry in entries:
+            values.setdefault(entry[0]["value_norm"], []).append(entry)
+        if len(values) == 1:
+            best = max(entries, key=lambda e: e[2])
+            cond = best[0]
+            span = align(text, cond["value_text"], cond["start"])
+            if span is not None:
+                conds_out.append({"key": key, "value_text": cond["value_text"],
+                                  "value_norm": cond["value_norm"], "scope": best[1],
+                                  "span_start": span[0], "span_end": span[1],
+                                  "confidence": cond.get("confidence", "exact")})
+            else:
+                unresolved.setdefault(key, []).append(cond)
+        elif len({e[1] for e in entries}) > 1:
+            first = max(entries, key=lambda e: e[2])
+            other = next(e for e in entries if e[1] != first[1])
+            conflicts.append({"key": key, "value_a": first[0]["value_text"],
+                              "value_b": other[0]["value_text"],
+                              "scope_a": first[1], "scope_b": other[1]})
+        else:
+            ambiguous[key] = sorted(values)
+
+    # 共通の設定でも、記事全体に違う値があれば確定させない（P9・段 5）。
+    conflict_keys = {c["key"] for c in conflicts}
+    kept: list[dict[str, Any]] = []
+    for cond in conds_out:
+        key = cond["key"]
+        if (cond["scope"] == "shared" and key not in conflict_keys
+                and len(article_values.get(key, ())) > 1):
+            ambiguous.setdefault(key, list(article_texts.get(key, ())))
+            continue
+        kept.append(cond)
+    conds_out = kept
+
+    resolved = {c["key"] for c in conds_out} | conflict_keys
+    for key, conds in unresolved.items():
+        if key not in resolved:
+            ambiguous.setdefault(key, sorted({c["value_text"] for c in conds}))
+
+    # 5: 同じ節に同じ key の値が離れてだけある（結べない）→ 推測しない。
+    heading = block.get("heading", "") if block else ""
+    for cond in all_conds:
+        key = cond["key"]
+        if key in resolved or key in shared_unique:
+            continue
+        if ctx["by_id"].get(cond["block_id"], {}).get("heading", "") != heading:
+            continue
+        values = ambiguous.setdefault(key, [])
+        if cond["value_text"] not in values:
+            values.append(cond["value_text"])
+    return conds_out, ambiguous, conflicts
+
+
+def _price_metric(ctx: dict[str, Any], number: dict[str, Any]) -> str:
+    """価格の判定に使う指標。同じ数では 1 回だけ引く（税の語ごとに引き直さない）。"""
+    memo = ctx.setdefault("_price_metric", {})
+    key = id(number)
+    if key not in memo:
+        memo[key] = _metric_for(ctx, number)[0]
+    return memo[key]
+
+
+def _nearest_price(ctx: dict[str, Any], a: int, b: int, at: int) -> dict[str, Any] | None:
+    """範囲 [a, b) の中で、位置 at に最も近い価格の数（無ければ None）。
+
+    価格は通貨の単位を持つ数と、指標が price.amount に決まる数（通貨の印が無い「200 税込」も）。
+    助数詞・日付・節番号は価格にしない（「2 年間保証」の 2 に税を付けない）。
+    同じ距離なら前にある数を選ぶ（税の語は後ろの価格に付きやすいが、決め打ちはしない）。
+    """
+    numbers = [n for n in ctx["cand"]["numbers"] if a <= n["start"] < b and _bindable(ctx, n)]
+    prices = [n for n in numbers
+              if _unit_dim(n["unit"]).startswith("money:") or _price_metric(ctx, n) == "price.amount"]
+    if not prices:
+        return None
+
+    def distance(n: dict[str, Any]) -> int:
+        if n["start"] <= at <= n["end"]:
+            return 0
+        return min(abs(at - n["start"]), abs(at - n["end"]))
+
+    return min(prices, key=lambda n: (distance(n), n["start"]))
+
+
+def _price_text_cond(ctx: dict[str, Any], number: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """価格の近く（同じ節 → 同じ文）の通貨・税の語を 1 つだけ条件にする。複数あれば確定しない。"""
+    text = ctx["text"]
+    sent = _span_at(ctx["sents"], number["start"], (number["start"], number["end"]))
+    clause = _span_at(_clause_spans(text, sent[0], sent[1]), number["start"], sent)
+    pattern = mv.PRICE_PATTERNS.get(key)
+    if pattern is None:
+        return None
+    for a, b in (clause, sent):
+        matches = list(pattern.finditer(mq.normalized(text[a:b])))
+        if not matches:
+            continue
+        if len({mv.normalize_condition(key, m.group(0)) for m in matches}) != 1:
+            return None
+        span = align(text, matches[0].group(0), a)
+        if span is None or span[0] >= b:
+            return None
+        if key == "tax" and _nearest_price(ctx, a, b, span[0]) is not number:
+            return None                  # 税の語は同じ節・文で最も近い価格 1 つにだけ付ける
+        value_text = text[span[0]:span[1]]
+        value_norm = (mv.canonical_unit(value_text) if key == "currency"
+                      else mv.normalize_condition(key, value_text))
+        return {"key": key, "value_text": value_text, "value_norm": value_norm,
+                "scope": "explicit", "span_start": span[0], "span_end": span[1],
+                "confidence": "exact" if value_text == matches[0].group(0) else "aligned"}
+    return None
+
+
+def _price_conditions(ctx: dict[str, Any], number: dict[str, Any]) -> list[dict[str, Any]]:
+    """price.amount に通貨（単位の記号）と税の条件を付ける（MEASUREMENT 2.3 の price の欄）。"""
+    out: list[dict[str, Any]] = []
+    raw = number.get("unit", "")
+    if raw and _unit_dim(raw).startswith("money:"):
+        span_start, span_end = number.get("unit_start"), number.get("unit_end")
+        value_text = ctx["text"][span_start:span_end] if span_start is not None else number.get("unit_text", raw)
+        out.append({"key": "currency", "value_text": value_text,
+                    "value_norm": mv.canonical_unit(raw), "scope": "explicit",
+                    "span_start": span_start, "span_end": span_end,
+                    "confidence": "exact" if value_text == raw else "aligned"})
+    else:
+        found = _price_text_cond(ctx, number, "currency")
+        if found:
+            out.append(found)
+    tax = _price_text_cond(ctx, number, "tax")
+    if tax:
+        out.append(tax)
+    return out
+
+
+def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | None = None) -> dict:
+    """S4 + S6: 数値ごとの下書き・曖昧・衝突・予算を返す（LLM なし・外へ通信しない）。
+
+    doc_id は下書きには入れない（保存側で渡す）。条件は S2 の候補だけから作り、
+    S6 で原文に揃わない条件・数値は捨てる。価格には製品の仕様を条件として付けない。
+    """
+    text = str(text or "")
+    blocks = mb.parse_blocks(text)
+    cand = candidates(blocks, known_names)
+    ctx = _context(text, blocks, cand)
+    measurements: list[dict[str, Any]] = []
+    ambiguous: list[dict[str, Any]] = []
+    conflicts: list[dict[str, str]] = []
+    for number in cand["numbers"]:
+        owner = ctx["by_id"].get(number["block_id"], {})
+        if _section_number(ctx, number):
+            continue                      # 行頭の節番号（「## 3.2」「2.1 ...」）は測定でない（単位つきの仕様値は残す）
+        if owner.get("kind") == "caption" and not number["unit"]:
+            continue                      # 「表 1」は測定でなく見出しの番号
+        if number.get("counter"):
+            continue                      # 3 人・2026 年・第 3 章は数える対象で、測定の値でない
+        span = align(text, number["value_text"], number["start"])
+        if span is None or span != (number["start"], number["end"]):
+            continue                      # S6: 数値が原文に揃わなければ捨てる
+        metric, metric_text = _metric_for(ctx, number)
+        if not metric:
+            continue                      # C-1: 2.4 の指標に当たらない数（単位も指標も無い）は測定にしない
+        conds, amb, conf = _bind_conditions(ctx, number)
+        if metric == "price.amount":      # 2.3: 価格に製品の仕様を付けない
+            conds = [c for c in conds if c["key"] in _PRICE_KEYS]
+            amb = {k: v for k, v in amb.items() if k in _PRICE_KEYS}
+            conf = [c for c in conf if c["key"] in _PRICE_KEYS]
+            for cond in _price_conditions(ctx, number):
+                if cond["key"] not in {c["key"] for c in conds}:
+                    conds.append(cond)
+        draft = {
+            "subject_text": _subject_for(ctx, number),
+            "metric_id": metric, "metric_text": metric_text,
+            "value": number["value"],
+            "value_min": number.get("value_min"), "value_max": number.get("value_max"),
+            "value_text": number["value_text"],
+            "unit": mv.canonical_unit(number["unit"]), "unit_text": number["unit_text"],
+            "span_start": number["start"], "span_end": number["end"],
+            "block_id": number["block_id"],
+            "stat": "approx" if number.get("approx") else "unknown",
+            "method": "unknown", "scenario": "unknown",
+            "conds": conds, "extractor": "rule:c3", "confidence": "exact",
+        }
+        if conf:
+            for entry in conf:
+                entry["measurement_index"] = len(measurements)
+            draft["conflicts"] = conf       # 保存側が MeasurementConflict へ写す
+            conflicts.extend(conf)
+        measurements.append(draft)
+        if amb:
+            ambiguous.append({"value_text": number["value_text"],
+                              "span_start": number["start"], "span_end": number["end"],
+                              "keys": {k: sorted(v) for k, v in amb.items()}})
+    return {"measurements": measurements, "ambiguous": ambiguous,
+            "conflicts": conflicts, "budget": budget(len(ambiguous))}

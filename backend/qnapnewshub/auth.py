@@ -96,6 +96,18 @@ CREATE TABLE IF NOT EXISTS link_secrets (name TEXT PRIMARY KEY, peer_id INTEGER 
         return conn
 
 
+def forget_connections() -> None:
+    """試験の後始末: このスレッドが開いた認証 DB の接続を閉じる。
+
+    試験はデータの置き場を 1 件ごとに変えるので、閉じないと接続（fd）が件数分たまる。
+    fd の上限が低い所では全体の試験が途中で EMFILE になる（2026-11-29 に実測）。
+    """
+    conns: dict[str, sqlite3.Connection] = _local.__dict__.get("conns") or {}
+    with _lock:
+        for key in list(conns):
+            conns.pop(key).close()
+
+
 def _sha(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
