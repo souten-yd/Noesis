@@ -76,6 +76,7 @@ def _classify(line: str, in_notes: bool):
         return "heading", len(md.group(1)), False, md.group(2).strip()
     if (len(stripped) <= MAX_HEADING_CHARS
             and not _SENTENCE_MARK.search(stripped)
+            and not stripped.endswith(".")   # 英文の文末のピリオドで終わる行は文で、見出しでない
             and not stripped.endswith(tuple(_HEADING_TAIL))):
         return "heading", None, False, stripped
     return "paragraph", None, in_notes

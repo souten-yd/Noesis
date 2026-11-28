@@ -447,6 +447,40 @@ def test_heading_numbers_are_not_measurements_but_unit_values_are_kept():
     assert next(d for d in spec if d["value"] == 32.0)["metric_id"] == "hw.memory_size"
 
 
+def test_plain_text_heading_numbers_are_not_measurements():
+    """目的: 記号の無い見出し（プレーンテキストの節の見出し）の節番号を測定にしない。
+
+    根拠: 最終確認の重大1（2026-11-29）。「2.1 Decode performance」の 2.1 が
+    llm.decode_tps の値として結び付いていた。Markdown の ``#`` の有無で分けず、
+    行頭の節番号（「2.1」「2.1.」「## 3.2」）を一様に外す（単位つきの値は残す）。
+    再レビュー（2026-11-29）: 区切り（: ： 、 ・ ））と全角空白・全角の字下げでも外し、
+    段落の文頭の値（「75.3 was the MMLU score.」）は落とさないことを縛る。
+    """
+    for text in ("2.1 Decode performance\nThe model runs at 120 tok/s.\n",
+                 "2.1: Decode performance\nThe model runs at 120 tok/s.\n"):
+        section = mx.analyze(text)["measurements"]
+        assert [(d["value"], d["metric_id"]) for d in section] == [(120.0, "llm.decode_tps")]
+
+    for heading in ("2.1：デコード速度", "2.1　デコード速度", "2.1、デコード速度",
+                    "2.1・デコード速度", "2.1）デコード速度", "　2.1 デコード速度"):
+        drafts = mx.analyze(heading + "\n測定は 60 tok/s。\n")["measurements"]
+        assert [(d["value"], d["metric_id"]) for d in drafts] == [(60.0, "llm.decode_tps")]
+
+    # 末尾ピリオドの見出しも行頭の節番号は値にしない。この入力は節見出しが本文へ
+    # 引き継がれない（見出しの無い段落）ため、120 の指標は速度の既定のまま。
+    dotted = mx.analyze("2.1. Decode performance.\nThe model runs at 120 tok/s.\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in dotted] == [(120.0, "llm.tps_unspecified")]
+
+    # 単位つきの数は、見出しの中でも仕様の値として残す。
+    spec = mx.analyze("2.1 Decode performance 120 tok/s\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in spec] == [(120.0, "llm.decode_tps")]
+
+    # 節番号でない値は残す（見出しの中の値・段落の文頭の値）。
+    for text in ("MMLU スコア 75.3\n", "75.3 was the MMLU score.\n", "75.3 というスコアだった。\n"):
+        value = mx.analyze(text)["measurements"]
+        assert [(d["value"], d["metric_id"]) for d in value] == [(75.3, "llm.score")]
+
+
 def test_from_to_change_is_two_values_and_a_shared_metric_word_covers_a_list():
     """目的: 「from 2,397 ms to 725 ms」を 1 つの範囲として捨てず 2 つの値として読み、
     「デコードは 60 tok/s と 75 tok/s」の指標の語を並んだ両方の値に付ける。

@@ -146,6 +146,18 @@ def test_budget_scales_and_caps():
     assert budget(len(ambiguous))["chars"] < BUDGET_MAX_CHARS
 
 
+def test_sentence_ending_with_period_is_not_a_heading():
+    """目的: 英文の文末のピリオドで終わる行を文として扱い、見出しにしない。
+
+    根拠: 最終確認の重大1（2026-11-29）。「The model runs at 120 tok/s.」が見出し扱いに
+    なり、直前の節見出し「2.1 Decode performance」の指標の語を引き継げず、120 が
+    llm.tps_unspecified に落ちていた。
+    """
+    blocks = parse_blocks("2.1 Decode performance\nThe model runs at 120 tok/s.\n### 見出し。\n")
+    assert [b["kind"] for b in blocks] == ["heading", "paragraph", "heading"]
+    assert blocks[1]["heading"] == "2.1 Decode performance"
+
+
 def test_digits_inside_product_names_are_not_measurements():
     """目的: RTX 4070 Ti の 4070・Q4_K_M の 4 を別の数値として拾わないこと。"""
     text = "RTX 4070 Ti と Q4_K_M について。\n60 tok/s が出た。\n"
