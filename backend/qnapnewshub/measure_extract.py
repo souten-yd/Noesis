@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import re
-from bisect import bisect_right
+import unicodedata
+from bisect import bisect_left, bisect_right
 from typing import Any, Callable
 
+from qnapnewshub import measure_blocks as mb
 from qnapnewshub import measure_quantity as mq
 from qnapnewshub import measure_vocab as mv
 
@@ -196,3 +198,370 @@ def budget(ambiguous_count: int) -> dict[str, int]:
     chars = min(count * BUDGET_PER_MEASURE, BUDGET_MAX_CHARS)
     return {"ambiguous": count, "chars": chars,
             "calls": BUDGET_MAX_CALLS if chars else 0}
+
+
+# ---- S4（規則の結び付け）・S6（原文の揃え）: MEASUREMENT 3.2 / 3.3 ----
+
+_SENTENCE_END = re.compile(r"[。．！？!?\n]")
+_CLAUSE_SPLIT = re.compile(r"、|,|;|；|\bwith\b|\bon\b|\busing\b", re.I)
+_SHARED_WORDS = re.compile(r"すべて|共通|全体|\ball\b|\bsame\b|\balways\b", re.I)
+_PRICE_KEYS = frozenset(mv.DOMAINS["price"])
+_DEFAULT_METRIC = {"time": "time", "power": "power", "frequency": "frequency",
+                   "percent": "percent"}
+
+
+def _fold_index(text: str) -> tuple[str, list[int]]:
+    """NFKC・小文字・空白/ハイフン/下線を除いた照合文字列と、元の位置への対応表。
+
+    正規化は **文字ごと** に行う（文字列全体を NFKC すると ﬁ や ﬂ が 2 文字に伸びて
+    後続の位置がずれる）。伸びた分は同じ元の位置を指す。
+    """
+    folded: list[str] = []
+    positions: list[int] = []
+    for i, ch in enumerate(str(text or "")):
+        for part in unicodedata.normalize("NFKC", ch).casefold():
+            if part.isspace() or part in "-_":
+                continue
+            folded.append(part)
+            positions.append(i)
+    return "".join(folded), positions
+
+
+def align(text: str, needle: str, hint: int = 0) -> tuple[int, int] | None:
+    """S6: needle を text に揃え、(start, end) を元の文字位置で返す。揃わなければ None。
+
+    完全一致を先に試し、だめなら NFKC・大文字小文字・空白を寄せて照合する（位置は元へ戻す）。
+    hint から先だけを探すので、別の場所の同じ語を拾わない。
+    """
+    text = str(text or "")
+    needle = str(needle or "")
+    if not needle:
+        return None
+    start = max(0, int(hint or 0))
+    found = text.find(needle, start)
+    if found >= 0:
+        return found, found + len(needle)
+    folded_text, positions = _fold_index(text)
+    folded_needle, _ = _fold_index(needle)
+    if not folded_needle:
+        return None
+    at = folded_text.find(folded_needle, bisect_left(positions, start))
+    if at < 0:
+        return None
+    last = at + len(folded_needle) - 1
+    return positions[at], positions[last] + 1
+
+
+def _sentence_spans(blocks: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    """各行（表の行を含む）を句点・改行で文に分け、元の位置の範囲を返す。"""
+    out: list[tuple[int, int]] = []
+    for block in blocks:
+        text = block.get("text", "")
+        if not text:
+            continue
+        base = block["start"]
+        last = 0
+        for m in _SENTENCE_END.finditer(text):
+            if m.start() > last:
+                out.append((base + last, base + m.start()))
+            last = m.end()
+        if last < len(text):
+            out.append((base + last, base + len(text)))
+    return out
+
+
+def _clause_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
+    """3.2-2 の「同じ節」: 読点・,・;・with/on/using で区切る。"""
+    out: list[tuple[int, int]] = []
+    last = start
+    for m in _CLAUSE_SPLIT.finditer(text, start, end):
+        if m.start() > last:
+            out.append((last, m.start()))
+        last = m.end()
+    if last < end:
+        out.append((last, end))
+    return out or [(start, end)]
+
+
+def _span_at(spans: list[tuple[int, int]], pos: int, default: tuple[int, int]) -> tuple[int, int]:
+    return next(((a, b) for a, b in spans if a <= pos < b), default)
+
+
+def _cell_at(block: dict[str, Any], pos: int) -> dict[str, Any] | None:
+    for cell in block.get("cells", []):
+        if cell["start"] <= pos <= cell["end"]:
+            return cell
+    return None
+
+
+def _table_rows(ctx: dict[str, Any], block: dict[str, Any]):
+    rows = [b for b in ctx["blocks"] if b.get("table_id") == block.get("table_id")]
+    header = next((r for r in rows if r.get("header")), None)
+    return rows, header
+
+
+def _context(text: str, blocks: list[dict[str, Any]], cand: dict[str, list[dict]]) -> dict[str, Any]:
+    return {"text": text, "blocks": blocks, "cand": cand,
+            "by_id": {b["id"]: b for b in blocks}, "sents": _sentence_spans(blocks)}
+
+
+def _span_in(ctx: dict[str, Any], a: int, b: int) -> tuple[int, int]:
+    """位置から所属する文・節を求める（節は文の中だけ）。"""
+    sent = _span_at(ctx["sents"], a, (a, b))
+    clause = _span_at(_clause_spans(ctx["text"], sent[0], sent[1]), a, sent)
+    return sent, clause
+
+
+def _default_metric(unit: str) -> str:
+    value = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+    dim = mv.UNIT_DIM.get(value, ("unit:" + value, value, 1.0))[0]
+    if dim == "speed":
+        return "llm.tps_unspecified"
+    if dim.startswith("money:"):
+        return "price.amount"
+    if dim == "bytes":
+        return "hw.memory_size"
+    return _DEFAULT_METRIC.get(dim, "")
+
+
+def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
+    """同じ節・同じ表の行・その列の見出しの metric 候補から指標を決める。複数・無しは既定。"""
+    pool: list[dict[str, Any]] = []
+    block = ctx["by_id"].get(number["block_id"])
+    metrics = ctx["cand"]["metrics"]
+    if block and block.get("kind") == "table_row":
+        _rows, header = _table_rows(ctx, block)
+        cell = _cell_at(block, number["start"])
+        col = cell["col"] if cell else 0
+        if header:
+            head_cell = next((c for c in header["cells"] if c["col"] == col), None)
+            if head_cell:
+                pool = [m for m in metrics if m["block_id"] == header["id"]
+                        and head_cell["start"] <= m["start"] <= head_cell["end"]]
+        if not pool:
+            pool = [m for m in metrics if m["block_id"] == block["id"]]
+    else:
+        sent, clause = _span_in(ctx, number["start"], number["end"])
+        pool = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
+        if not pool:
+            pool = [m for m in metrics if sent[0] <= m["start"] < sent[1]]
+        if not pool:
+            pool = [m for m in metrics if m["block_id"] == number["block_id"]]
+        if not pool and block and block.get("heading"):
+            pool = [m for m in metrics if ctx["by_id"].get(m["block_id"], {}).get("heading") == block["heading"]]
+    found = {m["metric_id"] for m in pool} - {"llm.tps_unspecified"}
+    if len(found) == 1:
+        metric = found.pop()
+        return metric, next(m["text"] for m in pool if m["metric_id"] == metric)
+    return _default_metric(number["unit"]), ""
+
+
+def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
+    """数値と同じ節・同じ表の行の物の名前を原文から選ぶ（無ければ空）。"""
+    subjects = ctx["cand"]["subjects"]
+    _sent, clause = _span_in(ctx, number["start"], number["end"])
+    pool = [s for s in subjects if clause[0] <= s["start"] < clause[1]]
+    if not pool:
+        sent = _span_at(ctx["sents"], number["start"], clause)
+        pool = [s for s in subjects if sent[0] <= s["start"] < sent[1]]
+    block = ctx["by_id"].get(number["block_id"])
+    if not pool and block and block.get("kind") == "table_row":
+        cell = _cell_at(block, number["start"])
+        if cell and cell["col"] > 0:
+            pool = [s for s in subjects if any(c["col"] == 0 and c["start"] <= s["start"] <= c["end"]
+                                               for c in block["cells"])]
+    if not pool:
+        return ""
+    return min(pool, key=lambda s: abs(s["start"] - number["start"]))["text"]
+
+
+def _shared_candidates(ctx: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """節の見出し・表の題・キャプション・脚注・「すべて」の句の共通の設定。"""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for cond in ctx["cand"]["conditions"]:
+        block = ctx["by_id"].get(cond["block_id"], {})
+        phrase = False
+        if block.get("kind") in ("heading", "caption", "footnote"):
+            phrase = True
+        else:
+            _sent, clause = _span_in(ctx, cond["start"], cond["end"])
+            phrase = bool(_SHARED_WORDS.search(ctx["text"][clause[0]:clause[1]]))
+        if phrase:
+            out.setdefault(cond["key"], []).append(cond)
+    return out
+
+
+def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
+    """3.2 の順で scope を付ける。戻し値は (確定の欄, 曖昧, 衝突)。"""
+    text = ctx["text"]
+    block = ctx["by_id"].get(number["block_id"])
+    sent = _span_at(ctx["sents"], number["start"], (number["start"], number["end"]))
+    clause = _span_at(_clause_spans(text, sent[0], sent[1]), number["start"], sent)
+    all_conds = ctx["cand"]["conditions"]
+    sent_conds = [c for c in all_conds if sent[0] <= c["start"] < sent[1]]
+    article_values: dict[str, set[str]] = {}
+    article_texts: dict[str, list[str]] = {}
+    for cond in all_conds:
+        key = cond["key"]
+        article_values.setdefault(key, set()).add(cond["value_norm"])
+        texts = article_texts.setdefault(key, [])
+        if cond["value_text"] not in texts:
+            texts.append(cond["value_text"])
+    shared = _shared_candidates(ctx)
+    shared_ids = {id(c) for cs in shared.values() for c in cs}
+    # 3.2-4: 共通の設定は「記事全体でその key の値が 1 つだけ」のときだけ確定する。
+    # 別の場所に違う値があれば段 5（曖昧）か P9（食い違い）であり、推測で確定しない。
+    shared_unique = {k for k, cs in shared.items()
+                     if len({c["value_norm"] for c in cs}) == 1
+                     and article_values.get(k) == {cs[0]["value_norm"]}}
+
+    is_table = bool(block and block.get("kind") == "table_row")
+    if is_table:
+        _rows, header = _table_rows(ctx, block)
+        row_ids = {block["id"]} | ({header["id"]} if header else set())
+        cell = _cell_at(block, number["start"])
+        col = cell["col"] if cell else 0
+        head_cell = next((c for c in header["cells"] if c["col"] == col), None) if header else None
+        near = [c for c in all_conds
+                if (c["block_id"] in row_ids or sent[0] <= c["start"] < sent[1])]
+    else:
+        row_ids, header, head_cell = set(), None, None
+        near = list(sent_conds)
+
+    per_key_sent: dict[str, set[str]] = {}
+    for cond in sent_conds:
+        per_key_sent.setdefault(cond["key"], set()).add(cond["value_norm"])
+
+    scoped: dict[str, list[tuple[dict, str, int]]] = {}
+    unresolved: dict[str, list[dict]] = {}
+    for cond in near:
+        key = cond["key"]
+        scope, rank = "", 0
+        if is_table and cond["block_id"] in row_ids:
+            if cond["block_id"] == block["id"]:
+                if _cell_at(block, cond["start"]) is not None:
+                    scope, rank = "explicit", 3
+            elif header and head_cell is not None and head_cell["start"] <= cond["start"] <= head_cell["end"]:
+                scope, rank = "table_header", 2
+        if not scope:
+            if clause[0] <= cond["start"] < clause[1]:
+                scope, rank = "explicit", 3
+            elif len(per_key_sent.get(key, ())) == 1:
+                scope, rank = "explicit", 3
+            elif id(cond) in shared_ids:
+                scope, rank = "shared", 1
+        if scope:
+            scoped.setdefault(key, []).append((cond, scope, rank))
+        else:
+            unresolved.setdefault(key, []).append(cond)
+
+    # 離れた所にある共通の設定も結ぶ（一意でなければ後で曖昧／衝突に回す）。
+    for cond in all_conds:
+        if id(cond) in shared_ids and not any(c is cond for c in near):
+            scoped.setdefault(cond["key"], []).append((cond, "shared", 1))
+
+    conds_out: list[dict[str, Any]] = []
+    conflicts: list[dict[str, str]] = []
+    ambiguous: dict[str, list[str]] = {}
+    for key, entries in scoped.items():
+        values: dict[str, list[tuple[dict, str, int]]] = {}
+        for entry in entries:
+            values.setdefault(entry[0]["value_norm"], []).append(entry)
+        if len(values) == 1:
+            best = max(entries, key=lambda e: e[2])
+            cond = best[0]
+            span = align(text, cond["value_text"], cond["start"])
+            if span is not None:
+                conds_out.append({"key": key, "value_text": cond["value_text"],
+                                  "value_norm": cond["value_norm"], "scope": best[1],
+                                  "span_start": span[0], "span_end": span[1]})
+            else:
+                unresolved.setdefault(key, []).append(cond)
+        elif len({e[1] for e in entries}) > 1:
+            first = max(entries, key=lambda e: e[2])
+            other = next(e for e in entries if e[1] != first[1])
+            conflicts.append({"key": key, "value_a": first[0]["value_text"],
+                              "value_b": other[0]["value_text"],
+                              "scope_a": first[1], "scope_b": other[1]})
+        else:
+            ambiguous[key] = sorted(values)
+
+    # 共通の設定でも、記事全体に違う値があれば確定させない（P9・段 5）。
+    conflict_keys = {c["key"] for c in conflicts}
+    kept: list[dict[str, Any]] = []
+    for cond in conds_out:
+        key = cond["key"]
+        if (cond["scope"] == "shared" and key not in conflict_keys
+                and len(article_values.get(key, ())) > 1):
+            ambiguous.setdefault(key, list(article_texts.get(key, ())))
+            continue
+        kept.append(cond)
+    conds_out = kept
+
+    resolved = {c["key"] for c in conds_out} | conflict_keys
+    for key, conds in unresolved.items():
+        if key not in resolved:
+            ambiguous.setdefault(key, sorted({c["value_text"] for c in conds}))
+
+    # 5: 同じ節に同じ key の値が離れてだけある（結べない）→ 推測しない。
+    heading = block.get("heading", "") if block else ""
+    for cond in all_conds:
+        key = cond["key"]
+        if key in resolved or key in shared_unique:
+            continue
+        if ctx["by_id"].get(cond["block_id"], {}).get("heading", "") != heading:
+            continue
+        values = ambiguous.setdefault(key, [])
+        if cond["value_text"] not in values:
+            values.append(cond["value_text"])
+    return conds_out, ambiguous, conflicts
+
+
+def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | None = None) -> dict:
+    """S4 + S6: 数値ごとの下書き・曖昧・衝突・予算を返す（LLM なし・外へ通信しない）。
+
+    doc_id は下書きには入れない（保存側で渡す）。条件は S2 の候補だけから作り、
+    S6 で原文に揃わない条件・数値は捨てる。価格には製品の仕様を条件として付けない。
+    """
+    text = str(text or "")
+    blocks = mb.parse_blocks(text)
+    cand = candidates(blocks, known_names)
+    ctx = _context(text, blocks, cand)
+    measurements: list[dict[str, Any]] = []
+    ambiguous: list[dict[str, Any]] = []
+    conflicts: list[dict[str, str]] = []
+    for number in cand["numbers"]:
+        owner = ctx["by_id"].get(number["block_id"], {})
+        if owner.get("kind") in ("caption", "heading") and not number["unit"]:
+            continue                      # 「表 1」「第 3 章」は測定でなく見出しの番号
+        span = align(text, number["value_text"], number["start"])
+        if span is None or span != (number["start"], number["end"]):
+            continue                      # S6: 数値が原文に揃わなければ捨てる
+        metric, metric_text = _metric_for(ctx, number)
+        conds, amb, conf = _bind_conditions(ctx, number)
+        if metric == "price.amount":      # 2.3: 価格に製品の仕様を付けない
+            conds = [c for c in conds if c["key"] in _PRICE_KEYS]
+            amb = {k: v for k, v in amb.items() if k in _PRICE_KEYS}
+            conf = [c for c in conf if c["key"] in _PRICE_KEYS]
+        draft = {
+            "subject_text": _subject_for(ctx, number),
+            "metric_id": metric, "metric_text": metric_text,
+            "value": number["value"], "value_text": number["value_text"],
+            "unit": number["unit"], "unit_text": number["unit_text"],
+            "span_start": number["start"], "span_end": number["end"],
+            "block_id": number["block_id"],
+            "stat": "unknown", "method": "unknown", "scenario": "unknown",
+            "conds": conds, "extractor": "rule:c3", "confidence": "exact",
+        }
+        if conf:
+            for entry in conf:
+                entry["measurement_index"] = len(measurements)
+            draft["conflicts"] = conf       # 保存側が MeasurementConflict へ写す
+            conflicts.extend(conf)
+        measurements.append(draft)
+        if amb:
+            ambiguous.append({"value_text": number["value_text"],
+                              "span_start": number["start"], "span_end": number["end"],
+                              "keys": {k: sorted(v) for k, v in amb.items()}})
+    return {"measurements": measurements, "ambiguous": ambiguous,
+            "conflicts": conflicts, "budget": budget(len(ambiguous))}

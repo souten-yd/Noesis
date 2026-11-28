@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from qnapnewshub import bench, kg
 from qnapnewshub import measure_vocab as mv
-from qnapnewshub.db import Claim, Measurement, MeasurementCond, MeasurementConflict
+from qnapnewshub.db import Claim, Document, Measurement, MeasurementCond, MeasurementConflict
 
 LEGACY_EXTRACTOR = "legacy:claims"
 
@@ -159,3 +159,98 @@ def claim_cond_from_measurements(db: Session, claim_id: int) -> dict:
         elif found[key] is not None and found[key][1] != norm:
             found[key] = None
     return {key: found[key][0] for key in bench.COND_KEYS if found.get(key)}
+
+
+def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule:c3",
+                conflicts=None, supersede: bool = True) -> dict:
+    """C3b の下書きを測定の表へ保存する（MEASUREMENT 2.2・2.7・6 章 C3b）。
+
+    fingerprint が同じなら足さない（冪等）。同じ文書・同じ取り出し器で、今回の fingerprint に
+    無い active の測定は superseded にする（消さない）。食い違いは MeasurementConflict に残し、
+    その欄は下書きから落とす。区分は文書から引き継ぐ（緩めない）。コミットは呼び出し側が行う。
+    conflicts は analyze の戻し値をそのまま渡す（下書き側の 'conflicts' も読む）。
+    supersede=False は一部分だけを渡す表示用の呼び出し（--limit で切った場合など）で使い、
+    今回の下書きに無いからといって古い測定を失効させない。
+    """
+    result = {"added": 0, "skipped": 0, "superseded": 0, "conflicts": 0}
+    drafts = list(drafts or [])
+    doc = db.get(Document, doc_id)
+    sensitivity = doc.sensitivity if doc else "confidential"   # 文書が無いときは fail-closed
+    ai_use = doc.ai_use if doc else "local_only"
+    stated_at = doc.published_at if doc else None
+
+    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    planned: set[str] = set()
+    rows: dict[int, Measurement] = {}
+    for index, draft in enumerate(drafts):
+        conds = draft.get("conds", [])
+        pairs = [(c["key"], c.get("value_norm", "")) for c in conds]
+        fp = fingerprint(doc_id, None, draft.get("subject_text", ""), draft["metric_id"],
+                         draft["value"], draft.get("unit", ""), pairs,
+                         draft.get("block_id", ""), draft.get("span_start"))
+        planned.add(fp)
+        if fp in existing:
+            result["skipped"] += 1
+            continue
+        existing.add(fp)
+        row = Measurement(
+            doc_id=doc_id, doc_hash=doc_hash, claim_id=None, entity_id=None,
+            subject_text=str(draft.get("subject_text", ""))[:2000],
+            metric_id=draft["metric_id"], metric_text=str(draft.get("metric_text", ""))[:2000],
+            value=float(draft["value"]), value_text=str(draft.get("value_text", ""))[:120],
+            unit=draft.get("unit", ""), unit_text=str(draft.get("unit_text", ""))[:80],
+            stat=draft.get("stat", "unknown"), method=draft.get("method", "unknown"),
+            scenario=draft.get("scenario", "unknown"), measured_at=None, stated_at=stated_at,
+            sensitivity=sensitivity, ai_use=ai_use,
+            span_start=draft.get("span_start"), span_end=draft.get("span_end"),
+            block_id=draft.get("block_id", ""), extractor=extractor,
+            confidence=draft.get("confidence", "exact"), status="active", fingerprint=fp,
+        )
+        db.add(row)
+        db.flush()                          # MeasurementCond / Conflict の外部キーを埋める
+        rows[index] = row
+        for cond in conds:
+            db.add(MeasurementCond(
+                measurement_id=row.id, key=cond["key"], value_text=cond.get("value_text", ""),
+                value_norm=cond.get("value_norm", ""), scope=cond.get("scope", "explicit"),
+                span_start=cond.get("span_start"), span_end=cond.get("span_end"),
+                extractor=extractor, confidence="exact",
+            ))
+        result["added"] += 1
+
+    found: list[tuple[int | None, dict]] = []
+    for entry in (conflicts or []):
+        found.append((entry.get("measurement_index"), entry))
+    for index, draft in enumerate(drafts):
+        for entry in draft.get("conflicts", []):
+            found.append((index, entry))
+    seen: set[tuple] = set()
+    unique_found: list[tuple[int | None, dict]] = []
+    for index, entry in found:
+        marker = (index, entry.get("key"), entry.get("value_a"), entry.get("value_b"),
+                  entry.get("scope_a"), entry.get("scope_b"))
+        if marker not in seen:
+            seen.add(marker)
+            unique_found.append((index, entry))
+    for index, entry in unique_found:
+        row = rows.get(index) if index is not None else None
+        if row is None:
+            continue                       # 上限で切られた下書きの衝突は保存しない
+        # 衝突した scope も残す（表に scope の列が無いので extractor_a/b に "scope:extractor" で入れる）。
+        db.add(MeasurementConflict(
+            measurement_id=row.id, key=entry["key"],
+            value_a=entry.get("value_a", ""), value_b=entry.get("value_b", ""),
+            extractor_a=f"{entry.get('scope_a', '')}:{extractor}",
+            extractor_b=f"{entry.get('scope_b', '')}:{extractor}",
+        ))
+        result["conflicts"] += 1
+
+    if supersede:
+        old = db.scalars(select(Measurement).where(
+            Measurement.doc_id == doc_id, Measurement.extractor == extractor,
+            Measurement.status == "active")).all()
+        for row in old:
+            if row.fingerprint not in planned:
+                row.status = "superseded"
+                result["superseded"] += 1
+    return result
