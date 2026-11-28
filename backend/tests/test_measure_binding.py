@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from qnapnewshub import measure_blocks as mb
 from qnapnewshub import measure_extract as mx
 from qnapnewshub import measure_vocab as mv
 
@@ -561,6 +562,42 @@ def test_units_are_normalized_by_notation_rules():
     assert {d["value"]: d["unit"] for d in drafts} == {699.0: "USD", 60.0: "tok/s"}
 
 
+def test_unit_scan_uses_the_same_normalization_as_measure_vocab():
+    """目的: 数の直後の単位を measure_vocab の正規化（_unit_key・canonical_unit）と同じ規則で
+    読み、t/s・tokens/second・tokens per second・msec・sec の表記を取り落とさない。
+
+    根拠: 最終レビュー M-1（2026-11-29）。measure_extract の走査は UNIT_DIM の literal だけを
+    並べていたため、120 tokens/second・5 t/s・30 msec が単位なしの測定（または 0 件）に
+    なっていた。表記を 1 つずつ辞書へ足さず、走査と正規化を同じ規則に一本化する。
+    """
+    cases = [
+        ("デコードは 120 tokens/second だった。", 120.0, "tok/s"),
+        ("デコードは 30 tokens per second だった。", 30.0, "tok/s"),
+        ("デコードは 5 t/s だった。", 5.0, "tok/s"),
+        ("デコードは 5 tps だった。", 5.0, "tok/s"),
+        ("応答は 30 msec だった。", 30.0, "ms"),
+        ("応答は 2 sec だった。", 2.0, "s"),
+        ("応答は 3 s だった。", 3.0, "s"),
+    ]
+    for text, value, unit in cases:
+        drafts = mx.analyze(text)["measurements"]
+        assert [(d["value"], d["unit"]) for d in drafts] == [(value, unit)], text
+
+    # 助数詞は今までどおり単位にしない（数字の直後というだけでは単位にしない）。
+    assert mx.analyze("参加者は 3 人だった。\n")["measurements"] == []
+    assert mx.analyze("2 回 試した。\n")["measurements"] == []
+
+    # 普通の英語の語も単位にしない（「75.3 was the MMLU score.」の was）。
+    draft = mx.analyze("75.3 was the MMLU score.\n")["measurements"][0]
+    assert (draft["value"], draft["unit"]) == (75.3, "")
+
+    # 未知の単位は捨てず、その単位だけの次元にする（既知の単位と混ぜない）。
+    cand = mx.candidates(mb.parse_blocks("性能は 12 flops だった。\n"))
+    assert [(n["value"], n["unit"]) for n in cand["numbers"]] == [(12.0, "flops")]
+    assert mv.unit_dim("flops") == "unit:flops"
+    assert mv.normalize_unit(12, "flops")[2] != mv.normalize_unit(12, "GB")[2]
+
+
 # ---- ⑳ 範囲・約（再レビュー小） ----
 
 def test_range_is_one_measurement_with_min_and_max():
@@ -600,3 +637,22 @@ def test_price_attaches_currency_and_tax_conditions():
 
     yen = mx.analyze("価格は 9800円（税抜）だった。\n")["measurements"]
     assert _pairs(yen[0]) == {"currency": ("円", "explicit"), "tax": ("税抜", "explicit")}
+
+
+def test_tax_condition_attaches_to_only_the_nearest_price():
+    """目的: 同じ節に価格が 2 つあるとき、「税込」を最も近い 1 つの価格にだけ付ける。
+
+    根拠: 最終レビュー run 12 の verify（2026-11-29）。「$100 と $200 は税込」で同じ
+    税の条件が両方の価格に写っていた。条件は原文の位置から 1 対 1 に結ぶ。
+    """
+    out = mx.analyze("価格は $100 と $200 は税込 だった。\n")
+    pairs = {d["value"]: _pairs(d) for d in out["measurements"]}
+    assert "tax" not in pairs[100.0]
+    assert pairs[200.0]["tax"] == ("税込", "explicit")
+
+    # 読点で節が分かれても、文に 1 つだけの税の語は最も近い価格 1 つにだけ付ける。
+    split = mx.analyze("価格は $100、$200 は税込 だった。\n")
+    pairs = {d["value"]: _pairs(d) for d in split["measurements"]}
+    assert "tax" not in pairs[100.0]
+    assert pairs[200.0]["tax"] == ("税込", "explicit")
+
