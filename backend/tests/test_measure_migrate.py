@@ -168,7 +168,35 @@ def test_migrated_rows_have_no_spans_and_are_not_marked_confident(client):
         assert conds and all(c.scope == "legacy" and c.confidence == "none" and c.span_start is None and c.span_end is None for c in conds)
         cond_map = {c.key: c.value_norm for c in conds}
         assert row.fingerprint == measure_store.fingerprint(row.doc_id, row.entity_id, row.subject_text, row.metric_id,
-                                                            row.value, row.unit, cond_map, "", None)
+                                                            row.value, row.unit, cond_map, "", None,
+                                                            claim_id=row.claim_id)
+
+
+# ---- ⑦ 同じ値でも別の主張は 1 件にまとめない（要修正 M-1） ----
+
+def test_claims_with_same_value_and_no_cond_stay_separate(client):
+    """目的: 同じ物・同じ値・同じ単位・条件が空でも、別々の主張は別の測定として移す。
+    同じ主張をもう一度流したときだけ増やさない（claims.cond に位置が無い移行の例外。2.7 の指紋）。
+
+    根拠: 要修正 M-1（2026-11-29）。対象（entity_id）・値・単位・条件が同じで条件が空の 2 つの主張が
+    1 件にまとまり、移行で主張が落ちていた（MEASUREMENT 0 章 P1「数値だけで統合しない」）。
+    """
+    art(30, [("Foo", "model")], facts=[
+        fact("Foo", "R9700 で 60 tok/s を達成する", "60"),
+        fact("Foo", "R9700 の測定では 60 tok/s だった", "60"),
+    ])
+    with news_db.session() as db:
+        first = measure_store.migrate_claims(db)
+        db.commit()
+        assert first == {"scanned": 2, "added": 2, "skipped": 0, "undone": 0}, first
+        assert db.scalar(select(func.count(Measurement.id))) == 2
+        claim_ids = set(db.scalars(select(Measurement.claim_id)).all())
+        assert len(claim_ids) == 2
+    with news_db.session() as db:
+        second = measure_store.migrate_claims(db)
+        db.commit()
+        assert second == {"scanned": 2, "added": 0, "skipped": 2, "undone": 0}, second
+        assert db.scalar(select(func.count(Measurement.id))) == 2
 
 
 # ---- CLI ----
@@ -194,3 +222,58 @@ def test_cli_measure_migrate_prints_japanese_line(client, capsys):
     with news_db.session() as db:
         assert _counts(db)[0] == 0
         assert db.scalar(select(func.count(Claim.id))) == 5
+
+
+# ---- ⑧ 旧版の指紋で移行済みでも増やさない（要修正 M-1 の追加） ----
+
+def test_migrate_skips_claims_already_migrated_by_an_older_fingerprint(client):
+    """目的: 指紋の式が変わる前（claim_id 無し・6 桁丸め）に移行した DB へ流しても、同じ主張を
+    2 件に増やさない。判定は claim_id で行い、--undo の後は再び写せる。
+
+    根拠: レビュー重大（2026-11-29）。M-1 で指紋の式を変えたため、旧版で移行済みの DB では
+    指紋の集合による判定が外れ、legacy 行が主張ごとに 2 件になっていた。
+    """
+    art(31, [("Foo", "model")], facts=[fact("Foo", "R9700 で 60 tok/s を達成する", "60")])
+    with news_db.session() as db:
+        first = measure_store.migrate_claims(db)
+        db.commit()
+        assert first == {"scanned": 1, "added": 1, "skipped": 0, "undone": 0}, first
+        row = db.scalar(select(Measurement))
+        row.fingerprint = "old-format:" + row.fingerprint   # 旧版の指紋（式が違う）を模す
+        db.commit()
+    with news_db.session() as db:
+        second = measure_store.migrate_claims(db)
+        db.commit()
+        assert second == {"scanned": 1, "added": 0, "skipped": 1, "undone": 0}, second
+        assert db.scalar(select(func.count(Measurement.id))) == 1
+    with news_db.session() as db:
+        measure_store.migrate_claims(db, undo=True)
+        db.commit()
+    with news_db.session() as db:
+        third = measure_store.migrate_claims(db)
+        db.commit()
+        assert third["added"] == 1 and db.scalar(select(func.count(Measurement.id))) == 1
+
+
+def test_migrate_does_not_skip_a_new_claim_that_reused_the_id(client):
+    """目的: 旧版の移行分と claim_id が同じでも、中身（文書・文・値・単位・指標）が違えば写す。
+
+    根拠: レビュー小（2026-11-29）。claims を作り直すと id が再利用され得る。claim_id だけで skip
+    すると、新しい主張を黙って落とす。判定は中身も比べる。
+    """
+    art(31, [("Foo", "model")], facts=[fact("Foo", "R9700 で 60 tok/s を達成する", "60")])
+    with news_db.session() as db:
+        assert measure_store.migrate_claims(db)["added"] == 1
+        db.commit()
+        claim = db.scalar(select(Claim))
+        row = db.scalar(select(Measurement))
+        row.claim_id = claim.id                       # 同じ id
+        row.subject_text = "RTX 5090 で 999 tok/s を達成する"   # 中身は別の主張
+        row.value = 999.0
+        row.fingerprint = "old-format:" + row.fingerprint       # 旧版の指紋（式が違う）を模す
+        db.commit()
+    with news_db.session() as db:
+        again = measure_store.migrate_claims(db)
+        db.commit()
+        assert again["added"] == 1 and again["skipped"] == 0, again
+        assert db.scalar(select(func.count(Measurement.id))) == 2

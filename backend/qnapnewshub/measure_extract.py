@@ -26,7 +26,8 @@ BUDGET_MAX_CALLS = 1
 
 # 単位表は measure_vocab.UNIT_DIM。長い語を先に試して tok/s を s に分割しない。
 _UNIT_KEYS = sorted(mv.UNIT_DIM, key=len, reverse=True)
-_UNIT_AFTER = re.compile(r"\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")(?![\w/])", re.I)
+# 日本語の続き（「1.2 秒だった」）を単位の直後として認める。英数字が続くときは単位でない。
+_UNIT_AFTER = re.compile(r"\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")(?![A-Za-z0-9/])", re.I)
 _UNIT_BEFORE = re.compile(r"(?:(?:USD|EUR|GBP|JPY|\$|€|£|¥|円)\s*)$", re.I)
 _UNIT_DISPLAY = {
     "b": "B", "kb": "KB", "mb": "MB", "gb": "GB", "tb": "TB",
@@ -150,9 +151,19 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
 
         # 条件の語（measure_vocab の規則。位置は正規化後のものを元に戻す）。
         for cond in mv.condition_candidates_at(text):
-            start, end, _ = _source(block, at, cond["start"], cond["end"])
-            conditions.append({"key": cond["key"], "value_text": cond["text"],
+            start, end, matched = _source(block, at, cond["start"], cond["end"])
+            # ctx・version は組み立てた値（"32K"・"b1234"）を使う。それ以外は原文の切片を残す
+            # （全角を書き換えない。小 6a）。値の照合は value_norm で行う。
+            value_text = cond["text"] if cond["key"] in ("ctx", "version") else matched
+            if matched == cond["text"]:
+                confidence = "exact"
+            elif cond["key"] in ("ctx", "version") and cond["text"].casefold() in matched.casefold():
+                confidence = "exact"           # 組み立てた値（"32K"）が原文にそのまま（大小の差だけ）ある
+            else:
+                confidence = "aligned"         # 全角・空白などを寄せて揃えた
+            conditions.append({"key": cond["key"], "value_text": value_text,
                                "value_norm": cond["norm"], "start": start, "end": end,
+                               "confidence": confidence,
                                "block_id": bid})
 
         # 物の名前（呼び側が知っている名前は字句どおり。無いときは model_params の前）。
@@ -208,6 +219,21 @@ _SHARED_WORDS = re.compile(r"すべて|共通|全体|\ball\b|\bsame\b|\balways\b
 _PRICE_KEYS = frozenset(mv.DOMAINS["price"])
 _DEFAULT_METRIC = {"time": "time", "power": "power", "frequency": "frequency",
                    "percent": "percent"}
+# 指標の語が前提にする単位の次元（MEASUREMENT 2.4・2.5）。次元の違う語は採らない。
+_METRIC_DIMS = {
+    "llm.decode_tps": "speed",
+    "llm.prefill_tps": "speed",
+    "llm.throughput_total_tps": "speed",
+    "llm.throughput_per_user_tps": "speed",
+    "llm.throughput_per_request_tps": "speed",
+    "llm.tps_unspecified": "speed",
+    "llm.ttft_ms": "time",
+    "llm.tpot_ms": "time",
+    "llm.itl_ms": "time",
+    "llm.score": "percent",
+    "price.amount": "money",
+    "hw.memory_size": "bytes",
+}
 
 
 def _fold_index(text: str) -> tuple[str, list[int]]:
@@ -301,8 +327,11 @@ def _table_rows(ctx: dict[str, Any], block: dict[str, Any]):
 
 
 def _context(text: str, blocks: list[dict[str, Any]], cand: dict[str, list[dict]]) -> dict[str, Any]:
-    return {"text": text, "blocks": blocks, "cand": cand,
-            "by_id": {b["id"]: b for b in blocks}, "sents": _sentence_spans(blocks)}
+    ctx = {"text": text, "blocks": blocks, "cand": cand,
+           "by_id": {b["id"]: b for b in blocks}, "sents": _sentence_spans(blocks)}
+    # 共通の設定は数値ごとに変わらない。記事ごとに 1 回だけ作る（M-3）。
+    ctx["shared"] = _shared_candidates(ctx)
+    return ctx
 
 
 def _span_in(ctx: dict[str, Any], a: int, b: int) -> tuple[int, int]:
@@ -312,9 +341,16 @@ def _span_in(ctx: dict[str, Any], a: int, b: int) -> tuple[int, int]:
     return sent, clause
 
 
+def _unit_dim(unit: str) -> str:
+    """単位の次元。単位が書かれていなければ ""（不明）。"""
+    key = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+    if not key:
+        return ""
+    return mv.UNIT_DIM.get(key, ("unit:" + key, key, 1.0))[0]
+
+
 def _default_metric(unit: str) -> str:
-    value = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
-    dim = mv.UNIT_DIM.get(value, ("unit:" + value, value, 1.0))[0]
+    dim = _unit_dim(unit)
     if dim == "speed":
         return "llm.tps_unspecified"
     if dim.startswith("money:"):
@@ -322,6 +358,19 @@ def _default_metric(unit: str) -> str:
     if dim == "bytes":
         return "hw.memory_size"
     return _DEFAULT_METRIC.get(dim, "")
+
+
+def _metric_fits_unit(metric: str, unit: str) -> bool:
+    """語の指標が単位の次元と合うか。単位が無いときは語を採り、単位があるときだけ次元を見る。"""
+    dim = _unit_dim(unit)
+    if not dim:
+        return True                       # 単位が書かれていない → 指標の語だけで決めてよい（C-1）
+    want = _METRIC_DIMS.get(metric)
+    if want is None:
+        return False                      # 次元の分からない指標を、単位つきの数に付けない（安全側）
+    if want == "money":
+        return dim.startswith("money:")
+    return dim == want
 
 
 def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
@@ -343,12 +392,18 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     else:
         sent, clause = _span_in(ctx, number["start"], number["end"])
         pool = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
-        if not pool:
+        # 単位の無い数は同じ節の語だけを採る。文・ブロックの語は別の数の指標であり得る
+        # （「参加者は 3 人で、デコードは 60 tok/s」の 3 に decode を付けない。C-1）。
+        if not pool and number["unit"]:
             pool = [m for m in metrics if sent[0] <= m["start"] < sent[1]]
-        if not pool:
-            pool = [m for m in metrics if m["block_id"] == number["block_id"]]
+            if not pool:
+                pool = [m for m in metrics if m["block_id"] == number["block_id"]]
+        # 節の見出し（「MMLU スコア」など）は、その節の数の指標として使う（単位の無い数も）。
         if not pool and block and block.get("heading"):
             pool = [m for m in metrics if ctx["by_id"].get(m["block_id"], {}).get("heading") == block["heading"]]
+    # 単位の次元と食い違う語は候補から外す（$ に decode、GB に tok/s を付けない。C-2）。
+    # 一意に決まる前に外すので、「メモリ 32 GB でデコードは 60 tok/s」の 60 は decode のまま。
+    pool = [m for m in pool if _metric_fits_unit(m["metric_id"], number["unit"])]
     found = {m["metric_id"] for m in pool} - {"llm.tps_unspecified"}
     if len(found) == 1:
         metric = found.pop()
@@ -407,7 +462,7 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
         texts = article_texts.setdefault(key, [])
         if cond["value_text"] not in texts:
             texts.append(cond["value_text"])
-    shared = _shared_candidates(ctx)
+    shared = ctx["shared"]
     shared_ids = {id(c) for cs in shared.values() for c in cs}
     # 3.2-4: 共通の設定は「記事全体でその key の値が 1 つだけ」のときだけ確定する。
     # 別の場所に違う値があれば段 5（曖昧）か P9（食い違い）であり、推測で確定しない。
@@ -474,7 +529,8 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
             if span is not None:
                 conds_out.append({"key": key, "value_text": cond["value_text"],
                                   "value_norm": cond["value_norm"], "scope": best[1],
-                                  "span_start": span[0], "span_end": span[1]})
+                                  "span_start": span[0], "span_end": span[1],
+                                  "confidence": cond.get("confidence", "exact")})
             else:
                 unresolved.setdefault(key, []).append(cond)
         elif len({e[1] for e in entries}) > 1:
@@ -538,6 +594,8 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
         if span is None or span != (number["start"], number["end"]):
             continue                      # S6: 数値が原文に揃わなければ捨てる
         metric, metric_text = _metric_for(ctx, number)
+        if not metric:
+            continue                      # C-1: 2.4 の指標に当たらない数（単位も指標も無い）は測定にしない
         conds, amb, conf = _bind_conditions(ctx, number)
         if metric == "price.amount":      # 2.3: 価格に製品の仕様を付けない
             conds = [c for c in conds if c["key"] in _PRICE_KEYS]
