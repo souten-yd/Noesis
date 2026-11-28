@@ -277,3 +277,39 @@ def test_migrate_does_not_skip_a_new_claim_that_reused_the_id(client):
         db.commit()
         assert again["added"] == 1 and again["skipped"] == 0, again
         assert db.scalar(select(func.count(Measurement.id))) == 2
+
+
+# ---- ⑨ 条件だけが変わった主張を移行し直す（再レビュー要修正） ----
+
+def test_changed_claim_cond_replaces_only_the_migrated_conditions(client):
+    """目的: claims.cond だけが後から変わったとき、移行を流し直すと measurement_conds を入れ替える。
+
+    根拠: 再レビュー要修正（2026-11-29）。指紋の判定の前に「同じ claim_id・中身」で skip していたため、
+    古い条件が残り、claim_cond_from_measurements が元の主張と食い違っていた。claims は書き換えず、
+    移行した測定の条件だけを入れ替える。
+    """
+    art(30, [("Foo", "model")], facts=[
+        fact("Foo", "R9700 で 60 tok/s を達成する", "60", hw="R9700", quant="Q4_K_M")])
+    with news_db.session() as db:
+        first = measure_store.migrate_claims(db)
+        db.commit()
+        assert first == {"scanned": 1, "added": 1, "skipped": 0, "undone": 0}, first
+        claim = db.scalar(select(Claim))
+        claim_id = claim.id
+        claim.cond = json.dumps({"hw": "RTX 5090", "quant": "Q4_K_M"}, ensure_ascii=False)
+        db.commit()
+    with news_db.session() as db:
+        second = measure_store.migrate_claims(db)
+        db.commit()
+        assert second == {"scanned": 1, "added": 1, "skipped": 0, "undone": 0}, second
+        assert db.scalar(select(func.count(Measurement.id))) == 1
+        assert measure_store.claim_cond_from_measurements(db, claim_id) == {
+            "quant": "Q4_K_M", "hw": "RTX 5090"}
+        assert db.scalar(select(func.count(MeasurementCond.id))) == 2
+    with news_db.session() as db:
+        third = measure_store.migrate_claims(db)
+        db.commit()
+        assert third == {"scanned": 1, "added": 0, "skipped": 1, "undone": 0}, third
+        assert db.scalar(select(func.count(MeasurementCond.id))) == 2
+        assert db.scalar(select(Claim.cond)) == json.dumps(
+            {"hw": "RTX 5090", "quant": "Q4_K_M"}, ensure_ascii=False)   # claims は触らない

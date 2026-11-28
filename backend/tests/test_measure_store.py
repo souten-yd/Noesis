@@ -265,12 +265,13 @@ def test_stale_body_with_new_rows_does_not_supersede_newer_body(client):
         assert rows[75.0] == "active" and rows[60.0] == "superseded"
 
 
-def test_reappearing_old_value_in_new_body_does_not_clear_active(client):
-    """目的: 新しい本文で以前の値が再び出ても、superseded を active に戻さず、かつ active を空にしない。
+def test_reappearing_old_value_in_new_body_makes_the_latest_extraction_active(client):
+    """目的: 新しい本文で以前の値に戻ったら、その取り出しを active にし、前の本文の値を superseded にする。
 
-    根拠: レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+追記（新しい測定なし）で、
-    60 は既存指紋で skip、未知の doc_hash なので失効が走り、75 まで superseded になって
-    active 0 件になった。今回 active にできる行が無い保存では失効させない。
+    根拠: 再レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+追記 で、60 は既存指紋のため
+    足されず、未知の doc_hash なので失効も走らず、75 が active のまま残っていた（最新の本文の
+    値と食い違う）。指紋が同じ過去の行を最新の本文の行として active に戻し（doc_hash を更新）、
+    今回の取り出しに無い active の行を superseded にする。active を空にはしない。
     """
     article = art(1, [("Foo", "model")])
     doc_id = _doc_id(article)
@@ -285,10 +286,11 @@ def test_reappearing_old_value_in_new_body_does_not_clear_active(client):
     with news_db.session() as db:
         result = _save(db, doc_id, "h3", v3)
         db.commit()
-        assert result["added"] == 0 and result["superseded"] == 0
+        assert result["added"] == 0 and result["superseded"] == 1
         rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
                           .order_by(Measurement.id)).all()
-        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (75.0, "active")]
+        assert [(r.value, r.status, r.doc_hash) for r in rows] == [
+            (60.0, "active", "h3"), (75.0, "superseded", "h2")]
 
 
 def test_subset_reextraction_supersedes_removed_rows(client):
@@ -436,3 +438,52 @@ def test_body_check_is_scoped_to_extractor_family(client):
         rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
                           .order_by(Measurement.id)).all()
         assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (90.0, "active"), (75.0, "active")]
+
+
+# ---- ⑩ 範囲は下限・上限を保存する（再レビュー小） ----
+
+def test_range_draft_saves_min_and_max(client):
+    """目的: 範囲の下書きを、value と value_min / value_max の両方で保存する。
+
+    根拠: 再レビュー小（2026-11-29）。範囲を 1 件として扱うとき、両端を失わない。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("速度は 10〜20 tok/s だった。\n")
+    assert len(drafts) == 1
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts)
+        db.commit()
+    with news_db.session() as db:
+        row = db.scalar(select(Measurement))
+        assert (row.value, row.value_min, row.value_max) == (10.0, 10.0, 20.0)
+        assert row.unit == "tok/s" and row.value_text == "10〜20"
+
+
+def test_fingerprint_separates_ranges_with_the_same_lower_bound():
+    """目的: 下限が同じでも上限が違う範囲を、同じ指紋にしない（範囲と点も分ける）。
+
+    根拠: 再レビュー小（2026-11-29）。value だけを指紋に入れると 10〜20 と 10〜30 が同じ測定になる。
+    """
+    def fp(low, high):
+        return measure_store.fingerprint(1, None, "Foo", "llm.decode_tps", low, "tok/s", [], "b", 0,
+                                         value_min=None if high is None else low, value_max=high)
+
+    assert fp(10.0, 20.0) != fp(10.0, 30.0)
+    assert fp(10.0, 20.0) != fp(10.0, None)
+
+
+def test_saved_unit_is_canonical(client):
+    """目的: $ と USD のような表記の違う同じ単位を、同じ正規化した単位で保存する。
+
+    根拠: 再レビュー要修正（2026-11-29）。単位が表記のまま保存されると、同じ量を別の組として扱う。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("価格は $699、別の店では USD 699。\n")
+    assert {d["unit"] for d in drafts} == {"USD"}
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts)
+        db.commit()
+    with news_db.session() as db:
+        assert {r.unit for r in db.scalars(select(Measurement)).all()} == {"USD"}

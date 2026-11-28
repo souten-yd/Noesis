@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
@@ -29,17 +30,27 @@ _UNIT_KEYS = sorted(mv.UNIT_DIM, key=len, reverse=True)
 # 日本語の続き（「1.2 秒だった」）を単位の直後として認める。英数字が続くときは単位でない。
 _UNIT_AFTER = re.compile(r"\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")(?![A-Za-z0-9/])", re.I)
 _UNIT_BEFORE = re.compile(r"(?:(?:USD|EUR|GBP|JPY|\$|€|£|¥|円)\s*)$", re.I)
-_UNIT_DISPLAY = {
-    "b": "B", "kb": "KB", "mb": "MB", "gb": "GB", "tb": "TB",
-    "kib": "KiB", "mib": "MiB", "gib": "GiB",
-    "usd": "USD", "eur": "EUR", "gbp": "GBP", "jpy": "JPY",
-    "mw": "mW", "w": "W", "kw": "kW", "mhz": "MHz", "ghz": "GHz", "hz": "Hz",
-    "min": "min", "h": "h", "s": "s",
-}
+_UNIT_DISPLAY = mv.UNIT_DISPLAY
 # 数字を含む製品名・量子化・版番号の中の数は測定の値ではない（RTX 4070 Ti の 4070 など）。
 _NAME_KEYS = ("hw", "quant", "engine", "backend")
 _MODEL_PARAM = re.compile(r"(?<![A-Za-z0-9])(?:\d+(?:\.\d+)?[BM]|A\d+[BM])(?![A-Za-z0-9])")
 _BEFORE_NAME = re.compile(r"([A-Za-z][A-Za-z0-9]*(?:[ ._-]+[A-Za-z0-9]+)*)[ ._-]*\s*$")
+
+# 助数詞・日付・章番号。数が「何個・いつ・何章」を指すだけで、測定の値ではない（C-1）。
+_COUNTER = re.compile(
+    r"\s*(?:人|名|件|台|個|本|枚|冊|回|度|番|位|社|国|都|道|府|県|市|区|町|村|駅|店|"
+    r"頭|匹|羽|杯|皿|組|対|通|話|字|行|頁|ページ|章|節|項|条|号|つ|種|類|割|年|月|日)")
+# 約・about など。値そのものは変えず、stat に近似として残す。
+_APPROX = re.compile(r"(?:約|およそ|about|around|approximately|approx\.?|~|〜)\s*$", re.I)
+# 位取りを含む日本語の数（5万9800・1億2000万・3千500）。数字だけの列より先に 1 つの数として読む。
+_JP_GROUP = re.compile(
+    r"(?<![\d.])((?:\d+(?:\.\d+)?[万億千])+\d+(?:,\d{3})*(?:\.\d+)?|(?:\d+(?:\.\d+)?[万億千])+)(?![\d.])")
+_JP_SCALE = {"千": 1000, "万": 10000, "億": 100000000}
+# 範囲（10〜20 tok/s・10 tok/s〜20 tok/s）。単位は片側だけでもよい。
+_RANGE = re.compile(
+    r"(" + mq.NUMBER + r")\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")?\s*"
+    r"(?:[–—−~〜～-]|\bto\b)\s*(" + mq.NUMBER + r")(?:\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS)
+    + r"))?", re.I)
 
 
 def _mapper(block: dict[str, Any]) -> Callable[[int], int]:
@@ -89,17 +100,52 @@ def _name_spans(s: str, known_names: list[str]) -> list[tuple[int, int]]:
     return spans
 
 
+def _grouped_value(raw: str) -> float | None:
+    """位取りを含む日本語の数（5万9800）を 1 つの数にする。読めなければ None。"""
+    total = 0.0
+    pos = 0
+    for m in re.finditer(r"(\d+(?:\.\d+)?)([万億千])", raw.replace(",", "")):
+        total += float(m.group(1)) * _JP_SCALE[m.group(2)]
+        pos = m.end()
+    tail = raw.replace(",", "")[pos:]
+    if tail:
+        try:
+            total += float(tail)
+        except ValueError:
+            return None
+    return total if math.isfinite(total) else None
+
+
+def _counter_after(s: str, end: int) -> bool:
+    """数の直後が助数詞・日付・章番号なら True（測定の値ではない）。"""
+    return bool(_COUNTER.match(s, end))
+
+
+def _approx_before(s: str, start: int) -> bool:
+    """数の直前に「約」「about」などがあれば True（統計の値ではなく近似として残す）。"""
+    return bool(_APPROX.search(s[max(0, start - 20):start]))
+
+
+def _is_change(s: str, start: int) -> bool:
+    """「from X to Y」は範囲ではなく変化（2 つの値）なので範囲として扱わない。"""
+    return bool(re.search(r"\bfrom\s*$", s[max(0, start - 12):start], re.I))
+
+
+def _unit_display(raw: str) -> str:
+    return _UNIT_DISPLAY.get(raw.casefold(), raw)
+
+
 def _unit(s: str, start: int, end: int):
     """値の直後（無ければ直前）の単位を (表示, 原文の相対位置) で返す。"""
     after = _UNIT_AFTER.match(s, end)
     if after:
-        return _UNIT_DISPLAY.get(after.group(1).casefold(), after.group(1)), after.span(1)
+        return _unit_display(after.group(1)), after.span(1)
     before = _UNIT_BEFORE.search(s, 0, start)
     if before:
         raw = before.group(0)
         lead = len(raw) - len(raw.lstrip())
         shown = raw.strip()
-        return _UNIT_DISPLAY.get(shown.casefold(), shown), (before.start() + lead, before.end())
+        return _unit_display(shown), (before.start() + lead, before.end())
     return "", None
 
 
@@ -124,21 +170,81 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
         bid = block.get("id", "")
         spans = _name_spans(s, names)
 
-        # 数値（範囲・近似は scalar_tokens が除く）。製品名の中の数は拾わない。
-        for m in mq.scalar_tokens(text):
+        # 数値。範囲と位取りのある数は 1 件として先に読み、数字だけの列からは除く。
+        grouped = list(_JP_GROUP.finditer(s))
+        ranges = list(_RANGE.finditer(s))
+        special = [m.span() for m in grouped] + [m.span() for m in ranges]
+        for m in mq.scalar_tokens(text, allow_qualified=True):
             if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            if any(a < m.end() and m.start() < b for a, b in special):
                 continue
             unit, unit_span = _unit(s, m.start(), m.end())
             start, end, value_text = _source(block, at, m.start(), m.end())
             unit_text = ""
+            unit_start = unit_end = None
             if unit_span is not None:
-                _, _, unit_text = _source(block, at, unit_span[0], unit_span[1])
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
             try:
                 value = float(mq.decimal_value(m.group()))
             except ValueError:
                 continue
-            numbers.append({"value": value, "value_text": value_text, "unit": unit,
-                            "unit_text": unit_text, "start": start, "end": end, "block_id": bid})
+            numbers.append({"value": value, "value_min": None, "value_max": None,
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end()),
+                            "approx": _approx_before(s, m.start()),
+                            "start": start, "end": end, "block_id": bid})
+
+        for m in grouped:
+            if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            value = _grouped_value(m.group(1))
+            if value is None:
+                continue
+            unit, unit_span = _unit(s, m.start(1), m.end(1))
+            start, end, value_text = _source(block, at, m.start(1), m.end(1))
+            unit_text = ""
+            unit_start = unit_end = None
+            if unit_span is not None:
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
+            numbers.append({"value": value, "value_min": None, "value_max": None,
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end(1)),
+                            "approx": _approx_before(s, m.start(1)),
+                            "start": start, "end": end, "block_id": bid})
+
+        for m in ranges:
+            if any(a < m.end() and m.start() < b for a, b in spans):
+                continue
+            if _is_change(s, m.start(1)):
+                continue
+            try:
+                low, high = (mq.decimal_value(m.group(i)) for i in (1, 3))
+            except ValueError:
+                continue
+            if low > high:
+                continue
+            if m.group(2):
+                unit = _unit_display(m.group(2))
+                unit_span = m.span(2)
+            elif m.group(4):
+                unit = _unit_display(m.group(4))
+                unit_span = m.span(4)
+            else:
+                unit, unit_span = _unit(s, m.start(1), m.end(3))
+            start, end, value_text = _source(block, at, m.start(1), m.end(3))
+            unit_text = ""
+            unit_start = unit_end = None
+            if unit_span is not None:
+                unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
+            numbers.append({"value": float(low), "value_min": float(low), "value_max": float(high),
+                            "value_text": value_text, "unit": unit, "unit_text": unit_text,
+                            "unit_start": unit_start, "unit_end": unit_end,
+                            "counter": _counter_after(s, m.end(3)),
+                            "approx": _approx_before(s, m.start(1)),
+                            "start": start, "end": end, "block_id": bid})
 
         # 指標の語（prefill / decode / TTFT / TPOT / ITL / 合計 / スコア / 価格 など）。
         for metric_id, pat in mv.METRIC_RULES.items():
