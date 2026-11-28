@@ -294,6 +294,8 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                 start, end, matched = _source(block, at, before.start(1), before.end(1))
                 subjects.append({"text": matched, "start": start, "end": end, "block_id": bid})
 
+    numbers.sort(key=lambda n: (n["start"], n["end"]))
+
     def dedupe(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen: set[tuple] = set()
         unique: list[dict[str, Any]] = []
