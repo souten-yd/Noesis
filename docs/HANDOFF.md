@@ -2,7 +2,7 @@
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-11-29（C2・C3 の文書化）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-11-29（C2・C3 を main へ。Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
@@ -58,6 +58,7 @@
 | C3 結び付け（☑ 実装のみ 2026-11-29・物差し C6a 未） | **S1〜S2・S4・S6**: `measure_blocks.py`（構造のブロック）・`measure_extract.py`（全部の位置つき候補・適応の予算・規則の結び付け・原文の揃え）・`measure_store.save_drafts`（fingerprint 冪等・衝突の記録・版を上げた行は `superseded`）・`./hub.sh measure-extract`。**合成の試験だけ**。実データの物差し（C6a）・結び付けの正確さ・原文に無い条件 0 の数値は未測定。MEASUREMENT §3・6.1 |
 | 再レビュー #9（2026-11-29） | 助数詞・日付・見出しの数の除外、指標を数値ごとに最も近い語へ（並列は順番で 1 対 1）、位取り（万・億・千・桁区切り）、単位の正規化（$ / USD / 円 / ¥・tok/s / tokens/s）、範囲と「約」、from…to… の両端、価格の通貨・税、値が戻ったときの active の逆転（古い本文の保存し直しで最新の本文を失効させない・戻す行と条件の位置も更新）、claims.cond が変わったときの移行分の条件の入れ替え、移行済み DB の旧い単位表記でも増やさない、CLI `--limit` の既定 0（全件）。backend 774 件合格。MEASUREMENT §6.1 |
 | 最終レビュー M-1（2026-11-29） | C3 の単位の走査を `measure_vocab` の正規化に一本化（`t/s`・`tokens/second`・`msec` を落とさない・税込は同じ節の最も近い価格 1 つにだけ付ける）。backend 774 件合格。MEASUREMENT §6.1 |
+| Claude の取り込み前の確認（2026-11-29） | 実データの写しで移行（冪等・戻せる・`/metrics/compare` 不変）と取り出しを確かめた。節の見出しの「メモリ」「価格」が単位の無い数（引用番号・版・層の数・設定値）に付く誤りを直した: **単位の要る指標（速さ・時間・金額・大きさ）は単位の無い数に付けない**（表のセルは除く）。通貨の印の無い数は価格にしない（MEASUREMENT §6.1） |
 
 - 試験: backend 376 件（v0.7 前半の時点）・E2E 223 件（v0.5 で 211 件・v0.7 前半で `connectors.spec.ts` 12 件を足した）。QPKG は `packaging/qpkg/test/run-sim.sh` で合格。
 - 試験（2026-11-29・C2/C3 の統合後）: backend **774 件合格**（`../.venv/bin/python -m pytest -q -p no:cacheprovider`・警告 2 件は Starlette の非推奨と urllib3 の SOCKS 任意依存で、失敗ではない）。C3 は夜の仕事・比較に繋いでいない・QNAP 実機の時間は未測定。画面の build・E2E はこの回では流していない。
@@ -149,6 +150,8 @@
 
 - **機械翻訳の訳を索引の「題」の列に入れない**。重みが大きく、誤訳が上位を奪って日本語の問いが下がった（概要の列に入れる。`searchindex._row`）。ctranslate2・sentencepiece を上げるときは manylinux2014 の wheel があるか確かめる（4.7・0.2.1 以降は無い）。
 - 翻訳の本文は、題・概要の行が**まとめ書きで保存されてから**背景で訳す（保存前は候補に出ない。最大 30 分遅れる）。
+
+- **合成の試験だけでは取り出しの誤りが見えない（C3・2026-11-29）**: チームの試験 774 件は全部通っていたが、実データの写しで取り出すと、節の見出しの指標が節の全部の数に付く誤りが多かった。取り出しの規則を変えたら、常駐の DB の写し（`NEWSHUB_DATA` を写しに向ける）で抜き出して原文と照らす。
 
 ## 7. 守ること（要点。全文は AGENTS.md）
 - **公開のリポジトリ**: 鍵・パスワード・トークン・利用者の名前・メール・ホスト名・私的な IP・手元の絶対パスを入れない。push の前に差分を grep で確かめる。試験の見本の値は実行時に組み立てる。

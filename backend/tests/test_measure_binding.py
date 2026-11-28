@@ -370,8 +370,15 @@ def test_heading_metric_still_applies_to_a_unitless_value():
     """
     drafts = mx.analyze("## MMLU スコア\nこの結果は 80 だった。\n")["measurements"]
     assert [(d["value"], d["metric_id"]) for d in drafts] == [(80.0, "llm.score")]
+    # 単位の要る指標（速さ・時間・金額・大きさ）は、見出しからでも単位の無い数に付けない（Claude の評価 2026-11-29:
+    # 見出しの「メモリ」「価格」が、引用番号・層の数・設定値に付いていた）
     speed = mx.analyze("## デコード速度\n今回の測定は 60 だった。\n")["measurements"]
-    assert [(d["value"], d["metric_id"]) for d in speed] == [(60.0, "llm.decode_tps")]
+    assert speed == []
+    memory = mx.analyze("## メモリ\nAlpamayo 1.5 モデル[4][5]は 40 層ある。\n")["measurements"]
+    assert memory == []
+    # 表のセルは列の見出しが単位を持つので付ける
+    table = mx.analyze("| モデル | メモリ (GB) |\n|---|---|\n| A | 32 |\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in table] == [(32.0, "hw.memory_size")]
 
 
 # ---- ⑰ 単位の次元で候補を先に絞る（重大 C-2 の追加） ----
@@ -676,11 +683,9 @@ def test_tax_condition_attaches_to_only_the_nearest_price():
     assert "tax" not in pairs[100.0]
     assert pairs[200.0]["tax"] == ("税込", "explicit")
 
-    # 通貨の印が無い価格（200）でも、指標が価格に決まるなら最も近い価格として扱う。
+    # 通貨の印が無い数（200）は価格にしない（単位の要る指標を単位の無い数に付けない・Claude の評価 2026-11-29）。
     unmarked = mx.analyze("価格は $100 と 200 税込 だった。\n")
-    pairs = {d["value"]: _pairs(d) for d in unmarked["measurements"]}
-    assert "tax" not in pairs[100.0]
-    assert pairs[200.0]["tax"] == ("税込", "explicit")
+    assert [d["value"] for d in unmarked["measurements"]] == [100.0]
 
     # 助数詞（2 年間・3 回・3 台）は価格にしない。税の語は価格 1 つに付く。
     for text in ("価格は 9800円 で 2 年間保証 税込 だった。\n",

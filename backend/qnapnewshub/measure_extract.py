@@ -399,6 +399,10 @@ _METRIC_DIMS = {
 }
 
 
+# 単位が無いと値の意味が決まらない次元（単位の無い数にはこの次元の指標を付けない。表のセルを除く）
+_UNIT_REQUIRED = frozenset({"speed", "time", "money", "bytes"})
+
+
 def _fold_index(text: str) -> tuple[str, list[int]]:
     """NFKC・小文字・空白/ハイフン/下線を除いた照合文字列と、元の位置への対応表。
 
@@ -646,6 +650,11 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     # 単位の次元と食い違う語は候補から外す（$ に decode、GB に tok/s を付けない。C-2）。
     # 一意に決まる前に外すので、「メモリ 32 GB でデコードは 60 tok/s」の 60 は decode のまま。
     pool = [m for m in pool if _metric_fits_unit(m["metric_id"], number["unit"])]
+    if not number["unit"] and not (block and block.get("kind") == "table_row"):
+        # 単位の要る指標（速さ・時間・金額・大きさ）は、単位の無い数に付けない（表のセルは列の見出しが単位を持つので除く）。
+        # 2026-11-29 の Claude の評価: 節の見出しの「メモリ」「価格」が節の全部の数に付き、引用番号 [4]・
+        # 「Alpamayo 1.5」・層の数・設定値が hw.memory_size / price.amount になっていた（取り出しの多くが誤り）。
+        pool = [m for m in pool if _METRIC_DIMS.get(m["metric_id"]) not in _UNIT_REQUIRED]
     found = {m["metric_id"] for m in pool} - {"llm.tps_unspecified"}
     if len(found) == 1:
         metric = found.pop()
