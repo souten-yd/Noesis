@@ -1,4 +1,4 @@
-"""コマンド: ./hub.sh create-admin（最初の管理者）・./hub.sh run（待ち受けの設定を読んで起動）・./hub.sh set-openrouter-key・./hub.sh llm-try（取り出しを 1 回だけ流す）。"""
+"""コマンド: ./hub.sh create-admin（最初の管理者）・./hub.sh run（待ち受けの設定を読んで起動）・./hub.sh set-openrouter-key・./hub.sh llm-try（取り出しを 1 回だけ流す）・./hub.sh measure-migrate（claims.cond を測定へ移す）。"""
 from __future__ import annotations
 
 import argparse
@@ -56,6 +56,18 @@ def _map_layout(args: argparse.Namespace) -> int:
     return 0
 
 
+def _measure_migrate(args: argparse.Namespace) -> int:
+    from qnapnewshub import db, measure_store
+
+    with db.session() as session:
+        result = measure_store.migrate_claims(session, dry_run=args.dry_run, undo=args.undo, limit=args.limit)
+        if not args.dry_run:      # 確認だけのときはコミットしない
+            session.commit()
+    label = "確認（書かない）" if args.dry_run else "戻し" if args.undo else "移行"
+    print(f"{label}: 走査 {result['scanned']} 件・追加 {result['added']} 件・除外 {result['skipped']} 件・戻し {result['undone']} 件")
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -91,6 +103,11 @@ def main(argv: list[str] | None = None) -> int:
     nt.add_argument("--bench", action="store_true", help="本文にベンチマーク（tok/s など）が載る記事だけを選ぶ（条件の結び付けの確認用）")
     nt.set_defaults(func=_numeric_try)
     sub.add_parser("map-layout", help="知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ）").set_defaults(func=_map_layout)
+    mm = sub.add_parser("measure-migrate", help="既存の claims.cond を測定の表へ移す（冪等。dry-run と undo ができる）")
+    mm.add_argument("--undo", action="store_true", help="legacy:claims の測定だけを消す（claims は触らない）")
+    mm.add_argument("--dry-run", action="store_true", help="数えるだけで書かない")
+    mm.add_argument("--limit", type=int, default=None, help="処理する主張の件数")
+    mm.set_defaults(func=_measure_migrate)
     sub.add_parser("run", help="起動する").set_defaults(func=_run)
     args = parser.parse_args(argv)
     return args.func(args)

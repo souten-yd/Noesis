@@ -1,0 +1,161 @@
+"""既存の claims.cond → 測定の表への一度きりの移行（MEASUREMENT 2.2・2.7・C2）。
+
+目的: 既存の主張を消さずに測定の表へ写し、移行の前後で `/metrics/compare` の答えを変えない。
+根拠: MEASUREMENT 2.1（作り直せる形）・2.7（fingerprint で同じ測定だけを 1 件にする）・6 章 C2
+（加算・やり直し可能・戻せる）。夜の仕事にはまだ繋がない（呼び出しは CLI の一度きりの移行だけ）。
+外への通信・LLM は使わない。コミットは呼び出し側が行う。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from qnapnewshub import bench, kg
+from qnapnewshub import measure_vocab as mv
+from qnapnewshub.db import Claim, Measurement, MeasurementCond, MeasurementConflict
+
+LEGACY_EXTRACTOR = "legacy:claims"
+
+
+def _cond_pairs(conds) -> list[tuple[str, str]]:
+    """fingerprint 用の (key, value_norm) の整列済みペア。空の値は数えない。"""
+    if not conds:
+        return []
+    items = conds.items() if isinstance(conds, dict) else conds
+    return sorted((str(k), str(v)) for k, v in items if v not in (None, ""))
+
+
+def fingerprint(doc_id, entity_id, subject_text, metric_id, value, unit, conds, block_id, span_start) -> str:
+    """MEASUREMENT 2.7 の式。対象は entity_id（無ければ subject_text）、位置は block_id（無ければ span_start）。
+    値は 6 桁の文字列、条件は (key, value_norm) を整列するので、同じ入力なら必ず同じ鍵になる。"""
+    identity = [doc_id, entity_id if entity_id is not None else subject_text, metric_id,
+                f"{float(value):.6g}", unit, _cond_pairs(conds), block_id if block_id else span_start]
+    raw = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def metric_of(kind: str, text: str, unit: str) -> str:
+    """単位が tok/s なら measure_vocab の指標（llm.*）、価格は price.amount、それ以外は kind のまま。"""
+    if unit == "tok/s":
+        return mv.metric_id("benchmark", text, unit)
+    if kind == "price":
+        return "price.amount"
+    return kind
+
+
+def domain_of(metric: str, text: str = "", unit: str = "") -> str:
+    """metric_id（または kind, text, unit）から分野名（measure_vocab.DOMAINS の鍵）を返す。定義の表は作らない。"""
+    mid = metric_of(metric, text, unit) if (text or unit) else metric
+    if mid.startswith("llm.") or mid == "benchmark":
+        return "llm_perf"
+    if mid.startswith("price.") or mid == "price":
+        return "price"
+    return ""
+
+
+def _undo(db: Session, *, dry_run: bool, limit: int | None) -> dict:
+    rows = list(db.scalars(select(Measurement).where(Measurement.extractor == LEGACY_EXTRACTOR)))
+    if limit is not None:
+        rows = rows[:limit]
+    result = {"scanned": len(rows), "added": 0, "skipped": 0, "undone": len(rows)}
+    if not dry_run and rows:
+        ids = [row.id for row in rows]
+        # 明示的に子を消す（外部キーの ON DELETE CASCADE が無い DB でも戻せるように）。
+        db.execute(delete(MeasurementCond).where(MeasurementCond.measurement_id.in_(ids)))
+        db.execute(delete(MeasurementConflict).where(MeasurementConflict.measurement_id.in_(ids)))
+        db.execute(delete(Measurement).where(Measurement.id.in_(ids)))
+    return result
+
+
+def migrate_claims(db: Session, *, dry_run: bool = False, undo: bool = False, limit: int | None = None) -> dict:
+    """値の読める claims を測定へ写す。2 回流しても added は 0（fingerprint の集合で確かめる）。
+    undo=True は extractor='legacy:claims' の測定だけを消す（conds/conflicts は CASCADE。claims は触らない）。
+    dry_run は数えるだけで何も書かない（文書の同期もしない）。戻し値は scanned/added/skipped/undone。
+    条件は claims.cond だけを写し、文からの規則は足さない（2.1「推測で埋めない」・④「元の cond と同じ」）。
+    そのため cond の空な旧行では compare の実効条件より疎になり、同一対象・同一値で条件だけが違う主張が
+    同じ fingerprint に成り得る。C5 で compare を測定の表へ移すときに見直す（C2 では compare は claims のまま）。"""
+    if undo:
+        return _undo(db, dry_run=dry_run, limit=limit)
+    result = {"scanned": 0, "added": 0, "skipped": 0, "undone": 0}
+    claims = list(db.scalars(select(Claim).where(Claim.value != "").order_by(Claim.id)))
+    if limit is not None:
+        claims = claims[:limit]
+    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+
+    usable: list[tuple[Claim, float, str]] = []
+    for claim in claims:
+        result["scanned"] += 1
+        value, unit = bench.parse_value(claim.value, claim.text)
+        if value is None or not math.isfinite(value):
+            result["skipped"] += 1
+            continue
+        usable.append((claim, value, unit))
+
+    docs = kg.docs_of_articles(db, [c.article_id for c, _, _ in usable if c.document_id is None and c.article_id is not None])
+    if not dry_run:
+        # 対応が無い記事だけを元の記事から冪等に対応づける（勝手に文書を作らない）。
+        missing = sorted({c.article_id for c, _, _ in usable if c.document_id is None and c.article_id is not None and c.article_id not in docs})
+        if missing:
+            kg.sync_documents(db, missing)
+            # 先に引いた対応済みの分を失わない（混在していても冪等に）。
+            docs = {**docs, **kg.docs_of_articles(db, missing)}
+
+    added: list[tuple[Measurement, Claim, dict]] = []
+    for claim, value, unit in usable:
+        doc_id = claim.document_id
+        if doc_id is None:
+            found = docs.get(claim.article_id)
+            doc_id = found[0] if found else None
+        if doc_id is None and dry_run and claim.article_id is not None:
+            # 確認だけなので文書を作らない。記事 id を負の置き換えにして「写せる主張」として数える。
+            doc_id = -claim.article_id
+        if doc_id is None:
+            result["skipped"] += 1
+            continue
+        cond = bench.clean_cond(bench.cond_of(claim.cond))
+        norm = {key: mv.normalize_condition(key, text) for key, text in cond.items()}
+        metric = metric_of(claim.kind, claim.text, unit)
+        fp = fingerprint(doc_id, claim.entity_id, claim.text, metric, value, unit, norm, "", None)
+        if fp in existing:
+            result["skipped"] += 1
+            continue
+        existing.add(fp)
+        result["added"] += 1
+        if dry_run:
+            continue
+        row = Measurement(doc_id=doc_id, doc_hash="", claim_id=claim.id, entity_id=claim.entity_id,
+                          subject_text=claim.text[:2000], metric_id=metric, metric_text="", value=value,
+                          value_text=claim.value[:120], unit=unit, unit_text="", stat="unknown", method="unknown",
+                          scenario="unknown", measured_at=None, stated_at=claim.stated_at,
+                          sensitivity=claim.sensitivity, ai_use=claim.ai_use, span_start=None, span_end=None,
+                          block_id="", extractor=LEGACY_EXTRACTOR, confidence="none", status="active", fingerprint=fp)
+        db.add(row)
+        db.flush()      # MeasurementCond の外部キーを埋める（コミットは呼び出し側）
+        added.append((row, claim, cond))
+
+    for row, _claim, cond in added:
+        for key in bench.COND_KEYS:
+            if key in cond:
+                db.add(MeasurementCond(measurement_id=row.id, key=key, value_text=cond[key],
+                                       value_norm=mv.normalize_condition(key, cond[key]), scope="legacy",
+                                       span_start=None, span_end=None, extractor=LEGACY_EXTRACTOR, confidence="none"))
+    return result
+
+
+def claim_cond_from_measurements(db: Session, claim_id: int) -> dict:
+    """移行した測定の条件から、claims.cond と同じ形（COND_KEYS 順の dict）を作り直す。
+    同じ欄に違う値があれば確定させない（MEASUREMENT 2.7）。コミットは不要（読むだけ）。"""
+    rows = db.execute(select(MeasurementCond.key, MeasurementCond.value_text, MeasurementCond.value_norm)
+                      .join(Measurement, Measurement.id == MeasurementCond.measurement_id)
+                      .where(Measurement.claim_id == claim_id, Measurement.extractor == LEGACY_EXTRACTOR)).all()
+    found: dict[str, tuple[str, str] | None] = {}
+    for key, text, norm in rows:
+        if key not in found:
+            found[key] = (text, norm)
+        elif found[key] is not None and found[key][1] != norm:
+            found[key] = None
+    return {key: found[key][0] for key in bench.COND_KEYS if found.get(key)}

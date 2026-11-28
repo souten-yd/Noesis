@@ -240,6 +240,78 @@ class Claim(Base):
     ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
 
 
+class Measurement(Base):
+    """1 つの数値の測定（MEASUREMENT 2.2）。既存の claims は変更しない加算の表。
+    条件は measurement_conds に疎に持つ。claims は作り直されることがあるので claim_id は外部キーにしない。"""
+
+    __tablename__ = "measurements"
+    __table_args__ = (Index("ix_measure_entity_metric", "entity_id", "metric_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    doc_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    doc_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    claim_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"), nullable=True)
+    subject_text: Mapped[str] = mapped_column(Text, default="")
+    metric_id: Mapped[str] = mapped_column(String(80), default="")
+    metric_text: Mapped[str] = mapped_column(Text, default="")
+    value: Mapped[float] = mapped_column(Float)
+    value_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_max: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str] = mapped_column(Text, default="")
+    unit: Mapped[str] = mapped_column(String(40), default="")
+    unit_text: Mapped[str] = mapped_column(String(80), default="")
+    stat: Mapped[str] = mapped_column(String(20), default="unknown", server_default="unknown")
+    method: Mapped[str] = mapped_column(String(20), default="unknown", server_default="unknown")
+    scenario: Mapped[str] = mapped_column(String(20), default="unknown", server_default="unknown")
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public", index=True)
+    ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
+    span_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    span_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    block_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    extractor: Mapped[str] = mapped_column(String(40), default="")
+    confidence: Mapped[str] = mapped_column(String(12), default="none", server_default="none")
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MeasurementCond(Base):
+    """測定の条件（MEASUREMENT 2.2）。書かれている欄だけ行を持つ（疎）。位置の無い移行分は「確定」に使わない。"""
+
+    __tablename__ = "measurement_conds"
+    __table_args__ = (UniqueConstraint("measurement_id", "key", name="uq_measure_cond_key"),
+                      Index("ix_measure_cond_lookup", "key", "value_norm"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    measurement_id: Mapped[int] = mapped_column(ForeignKey("measurements.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    value_text: Mapped[str] = mapped_column(Text, default="")
+    value_norm: Mapped[str] = mapped_column(String(200), default="")
+    scope: Mapped[str] = mapped_column(String(20), default="explicit", server_default="explicit")
+    span_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    span_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    extractor: Mapped[str] = mapped_column(String(40), default="")
+    confidence: Mapped[str] = mapped_column(String(12), default="none", server_default="none")
+
+
+class MeasurementConflict(Base):
+    """同じ測定の同じ欄に違う値が出た記録（MEASUREMENT 2.7）。黙って上書きせず、その欄は確定させない。"""
+
+    __tablename__ = "measurement_conflicts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    measurement_id: Mapped[int] = mapped_column(ForeignKey("measurements.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(40))
+    value_a: Mapped[str] = mapped_column(Text, default="")
+    value_b: Mapped[str] = mapped_column(Text, default="")
+    extractor_a: Mapped[str] = mapped_column(String(40), default="")
+    extractor_b: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Document(Base):
     """文書（統合ナレッジ基盤の正本の単位。ARCHITECTURE 3 章・ControlDeck の PLAN-integrated-knowledge 4 章）。種類 kind は kg.DOC_KINDS。
     ident は正規化した識別子（kg.normalize_ident: url:・doi:・arxiv:・repo:（リポジトリ＋SHA）・patent:・standard:）で 1 つだけ。
