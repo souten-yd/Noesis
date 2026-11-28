@@ -121,6 +121,28 @@ def test_cli_limit_does_not_supersede_saved_rows(client, capsys):
         assert len(rows) == 10 and all(r.status == "active" for r in rows)
 
 
+def test_cli_default_limit_saves_every_measurement(client, capsys):
+    """目的: --limit を省いたときは記事の全件を保存する（既定 20 件で黙って切らない）。
+
+    根拠: 再レビュー小（2026-11-29）。既定の 20 件は、それ以上ある記事で後ろの測定を
+    表示からも保存からも落とし、--save では失効の判定も部分保存に切り替えていた。
+    記事の測定は現実には数百件までなので、既定は全件（0）にする。
+    """
+    article = art(1, [("Foo", "model")])
+    text = "".join(f"R9700 で {v} tok/s が出た。\n" for v in range(60, 90))
+    with news_db.session() as db:
+        db.add(NewsBody(item_id=article, state=1, body=ztext.pack(text),
+                        raw_len=len(text), reason="", at=datetime.now(timezone.utc)))
+        db.get(NewsItem, article).body_state = 1
+        db.commit()
+    assert cli.main(["measure-extract", "--article", str(article), "--save"]) == 0
+    out = capsys.readouterr().out
+    assert "測定 30 件" in out and "保存:" in out
+    with news_db.session() as db:
+        rows = db.scalars(select(Measurement)).all()
+        assert len(rows) == 30 and all(r.status == "active" for r in rows)
+
+
 # ---- ③ 衝突 ----
 
 def test_conflicts_are_saved_and_conflicting_cond_is_dropped(client):
@@ -265,18 +287,19 @@ def test_stale_body_with_new_rows_does_not_supersede_newer_body(client):
         assert rows[75.0] == "active" and rows[60.0] == "superseded"
 
 
-def test_reappearing_old_value_in_new_body_does_not_clear_active(client):
-    """目的: 新しい本文で以前の値が再び出ても、superseded を active に戻さず、かつ active を空にしない。
+def test_reappearing_old_value_in_new_body_makes_the_latest_extraction_active(client):
+    """目的: 新しい本文で以前の値に戻ったら、その取り出しを active にし、前の本文の値を superseded にする。
 
-    根拠: レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+追記（新しい測定なし）で、
-    60 は既存指紋で skip、未知の doc_hash なので失効が走り、75 まで superseded になって
-    active 0 件になった。今回 active にできる行が無い保存では失効させない。
+    根拠: 再レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+追記 で、60 は既存指紋のため
+    足されず、未知の doc_hash なので失効も走らず、75 が active のまま残っていた（最新の本文の
+    値と食い違う）。指紋が同じ過去の行を最新の本文の行として active に戻し（doc_hash を更新）、
+    今回の取り出しに無い active の行を superseded にする。active を空にはしない。
     """
     article = art(1, [("Foo", "model")])
     doc_id = _doc_id(article)
     v1 = _drafts("R9700 で 60 tok/s が出た。\n")
     v2 = _drafts("R9700 で 75 tok/s が出た。\n")
-    v3 = _drafts("R9700 で 60 tok/s が出た。\n詳しくは後述する。\n")
+    v3 = _drafts("前置き。R9700 で 60 tok/s が出た。\n")
     assert v3 and v3[0]["value"] == 60.0
     with news_db.session() as db:
         _save(db, doc_id, "h1", v1)
@@ -285,10 +308,80 @@ def test_reappearing_old_value_in_new_body_does_not_clear_active(client):
     with news_db.session() as db:
         result = _save(db, doc_id, "h3", v3)
         db.commit()
-        assert result["added"] == 0 and result["superseded"] == 0
+        assert result["added"] == 0 and result["superseded"] == 1
         rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
                           .order_by(Measurement.id)).all()
-        assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (75.0, "active")]
+        assert [(r.value, r.status, r.doc_hash) for r in rows] == [
+            (60.0, "active", "h3"), (75.0, "superseded", "h2")]
+        # 戻した行の位置も最新の本文の取り出しに合わせる（古い本文の位置を残さない）。
+        revived = next(r for r in rows if r.value == 60.0)
+        assert (revived.block_id, revived.span_start, revived.span_end) == (
+            v3[0]["block_id"], v3[0]["span_start"], v3[0]["span_end"])
+        # 条件の位置も同じ（古い本文の位置を残さない）。
+        old_cond = next(c for c in v3[0]["conds"] if c["key"] == "hw")
+        cond = db.scalar(select(MeasurementCond).where(
+            MeasurementCond.measurement_id == revived.id, MeasurementCond.key == "hw"))
+        assert (cond.span_start, cond.span_end) == (old_cond["span_start"], old_cond["span_end"])
+
+
+def test_resaving_a_body_whose_rows_were_revived_does_not_supersede_the_newest(client):
+    """目的: 取り出し直しで行が新しい本文へ移った後、その古い本文を保存し直しても、
+    最新の本文の active を失効させない。
+
+    根拠: 再レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+75 の後に h1 を保存し直すと、
+    h1 の行はもう h3 に移っているため「記録の無い本文」と誤認し、h3 の 75 を失効させていた。
+    active が複数の本文にまたがるときは本文の新旧を順序づけられないので、新しい行を足さない
+    保存では失効させない。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    v3 = _drafts("R9700 で 60 tok/s と 75 tok/s が出た。\n")
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        _save(db, doc_id, "h3", v3)
+        db.commit()
+    with news_db.session() as db:
+        again = _save(db, doc_id, "h1", v1)
+        db.commit()
+        assert again["added"] == 0 and again["superseded"] == 0
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert {r.value: r.status for r in rows} == {60.0: "active", 75.0: "active"}
+
+
+def test_resaving_an_older_body_does_not_supersede_the_newer_body(client):
+    """目的: 最新の本文（60 と 75 の両方）を保存した後に古い本文（75 だけ）を保存し直しても、
+    最新の本文の 60 を superseded にしない。
+
+    根拠: 再レビュー要修正（2026-11-29）。h1:60 → h2:75 → h3:60+75 の後に h2 を保存し直すと、
+    h2 の 75 が active なので「同じ本文の取り出し直し」と判定され、h3 の 60 まで失効していた。
+    失効は保存した本文（同じ doc_hash）の行だけに限る。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    v1 = _drafts("R9700 で 60 tok/s が出た。\n")
+    v2 = _drafts("R9700 で 75 tok/s が出た。\n")
+    v3 = _drafts("R9700 で 60 tok/s と 75 tok/s が出た。\n")
+    assert len(v3) == 2
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", v1)
+        _save(db, doc_id, "h2", v2)
+        db.commit()
+    with news_db.session() as db:
+        _save(db, doc_id, "h3", v3)
+        db.commit()
+    with news_db.session() as db:
+        again = _save(db, doc_id, "h2", v2)
+        db.commit()
+        assert again["added"] == 0 and again["superseded"] == 0
+        rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
+                          .order_by(Measurement.id)).all()
+        assert {r.value: r.status for r in rows} == {60.0: "active", 75.0: "active"}
 
 
 def test_subset_reextraction_supersedes_removed_rows(client):
@@ -436,3 +529,52 @@ def test_body_check_is_scoped_to_extractor_family(client):
         rows = db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)
                           .order_by(Measurement.id)).all()
         assert [(r.value, r.status) for r in rows] == [(60.0, "superseded"), (90.0, "active"), (75.0, "active")]
+
+
+# ---- ⑩ 範囲は下限・上限を保存する（再レビュー小） ----
+
+def test_range_draft_saves_min_and_max(client):
+    """目的: 範囲の下書きを、value と value_min / value_max の両方で保存する。
+
+    根拠: 再レビュー小（2026-11-29）。範囲を 1 件として扱うとき、両端を失わない。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("速度は 10〜20 tok/s だった。\n")
+    assert len(drafts) == 1
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts)
+        db.commit()
+    with news_db.session() as db:
+        row = db.scalar(select(Measurement))
+        assert (row.value, row.value_min, row.value_max) == (10.0, 10.0, 20.0)
+        assert row.unit == "tok/s" and row.value_text == "10〜20"
+
+
+def test_fingerprint_separates_ranges_with_the_same_lower_bound():
+    """目的: 下限が同じでも上限が違う範囲を、同じ指紋にしない（範囲と点も分ける）。
+
+    根拠: 再レビュー小（2026-11-29）。value だけを指紋に入れると 10〜20 と 10〜30 が同じ測定になる。
+    """
+    def fp(low, high):
+        return measure_store.fingerprint(1, None, "Foo", "llm.decode_tps", low, "tok/s", [], "b", 0,
+                                         value_min=None if high is None else low, value_max=high)
+
+    assert fp(10.0, 20.0) != fp(10.0, 30.0)
+    assert fp(10.0, 20.0) != fp(10.0, None)
+
+
+def test_saved_unit_is_canonical(client):
+    """目的: $ と USD のような表記の違う同じ単位を、同じ正規化した単位で保存する。
+
+    根拠: 再レビュー要修正（2026-11-29）。単位が表記のまま保存されると、同じ量を別の組として扱う。
+    """
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("価格は $699、別の店では USD 699。\n")
+    assert {d["unit"] for d in drafts} == {"USD"}
+    with news_db.session() as db:
+        _save(db, doc_id, "h1", drafts)
+        db.commit()
+    with news_db.session() as db:
+        assert {r.unit for r in db.scalars(select(Measurement)).all()} == {"USD"}

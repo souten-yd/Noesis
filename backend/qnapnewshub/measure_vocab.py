@@ -68,7 +68,9 @@ UNIT_DIM: dict[str, tuple[str, str, float]] = {
     "us": ("time", "s", 1e-6), "ms": ("time", "s", 1e-3), "s": ("time", "s", 1.0),
     "秒": ("time", "s", 1.0), "min": ("time", "s", 60.0), "h": ("time", "s", 3600.0),
     "tok/s": ("speed", "tok/s", 1.0), "tokens/s": ("speed", "tok/s", 1.0),
-    "tps": ("speed", "tok/s", 1.0), "tok/min": ("speed", "tok/s", 1 / 60),
+    "token/s": ("speed", "tok/s", 1.0), "tok/sec": ("speed", "tok/s", 1.0),
+    "tokens/sec": ("speed", "tok/s", 1.0), "tps": ("speed", "tok/s", 1.0),
+    "tok/min": ("speed", "tok/s", 1 / 60), "tokens/min": ("speed", "tok/s", 1 / 60),
     "b": ("bytes", "B", 1.0), "kb": ("bytes", "B", 1e3), "mb": ("bytes", "B", 1e6),
     "gb": ("bytes", "B", 1e9), "tb": ("bytes", "B", 1e12),
     "kib": ("bytes", "B", 1024.0), "mib": ("bytes", "B", 1024.0 ** 2), "gib": ("bytes", "B", 1024.0 ** 3),
@@ -76,9 +78,25 @@ UNIT_DIM: dict[str, tuple[str, str, float]] = {
     "mhz": ("frequency", "Hz", 1e6), "ghz": ("frequency", "Hz", 1e9), "hz": ("frequency", "Hz", 1.0),
     "%": ("percent", "%", 1.0), "％": ("percent", "%", 1.0),
     "usd": ("money:USD", "USD", 1.0), "$": ("money:USD", "USD", 1.0), "ドル": ("money:USD", "USD", 1.0),
-    "eur": ("money:EUR", "EUR", 1.0), "€": ("money:EUR", "EUR", 1.0),
-    "gbp": ("money:GBP", "GBP", 1.0), "£": ("money:GBP", "GBP", 1.0),
+    "dollar": ("money:USD", "USD", 1.0), "dollars": ("money:USD", "USD", 1.0),
+    "eur": ("money:EUR", "EUR", 1.0), "€": ("money:EUR", "EUR", 1.0), "ユーロ": ("money:EUR", "EUR", 1.0),
+    "euro": ("money:EUR", "EUR", 1.0), "euros": ("money:EUR", "EUR", 1.0),
+    "gbp": ("money:GBP", "GBP", 1.0), "£": ("money:GBP", "GBP", 1.0), "ポンド": ("money:GBP", "GBP", 1.0),
+    "pound": ("money:GBP", "GBP", 1.0), "pounds": ("money:GBP", "GBP", 1.0),
     "jpy": ("money:JPY", "JPY", 1.0), "¥": ("money:JPY", "JPY", 1.0), "円": ("money:JPY", "JPY", 1.0),
+    "yen": ("money:JPY", "JPY", 1.0), "日本円": ("money:JPY", "JPY", 1.0),
+}
+
+# 表示の単位（値の倍率は変えない）。記号・語・大小・全半角を寄せた鍵から引く。
+UNIT_DISPLAY: dict[str, str] = {
+    "b": "B", "kb": "KB", "mb": "MB", "gb": "GB", "tb": "TB",
+    "kib": "KiB", "mib": "MiB", "gib": "GiB",
+    "ns": "ns", "µs": "µs", "μs": "μs", "us": "µs", "ms": "ms", "s": "s", "秒": "秒",
+    "min": "min", "h": "h",
+    "mw": "mW", "w": "W", "kw": "kW",
+    "mhz": "MHz", "ghz": "GHz", "hz": "Hz",
+    "%": "%", "％": "%",
+    "tok/min": "tok/min", "tokens/min": "tok/min",
 }
 
 # 明示の別名だけ。辞書に無い値は表記の正規化だけして完全一致（部分一致しない）。
@@ -151,12 +169,45 @@ def metric_id(kind: str, text: str, unit: str) -> str:
     return found[0] if len(found) == 1 else "llm.tps_unspecified"
 
 
+def _unit_key(unit: object) -> str:
+    """単位の照合の鍵。NFKC・小文字・空白/下線の除去と、記号・語の一般的な寄せだけを行う。
+
+    表記ゆれの一覧を増やすのではなく、複数形（tokens → token）・/sec（second）・
+    通貨の語（dollar/yen）を規則で寄せる。単位の辞書（UNIT_DIM）は種類が限られるので表で持つ。
+    """
+    s = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+    s = re.sub(r"[\s_]+", "", s)
+    s = re.sub(r"^tokens?(?=/|per)", "tok", s)
+    s = re.sub(r"/sec(?:ond)?s?\b", "/s", s)
+    s = re.sub(r"^tok(?:en)?s?persecond$", "tok/s", s)
+    s = re.sub(r"^tok(?:en)?s?perminute$", "tok/min", s)
+    return s
+
+
+def canonical_unit(unit: object) -> str:
+    """保存・比較に使う単位の表示。通貨は ISO の記号（USD・JPY）、速さは tok/s に揃える。
+
+    値の倍率は変えない（GB を B に直すと値も直さなければならないため）。表示の正規化だけを行う。
+    """
+    key = _unit_key(unit)
+    if not key:
+        return ""
+    dim, canonical, factor = UNIT_DIM.get(key, ("unit:" + key, key, 1.0))
+    if dim.startswith("money:"):
+        return canonical
+    if dim == "speed" and factor == 1.0:
+        return "tok/s"
+    if dim == "percent":
+        return "%"
+    return UNIT_DISPLAY.get(key, unicodedata.normalize("NFKC", str(unit)).strip())
+
+
 def normalize_unit(value: object, unit: str) -> tuple[float, str, str]:
     """(基準単位に揃えた数, 基準の単位, 次元)。未知の単位は次元を unit:<単位> として分ける。"""
     try:
         num = float(Decimal(str(unicodedata.normalize("NFKC", str(value or ""))).strip().replace(",", "")))
     except (InvalidOperation, ValueError) as exc:
         raise ValueError("数として読めない値") from exc
-    key = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+    key = _unit_key(unit)
     dim, canonical, factor = UNIT_DIM.get(key, ("unit:" + key, key, 1.0))
     return num * factor, canonical, dim

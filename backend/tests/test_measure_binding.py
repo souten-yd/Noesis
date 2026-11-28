@@ -112,7 +112,7 @@ def test_price_does_not_inherit_hardware_spec():
     out = mx.analyze("R9700 の価格は $699 だった。\n")
     draft = _by_value(out["measurements"], 699.0)
     assert draft["metric_id"] == "price.amount"
-    assert draft["conds"] == []
+    assert _pairs(draft) == {"currency": ("$", "explicit")}       # 製品の仕様（hw）は付けない
     assert not out["ambiguous"] and not out["conflicts"]
 
 
@@ -403,3 +403,166 @@ def test_every_metric_rule_has_a_unit_dimension():
     取りこぼす）。指標を足したら次元も足す、を試験で縛る。
     """
     assert set(mv.METRIC_RULES) <= set(mx._METRIC_DIMS)
+
+
+# ---- ⑱ 助数詞・日付・見出しの数を測定にしない（再レビュー重大 C-1） ----
+
+def test_counter_and_date_numbers_do_not_borrow_a_metric_from_another_number():
+    """目的: 助数詞・日付・章番号の数は、同じ文にある別の数の指標の語を借りて測定にしない。
+
+    根拠: 再レビュー重大 C-1（2026-11-29）。「参加者は 3 人でデコードは 60 tok/s」の 3 が
+    llm.decode_tps になり、「2026年11月29日 メモリ 32 GB」の日付の数が hw.memory_size に
+    なっていた。個別の語ではなく、助数詞・日付の品詞と「指標は最も近い数に結ぶ」規則で直す。
+    """
+    people = mx.analyze("参加者は 3 人でデコードは 60 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in people] == [(60.0, "llm.decode_tps")]
+
+    dated = mx.analyze("2026年11月29日 メモリ 32 GB を積む。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in dated] == [(32.0, "hw.memory_size")]
+
+    chapter = mx.analyze("第3章 のデコードは 60 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in chapter] == [(60.0, "llm.decode_tps")]
+
+    nearer = mx.analyze("デコードは 3 人で 60 tok/s だった。\n")["measurements"]
+    assert [d["value"] for d in nearer] == [60.0]
+
+    slashed = mx.analyze("2026/11/29 メモリ 32 GB を積む。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in slashed] == [(32.0, "hw.memory_size")]
+    dashed = mx.analyze("2026-11-29 メモリ 32 GB を積む。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in dashed] == [(32.0, "hw.memory_size")]
+
+
+def test_heading_numbers_are_not_measurements_but_unit_values_are_kept():
+    """目的: 節の見出しの番号（「## 3.2 デコード速度」の 3.2）を測定にしない。
+
+    根拠: 再レビュー重大 C-1（2026-11-29）。見出しの番号が、見出しの指標の語を借りて測定になっていた。
+    ただし見出しの中の単位つきの値（「## 32 GB のメモリ」）は仕様の値であり、全部は落とさない
+    （再レビューの小）。見出しの指標の語は本文の数にも使う（既存の
+    test_heading_metric_still_applies_to_a_unitless_value）。
+    """
+    section = mx.analyze("## 3.2 デコード速度\n測定は 60 tok/s。\n")["measurements"]
+    assert [d["value"] for d in section] == [60.0]
+    spec = mx.analyze("## 32 GB のメモリ\n測定は 60 tok/s。\n")["measurements"]
+    assert {d["value"] for d in spec} == {32.0, 60.0}
+    assert next(d for d in spec if d["value"] == 32.0)["metric_id"] == "hw.memory_size"
+
+
+def test_from_to_change_is_two_values_and_a_shared_metric_word_covers_a_list():
+    """目的: 「from 2,397 ms to 725 ms」を 1 つの範囲として捨てず 2 つの値として読み、
+    「デコードは 60 tok/s と 75 tok/s」の指標の語を並んだ両方の値に付ける。
+
+    根拠: 再レビュー要修正（2026-11-29）。from-to の両端が範囲として除かれた後に値にも戻らず
+    0 件になっていた。また指標の語を「最も近い 1 つ」に限ると、並んだ 2 つ目の値が
+    llm.tps_unspecified に落ちていた（C-1 は助数詞・日付の除外だけで解ける）。
+    """
+    changed = mx.analyze("処理時間は from 2,397 ms to 725 ms に短縮した。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in changed] == [
+        (2397.0, "ms", "time"), (725.0, "ms", "time")]
+
+    shared = mx.analyze("デコードは 60 tok/s と 75 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in shared] == [
+        (60.0, "llm.decode_tps"), (75.0, "llm.decode_tps")]
+
+    # 別々の指標の語があるときは、それぞれの語に近い値へ分かれる（まとめて両方に付けない）。
+    split = mx.analyze("デコード 60 tok/s とプリフィル 250 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in split] == [
+        (60.0, "llm.decode_tps"), (250.0, "llm.prefill_tps")]
+
+    # 語が値より前に並ぶ並列（「A と B はそれぞれ X と Y」）は、順番で 1 対 1 に結ぶ。
+    paired = mx.analyze("TTFT と TPOT はそれぞれ 500 ms と 20 ms だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in paired] == [
+        (500.0, "llm.ttft_ms"), (20.0, "llm.tpot_ms")]
+    speeds = mx.analyze("prefill と decode の速度は 250 tok/s と 60 tok/s だった。\n")["measurements"]
+    assert [(d["value"], d["metric_id"]) for d in speeds] == [
+        (250.0, "llm.prefill_tps"), (60.0, "llm.decode_tps")]
+
+
+# ---- ⑲ 位取り・単位の正規化（再レビュー要修正） ----
+
+def test_japanese_grouped_number_is_read_as_one_value():
+    """目的: 「5万9800円」を 5 と 9800 に分けず、位取り（万・億・千）を 1 つの数として読む。
+
+    根拠: 再レビュー要修正（2026-11-29）。価格が 2 件に割れ、どちらも正しい値でなくなっていた。
+    """
+    drafts = mx.analyze("価格は 5万9800円 だった。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in drafts] == [
+        (59800.0, "JPY", "price.amount")]
+    assert drafts[0]["value_text"] == "5万9800"
+
+    big = mx.analyze("価格は 1億2000万円。\n")["measurements"]
+    assert [d["value"] for d in big] == [120000000.0]
+    thousand = mx.analyze("価格は 3千500円。\n")["measurements"]
+    assert [d["value"] for d in thousand] == [3500.0]
+
+    # 位取りの前の桁区切りも 1 つの係数として読む（「1,234万円」を 234万 にしない）。
+    comma = mx.analyze("価格は 1,234万円 だった。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["value_text"]) for d in comma] == [
+        (12340000.0, "JPY", "1,234万")]
+
+    # 「日本円」の「日」は助数詞ではなく単位の一部（価格を落とさない）。
+    nihon = mx.analyze("価格は 1,234日本円 だった。\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in nihon] == [
+        (1234.0, "JPY", "price.amount")]
+
+
+def test_units_are_normalized_by_notation_rules():
+    """目的: $ / USD / 円 / ¥ と tok/s / tokens/s を同じ単位に揃える。
+
+    根拠: 再レビュー要修正（2026-11-29）。表記ゆれの一覧ではなく、記号・語・大小・全半角の
+    規則で正規化する。測定に保存する単位も同じ形にする。
+    """
+    assert mv.normalize_unit(699, "$") == mv.normalize_unit(699, "USD")
+    assert mv.normalize_unit(699, "¥") == mv.normalize_unit(699, "円") == mv.normalize_unit(699, "JPY")
+    assert mv.normalize_unit(60, "tokens/s") == mv.normalize_unit(60, "tok/s")
+    assert mv.canonical_unit("$") == "USD"
+    assert mv.canonical_unit("円") == "JPY"
+    assert mv.canonical_unit("tokens/s") == "tok/s"
+    assert mv.canonical_unit("tokens/second") == "tok/s"     # /sec を /second より先に置き換えない
+    assert mv.canonical_unit("tokens/seconds") == "tok/s"    # 複数形
+    assert mv.canonical_unit("tokens/sec") == "tok/s"
+    assert mv.canonical_unit("＄") == "USD"                 # 全角の記号
+    assert mv.canonical_unit("TOKENS/S") == "tok/s"          # 大小
+    assert mv.canonical_unit("ｇｂ") == "GB"                  # 全角の単位
+    drafts = mx.analyze("価格は $699、速度は 60 tokens/s。\n")["measurements"]
+    assert {d["value"]: d["unit"] for d in drafts} == {699.0: "USD", 60.0: "tok/s"}
+
+
+# ---- ⑳ 範囲・約（再レビュー小） ----
+
+def test_range_is_one_measurement_with_min_and_max():
+    """目的: 「10〜20 tok/s」を 2 つの値に分けず、範囲 1 件（下限・上限）として読む。
+
+    根拠: 再レビュー小（2026-11-29）。範囲の両端を捨てて 0 件になっていた。
+    """
+    drafts = mx.analyze("速度は 10〜20 tok/s だった。\n")["measurements"]
+    assert len(drafts) == 1
+    draft = drafts[0]
+    assert (draft["value"], draft["value_min"], draft["value_max"]) == (10.0, 10.0, 20.0)
+    assert draft["unit"] == "tok/s" and draft["value_text"] == "10〜20"
+
+
+def test_approximation_keeps_the_value_and_marks_the_qualifier():
+    """目的: 「約 60 tok/s」を取りこぼさず、値は 60 のまま stat で近似と分かるようにする。
+
+    根拠: 再レビュー小（2026-11-29）。約の付いた数が全部捨てられていた。値そのものは
+    変えない（value_norm を変えない）。
+    """
+    draft = mx.analyze("応答は約 60 tok/s だった。\n")["measurements"][0]
+    assert (draft["value"], draft["unit"], draft["stat"]) == (60.0, "tok/s", "approx")
+
+
+# ---- ㉑ 価格の通貨・税（再レビュー小） ----
+
+def test_price_attaches_currency_and_tax_conditions():
+    """目的: 価格の数に、通貨（単位の記号）と税の条件を規則から付ける。
+
+    根拠: 再レビュー小（2026-11-29）。measure_vocab に定義だけあった currency / tax が
+    測定の条件に繋がっていなかった。製品の仕様（hw）は付けない（2.3）。
+    """
+    out = mx.analyze("R9700 の価格は $699（税込）だった。\n")
+    draft = _by_value(out["measurements"], 699.0)
+    assert draft["metric_id"] == "price.amount"
+    assert _pairs(draft) == {"currency": ("$", "explicit"), "tax": ("税込", "explicit")}
+
+    yen = mx.analyze("価格は 9800円（税抜）だった。\n")["measurements"]
+    assert _pairs(yen[0]) == {"currency": ("円", "explicit"), "tax": ("税抜", "explicit")}
