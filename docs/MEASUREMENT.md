@@ -146,11 +146,14 @@ measure_domains            分野の定義（コードの中の辞書でもよ�
 | llm.tps_unspecified | 上のどれか分からない tok/s | tok/s だけ |
 | llm.score | ベンチマークの点 | MMLU・SWE-bench … （ベンチ名は条件 `benchmark` に） |
 | price.amount | 値段 | $・円・USD |
-| hw.memory_size など | 仕様 | |
+| hw.memory_size など | 仕様 | GB・MB など（単位の次元が `bytes` で指標の語が無いとき） |
+| time・power・frequency・percent | 単位の次元だけが分かった測定（細目は不明） | 秒・W・GHz・% など（指標の語が無いとき） |
 
 `llm.tps_unspecified` は比較で「指標が不明」として分ける（decode とも prefill とも一致させない）。
 
-**単位から指標が決まらないとき（2026-11-29 の決定）**: `metric_id` は **空** にし、その数は測定にしない（kind をそのまま入れない）。単位が既知でも次元が `time`・`power`・`frequency`・`percent`・`speed`・`bytes`・`money:*` のどれでもないとき（未知の単位だけの数）も同じ。空のまま保存すると比較の組を作れないため、表に入れない。**例外は移行分（`legacy:claims`）だけ**で、既存の比較の答えを変えないため `claims.kind` をそのまま `metric_id` にする（C2 の互換）。
+**単位から指標を決める（コードの動き。2026-11-29）**: 指標の語で一意に決まらない数は、単位の次元から既定の指標を決める。`speed` → `llm.tps_unspecified`・`money:*` → `price.amount`・`bytes` → `hw.memory_size`・`time`／`power`／`frequency`／`percent` → 同じ名前の `time`・`power`・`frequency`・`percent`。**決めた理由**: §2.5・§4 の「次元の違う量を比べない」を守ったまま、次元の分かる数（1.2 秒・300 W）を捨てずに済む（§5.2 の取り出しの Recall を下げない）。細目が分からない時間は `time` として、`llm.ttft_ms` などの細目の指標とは別の組にする（速度の `llm.tps_unspecified` と同じ扱い）。
+
+**単位から指標が決まらないとき（2026-11-29 の決定）**: 指標の語で決まらず、単位が無い、または次元が上のどれでもない（未知の単位だけの `unit:flops` など）ときは `metric_id` を **空** にし、その数は測定にしない（kind をそのまま入れない）。空のまま保存すると比較の組を作れないため、表に入れない。**例外は移行分（`legacy:claims`）だけ**で、既存の比較の答えを変えないため `claims.kind` をそのまま `metric_id` にする（C2 の互換）。
 
 ### 2.5 正規化
 - **単位**: 自前の単位表（次元と倍率）。時間（ns・µs・ms・s・min・h）・速さ（tok/s・tok/min）・大きさ（B・KB・MB・GB・TB、KiB 系は別）・電力（mW・W・kW）・周波数（MHz・GHz）・割合（%）・通貨（換算しない。通貨ごとに分ける）。次元の違う量は比べない。
