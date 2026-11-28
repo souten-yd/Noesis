@@ -598,6 +598,26 @@ def test_unit_scan_uses_the_same_normalization_as_measure_vocab():
     assert mv.normalize_unit(12, "flops")[2] != mv.normalize_unit(12, "GB")[2]
 
 
+def test_unknown_english_words_are_not_units():
+    """目的: 数の直後にある普通の英語の語（overall・total・vs）を単位にせず、値と指標を残す。
+
+    根拠: M-1 の実装（1 回目・2026-11-29 のレビュー）が知らない語を「直後が英字でなければ
+    単位」としていたため、`75.3 overall.` が `unit:overall` になり、単位と指標の食い違いで
+    測定ごと消えていた（直す前は 75.3 を score として残していた）。知らない語は、直後が
+    日本語のときだけ単位として採る（「12 flops だった」）。
+    """
+    out = mx.analyze("MMLU score reaches 75.3 overall.\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in out] == [(75.3, "", "llm.score")]
+
+    out = mx.analyze("It costs $100 total.\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in out] == [(100.0, "USD", "price.amount")]
+
+    # 「75.3 vs 80.1」の vs も単位にしない（前から測定にならない入力のまま）。
+    # 範囲の両端の単位も同じ判定を通す（overall を範囲の単位にしない）。
+    out = mx.analyze("The MMLU score is 75 to 80 overall.\n")["measurements"]
+    assert [(d["value"], d["unit"], d["metric_id"]) for d in out] == [(75.0, "", "llm.score")]
+
+
 # ---- ⑳ 範囲・約（再レビュー小） ----
 
 def test_range_is_one_measurement_with_min_and_max():
@@ -656,3 +676,17 @@ def test_tax_condition_attaches_to_only_the_nearest_price():
     assert "tax" not in pairs[100.0]
     assert pairs[200.0]["tax"] == ("税込", "explicit")
 
+    # 通貨の印が無い価格（200）でも、指標が価格に決まるなら最も近い価格として扱う。
+    unmarked = mx.analyze("価格は $100 と 200 税込 だった。\n")
+    pairs = {d["value"]: _pairs(d) for d in unmarked["measurements"]}
+    assert "tax" not in pairs[100.0]
+    assert pairs[200.0]["tax"] == ("税込", "explicit")
+
+    # 助数詞（2 年間・3 回・3 台）は価格にしない。税の語は価格 1 つに付く。
+    for text in ("価格は 9800円 で 2 年間保証 税込 だった。\n",
+                 "価格は $100 と 3 回払い 税込 だった。\n",
+                 "価格は $100（3 台セット）税込 だった。\n"):
+        pairs = {d["value"]: _pairs(d) for d in mx.analyze(text)["measurements"]}
+        assert 2.0 not in pairs and 3.0 not in pairs       # 助数詞は測定にならない
+        price = 9800.0 if "9800" in text else 100.0
+        assert pairs[price]["tax"] == ("税込", "explicit"), text

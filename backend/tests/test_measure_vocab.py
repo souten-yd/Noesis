@@ -128,6 +128,8 @@ def test_unit_key_normalizes_notation_and_unit_dim_is_shared():
     assert mv.canonical_unit("t/s") == "tok/s"
     assert mv.canonical_unit("T/S") == "tok/s"
     assert mv.canonical_unit("tokens per second") == "tok/s"
+    assert mv.canonical_unit("tokens/minute") == "tok/min"
+    assert mv.canonical_unit("tokens per minute") == "tok/min"
     assert mv.canonical_unit("sec") == "s"
     assert mv.canonical_unit("seconds") == "s"
     assert mv.canonical_unit("msec") == "ms"
@@ -136,7 +138,16 @@ def test_unit_key_normalizes_notation_and_unit_dim_is_shared():
     assert mv.unit_dim("sec") == "time"
     assert mv.unit_dim("") == ""
     assert mv.unit_dim("flops") == "unit:flops"      # 未知は捨てず、その単位だけの次元
-
+    assert mv.canonical_unit("us") == "μs"
+    assert mv.canonical_unit("µs") == "μs"
+    assert mv.canonical_unit("μs") == "μs"
+    # 同じ単位は同じ鍵（早見を通っても等価比較が壊れない）。
+    assert mv._unit_key("us") == mv._unit_key("µs") == mv._unit_key("μs")
+    assert mv._unit_key("tokens/s") == mv._unit_key("tok/s")
+    # 正規化は 2 回通しても変わらない（保存した単位を再抽出で同じ指紋にする）。
+    for unit in ("us", "μs", "msec", "t/s", "tokens per second", "円"):
+        once = mv.canonical_unit(unit)
+        assert mv.canonical_unit(once) == once, unit
 
 
 def test_measure_vocab_does_not_import_bench():
