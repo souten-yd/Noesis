@@ -508,17 +508,49 @@ def _gap(metric: dict[str, Any], number: dict[str, Any]) -> int:
     return 0
 
 
-def _bindable(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
-    """測定の値になり得る数か（助数詞・日付・Markdown 見出しの番号を除く。C-1）。
+_SECTION_PREFIX = re.compile(r"[ \t\u3000]*(?:#{1,6}[ \t\u3000]+)?")
+_SECTION_PUNCT = re.compile(r"[.:：,，、・;；)）\]】]")
+_SECTION_PERIOD = re.compile(r"[.．]")
+_SECTION_WS = re.compile(r"(?:[ \t\u3000]+|$)")
 
-    見出しの中でも単位つきの値（「## 32 GB のメモリ」）は仕様の値なので残す。
+
+def _section_number(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """行頭の節番号（「2.1 Decode performance」「2.1. ...」「## 3.2 ...」の番号）か。
+
+    見出しの行頭は空白・区切り（「2.1: Decode performance」「2.1　デコード速度」「2.1、」）で
+    節番号にする。段落では行頭の番号の直後が「.」のときだけ節番号にする（「2.1. Decode
+    performance.」）。空白や読点だけでは節番号にしない（「75.3 was the MMLU score.」の 75.3 は
+    段落の文頭の値として残す。測定になるかは指標の語との結び付き（C-1）で決まる）。
+    見出しの中でも値（「MMLU スコア 75.3」の 75.3）は節番号でないので残す。
+    単位つきの数（「32 GB」）は仕様の値なので節番号として扱わない。
     """
-    block = ctx["by_id"].get(number["block_id"], {})
-    markdown_heading = (block.get("kind") == "heading"
-                        and str(block.get("text", "")).lstrip().startswith("#"))
-    if markdown_heading and not number["unit"]:
+    if number["unit"]:
         return False
-    return not number.get("counter")
+    block = ctx["by_id"].get(number["block_id"])
+    if not block:
+        return False
+    text = str(block.get("text", ""))
+    lead = number["start"] - block.get("start", 0)
+    if lead < 0 or lead > len(text):
+        return False
+    if not _SECTION_PREFIX.fullmatch(text[:lead]):
+        return False
+    rest = text[lead + (number["end"] - number["start"]):]
+    if block.get("kind") != "heading":
+        return bool(_SECTION_PERIOD.match(rest))
+    return bool(_SECTION_PUNCT.match(rest) or _SECTION_WS.match(rest))
+
+
+def _bindable(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """測定の値になり得る数か（助数詞・日付・節番号を除く。C-1）。
+
+    Markdown の ``#`` の有無で分けず、行頭の節番号（「## 3.2」「2.1 Decode performance」の
+    2.1）は値にしない。見出しの中でも値（「MMLU スコア 75.3」）や単位つきの値
+    （「## 32 GB のメモリ」）は仕様の値なので残す。
+    """
+    if number.get("counter"):
+        return False
+    return not _section_number(ctx, number)
 
 
 def _nearest_pool(ctx: dict[str, Any], metrics: list[dict[str, Any]], number: dict[str, Any],
@@ -811,9 +843,8 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
     conflicts: list[dict[str, str]] = []
     for number in cand["numbers"]:
         owner = ctx["by_id"].get(number["block_id"], {})
-        if (owner.get("kind") == "heading" and str(owner.get("text", "")).lstrip().startswith("#")
-                and not number["unit"]):
-            continue                      # Markdown の見出しの番号（「## 3.2」）は測定でない（単位つきの仕様値は残す）
+        if _section_number(ctx, number):
+            continue                      # 行頭の節番号（「## 3.2」「2.1 ...」）は測定でない（単位つきの仕様値は残す）
         if owner.get("kind") == "caption" and not number["unit"]:
             continue                      # 「表 1」は測定でなく見出しの番号
         if number.get("counter"):
