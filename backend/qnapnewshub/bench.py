@@ -18,57 +18,38 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from qnapnewshub import measure_quantity as mq
+from qnapnewshub import measure_vocab as mv
 
 COND_KEYS = ("model", "quant", "hw", "engine", "ctx", "version", "backend")
 COND_LABEL = {"model": "モデル", "quant": "量子化", "hw": "GPU・端末", "engine": "エンジン", "backend": "バックエンド", "ctx": "文脈の長さ", "version": "版"}
-COND_MAX_CHARS = 60
+COND_MAX_CHARS = mv.COND_MAX_CHARS
 COMPARE_THINGS_MAX = 5
 GROUP_POINTS_MAX = 6
 
-_QUANT = re.compile(r"\b(?:(?:ud-)?i?q[2-8]_(?:k_)?(?:xxs|xs|s|m|l|0|1)|iq[1-4]_(?:xxs|xs|s|m|nl)|[fb]f?16|fp(?:4|8|16|32)|nvfp4|mxfp4|int[48]|[2-8][- ]?bit|q[2-8](?![_-]))\b|[2-8] ?ビット", re.I)
-_HW = re.compile(r"\b(?:(?:amd ?)?radeon ?(?:ai ?pro ?)?r9700|rtx ?(?:pro )?\d{4}(?: ?ti)?(?: ?super)?|gtx ?\d{3,4}|rx ?\d{4}(?: ?xt)?|r9700|mi\d{2,3}x?|[hab]\d{2,3}0?|gb\d{2,3}|m[1-9] ?(?:pro|max|ultra)?|a1[0-9] ?pro|snapdragon ?\w*(?: ?elite)?|"
-                 r"arc ?[ab]\d{3}|radeon ?(?:pro )?\w+ ?\d*|strix ?halo|dgx ?spark|jetson ?\w+|ryzen ?ai ?\w*)\b|骁龙 ?\w+(?: ?elite)?|スナドラ ?\w*", re.I)
-_ENGINE = re.compile(r"\b(?:llama\.cpp|vllm|sglang|ollama|mlx|tensorrt-?llm|onnx ?runtime|ctranslate2|lm studio|exllama\w*|transformers|openvino|candle|burn|mistral\.rs|strata|radiance)\b", re.I)
-_BACKEND = re.compile(r"\b(?:rocm|cuda|vulkan|metal|migraphx|directml|hexagon|coreml|webgpu)\b", re.I)
-_CTX = re.compile(r"(?:\b(\d{1,4}(?:\.\d)?) ?([km]) ?(?:tokens? )?(?:ctx|context|コンテキスト)|(?:ctx|context(?: length| window)?|コンテキスト(?:長|窓|ウィンドウ)?|文脈(?:の)?長さ?)[ :=は]*(\d{1,4}(?:\.\d)?) ?([km])\b)", re.I)
-_VERSION = re.compile(r"\bv?(\d+\.\d+(?:\.\d+){0,2})\b(?= ?(?:版|release|で|にて|時点|以降|以上))|\bb(\d{4,5})\b")
+# 条件の規則・指標・単位の語彙は measure_vocab に集約（MEASUREMENT 2.3〜2.5）。
 # 単位は数値の直後だけで認識する。別の数値や "with" の w を拾わない。
 _UNIT = re.compile(r"\s*(tokens? per second|tok(?:en)?s?/(?:sec(?:ond)?|s)|t/s|tps|tok/min|ms|msec|秒|s|倍|％|%|gib|mib|gb|mb|kw|mw|w|usd|jpy|eur|ドル|円|fps|x)(?![a-z0-9_/])", re.I)
 _NUM = re.compile(r"(?<![A-Za-z0-9_.+\-])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\d|[.,]\d)")
 
 
 def fold(text: object) -> str:
-    return re.sub(r"[\s_\-]+", "", unicodedata.normalize("NFKC", str(text or "")).casefold())
+    return mv.fold(text)
 
 
 def _clip(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:COND_MAX_CHARS]
 
 
-# 明示の別名だけを同じ機材と扱う。部分一致で別の SKU を寄せない。
-_HW_ALIASES = {"amdradeonr9700": "r9700", "radeonr9700": "r9700",
-               "amdradeonaipror9700": "r9700", "radeonaipror9700": "r9700"}
-
-
 def cond_key(key: str, value: object) -> str:
-    norm = fold(value)
-    return _HW_ALIASES.get(norm, norm) if key == "hw" else norm
+    """明示の別名だけを寄せる。部分一致で別の SKU を寄せない。"""
+    return mv.normalize_condition(key, value)
 
 
 def cond_candidates(text: str) -> dict[str, dict[str, str]]:
     """欄ごとに全候補を保持する。同じ表記の繰り返しだけを寄せる。"""
-    s = unicodedata.normalize("NFKC", str(text or ""))
     out: dict[str, dict[str, str]] = {}
-    for key, pat in (("quant", _QUANT), ("hw", _HW), ("engine", _ENGINE), ("backend", _BACKEND), ("ctx", _CTX), ("version", _VERSION)):
-        for m in pat.finditer(s):
-            if key == "ctx":
-                num, unit = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-                value = f"{num}{unit.upper()}"
-            elif key == "version":
-                value = m.group(1) or f"b{m.group(2)}"
-            else:
-                value = _clip(m.group(0))
-            out.setdefault(key, {})[cond_key(key, value)] = value
+    for c in mv.condition_candidates_at(text):
+        out.setdefault(c["key"], {})[c["norm"]] = c["text"]
     return out
 
 
@@ -274,24 +255,8 @@ def _group_key(cond: dict[str, str]) -> tuple:
 
 
 def metric_id(kind: str, text: str, unit: str) -> str:
-    """C1: 明示された速度の種類だけを分類する。複数の手がかりは不明。"""
-    if unit != "tok/s" or kind != "benchmark":
-        return kind
-    patterns = {
-        "llm.prefill_tps": r"\bprefill\b|\bpp\d+\b|prompt processing|プリフィル|前処理|入力処理",
-        "llm.decode_tps": r"\bdecode\b|\btg\d+\b|generation speed|生成速度|デコード",
-        "llm.throughput_total_tps": r"aggregate|total throughput|合計スループット|総スループット|合計.*tok/s",
-    }
-    def matches(value: str) -> list[str]:
-        return [key for key, pattern in patterns.items() if re.search(pattern, value, re.I)]
-    found = matches(text)
-    per_user = bool(re.search(r"\bper[- ]user\b|/\s*user\b|ユーザー(?:1人|一人)?あたり|1人当たり", text, re.I))
-    per_request = bool(re.search(r"\bper[- ]request\b|/\s*request\b|リクエスト(?:ごと|あたり)", text, re.I))
-    if per_request:
-        return "llm.tps_unspecified" if per_user or any(m != "llm.decode_tps" for m in found) else "llm.throughput_per_request_tps"
-    if per_user:
-        return "llm.throughput_per_user_tps" if not found or found == ["llm.decode_tps"] else "llm.tps_unspecified"
-    return found[0] if len(found) == 1 else "llm.tps_unspecified"
+    """C1: 明示された速度の種類だけを分類する。複数の手がかりは不明（measure_vocab へ委譲）。"""
+    return mv.metric_id(kind, text, unit)
 
 
 def _metric_match(metric: str, kind: str, text: str, unit: str) -> bool:
