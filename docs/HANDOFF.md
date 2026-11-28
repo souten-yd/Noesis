@@ -2,7 +2,7 @@
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-11-29（C2・C3 の文書化）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
@@ -19,7 +19,7 @@
 - 文章の分析（概要・要素の取り出し・まとめ）は、**ニュースハブから OpenRouter の無料 LLM を積極的に呼ぶ**（ARCHITECTURE 5.1。QNAP 自身では LLM を動かさない）。
 - 対象の機械: QNAP TS-253Be 相当（Intel Celeron J3455・x86_64・メモリ 16GB）。正確な型番は未確認（利用者の記憶は「TS-254BE」だが、その名の機種は見つからなかった）。QPKG は x86_64 向け。
 
-## 3. 今の状態（2026-11-24）
+## 3. 今の状態（2026-11-29）
 | PR | 中身 |
 |---|---|
 | #1 | 0.5・1 段: ControlDeck のニュースの核を移植（取得・目録 472 件・取得先ごとの間隔と履歴・通信確認・一覧の巡回・フィードの生成・記事 DB・FTS5・画像・Google ニュース・チャンネル・好み）、OpenRouter の下ごしらえ（20 件ずつ。2026-11-24 に 30 → 20、理由は research-free-llm-batch.md の追記・上限・送り直し）、認証（管理者の session・読み取りの API トークン）、暗号化した鍵、`./hub.sh` |
@@ -54,8 +54,11 @@
 | 銀河の地図（feat/galaxy-map） | 重力の地図の見た目を Obsidian・Nebula 風に作り直した（丸 2〜9・放射状の葉・色はまとまり・光・設定の枠・型の保存）。ARCHITECTURE 6 章の続き・DESIGN 20 |
 | 重力の地図（feat/gravity-map） | **丸の大きさ＝重要度（検索で当たった回数・カードを開いた回数・直近の記事・関係の中心性）・付随する点は大きな点の周りに**。夜に ForceAtlas2（依存なしの Python・Barnes-Hut）で配置して保存（`mapgrav.py`・`map_layout`・版）。数えはメモリ→まとめ書き（`entity_usage_daily`）。画面は sigma.js＋graphology（Cytoscape は外した）。保存が無いときは従来の塊（フォールバック）。計算 1,500 点 約 4 秒・5,000 点 約 13 秒（開発の PC）。**QNAP 実機の計算時間は未測定**。記録は ARCHITECTURE 6 章の続き・DESIGN 19 |
 | 発見の応答（feat/lan-discovery） | LAN に出しているときだけ UDP 8788 で ControlDeck の「探す」に答える（名前・版・URL の候補・公開鍵の指紋。秘密なし・1 秒あたりの上限つき）。設定の「待ち受け」で切／ポート変更・「つなぐ」の画面に LAN の URL を表示。DESIGN 3.5。落とし穴: QTS のファイアウォールが UDP を止めると見つからない（URL を手で入れれば従来どおり） |
+| C2 形（☑ 2026-11-28） | **測定の記録の形を加算で**: `measure_vocab.py`（分野の条件・指標・単位・名寄せ。標準ライブラリだけ。bench が委譲）・`measure_store.py`（measurements／measurement_conds／measurement_conflicts の表・`claims.cond` からの移行・fingerprint で冪等・`--dry-run`・`--undo`・`./hub.sh measure-migrate`）。移行分は `scope=legacy`・`confidence=none`・`span=null` で比較の確定に使わない。`/metrics/compare` は claims のまま。backend 724 件合格（2026-11-29）。MEASUREMENT §2・6.1 |
+| C3 結び付け（☑ 2026-11-28） | **S1〜S2・S4・S6**: `measure_blocks.py`（構造のブロック）・`measure_extract.py`（全部の位置つき候補・適応の予算・規則の結び付け・原文の揃え）・`measure_store.save_drafts`（fingerprint 冪等・衝突の記録・版を上げた行は `superseded`）・`./hub.sh measure-extract`。**合成の試験だけ**。実データの物差し（C6a）・結び付けの正確さ・原文に無い条件 0 の数値は未測定。MEASUREMENT §3・6.1 |
 
 - 試験: backend 376 件（v0.7 前半の時点）・E2E 223 件（v0.5 で 211 件・v0.7 前半で `connectors.spec.ts` 12 件を足した）。QPKG は `packaging/qpkg/test/run-sim.sh` で合格。
+- 試験（2026-11-29・C2/C3 の統合後）: backend **724 件合格**（`../.venv/bin/python -m pytest -q -p no:cacheprovider`・警告 2 件は Starlette の非推奨と urllib3 の SOCKS 任意依存で、失敗ではない）。画面の build・E2E はこの回では流していない。
 - 実測（開発の PC）: 待機中の書き込み 0 バイト／10 分、お休み中も 0、常駐 114〜190MB、待機 CPU 0.1〜0.4%。
 - **作業中**: なし（#9 の時点）。
 - まだ無いもの: **本物の ControlDeck とのつなぎ（ControlDeck 側の PR のあと）**・QNAP 実機での確認・長時間の連続運転・QNAP 実機・**本物の LLM での取り出しの質の評価**・本物の LLM でのイベントの要約・解説の質・イベントのしきい値の実データでの調整・一緒に出る分析（v0.5 で集計は済み）・知識グラフ（v0.5 で作った。実データ・本物の LLM での質は未）（分析の画面の「知識の地図」「物のノート」は空き枠だけ）。
@@ -64,7 +67,7 @@
 ## 4. 次にやること（順番）
 **利用者の決定（2026-11-24）: QNAP の QPKG への変換は、計画したもの（v1.0 まで）をすべて Linux で完成させてから。それまで Linux（この PC の systemd のユーザーのサービス）で評価する。**
 
-**最優先（2026-11-26）: 測定の記録（Cond 2.0）。計画と詳細設計は `docs/MEASUREMENT.md`。** C1（☑ 2026-11-26・fix/cond-c1-balanced。Codex の #42〜#61 の評価と採否は MEASUREMENT §7・DESIGN 28）→ C6a（独立した物差し）→ C2（形）→ C3（結び付け）→ C4（表）→ C5（検索）→ C3b（LLM の結び付け）→ C6b（取り出し直し）。
+**最優先（2026-11-29 更新）: 測定の記録（Cond 2.0）。計画と詳細設計は `docs/MEASUREMENT.md`。** C1（☑ 2026-11-26・fix/cond-c1-balanced。Codex の #42〜#61 の評価と採否は MEASUREMENT §7・DESIGN 28）→ C2（☑ 2026-11-28・形）→ C3（☑ 2026-11-28・結び付け S1/S2/S4/S6）→ **C6a（独立した物差し。次はこれ）** → C4（表）→ C5（検索）→ C3b（S5・LLM の結び付け）→ C6b（取り出し直し）。**注意: C3 の統合のコミット名「C3b」は S4/S6 のことで、ここで言う段「C3b」（LLM へ候補の番号を選ばせる）とは別。**
 0a. （済み 2026-11-27）**「変化と矛盾」の判定を直した**（利用者の画面: Inkling 2 Mini で 26.4B・16 GB・122 tok/s・0.59 ドルが全部「性能」で並び互いに矛盾）。`kg.history` は種類（kind）ではなく**指標（単位の次元。`bench.quantity`: パラメータ数・メモリ GB/MB・速さ〔`metric_id` の種類〕・倍率・割合・費用〔通貨別〕・時間・電力・無次元）**で束ね、数値は単位をそろえて比べ（±3% は同じ値。価格は厳密・版は文字列）、`cond`（保存済み＋文からの規則）が**両方に書かれて違えば矛盾でなく `cond_diff`（条件違い）**。片方だけの欄は比べ、画面は各行に条件を出す。読むたびの計算なので**既存の主張もそのまま新しい判定**（作り直しの Job は不要・DB は書き換えない）。`run_backfill` で足された条件も次に開いたときから効く。残る課題: 版（release の b12651 と b12652 など）の連続リリースを矛盾と数える・単位の無い数（「3 人」「135 件」）は指標が分からず同じ列に入る・別の物（SKU・場面）の同じ指標の値は区別できない。
 0. （済み 2026-11-26）数値パスの本物の LLM での歩留まりを測る（評価の DB のコピーを `NEWSHUB_DATA` に指して `./hub.sh numeric-try ...`）。通った数値・条件の欄の埋まり方が低ければ、候補の選び方（`numeric.candidate_windows`）か 1 回の件数（`NUMERIC_BATCH`）を見直す。表のベンチマークは本文の取り出しが表を落とすので拾えない（`bodies.extract_text` の `include_tables` を試す余地）。
 1. 開発の PC で動かす（利用者「24 時間も待たなくて良い」〔2026-11-24〕。長時間の運転は並行して、結果を待たずに次へ進む）（`./hub.sh install-service` か `./hub.sh run`、目録から 50〜100 件を有効に）。取得の実績・失敗・書き込みの量・メモリを診断の画面で見る。
@@ -118,6 +121,9 @@
 - **作業の場所**: 子エージェントが `QnapNewsHub` の checkout で作業している間に docs を直すときは、`git worktree add ../QnapNewsHub-xxx origin/main` で別の場所を作り、終わったら `git worktree remove` する。
 
 - **ウォッチ・比較（v0.7 の続き）**: 新しい読む API は `read_user`＋`scopes_for`（`test_retrieval._tool_calls` に足してある）。変化の起点は世の中の時刻（`stated_at`・`first_at`・文書の公開日）で、**要約を読んでも `seen_at` は進まない**（進めるのは `POST /watch/seen`）。主張の `cond` を足す・直すときは `bench.COND_KEYS`・規則（`bench.cond_of`）・画面の `COND_LABEL` を揃える。**次の手**: 規則の GPU・エンジンの語を増やす・数週間分の DB で変化の問いを測り直す・LLM の解説（用途 trend）・意見の違い／トピックの分類の実装（設計は ARCHITECTURE 12.1）。
+- **測定の移行の条件には位置が無い（C2・2026-11-28）**: `./hub.sh measure-migrate` が `claims.cond` から写した measurement_conds は `scope=legacy`・`confidence=none`・`span=null`（`claims.cond` に原文の位置が無いため）。比較の確定に使わず「不明」として扱う。C3 の `measure_extract.align` は新規の取り出しに効くだけで、移行分は揃え直していない（C6b の担当）。
+- **`./hub.sh measure-migrate` は冪等で戻せる**: 同じ主張を 2 回流すと 2 回目は `added 0`（fingerprint の集合で判定）。`--dry-run` は数えるだけで書かない。`--undo` は `extractor=legacy:claims` の測定とその conds／conflicts だけを消し、`claims` と `/metrics/compare` の答えは変えない。
+- **`/metrics/compare` はまだ claims を読む**: `bench.compare` は `_claim_rows`（＋ `metric_points`）から組を作る。measurements を書き換えても答えは変わらない。C5 で比較を測定の表へ移すときに差し替える（移行の前後で答えが壊れないことを試験で確かめること）。
 - **子エージェントの利用の上限**: 上限で途中で止まると、コミットされていない変更が作業の場所に残る。引き継ぐときは `git status` と `./hub.sh test` で状態を見てから続ける。
 
 - **QPKG**: QDK の QPKG はインストールの成功で終了コード **10** を返す（0 ではない）。QDK はシステム全体に入れる作りなので、手元では podman のコンテナの中で使う（build.sh）。依存の wheel は manylinux2014 だけ（QTS の glibc が古い）。依存を足したら `packaging/qpkg/requirements.lock` も直し、`run-sim.sh` を流す。
