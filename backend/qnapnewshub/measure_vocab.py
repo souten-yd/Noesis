@@ -91,12 +91,22 @@ UNIT_DIM: dict[str, tuple[str, str, float]] = {
 UNIT_DISPLAY: dict[str, str] = {
     "b": "B", "kb": "KB", "mb": "MB", "gb": "GB", "tb": "TB",
     "kib": "KiB", "mib": "MiB", "gib": "GiB",
-    "ns": "ns", "µs": "µs", "μs": "μs", "us": "µs", "ms": "ms", "s": "s", "秒": "秒",
+    "ns": "ns", "µs": "μs", "μs": "μs", "us": "μs", "ms": "ms", "s": "s", "秒": "秒",
     "min": "min", "h": "h",
     "mw": "mW", "w": "W", "kw": "kW",
     "mhz": "MHz", "ghz": "GHz", "hz": "Hz",
     "%": "%", "％": "%",
     "tok/min": "tok/min", "tokens/min": "tok/min",
+}
+
+# 時間の単位の語を記号へ寄せる（秒の仲間だけ。種類が限られるので表で持つ）。
+_TIME_UNIT_WORDS: dict[str, str] = {
+    "sec": "s", "secs": "s", "second": "s", "seconds": "s",
+    "msec": "ms", "msecs": "ms", "millisecond": "ms", "milliseconds": "ms",
+    "usec": "us", "usecs": "us", "microsecond": "us", "microseconds": "us",
+    "nsec": "ns", "nsecs": "ns", "nanosecond": "ns", "nanoseconds": "ns",
+    "minute": "min", "minutes": "min", "mins": "min",
+    "hour": "h", "hours": "h", "hr": "h", "hrs": "h",
 }
 
 # 明示の別名だけ。辞書に無い値は表記の正規化だけして完全一致（部分一致しない）。
@@ -169,19 +179,37 @@ def metric_id(kind: str, text: str, unit: str) -> str:
     return found[0] if len(found) == 1 else "llm.tps_unspecified"
 
 
+def _unit_key_rules(s: str) -> str:
+    """正規化の規則（空白の除去・複数形・/sec・per second・時間の語）。早見の表もこれで作る。"""
+    s = re.sub(r"[\s_]+", "", s)
+    s = re.sub(r"^tokens?(?=/|per)", "tok", s)
+    s = re.sub(r"^t(?=/)", "tok", s)
+    s = re.sub(r"/sec(?:ond)?s?\b", "/s", s)
+    s = re.sub(r"/minutes?\b", "/min", s)
+    s = re.sub(r"^tok(?:en)?s?persecond$", "tok/s", s)
+    s = re.sub(r"^tok(?:en)?s?perminute$", "tok/min", s)
+    s = _TIME_UNIT_WORDS.get(s, s)
+    return "μs" if s == "us" else s
+
+
+# よくある表記（UNIT_DIM の鍵）は、規則を通した鍵を先に持つ（走査の速さ）。
+# 鍵そのものではなく規則を通した鍵を返すので、「tokens/s」と「tok/s」の鍵は同じになる。
+_UNIT_KEY_FAST: dict[str, str] = {
+    k: _unit_key_rules(unicodedata.normalize("NFKC", k).strip().casefold()) for k in UNIT_DIM
+}
+
+
 def _unit_key(unit: object) -> str:
     """単位の照合の鍵。NFKC・小文字・空白/下線の除去と、記号・語の一般的な寄せだけを行う。
 
     表記ゆれの一覧を増やすのではなく、複数形（tokens → token）・/sec（second）・
-    通貨の語（dollar/yen）を規則で寄せる。単位の辞書（UNIT_DIM）は種類が限られるので表で持つ。
+    通貨の語（dollar/yen）・時間の語（sec/second/msec など）を規則で寄せる。
+    単位の辞書（UNIT_DIM）は種類が限られるので表で持つ。
     """
     s = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
-    s = re.sub(r"[\s_]+", "", s)
-    s = re.sub(r"^tokens?(?=/|per)", "tok", s)
-    s = re.sub(r"/sec(?:ond)?s?\b", "/s", s)
-    s = re.sub(r"^tok(?:en)?s?persecond$", "tok/s", s)
-    s = re.sub(r"^tok(?:en)?s?perminute$", "tok/min", s)
-    return s
+    if s in _UNIT_KEY_FAST:
+        return _UNIT_KEY_FAST[s]
+    return _unit_key_rules(s)
 
 
 def canonical_unit(unit: object) -> str:
@@ -200,6 +228,17 @@ def canonical_unit(unit: object) -> str:
     if dim == "percent":
         return "%"
     return UNIT_DISPLAY.get(key, unicodedata.normalize("NFKC", str(unit)).strip())
+
+
+def unit_dim(unit: object) -> str:
+    """単位の次元（正規化した鍵で引く）。単位が無ければ ""、未知はその単位だけの ``unit:<鍵>``。
+
+    走査（measure_extract）と保存・比較の両方が同じ正規化を通るよう、次元の判定はここに集める。
+    """
+    key = _unit_key(unit)
+    if not key:
+        return ""
+    return UNIT_DIM.get(key, ("unit:" + key, key, 1.0))[0]
 
 
 def normalize_unit(value: object, unit: str) -> tuple[float, str, str]:

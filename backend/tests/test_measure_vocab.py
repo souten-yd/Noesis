@@ -118,6 +118,38 @@ def test_price_patterns_only_for_written_fields():
     assert not ((set(mv.DOMAINS["price"]) - {"currency", "tax"}) & set(mv.PRICE_PATTERNS))
 
 
+def test_unit_key_normalizes_notation_and_unit_dim_is_shared():
+    """目的: 速さ・時間の表記ゆれを記号の規則で寄せ、単位の次元の判定を 1 か所に集める。
+
+    根拠: 最終レビュー M-1（2026-11-29）。走査（measure_extract）が UNIT_DIM の literal を
+    並べていたため、t/s・sec・msec を取り落としていた。表記を足すのではなく、走査も
+    canonical_unit・unit_dim と同じ正規化を通す。
+    """
+    assert mv.canonical_unit("t/s") == "tok/s"
+    assert mv.canonical_unit("T/S") == "tok/s"
+    assert mv.canonical_unit("tokens per second") == "tok/s"
+    assert mv.canonical_unit("tokens/minute") == "tok/min"
+    assert mv.canonical_unit("tokens per minute") == "tok/min"
+    assert mv.canonical_unit("sec") == "s"
+    assert mv.canonical_unit("seconds") == "s"
+    assert mv.canonical_unit("msec") == "ms"
+    assert mv.canonical_unit("milliseconds") == "ms"
+    assert mv.unit_dim("GB") == "bytes"
+    assert mv.unit_dim("sec") == "time"
+    assert mv.unit_dim("") == ""
+    assert mv.unit_dim("flops") == "unit:flops"      # 未知は捨てず、その単位だけの次元
+    assert mv.canonical_unit("us") == "μs"
+    assert mv.canonical_unit("µs") == "μs"
+    assert mv.canonical_unit("μs") == "μs"
+    # 同じ単位は同じ鍵（早見を通っても等価比較が壊れない）。
+    assert mv._unit_key("us") == mv._unit_key("µs") == mv._unit_key("μs")
+    assert mv._unit_key("tokens/s") == mv._unit_key("tok/s")
+    # 正規化は 2 回通しても変わらない（保存した単位を再抽出で同じ指紋にする）。
+    for unit in ("us", "μs", "msec", "t/s", "tokens per second", "円"):
+        once = mv.canonical_unit(unit)
+        assert mv.canonical_unit(once) == once, unit
+
+
 def test_measure_vocab_does_not_import_bench():
     """目的: 循環輸入を作らない（measure_vocab は標準ライブラリだけ、bench が委譲する側）。"""
     src = Path(mv.__file__).read_text(encoding="utf-8")

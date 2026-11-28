@@ -25,12 +25,23 @@ BUDGET_PER_MEASURE = 400
 BUDGET_MAX_CHARS = 4000
 BUDGET_MAX_CALLS = 1
 
-# 単位表は measure_vocab.UNIT_DIM。長い語を先に試して tok/s を s に分割しない。
-_UNIT_KEYS = sorted(mv.UNIT_DIM, key=len, reverse=True)
+# 単位の走査も measure_vocab の正規化（_unit_key・canonical_unit）と同じ規則を使う（M-1）。
+# 数の直後にある「単位らしい並び」を一般に拾い、知らない単位も捨てずに残す。
+_UNIT_SYMBOL = r"[%％$€£¥µμ]"
+_UNIT_WORD = rf"(?:{_UNIT_SYMBOL}|[A-Za-z][A-Za-z0-9]*)"
+# tok/s・tokens/second・tokens per second のような 2 語の形も 1 つの単位として読む。
+_UNIT_TOKEN = rf"(?:{_UNIT_WORD})(?:(?:[ \t]*/[ \t]*|\s+per\s+)(?:{_UNIT_WORD}))?"
+# 日本語の単位（秒・円・ドル・日本円など）。長い語を先に試して「円」を「日本円」に分割しない。
+_UNIT_JA = "|".join(re.escape(u) for u in sorted(
+    {u for u in mv.UNIT_DIM if not u.isascii()}, key=len, reverse=True))
+_UNIT_ANY = rf"(?:{_UNIT_TOKEN}|{_UNIT_JA})"
 # 日本語の続き（「1.2 秒だった」）を単位の直後として認める。英数字が続くときは単位でない。
-_UNIT_AFTER = re.compile(r"\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")(?![A-Za-z0-9/])", re.I)
+_UNIT_AFTER = re.compile(rf"\s*({_UNIT_ANY})(?![A-Za-z0-9/])", re.I)
 _UNIT_BEFORE = re.compile(r"(?:(?:USD|EUR|GBP|JPY|\$|€|£|¥|円)\s*)$", re.I)
-_UNIT_DISPLAY = mv.UNIT_DISPLAY
+# 知らない英字の語（overall・total・vs など）を単位にしない。日本語の文章は単位の直後が
+# 「12 flops だった」のように日本語になるので、そのときだけ単位として採る。
+_JP_AFTER = re.compile(r"\s*[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+_PER_WORD = re.compile(r"\bper\b", re.I)
 # 数字を含む製品名・量子化・版番号の中の数は測定の値ではない（RTX 4070 Ti の 4070 など）。
 _NAME_KEYS = ("hw", "quant", "engine", "backend")
 _MODEL_PARAM = re.compile(r"(?<![A-Za-z0-9])(?:\d+(?:\.\d+)?[BM]|A\d+[BM])(?![A-Za-z0-9])")
@@ -52,9 +63,8 @@ _DATE_TOKEN = re.compile(
     r"\d{4}年\d{1,2}月\d{1,2}日|\d{1,2}月\d{1,2}日|\d{1,2}:\d{2}(?::\d{2})?)(?!\d)")
 # 範囲（10〜20 tok/s・10 tok/s〜20 tok/s）。単位は片側だけでもよい。
 _RANGE = re.compile(
-    r"(" + mq.NUMBER + r")\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS) + r")?\s*"
-    r"(?:[–—−~〜～-]|\bto\b)\s*(" + mq.NUMBER + r")(?:\s*(" + "|".join(re.escape(u) for u in _UNIT_KEYS)
-    + r"))?", re.I)
+    r"(" + mq.NUMBER + r")\s*(" + _UNIT_ANY + r")?\s*"
+    r"(?:[–—−~〜～-]|\bto\b)\s*(" + mq.NUMBER + r")(?:\s*(" + _UNIT_ANY + r"))?", re.I)
 
 
 def _mapper(block: dict[str, Any]) -> Callable[[int], int]:
@@ -146,22 +156,50 @@ def _is_change(s: str, start: int) -> bool:
     return bool(re.search(r"\bfrom\s*$", s[max(0, start - 12):start], re.I))
 
 
-def _unit_display(raw: str) -> str:
-    return _UNIT_DISPLAY.get(raw.casefold(), raw)
+def _unit_plausible(s: str, raw: str, dim: str, end: int) -> bool:
+    """数の直後の並びを単位として採るか。普通の英語の語を単位にしない。
+
+    記号（/・%・通貨）や per を含む形、measure_vocab が知っている単位は採る。
+    知らない英字の語は、直後が日本語のときだけ採る（日本語の文章の「12 flops だった」）。
+    英語の文章の overall・total・vs などを単位にすると、指標の語を落として測定ごと消える。
+    """
+    if not dim.startswith("unit:"):
+        return True
+    if "/" in raw or "%" in raw or "％" in raw or _PER_WORD.search(raw):
+        return True
+    return bool(_JP_AFTER.match(s, end))
+
+
+def _unit_ok(s: str, raw: str, end: int) -> bool:
+    return _unit_plausible(s, raw, mv.unit_dim(raw), end)
 
 
 def _unit(s: str, start: int, end: int):
-    """値の直後（無ければ直前）の単位を (表示, 原文の相対位置) で返す。"""
+    """値の直後（無ければ直前）の単位を (原文の表記, 原文の相対位置) で返す。
+
+    表記の正規化（tok/s・USD・JPY など）は保存・比較の側（mv.canonical_unit）で 1 回だけ行う。
+    ここでは measure_vocab の正規化を次元の判定にだけ使い、原文に無い表記を作らない。
+    """
     after = _UNIT_AFTER.match(s, end)
     if after:
-        return _unit_display(after.group(1)), after.span(1)
+        raw = after.group(1)
+        dim = mv.unit_dim(raw)
+        if _unit_plausible(s, raw, dim, after.end(1)):
+            if dim.startswith("unit:"):
+                before = _UNIT_BEFORE.search(s, 0, start)
+                if before:
+                    # 知らない語より、数の前にある通貨の印（$100）を信じる。
+                    shown = before.group(0).strip()
+                    begin = before.start() + len(before.group(0)) - len(before.group(0).lstrip())
+                    return shown, (begin, begin + len(shown))
+            return raw, after.span(1)
     before = _UNIT_BEFORE.search(s, 0, start)
     if before:
         raw = before.group(0)
         lead = len(raw) - len(raw.lstrip())
         shown = raw.strip()
         begin = before.start() + lead
-        return _unit_display(shown), (begin, begin + len(shown))
+        return shown, (begin, begin + len(shown))
     return "", None
 
 
@@ -244,13 +282,12 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                 continue
             if low > high:
                 continue
-            if m.group(2):
-                unit = _unit_display(m.group(2))
-                unit_span = m.span(2)
-            elif m.group(4):
-                unit = _unit_display(m.group(4))
-                unit_span = m.span(4)
-            else:
+            unit, unit_span = "", None
+            for group in (2, 4):
+                if m.group(group) and _unit_ok(s, m.group(group), m.end(group)):
+                    unit, unit_span = m.group(group), m.span(group)
+                    break
+            if unit_span is None:
                 unit, unit_span = _unit(s, m.start(1), m.end(3))
             start, end, value_text = _source(block, at, m.start(1), m.end(3))
             unit_text = ""
@@ -468,11 +505,8 @@ def _span_in(ctx: dict[str, Any], a: int, b: int) -> tuple[int, int]:
 
 
 def _unit_dim(unit: str) -> str:
-    """単位の次元。単位が書かれていなければ ""（不明）。"""
-    key = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
-    if not key:
-        return ""
-    return mv.UNIT_DIM.get(key, ("unit:" + key, key, 1.0))[0]
+    """単位の次元（measure_vocab の正規化を通す）。単位が書かれていなければ ""（不明）。"""
+    return mv.unit_dim(unit)
 
 
 def _default_metric(unit: str) -> str:
@@ -781,6 +815,36 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
     return conds_out, ambiguous, conflicts
 
 
+def _price_metric(ctx: dict[str, Any], number: dict[str, Any]) -> str:
+    """価格の判定に使う指標。同じ数では 1 回だけ引く（税の語ごとに引き直さない）。"""
+    memo = ctx.setdefault("_price_metric", {})
+    key = id(number)
+    if key not in memo:
+        memo[key] = _metric_for(ctx, number)[0]
+    return memo[key]
+
+
+def _nearest_price(ctx: dict[str, Any], a: int, b: int, at: int) -> dict[str, Any] | None:
+    """範囲 [a, b) の中で、位置 at に最も近い価格の数（無ければ None）。
+
+    価格は通貨の単位を持つ数と、指標が price.amount に決まる数（通貨の印が無い「200 税込」も）。
+    助数詞・日付・節番号は価格にしない（「2 年間保証」の 2 に税を付けない）。
+    同じ距離なら前にある数を選ぶ（税の語は後ろの価格に付きやすいが、決め打ちはしない）。
+    """
+    numbers = [n for n in ctx["cand"]["numbers"] if a <= n["start"] < b and _bindable(ctx, n)]
+    prices = [n for n in numbers
+              if _unit_dim(n["unit"]).startswith("money:") or _price_metric(ctx, n) == "price.amount"]
+    if not prices:
+        return None
+
+    def distance(n: dict[str, Any]) -> int:
+        if n["start"] <= at <= n["end"]:
+            return 0
+        return min(abs(at - n["start"]), abs(at - n["end"]))
+
+    return min(prices, key=lambda n: (distance(n), n["start"]))
+
+
 def _price_text_cond(ctx: dict[str, Any], number: dict[str, Any], key: str) -> dict[str, Any] | None:
     """価格の近く（同じ節 → 同じ文）の通貨・税の語を 1 つだけ条件にする。複数あれば確定しない。"""
     text = ctx["text"]
@@ -798,6 +862,8 @@ def _price_text_cond(ctx: dict[str, Any], number: dict[str, Any], key: str) -> d
         span = align(text, matches[0].group(0), a)
         if span is None or span[0] >= b:
             return None
+        if key == "tax" and _nearest_price(ctx, a, b, span[0]) is not number:
+            return None                  # 税の語は同じ節・文で最も近い価格 1 つにだけ付ける
         value_text = text[span[0]:span[1]]
         value_norm = (mv.canonical_unit(value_text) if key == "currency"
                       else mv.normalize_condition(key, value_text))
