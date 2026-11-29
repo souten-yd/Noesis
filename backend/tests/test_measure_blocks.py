@@ -164,3 +164,22 @@ def test_digits_inside_product_names_are_not_measurements():
     got = candidates(parse_blocks(text))
     assert [n["value"] for n in got["numbers"]] == [60.0]
     assert not any(n["value"] in (4070.0, 4.0) for n in got["numbers"])
+
+
+def test_code_blocks_and_code_like_lines_are_kind_code():
+    """目的: フェンスの中・記号でコードと分かる行（フェンスの無いプレーンテキストのコード）を kind=code にする。
+
+    根拠: 物差し（C6a）で、Swift の `$0`・JSON の thresholdValue・シェルの `$1` が測定（価格・時間）になっていた。
+    普通の文・価格（$100）・箇条書きはコードにしない。
+    """
+    text = ("## 見出し\n"
+            "価格は $100 です。\n"
+            "```\nx = 300\n```\n"
+            " .map { $0.items } // items\n"
+            " .asSingle()\n"
+            "- 項目 { 3 }\n"
+            "通常の文で 12 秒かかった。\n"
+            "\"thresholdValue\": 3600,\n"
+            "--flag は 3 秒の設定です。\n")
+    kinds = [b["kind"] for b in parse_blocks(text)]
+    assert kinds == ["heading", "paragraph", "code", "code", "code", "code", "code", "list", "paragraph", "code", "paragraph"]

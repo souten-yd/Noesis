@@ -85,7 +85,81 @@ UNIT_DIM: dict[str, tuple[str, str, float]] = {
     "pound": ("money:GBP", "GBP", 1.0), "pounds": ("money:GBP", "GBP", 1.0),
     "jpy": ("money:JPY", "JPY", 1.0), "¥": ("money:JPY", "JPY", 1.0), "円": ("money:JPY", "JPY", 1.0),
     "yen": ("money:JPY", "JPY", 1.0), "日本円": ("money:JPY", "JPY", 1.0),
+    # 倍率（x・×・倍）。単位の無い比。240 x 240 のような寸法の x は走査側で除く。
+    "x": ("ratio", "x", 1.0), "×": ("ratio", "x", 1.0), "倍": ("ratio", "x", 1.0),
+    # 毎秒の回数（calls/s・cps・fps・/s）。/vCPU など分母の付いた形は _UNIT_PATTERNS が別の次元にする。
+    "calls/s": ("rate", "/s", 1.0), "call/s": ("rate", "/s", 1.0), "cps": ("rate", "/s", 1.0),
+    "fps": ("rate", "/s", 1.0), "/s": ("rate", "/s", 1.0), "req/s": ("rate", "/s", 1.0),
+    "requests/s": ("rate", "/s", 1.0), "qps": ("rate", "/s", 1.0), "rps": ("rate", "/s", 1.0),
+    # 画素（px・pixels・MP・画素）。基準は px。
+    "px": ("pixels", "px", 1.0), "pixel": ("pixels", "px", 1.0), "pixels": ("pixels", "px", 1.0),
+    "画素": ("pixels", "px", 1.0), "mp": ("pixels", "px", 1e6), "megapixel": ("pixels", "px", 1e6),
+    "megapixels": ("pixels", "px", 1e6), "メガピクセル": ("pixels", "px", 1e6),
+    # 通信の速さ（ビット毎秒が基準。バイト毎秒は 8 倍）。
+    "bps": ("datarate", "bit/s", 1.0), "kbps": ("datarate", "bit/s", 1e3), "mbps": ("datarate", "bit/s", 1e6),
+    "gbps": ("datarate", "bit/s", 1e9), "tbps": ("datarate", "bit/s", 1e12),
+    "mb/s": ("datarate", "bit/s", 8e6), "gb/s": ("datarate", "bit/s", 8e9), "tb/s": ("datarate", "bit/s", 8e12),
+    # 寸法（mm が基準）。inch・インチ・型は画面の大きさの慣用。
+    "mm": ("length", "mm", 1.0), "cm": ("length", "mm", 10.0),
+    "inch": ("length", "mm", 25.4), "inches": ("length", "mm", 25.4), "インチ": ("length", "mm", 25.4),
+    "型": ("length", "mm", 25.4),
+    # 重さ（g が基準）。pound は通貨でなく重さに寄せる（通貨は £・GBP・ポンドで書かれる）。
+    "g": ("mass", "g", 1.0), "gram": ("mass", "g", 1.0), "grams": ("mass", "g", 1.0), "グラム": ("mass", "g", 1.0),
+    "kg": ("mass", "g", 1e3), "lb": ("mass", "g", 453.59237), "lbs": ("mass", "g", 453.59237),
+    "pound": ("mass", "g", 453.59237), "pounds": ("mass", "g", 453.59237),
+    # 電池（電荷は mAh、電力量は Wh が基準）。
+    "mah": ("charge", "mAh", 1.0), "ah": ("charge", "mAh", 1e3),
+    "wh": ("energy", "Wh", 1.0), "kwh": ("energy", "Wh", 1e3),
+    # 効率・明るさ・温度。
+    "tok/w": ("efficiency", "tok/W", 1.0), "nits": ("luminance", "nit", 1.0), "nit": ("luminance", "nit", 1.0),
+    "°c": ("temperature", "°C", 1.0),
 }
+
+# 分母の付いた単位（calls/s/vCPU など）。鍵の全体が一致したとき、(次元, 基準の単位, 倍率) を作る。
+# 次元は「基底の次元:分母」にして、分母の違う量（合計と 1 vCPU あたり）を比べない。
+_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^(?:calls?|req|requests|ops|queries|frames|events|sessions)/s/([a-z0-9]+)$"), "rate"),
+)
+
+# 指標の語が無いときの既定の指標。単位の次元（「:」の前）から決め、特定の単位は UNIT_METRIC が先に決める。
+# 次元が分かれば捨てずに残し、次元の違う量は比べない（MEASUREMENT 2.4）。単位が無い・知らない単位は空（測定にしない）。
+DIM_DEFAULT_METRIC: dict[str, str] = {
+    "speed": "llm.tps_unspecified", "money": "price.amount", "bytes": "hw.memory_size",
+    "time": "time", "power": "power", "frequency": "frequency", "percent": "percent",
+    "ratio": "ratio", "rate": "rate", "pixels": "hw.resolution", "datarate": "hw.data_rate",
+    "length": "hw.dimensions", "mass": "hw.weight", "charge": "hw.battery_capacity",
+    "energy": "hw.battery_capacity", "efficiency": "efficiency", "luminance": "hw.brightness",
+    "temperature": "temperature",
+}
+UNIT_METRIC: dict[str, str] = {
+    "inch": "hw.display_size", "inches": "hw.display_size", "インチ": "hw.display_size", "型": "hw.display_size",
+    "mp": "hw.camera_resolution", "megapixel": "hw.camera_resolution",
+    "megapixels": "hw.camera_resolution", "メガピクセル": "hw.camera_resolution",
+}
+# 製品そのものの仕様の指標（画面の大きさ・寸法・重さ・電池・画素・通信の速さ・明るさ・温度）。
+# 製品が主語で、測定の設定（エンジン・量子化・機材など llm_perf の条件）を持たない。価格と同じ扱い（2.3）。
+SPEC_METRICS: frozenset[str] = frozenset({
+    "hw.display_size", "hw.dimensions", "hw.weight", "hw.battery_capacity", "hw.camera_resolution",
+    "hw.resolution", "hw.data_rate", "hw.brightness", "temperature"})
+# 取り出しが出し得る指標の全部（指標の語の規則と既定）。評価は、gold の指標がここに無い測定の指標を問わない。
+METRIC_VOCAB: frozenset[str] = frozenset({*METRIC_RULES, *DIM_DEFAULT_METRIC.values(), *UNIT_METRIC.values()})
+
+
+def dim_base(dim: str) -> str:
+    """次元の基底（money:USD → money、rate:vcpu → rate）。"""
+    return dim.split(":", 1)[0]
+
+
+def default_metric(unit: object) -> str:
+    """単位だけから決まる既定の指標。決まらなければ ""。"""
+    key = _unit_key(unit)
+    if not key:
+        return ""
+    if key in UNIT_METRIC:
+        return UNIT_METRIC[key]
+    dim = _lookup(key)[0]
+    return "" if dim.startswith("unit:") else DIM_DEFAULT_METRIC.get(dim_base(dim), "")
+
 
 # 表示の単位（値の倍率は変えない）。記号・語・大小・全半角を寄せた鍵から引く。
 UNIT_DISPLAY: dict[str, str] = {
@@ -188,6 +262,8 @@ def _unit_key_rules(s: str) -> str:
     s = re.sub(r"/minutes?\b", "/min", s)
     s = re.sub(r"^tok(?:en)?s?persecond$", "tok/s", s)
     s = re.sub(r"^tok(?:en)?s?perminute$", "tok/min", s)
+    s = re.sub(r"^tok(?:en)?s?perwatt$", "tok/w", s)
+    s = re.sub(r"/watts?$", "/w", s)
     s = _TIME_UNIT_WORDS.get(s, s)
     return "μs" if s == "us" else s
 
@@ -199,6 +275,22 @@ _UNIT_KEY_FAST: dict[str, str] = {
 }
 
 
+# 大文字小文字で意味が変わる単位（小文字だけがその単位。G は 5G の世代・Gbps の G など別の意味）。
+_CASE_SENSITIVE = frozenset({"g"})
+
+
+def _lookup(key: str) -> tuple[str, str, float]:
+    """鍵 → (次元, 基準の単位, 倍率)。表に無ければ分母つきの形（_UNIT_PATTERNS）、それも無ければ未知の単位。"""
+    hit = UNIT_DIM.get(key)
+    if hit is not None:
+        return hit
+    for pat, dim in _UNIT_PATTERNS:
+        m = pat.match(key)
+        if m:
+            return f"{dim}:{m.group(1)}", key, 1.0
+    return "unit:" + key, key, 1.0
+
+
 def _unit_key(unit: object) -> str:
     """単位の照合の鍵。NFKC・小文字・空白/下線の除去と、記号・語の一般的な寄せだけを行う。
 
@@ -206,7 +298,10 @@ def _unit_key(unit: object) -> str:
     通貨の語（dollar/yen）・時間の語（sec/second/msec など）を規則で寄せる。
     単位の辞書（UNIT_DIM）は種類が限られるので表で持つ。
     """
-    s = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+    raw = unicodedata.normalize("NFKC", str(unit or "")).strip()
+    s = raw.casefold()
+    if s in _CASE_SENSITIVE and raw != s:
+        return raw                    # 5G（世代）を g（グラム）にしない
     if s in _UNIT_KEY_FAST:
         return _UNIT_KEY_FAST[s]
     return _unit_key_rules(s)
@@ -220,13 +315,15 @@ def canonical_unit(unit: object) -> str:
     key = _unit_key(unit)
     if not key:
         return ""
-    dim, canonical, factor = UNIT_DIM.get(key, ("unit:" + key, key, 1.0))
+    dim, canonical, factor = _lookup(key)
     if dim.startswith("money:"):
         return canonical
     if dim == "speed" and factor == 1.0:
         return "tok/s"
     if dim == "percent":
         return "%"
+    if dim == "ratio":
+        return "x"
     return UNIT_DISPLAY.get(key, unicodedata.normalize("NFKC", str(unit)).strip())
 
 
@@ -238,7 +335,7 @@ def unit_dim(unit: object) -> str:
     key = _unit_key(unit)
     if not key:
         return ""
-    return UNIT_DIM.get(key, ("unit:" + key, key, 1.0))[0]
+    return _lookup(key)[0]
 
 
 def normalize_unit(value: object, unit: str) -> tuple[float, str, str]:
@@ -248,5 +345,5 @@ def normalize_unit(value: object, unit: str) -> tuple[float, str, str]:
     except (InvalidOperation, ValueError) as exc:
         raise ValueError("数として読めない値") from exc
     key = _unit_key(unit)
-    dim, canonical, factor = UNIT_DIM.get(key, ("unit:" + key, key, 1.0))
+    dim, canonical, factor = _lookup(key)
     return num * factor, canonical, dim
