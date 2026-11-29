@@ -40,7 +40,16 @@ export interface Diagnostics {
   /** つないだ ControlDeck（v0.3）。古いサーバーには無い */
   link?: { peers: { id: number; name: string; last_seen_at: string }[]; last_seen_at: string; jobs: LinkJobs; secrets: { name: string; received_at: string }[]; change_seq: number; artifacts: number; research: number };
   translate?: DiagTranslate;
+  /** 収集の漏斗（S1）。古いサーバーには無い */
+  funnel?: DiagFunnel;
   problems: { area: string; level: "error" | "warn"; text: string }[];
+}
+/** 収集の漏斗（backend/qnapnewshub/funnel.py）。日ごとの流量。reasons は「段:理由」→ 件数。 */
+export interface FunnelCounts { found: number; dropped: number; saved: number; metric: number; body_ok: number; body_fail: number; prepped: number; prep_fail: number; extracted: number; reasons: Record<string, number> }
+export interface DiagFunnel {
+  line: string; days: number; today: FunnelCounts; week: FunnelCounts; by_day: ({ day: string } & Omit<FunnelCounts, "reasons">)[];
+  connectors: (FunnelCounts & { id: string; days: number })[]; sources: (FunnelCounts & { key: string; days: number })[]; source_count: number;
+  no_new: { id: string; found: number; days: number }[]; hosts?: { host: string; delay: number; latency: number | null; crawl_delay: number; requests: number; throttled: number }[]; labels: { stages: Record<string, string>; reasons: Record<string, string> };
 }
 export interface DiagTranslate {
   engine: string; installed: boolean; loaded: boolean; threads: number; batch: number; beam: number; cpu_isa: string; llm_state: string; body_per_day: number;

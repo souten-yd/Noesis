@@ -268,7 +268,7 @@ export const CONNECTORS = [
   CONN("github_discover", "GitHub の発見・スターの急増", "discovery", "発見", { enabled: true, daily_items: 300, daily_mb: 10, has_key_option: true, settings: { topics: ["llm", "inference", "rocm", "gguf"], window_days: 7, min_stars: 50, per_topic: 15, watch_stars: true },
     usage: { day: "2026-11-25", items: 300, mb: 4.8, requests: 5 }, budget_stop: { at: new Date(NOW - 3600_000).toISOString(), reason: "1 日の件数の予算（300 件）に達したため止めています" },
     last: { at: new Date(NOW - 3600_000).toISOString(), ok: true, count: 300, error: "", skipped: "", ms: 4200, stopped: true } }),
-  CONN("openalex", "OpenAlex（論文の書誌・引用数）", "api", "API", { enabled: true, has_key_option: true, settings: { filter: "primary_topic.field.id:17", search: "", days: 7, per_page: 25 }, usage: { day: "2026-11-25", items: 120, mb: 2.1, requests: 2 },
+  CONN("openalex", "OpenAlex（論文の書誌・引用数）", "api", "API", { enabled: true, has_key_option: true, key_required: true, has_key: true, key_help: { url: "https://example.test/openalex-key", text: "OpenAlex は 2026-02 から API キーが必須です（無料）。リンクで鍵を作り、ここへ入れると「入」にできます。" }, settings: { filter: "primary_topic.field.id:17", search: "", days: 7, per_page: 25 }, usage: { day: "2026-11-25", items: 120, mb: 2.1, requests: 2 },
     terms: TERMS("confirmed", { license: "すべての記録は CC0", rate: "鍵なし 10 回/秒・無料の鍵は 1 日 $1 の予算" }), last: { at: new Date(NOW - 7200_000).toISOString(), ok: true, count: 25, error: "", skipped: "", ms: 900 } }),
   CONN("semanticscholar", "Semantic Scholar（引用・関連）", "discovery", "発見", { has_key_option: true, settings: { depth: 1, seeds: 3, per_paper: 15, second_level: 3 }, terms: TERMS("partial", { license: "付随のライセンス（CC BY-NC など）", redistribution: "conditional", rate: "鍵なし: 全利用者で共有・混むと絞られる" }) }),
   CONN("sitemap", "Sitemap（記事の URL）", "historical", "過去・一覧", { settings: { sites: [{ name: "見本のサイト", url: "https://news.example.test/sitemap.xml" }], max_urls: 200 }, terms: TERMS("per_site", { license: "取得先のサイトごと", redistribution: "unknown" }) }),
@@ -276,6 +276,7 @@ export const CONNECTORS = [
   CONN("estat", "e-Stat（政府統計の統計表）", "stats", "数値（統計）", { has_key_option: true, key_required: true, needs_ack: true, settings: { tables: [], limit: 200 }, terms: TERMS("unconfirmed", { license: "未確認", rate: "未確認", redistribution: "unknown" }) }),
   CONN("edinet", "EDINET（提出書類の知らせ）", "api", "API", { has_key_option: true, key_required: true, needs_ack: true, settings: { days: 1, sec_codes: [], limit: 100 }, terms: TERMS("unconfirmed", { license: "未確認", rate: "未確認", redistribution: "unknown" }) }),
   CONN("coingecko", "CoinGecko（価格）", "market", "数値（市場）", { has_key_option: true, key_required: true, settings: { coins: ["bitcoin", "ethereum"], vs: ["usd", "jpy"] }, terms: TERMS("partial", { license: "未確認（Demo は無料でレートが限られる）", redistribution: "unknown" }) }),
+  CONN("gdelt", "GDELT（語の検索）", "discovery", "発見", { settings: { queries: ["ROCm"], timespan: "1d", max_records: 50, from_interests: false, max_queries: 5 }, terms: TERMS("partial", { license: "出典の明記つきで自由", redistribution: "conditional" }) }),
   CONN("hn_search", "HN Algolia の検索（道具）", "api", "API", { scheduled: false, needs_ack: true, terms: TERMS("unconfirmed", { license: "未確認", storage: "未確認", redistribution: "unknown", rate: "未確認" }) }),
 ];
 
@@ -324,12 +325,28 @@ const json = (route: Route, body: unknown, status = 200) => route.fulfill({ stat
 // 1x1 の PNG（画像のある記事の見本）
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
+/** 収集の漏斗の見本（backend の funnel.summary の形。数字は見本）。 */
+const FUN = (o: Record<string, number>, reasons: Record<string, number> = {}) => ({ found: 0, dropped: 0, saved: 0, metric: 0, body_ok: 0, body_fail: 0, prepped: 0, prep_fail: 0, extracted: 0, ...o, reasons });
+const FUNNEL = {
+  line: "発見 1,200 → 落とした 900 → 保存 300 → 本文 80（失敗 12） → 要約 250 → 抽出 240", days: 7,
+  today: FUN({ found: 1200, dropped: 900, saved: 300, body_ok: 80, body_fail: 12, prepped: 250, extracted: 240 }),
+  week: FUN({ found: 8400, dropped: 6300, saved: 2100, body_ok: 560, body_fail: 84, prepped: 1750, extracted: 1680 }, { "dropped:already_stored": 5800, "dropped:same_batch": 300, "dropped:same_source": 200, "body_fail:robots": 40, "body_fail:paywall": 44 }),
+  by_day: Array.from({ length: 7 }, (_, i) => ({ day: `2026-11-${24 + i}`, ...FUN({ found: 1100 + i * 20, dropped: 800, saved: 300, body_ok: 80, body_fail: 12, prepped: 250, extracted: 240 }), reasons: undefined })),
+  connectors: [{ id: "feed", days: 7, ...FUN({ found: 7900, dropped: 5900, saved: 2000, body_ok: 560, prepped: 1700, extracted: 1650 }) }, { id: "github_discover", days: 7, ...FUN({ found: 90, dropped: 20, saved: 70 }) },
+    { id: "gdelt", days: 7, ...FUN({ found: 350, dropped: 350 }) }],
+  sources: [{ key: "rss:https://feed1.example.test/rss", days: 7, ...FUN({ found: 1200, dropped: 1000, saved: 200 }) }, { key: "rss:https://feed2.example.test/rss", days: 7, ...FUN({ found: 300, dropped: 100, saved: 200 }) }], source_count: 120,
+  no_new: [{ id: "gdelt", found: 350, days: 7 }], hosts: [{ host: "feed1.example.test", delay: 1.4, latency: 0.9, crawl_delay: 0, requests: 120, throttled: 0 }, { host: "slow.example.test", delay: 8, latency: 6.2, crawl_delay: 5, requests: 30, throttled: 2 }],
+  labels: { stages: { found: "発見", dropped: "落とした", saved: "保存", metric: "数値の点", body_ok: "本文を取れた", body_fail: "本文を取れない", prepped: "下ごしらえ（要約）", prep_fail: "下ごしらえの失敗", extracted: "抽出" },
+    reasons: { already_stored: "すでに保存済み（取り直し）", same_batch: "同じ回に同じ URL", same_source: "同じ取得先で同じ記事（URL）", robots: "robots.txt が許していません", paywall: "有料の記事です" } },
+};
+
 const diagnostics = (state: MockState) => ({
   generated_at: ago(0),
   fetch: { total: 3, stalled: state.diagProblems ? 1 : 0, budget_blocked: 1, hit_rate: 80, hits_304: 8, conditional: 10, backoff: 1, sources: [
     { key: "rss:https://feed2.example.test/rss", name: "失敗中の取得先", kind: "rss", ok: false, reason: "http", error: "HTTP 500", last_ok_at: ago(30), last_at: ago(0.2), interval_min: 240, interval_auto: false, backoff: true, hit_rate: null, hits_304: 0, conditional: 0, new_7d: 0, fail_streak: 5, stalled: true, problems: ["失敗が 5 回続いています"], budget_blocked: false, budget_problems: [], budget_skips_7d: 0, fix: "取得先の管理で URL を確かめるか、無効にしてください" },
     { key: "rss:https://feed1.example.test/rss", name: "見本の取得先 1", kind: "rss", ok: true, reason: "", error: "", last_ok_at: ago(0.2), last_at: ago(0.2), interval_min: 45, interval_auto: true, backoff: false, hit_rate: 80, hits_304: 8, conditional: 10, new_7d: 24, fail_streak: 0, stalled: false, problems: [], budget_blocked: false, budget_problems: [], budget_skips_7d: 0, fix: "" },
     { key: "rss:https://feed3.example.test/rss", name: "予算で止まった取得先", kind: "rss", ok: true, reason: "", error: "", last_ok_at: ago(30), last_at: ago(1), interval_min: 60, interval_auto: true, backoff: false, hit_rate: null, hits_304: 0, conditional: 0, new_7d: 0, fail_streak: 0, stalled: false, problems: [], budget_blocked: true, budget_problems: ["予算の上限で 40 回見送ったため、7 日新着が取れていません（予算を上げるか、取得先を減らしてください）"], budget_skips_7d: 40, fix: "設定の connector で 1 日の予算を上げてください" }] },
+  funnel: FUNNEL,
   llm: { day: new Date(NOW).toLocaleDateString("en-CA"), calls: { prep: 12, digest: 2, gist: 0 }, total: 14, daily_limit: 800, minute_limit: 15, failed: 1, last_error: "HTTP 429", key_set: state.keySet,
     models: [{ model: "gateway:auto", ok: 5, fail: 1, success_pct: 83, rate_limited: 0, avg_ms: 38000, ja_pct: 95, quality_fail: 0, paid: false, provider: "gateway", last_ok_at: ago(0.3) },
       { model: "example/free-model:free", ok: 12, fail: 2, success_pct: 86, rate_limited: 1, avg_ms: 4200, ja_pct: 72, quality_fail: 1, paid: false, provider: "openrouter", last_ok_at: ago(0.1) },
@@ -581,6 +598,10 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", /^\/connectors\/[a-z_]+\/key$/)) { const row = state.connectors.find((c) => c.id === path.split("/")[2]); if (row) row.has_key = true; return json(route, { has_key: true }); }
     if (is("DELETE", /^\/connectors\/[a-z_]+\/key$/)) { const row = state.connectors.find((c) => c.id === path.split("/")[2]); if (row) row.has_key = false; return json(route, { has_key: false }); }
     if (is("POST", /^\/connectors\/[a-z_]+\/run$/)) return json(route, { ran: true, reason: "", count: 12, error: "", stopped: false, note: "" });
+    if (is("GET", "/connectors/sitemap/suggestions")) return json(route, { suggestions: [
+      { domain: "a.example.test", url: "https://a.example.test/", sources: 2, has_feed: true, added: false },
+      { domain: "b.example.test", url: "https://b.example.test/", sources: 1, has_feed: false, added: false }] });
+    if (is("POST", "/connectors/sitemap/probe")) return json(route, (body as { url: string }).url.includes("b.example") ? { host: "b.example.test", roots: [{ url: "https://b.example.test/news-sitemap.xml", kind: "urlset", urls: 48, newest: "2026-11-29", news: true }], notes: [] } : { host: "a.example.test", roots: [], notes: ["a.example.test: sitemap が取れません（HTTP 403）"] });
     if (is("GET", "/link")) return json(route, state.link);
     if (is("POST", "/link/pairing")) {
       const expires_at = new Date(Date.now() + 600_000).toISOString();

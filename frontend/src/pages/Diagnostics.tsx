@@ -1,4 +1,4 @@
-import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagPoint, type Diagnostics } from "../api/diag";
+import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagFunnel, type DiagPoint, type Diagnostics, type FunnelCounts } from "../api/diag";
 import { useToasts } from "../stores";
 import { ErrorNote, LoadingRows, PageHeader } from "../components/ui";
 import { Card, ghost, primary } from "../features/news/settingsUi";
@@ -30,6 +30,39 @@ function Problems({ d }: { d: Diagnostics }) {
     <ul className="space-y-1.5" data-testid="diag-problems">
       {d.problems.map((p) => <li key={p.text} className={`rounded-xl border px-3 py-2 text-xs font-medium ${p.level === "error" ? "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300" : "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-300"}`}>{p.text}</li>)}
     </ul>
+  );
+}
+
+const STAGE_ORDER = ["found", "dropped", "saved", "body_ok", "prepped", "extracted"] as const;
+const n = (v: number) => v.toLocaleString("ja-JP");
+
+/** 収集の漏斗: 普段は今日の 1 行、詳細（7 日・connector ごと・取得先ごと・落とした理由）はエキスパートで開く。 */
+function FunnelCard({ f }: { f: DiagFunnel }) {
+  const lab = f.labels.stages, why = f.labels.reasons;
+  const cells = (c: FunnelCounts) => STAGE_ORDER.map((k) => <td key={k} className="num px-1.5 py-1 text-right">{n(c[k])}</td>);
+  const head = <tr>{["", ...STAGE_ORDER.map((k) => lab[k] ?? k)].map((h, i) => <th key={i} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500 first:text-left">{h}</th>)}</tr>;
+  const reasons = Object.entries(f.week.reasons).sort((a, b) => b[1] - a[1]);
+  return (
+    <Card id="diag-funnel" title="収集の漏斗" hint="発見 → 落とした → 保存 → 本文 → 下ごしらえ（要約）→ 抽出。日ごとの流量です（今日の本文は昨日の記事かもしれません）。">
+      <p className="num text-xs font-medium" data-testid="funnel-line">{f.line}</p>
+      {f.no_new.length > 0 && <ul className="space-y-1" data-testid="funnel-no-new">{f.no_new.map((x) => <li key={x.id} className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs">{x.id}: {x.days} 日で {n(x.found)} 件見つけて、新しく保存した物は 0 件です（切る候補）</li>)}</ul>}
+      <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="funnel-expert">
+        <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+        <div className="space-y-3 pt-2">
+          <div className="overflow-x-auto"><table className="w-full min-w-[26rem] text-xs" data-testid="funnel-days"><caption className="pb-1 text-left text-zinc-500">日ごと（直近 {f.days} 日）</caption><thead>{head}</thead>
+            <tbody>{f.by_day.map((d) => <tr key={d.day} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="num whitespace-nowrap px-1.5 py-1 text-left font-normal">{d.day.slice(5)}</th>{cells({ ...d, reasons: {} })}</tr>)}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[26rem] text-xs" data-testid="funnel-connectors"><caption className="pb-1 text-left text-zinc-500">connector ごと（{f.days} 日の合計）</caption><thead>{head}</thead>
+            <tbody>{f.connectors.map((c) => <tr key={c.id} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="px-1.5 py-1 text-left font-normal break-all">{c.id}</th>{cells(c)}</tr>)}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[26rem] text-xs" data-testid="funnel-sources"><caption className="pb-1 text-left text-zinc-500">取得先ごと（上位 {f.sources.length} / {f.source_count} 件）</caption><thead>{head}</thead>
+            <tbody>{f.sources.map((c) => <tr key={c.key} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="max-w-[10rem] px-1.5 py-1 text-left font-normal break-all">{c.key.replace(/^rss:/, "")}</th>{cells(c)}</tr>)}</tbody></table></div>
+          {f.hosts && f.hosts.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[22rem] text-xs" data-testid="funnel-hosts"><caption className="pb-1 text-left text-zinc-500">取得先ホストの礼儀（今の間隔は応答の遅さで自動。起動してからの値）</caption>
+            <thead><tr>{["ホスト", "間隔（秒）", "応答（秒）", "要求", "退いた"].map((h) => <th key={h} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500 first:text-left">{h}</th>)}</tr></thead>
+            <tbody>{f.hosts.map((h) => <tr key={h.host} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="px-1.5 py-1 text-left font-normal break-all">{h.host}</th><td className="num px-1.5 py-1 text-right">{h.delay}{h.crawl_delay ? `（Crawl-delay ${h.crawl_delay}）` : ""}</td><td className="num px-1.5 py-1 text-right">{h.latency ?? "—"}</td><td className="num px-1.5 py-1 text-right">{h.requests}</td><td className="num px-1.5 py-1 text-right">{h.throttled}</td></tr>)}</tbody></table></div>}
+          {reasons.length > 0 && <div data-testid="funnel-reasons"><p className="text-zinc-500 text-xs">落とした・失敗した理由（{f.days} 日の合計）</p>
+            <ul className="num mt-1 grid gap-x-4 text-xs sm:grid-cols-2">{reasons.map(([k, v]) => { const [stage, r] = k.split(":"); return <li key={k} className="flex justify-between gap-2"><span className="min-w-0 break-words text-zinc-500">{lab[stage] ?? stage}・{why[r] ?? r}</span><span>{n(v)}</span></li>; })}</ul></div>}
+        </div>
+      </details>
+    </Card>
   );
 }
 
@@ -86,6 +119,8 @@ export default function DiagnosticsPage() {
           ))}
         </ul>
       </Card>
+
+      {d.funnel && <FunnelCard f={d.funnel} />}
 
       <Card id="diag-llm" title="LLM" hint="今日の回数・モデルごとの成功率・429（混み合い）・まだ下ごしらえしていない記事。">
         <dl>

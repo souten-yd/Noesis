@@ -42,6 +42,28 @@ for (const vp of SIZES) {
         expect(state.unhandled).toEqual([]);
       });
 
+      test("収集の漏斗: 普段は 1 行・詳細はエキスパートで開く（理由・connector ごと・取得先ごと）", async ({ page }) => {
+        const state = newState({ diagProblems: true });
+        await mockApi(page, state);
+        await page.goto("/diagnostics");
+        await expect(page.getByTestId("funnel-line")).toContainText("発見 1,200 → 落とした 900 → 保存 300");
+        await expect(page.getByTestId("funnel-no-new")).toContainText("gdelt");
+        await expect(page.getByTestId("funnel-days")).toBeHidden();
+        await page.locator("#diag-funnel").scrollIntoViewIfNeeded();
+        await shot(page, `diag-funnel-${vp.name}-${scheme}`);
+        await page.getByTestId("funnel-expert").locator("summary").click();
+        await expect(page.getByTestId("funnel-days").locator("tbody tr")).toHaveCount(7);
+        await expect(page.getByTestId("funnel-connectors")).toContainText("github_discover");
+        await expect(page.getByTestId("funnel-sources")).toContainText("feed1.example.test");
+        await expect(page.getByTestId("funnel-hosts")).toContainText("Crawl-delay 5");
+        await expect(page.getByTestId("funnel-reasons")).toContainText("すでに保存済み");
+        await expect(page.getByTestId("funnel-reasons")).toContainText("有料の記事です");
+        await expectNoHorizontalOverflow(page);
+        await page.getByTestId("funnel-expert").scrollIntoViewIfNeeded();
+        await shot(page, `diag-funnel-open-${vp.name}-${scheme}`);
+        expect(state.unhandled).toEqual([]);
+      });
+
       test("お休みモードの節: 入れると時刻と 3 つの動きと停電の説明が出て、保存できる", async ({ page }) => {
         const state = newState({ restActive: true });
         await mockApi(page, state);

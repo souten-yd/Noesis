@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import and_, func, select, text
 
-from qnapnewshub import auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from qnapnewshub import funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.config import data_dir
 from qnapnewshub.db import NewsFetchLog, NewsItem
@@ -242,6 +242,17 @@ def connector_section(db) -> dict:
     return out
 
 
+def funnel_section() -> dict:
+    """収集の漏斗（funnel.py）: 今日・7 日の段ごとの件数と落とした理由・connector ごと・取得先ごと（上位）。メモリだけを読む。"""
+    sm = funnel_mod.summary()
+    sm["line"] = funnel_mod.one_line(sm)
+    sm["no_new"] = funnel_mod.flag_no_new(sm)
+    from qnapnewshub import politeness
+
+    sm["hosts"] = politeness.snapshot(20)      # ホストごとの今の間隔・応答時間・退いた回数（再起動で初期値に戻る）
+    return sm
+
+
 def problems(section: dict) -> list[dict]:
     """自動の判定（level: error / warn）。ホームの一行の知らせもここから。"""
     out: list[dict] = []
@@ -299,13 +310,15 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "connectors", "level": "warn", "text": f"{bad['label']} の取得に失敗しました（{bad['error'][:80]}）"})
     for unc in cn.get("unconfirmed_on", []):
         out.append({"area": "connectors", "level": "warn", "text": f"{unc['label']} は利用条件が未確認のまま入になっています"})
+    for bad in (section.get("funnel") or {}).get("no_new", []):
+        out.append({"area": "funnel", "level": "warn", "text": f"{bad['id']} は {bad['days']} 日で {bad['found']} 件見つけましたが、新しく保存した物が 0 件です（効果が無ければ切ってください）"})
     if m["rss"] > RSS_TARGET:
         out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
     return out
 
 
 def build(db) -> dict:
-    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db)}
+    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section()}
     section["problems"] = problems(section)
     return section
 

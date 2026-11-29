@@ -10,7 +10,7 @@ export interface ConnectorLast { at: string; ok: boolean; count: number; error: 
 export type SettingValue = string[] | number | boolean | string | { name: string; url: string }[];
 export interface Connector {
   id: string; kind: string; kind_label: string; label: string; desc: string; adapted: boolean; scheduled: boolean; enabled: boolean; interval_minutes: number;
-  daily_items: number; daily_mb: number; settings: Record<string, SettingValue>; has_key_option: boolean; has_key: boolean; key_required: boolean; terms_ack: boolean; needs_ack: boolean; terms: ConnectorTerms;
+  daily_items: number; daily_mb: number; settings: Record<string, SettingValue>; has_key_option: boolean; has_key: boolean; key_required: boolean; key_help?: { url: string; text: string } | null; terms_ack: boolean; needs_ack: boolean; terms: ConnectorTerms;
   usage: { day: string; items: number; mb: number; requests: number }; budget_stop: { at: string; reason: string } | null; last: ConnectorLast | null; last_ok_at: string;
 }
 export interface ConnectorList {
@@ -35,3 +35,9 @@ export function useConnectorMutations() {
     run: useMutation({ mutationFn: (id: string) => api<{ ran: boolean; reason: string; count: number; error?: string }>(`/connectors/${id}/run`, { method: "POST" }), onSuccess: done }),
   };
 }
+
+/** sitemap の候補（登録済みの取得先のドメイン。通信しない）と、サイトの sitemap を探す（robots.txt を守る・文書は作らない）。 */
+export interface SitemapSuggestion { domain: string; url: string; sources: number; has_feed: boolean; added: boolean }
+export interface SitemapProbe { host: string; roots: { url: string; kind: string; urls: number; newest: string; news: boolean }[]; notes: string[] }
+export const useSitemapSuggestions = (enabled: boolean) => useQuery({ queryKey: [...KEY, "sitemap-suggestions"], enabled, staleTime: 30_000, queryFn: () => api<{ suggestions: SitemapSuggestion[] }>("/connectors/sitemap/suggestions") });
+export const useSitemapProbe = () => useMutation({ mutationFn: (url: string) => api<SitemapProbe>("/connectors/sitemap/probe", { method: "POST", json: { url } }) });

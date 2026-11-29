@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from qnapnewshub import egress
+from qnapnewshub import egress, politeness
 
 
 
@@ -82,7 +82,14 @@ async def get(url: str, *, params: dict | None = None, accept: str = "applicatio
     async with egress.guarded_client(timeout=timeout, headers={"User-Agent": ua or UA, "Accept": accept, "Accept-Language": "ja,en;q=0.8"}) as client:
         for _ in range(MAX_REDIRECTS + 1):
             same = urlsplit(current).hostname == urlsplit(url).hostname
+            host = urlsplit(current).hostname or ""
+            try:
+                await politeness.before(host)      # ホストごとの間隔（応答の遅さで自動。Retry-After の間は送らない）
+            except politeness.Blocked as exc:
+                raise HttpError(exc.status, exc.remaining) from exc
+            started = time.monotonic()
             status, head, body = await _read(client, "GET", current, params=params if current == url else None, headers=headers if same else None, **({} if max_bytes == MAX_BYTES else {"max_bytes": max_bytes}))
+            politeness.after(host, time.monotonic() - started, status, parse_retry_after(head.get("retry-after")) if status in (429, 503) else None)
             if follow and status in (301, 302, 303, 307, 308) and head.get("location"):
                 current = urljoin(current, head["location"])
                 _check_url(current, https_only=False)

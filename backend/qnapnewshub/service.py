@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from qnapnewshub import channels, connectors, dedup, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, store, trend, writer
+from qnapnewshub import channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, store, trend, writer
 from qnapnewshub import db as news_db
 from qnapnewshub import net
 from qnapnewshub.db import NewsItem
@@ -73,11 +73,38 @@ async def _fetch_one(source: sources.Source, gate: asyncio.Semaphore) -> tuple[s
 
 def _save(items: list[dict]) -> dict:
     """記事をバッファへ積む（DB へは Write Coordinator が後でまとめて書く。古い記事の削除も、そのまとめ書きの中）。"""
-    items, result_dedup = dedup.prepare(items)
+    found = [i["source_key"] for i in items]
+    drops: list[tuple[str, str]] = []
+    items, result_dedup = dedup.prepare(items, on_drop=lambda item, why: drops.append((item["source_key"], why)))
     result = store.stage_items(items) if items else {"new": 0, "updated": 0, "changed": [], "new_ids": [], "new_urls": []}
+    _note_funnel(found, drops, items, set(result.get("new_urls", [])))
     result["pruned"] = 0
     result["dedup"] = result_dedup
     return result
+
+
+def _note_funnel(found: list[str], drops: list[tuple[str, str]], kept: list[dict], fresh: set[str]) -> None:
+    """収集の漏斗（funnel.py）: 発見・落とした（理由つき）・保存。取得先ごと（source_key）に数える。"""
+    from collections import Counter
+
+    for key, n in Counter(found).items():
+        funnel.note("found", key, n)
+    for (key, why), n in Counter(drops).items():
+        funnel.note("dropped", key, n, why)
+    saved, known, linked = Counter(), Counter(), Counter()
+    for i in kept:
+        if i["url"] in fresh:
+            saved[i["source_key"]] += 1
+            if i.get("dup_of") or i.get("dup_of_url"):
+                linked[i["source_key"]] += 1
+        else:
+            known[i["source_key"]] += 1
+    for key, n in saved.items():
+        funnel.note("saved", key, n)
+    for key, n in linked.items():
+        funnel.note("saved", key, n, "near_duplicate")      # 保存はした（数は saved の内数）
+    for key, n in known.items():
+        funnel.note("dropped", key, n, "already_stored")
 
 
 def _count_new(results: list, new_urls: list[str]) -> None:

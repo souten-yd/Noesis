@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from qnapnewshub import net, secretbox, writer
+from qnapnewshub import funnel, net, secretbox, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.connector_terms import TERMS
 
@@ -71,7 +71,7 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
          interval=720, daily_items=300, daily_mb=10, has_key=True, run="hf_models", min_gap=1.0,
          settings={"authors": [], "tags": ["gguf"], "pipelines": [], "watch_models": [], "limit": 30, "relations": ["quantized", "finetune", "adapter", "merge"]}),
     Spec("openalex", "api", "OpenAlex（論文の書誌・引用数）", "分野で絞った新しい論文の書誌と引用数。論文の文書（L1・DOI／arXiv ID で同定）に。",
-         interval=1440, daily_items=300, daily_mb=10, has_key=True, run="openalex", min_gap=0.3,
+         interval=1440, daily_items=300, daily_mb=10, has_key=True, key_required=True, run="openalex", min_gap=0.3,
          settings={"filter": "primary_topic.field.id:17", "search": "", "days": 7, "per_page": 25}),
     Spec("crossref", "api", "Crossref（DOI の解決）", "DOI だけ分かっている論文（L0）の書誌を 1 件ずつ解決して L1 へ。",
          interval=360, daily_items=200, daily_mb=5, run="crossref", min_gap=0.4, settings={"batch": 20}),
@@ -100,7 +100,7 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
     Spec("coingecko", "market", "CoinGecko（価格）", "指定した銘柄の価格を Metric に。無料の Demo の鍵があるときだけ動く。",
          interval=1440, daily_items=100, daily_mb=2, has_key=True, key_required=True, run="coingecko", min_gap=3.0, settings={"coins": ["bitcoin", "ethereum"], "vs": ["usd", "jpy"]}),
     Spec("gdelt", "discovery", "GDELT（語の検索）", "語で検索した報道を L0 の文書に（機械の抽出で「未確認」の印つき）。語の検索だけ。鍵は要りません。",
-         interval=1440, daily_items=200, daily_mb=5, run="gdelt", min_gap=6.0, settings={"queries": ["ROCm"], "timespan": "1d", "max_records": 50}),
+         interval=1440, daily_items=200, daily_mb=5, run="gdelt", min_gap=6.0, settings={"queries": ["ROCm"], "timespan": "1d", "max_records": 50, "from_interests": False, "max_queries": 5}),
     Spec("pypi", "feed", "PyPI のリリース", "監視するパッケージの新しい版を release の文書に。",
          interval=720, daily_items=100, daily_mb=10, run="pypi", min_gap=1.0, settings={"packages": ["transformers", "vllm"], "per_package": 3}),
     Spec("npm", "feed", "npm のリリース", "監視するパッケージの版（dist-tags）を release の文書に。",
@@ -216,6 +216,10 @@ def _validate_v08(cid: str, k: str, v: object):
             if not _TIMESPAN.match(str(v)):
                 raise ConnectorError("期間の形が違います（例: 1d・6h・2w）")
             return str(v)
+        if k == "from_interests":
+            return bool(v)
+        if k == "max_queries":
+            return _int(v, "関心から作る問いの数", 1, 10)
         return _int(v, "1 問いの件数", 1, 250)
     if cid == "pypi":
         return _strs(v, "パッケージ", _NAME, 30) if k == "packages" else _int(v, "1 パッケージの版の数", 1, 20)
@@ -357,6 +361,13 @@ def terms_of(cid: str) -> dict:
     return TERMS[cid]
 
 
+# 鍵が要る connector の、鍵の作り方（画面の案内。鍵そのものではない）
+KEY_HELP = {
+    "openalex": {"url": "https://developers.openalex.org/api-reference/authentication", "text": "OpenAlex は 2026-02 から API キーが必須です（無料）。上のリンクで鍵を作り、ここへ入れると「入」にできます。"},
+    "estat": {"url": "https://www.e-stat.go.jp/api/", "text": "e-Stat の利用登録で appId を作り、ここへ入れてください。"},
+    "edinet": {"url": "https://disclosure2.edinet-fsa.go.jp/", "text": "EDINET の API の利用登録で Subscription-Key を作り、ここへ入れてください。"},
+    "coingecko": {"url": "https://www.coingecko.com/en/api", "text": "CoinGecko の無料の Demo の鍵を作り、ここへ入れてください（有料のプランには切り替えません）。"},
+}
 KEY_NEEDED = "鍵が要ります（取得先の管理 → connector で鍵を入れてください）"
 
 
@@ -708,7 +719,10 @@ async def run_one(cid: str, *, manual: bool = False, **kwargs) -> dict:
     partial = getattr(ctx, "partial", None)
     if (stopped or error) and isinstance(partial, Result):
         result = partial
+    funnel.note("found", cid, len(result.docs), cid=cid)
+    before = result.count()
     result, cut = _trim(result, budget_left(cid)["items"])
+    funnel.note("dropped", cid, before - result.count(), "budget", cid=cid)
     if result.count():
         writer.get().stage_connector({"connector": cid, "docs": result.docs, "links": result.links, "metrics": result.metrics})
     note_usage(cid, items=result.count(), nbytes=ctx.nbytes, requests=ctx.requests)
@@ -750,7 +764,7 @@ def describe(cid: str) -> dict:
     t = TERMS[cid]
     return {"id": cid, "kind": spec.kind, "kind_label": KINDS[spec.kind], "label": spec.label, "desc": spec.desc, "adapted": spec.adapted, "scheduled": spec.scheduled,
             "enabled": c["enabled"], "interval_minutes": c["interval_minutes"], "daily_items": c["daily_items"], "daily_mb": c["daily_mb"], "settings": c["settings"],
-            "has_key_option": spec.has_key, "has_key": has_key(cid), "key_required": spec.key_required, "terms_ack": c["terms_ack"], "needs_ack": needs_ack(cid), "terms": t,
+            "has_key_option": spec.has_key, "has_key": has_key(cid), "key_required": spec.key_required, "key_help": KEY_HELP.get(cid), "terms_ack": c["terms_ack"], "needs_ack": needs_ack(cid), "terms": t,
             "usage": {"day": u["day"], "items": u["items"], "mb": round(u["bytes"] / 1024 / 1024, 2), "requests": u["requests"]},
             "budget_stop": st.get("budget_stop"), "last": st.get("last"), "last_ok_at": st.get("last_ok_at", "")}
 

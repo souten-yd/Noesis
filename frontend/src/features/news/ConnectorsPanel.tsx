@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useConnectorMutations, useConnectors, type Connector, type SettingValue } from "../../api/connectors";
+import { useConnectorMutations, useConnectors, useSitemapProbe, useSitemapSuggestions, type Connector, type SettingValue, type SitemapProbe } from "../../api/connectors";
 import { useToasts } from "../../stores";
 
 const btn = "min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
@@ -17,7 +17,7 @@ const SETTING_LABEL: Record<string, string> = {
   per_page: "1 回の件数", batch: "1 回に解決する DOI", depth: "引用をたどる段（1〜2）", seeds: "1 回にたどる論文", per_paper: "1 論文あたりの件数", second_level: "2 段目にたどる数",
   per_query: "1 回の問いの件数", series: "系列（DB:系列コード）", last_points: "取り込む点の数", tables: "統計表 ID", terms: "検索語", house: "院（空なら全部）", per_term: "1 語の件数",
   laws: "法令（法令 ID か法令番号）", max_revisions: "取り込む版の数", sec_codes: "証券コード（空なら上場会社すべて）", chains: "チェーン", protocols: "プロトコル（slug）", stablecoins_top: "ステーブルコインの上位",
-  rwa_top: "RWA の上位", coins: "銘柄の id", vs: "通貨", queries: "検索語", timespan: "期間（例 1d）", max_records: "1 問いの件数", packages: "パッケージ", per_package: "1 パッケージの件数", sites: "サイト（名前 | URL を 1 行ずつ）", max_urls: "1 サイトの URL の数", pages: "ページ（名前 | URL を 1 行ずつ）",
+  rwa_top: "RWA の上位", coins: "銘柄の id", vs: "通貨", queries: "検索語", from_interests: "チャンネルの語・ウォッチ（公開の物）からも問いを作る", max_queries: "関心から作る問いの数（1〜10）", timespan: "期間（例 1d）", max_records: "1 問いの件数", packages: "パッケージ", per_package: "1 パッケージの件数", sites: "サイト（名前 | サイトのトップか sitemap の URL を 1 行ずつ。トップなら sitemap を自動で探します）", max_urls: "1 サイトの URL の数", pages: "ページ（名前 | URL を 1 行ずつ）",
 };
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a * 100) / b)) : 100);
@@ -48,6 +48,43 @@ function fromText(old: SettingValue, key: string, text: string): SettingValue {
     return text.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   }
   return text;
+}
+
+/** sitemap の候補: 登録済みの取得先のドメイン（RSS の有る・無いを問わない）。「調べる」で sitemap を探し（robots.txt を守る）、見つかれば「追加」。入れるのは利用者。 */
+function SitemapSuggestions({ sites, onAdd }: { sites: { name: string; url: string }[]; onAdd: (row: { name: string; url: string }) => void }) {
+  const q = useSitemapSuggestions(true);
+  const probe = useSitemapProbe();
+  const toast = useToasts((s) => s.show);
+  const [found, setFound] = useState<Record<string, SitemapProbe>>({});
+  const have = new Set(sites.map((s) => { try { return new URL(s.url).hostname; } catch { return ""; } }));
+  const rows = (q.data?.suggestions ?? []).filter((r) => !have.has(r.domain)).slice(0, 12);
+  if (rows.length === 0) return <p className="text-[11px] text-zinc-500" data-testid="sitemap-suggest-empty">登録済みの取得先に、まだ入れていないサイトの候補はありません。</p>;
+  return (
+    <div className="space-y-1.5" data-testid="sitemap-suggest">
+      <p className="text-[11px] font-semibold">候補（登録済みの取得先のサイト・RSS の有る無しは問いません）</p>
+      <ul className="space-y-1.5">
+        {rows.map((r) => {
+          const f = found[r.domain];
+          return (
+            <li key={r.domain} className="rounded-lg border border-zinc-200 px-2 py-1.5 text-[11px] dark:border-zinc-700" data-testid="sitemap-suggest-row" data-domain={r.domain}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-full break-all font-medium">{r.domain}</span>
+                <span className="text-zinc-500">{r.has_feed ? "RSS あり" : "RSS なし"}・取得先 {r.sources} 件</span>
+                <button type="button" className={btn} disabled={probe.isPending} data-testid="sitemap-probe"
+                  onClick={() => probe.mutate(r.url, { onSuccess: (res) => setFound({ ...found, [r.domain]: res }), onError: (e) => toast(e instanceof Error ? e.message : "調べられませんでした", "error") })}>{probe.isPending ? "調べています…" : "sitemap を調べる"}</button>
+              </div>
+              {f && (f.roots.length === 0
+                ? <p className="mt-1 text-zinc-500" data-testid="sitemap-probe-none">sitemap が見つかりませんでした。{f.notes.join("・")}</p>
+                : <div className="mt-1 space-y-1" data-testid="sitemap-probe-found">
+                  {f.roots.map((x) => <p key={x.url} className="break-all text-zinc-600 dark:text-zinc-300">{x.url}（{x.kind === "index" ? "index" : `${x.urls} URL`}{x.newest ? `・最新 ${x.newest}` : ""}{x.news ? "・News sitemap" : ""}）</p>)}
+                  <button type="button" className={btn} data-testid="sitemap-add" onClick={() => onAdd({ name: r.domain, url: r.url })}>このサイトを追加</button>
+                </div>)}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function ConnectorCard({ c }: { c: Connector }) {
@@ -87,7 +124,16 @@ function ConnectorCard({ c }: { c: Connector }) {
         <label className="flex min-h-11 items-center gap-1 text-[11px]">
           <input type="checkbox" role="switch" checked={c.enabled} disabled={busy || (!c.enabled && (keyMissing || (c.needs_ack && !ack)))} aria-label={`${c.label} を入れる`} data-testid="connector-enabled" onChange={(e) => toggle(e.target.checked)} />{c.enabled ? "入" : "切"}</label>
       </div>
-      {keyMissing && <p role="note" data-testid="connector-key-needed" className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-300">鍵が要ります。詳細を開いて鍵を入れると、入にできます。</p>}
+      {keyMissing && (
+        <div role="note" data-testid="connector-key-needed" className="mt-2 space-y-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-900 dark:text-amber-300">
+          <p>{c.key_help?.text ?? "鍵が要ります。鍵を入れると、入にできます。"}{c.key_help && <> <a href={c.key_help.url} target="_blank" rel="noopener noreferrer" className="break-all underline">鍵の作り方</a></>}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="password" autoComplete="off" aria-label={`鍵の入力（必須）: ${c.label}`} className={`${input} w-48 text-zinc-900 dark:text-zinc-100`} value={key} onChange={(e) => setKey(e.target.value)} placeholder="鍵を入れる" data-testid="connector-key-inline" />
+            <button type="button" className={btn} disabled={!key || m.setKey.isPending} data-testid="connector-key-inline-save" onClick={() => m.setKey.mutate({ id: c.id, value: key }, { onSuccess: () => { setKey(""); toast("暗号化して保存しました。「入」にできます", "success"); }, onError: err })}>鍵を保存</button>
+          </div>
+        </div>
+      )}
+      {c.key_required && c.has_key && !c.enabled && <p role="note" data-testid="connector-key-ready" className="mt-2 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2 py-1 text-[11px] text-emerald-900 dark:text-emerald-300">鍵が入っています。右上のスイッチで「入」にできます。</p>}
       {c.needs_ack && !c.enabled && (
         <label className="mt-2 flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/5 p-2 text-[11px]" data-testid="connector-ack">
           <input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />
@@ -131,6 +177,7 @@ function ConnectorCard({ c }: { c: Connector }) {
               <button type="button" className={btn} disabled={busy || Object.keys(draft).length === 0} onClick={saveSettings} data-testid="connector-save-settings">設定を保存</button>
             </div>
           )}
+          {c.id === "sitemap" && <SitemapSuggestions sites={(c.settings.sites as { name: string; url: string }[]) ?? []} onAdd={(row) => m.patch.mutate({ id: c.id, body: { settings: { sites: [...((c.settings.sites as { name: string; url: string }[]) ?? []), row] } } }, { onSuccess: () => toast("サイトを足しました（入にすると取り始めます）", "success"), onError: err })} />}
           {c.has_key_option && (
             <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid="connector-key">
               <span className="text-zinc-500">{c.key_required ? "鍵（必須）" : "鍵（任意）"}: {c.has_key ? "入っています" : c.key_required ? "なし（鍵が入るまで動きません）" : "なし（低いレートで取ります）"}</span>

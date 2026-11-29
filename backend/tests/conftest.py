@@ -42,6 +42,13 @@ def isolated_data(tmp_path, monkeypatch):
 
     rest.invalidate()
     metrics.reset()
+    from qnapnewshub import politeness
+
+    async def _no_wait(seconds):      # ホストごとの間隔（politeness）は試験では待たない
+        return None
+
+    politeness.reset()
+    monkeypatch.setattr(politeness, "_sleep", _no_wait)
     yield
     writer.forget_all()      # 書き手のスレッドを止める（バッファの未保存分は試験ごとに捨てる）
     from qnapnewshub import db

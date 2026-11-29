@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from qnapnewshub import funnel
 from qnapnewshub.db import Document, DocumentAlias, DocumentLink, DocumentPromotion, MetricPoint
 
 _UTC = timezone.utc
@@ -341,12 +342,17 @@ def apply(db: Session, batches: list[dict]) -> dict:
     now = _now()
     for batch in batches:
         cid = batch.get("connector", "")
+        made = seen = 0
         for rec in batch.get("docs", []):
             rec = {**rec, "connector": rec.get("connector") or cid}
             doc, created = upsert(db, rec, now)
             if doc is not None:
                 stats["created" if created else "updated"] += 1
                 touched[doc.id] = doc
+                made += bool(created)
+                seen += not created
+        funnel.note("saved", cid, made, cid=cid)
+        funnel.note("dropped", cid, seen, "already_stored", cid=cid)
         for link in batch.get("links", []):
             a, _ = upsert(db, {**link["src"], "connector": cid}, now)
             b, _ = upsert(db, {**link["dst"], "connector": cid}, now)
@@ -363,6 +369,7 @@ def apply(db: Session, batches: list[dict]) -> dict:
                 db.add(MetricPoint(subject=m["subject"][:300], metric=m["metric"][:60], value=float(m["value"]), unit=m.get("unit", "")[:20], at=at,
                                    source=m.get("source", cid)[:40], cond=m.get("cond", "")[:200], document_id=m.get("document_id")))
                 stats["metrics"] += 1
+                funnel.note("metric", cid, 1, cid=cid)
                 if m["metric"] == "stars" and m["subject"].startswith("repo:"):
                     _stars_delta(db, m, at, touched, stats)
     if touched:
