@@ -23,6 +23,8 @@ from qnapnewshub import db as news_db
 from qnapnewshub import funnel, net, politeness, probe, rest, settings, writer, ztext
 from qnapnewshub.db import NewsBody, NewsItem
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.bodies")
 
 KINDS = ("news",)
@@ -207,6 +209,7 @@ def candidates(db, limit: int, now: datetime | None = None) -> list[dict]:
     return out[:limit]
 
 
+@loadlog.timed("body")
 async def run_once(now: datetime | None = None) -> dict:
     """1 回の巡回: 上限（1 日・1 分）の中で、重要度の高い記事から本文を取り、結果を積む。
     {"tried", "ok", "failed", "deferred", "reason": 取らなかった理由 or ""}。"""

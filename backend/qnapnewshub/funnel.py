@@ -169,6 +169,13 @@ def summary(*, days: int = 7, now: datetime | None = None) -> dict:
             "labels": {"stages": STAGE_LABELS, "reasons": {**bodies.REASONS, "unknown": "理由の記録なし", "invalid_reply": "返事が検査に合わなかった", **REASON_LABELS}}}
 
 
+def today_totals() -> dict:
+    """今日の段ごとの合計（メモリだけ・0 の段は省く）。負荷の計測（loadlog.py）が、1 分ごとの増えを取るのに使う。"""
+    with _lock:
+        row = _sum((_days().get(today(), {}).get("c") or {}).values())
+    return {s: row[s] for s in STAGES if row[s]}
+
+
 def one_line(sm: dict) -> str:
     """普段の要約 1 行（今日）。例: 発見 1,200 → 落とした 900（重複・保存済み）→ 保存 300 → 本文 80 → 要約 250 → 抽出 240。"""
     t = sm["today"]

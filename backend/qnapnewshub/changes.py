@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from qnapnewshub import channels as channels_mod
 from qnapnewshub import store
-from qnapnewshub.db import ChangeLog, Entity, Event, EventArticle, NewsItem
+from qnapnewshub.db import ChangeLog, Entity, Event, EventArticle, NewsItem, Relationship
 
-KINDS = ("items", "entities", "events")
+KINDS = ("items", "entities", "events")      # 既定（ControlDeck の同期）
+ALL_KINDS = KINDS + ("rels",)      # rels（物どうしの辺）は kinds=rels と名指ししたときだけ。追う側の Noesis（peer.py）が使う
 LIMIT_DEFAULT, LIMIT_MAX = 500, 2000
 TOMBSTONE_DAYS = 90
 _NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')"
@@ -29,6 +30,7 @@ _NOW = "strftime('%Y-%m-%dT%H:%M:%SZ','now')"
 _WATCH = [
     ("news_items", "items", ("title", "summary", "summary_ja", "gist", "image_url", "image_ai", "topics", "dup_of", "extract_v", "img_prompt", "kind", "source"), "{r}.kind <> 'event'"),
     ("entities", "entities", ("name", "type", "article_count"), "1"),
+    ("relationships", "rels", ("type", "directed", "confidence", "status", "evidence_count", "stat_n", "stat_ratio", "sensitivity", "ai_use", "subject_id", "object_id"), "1"),
     ("events", "events", ("rep_id", "title", "n_articles", "n_sources", "has_primary", "last_at", "entities", "summary"), "1"),
 ]
 
@@ -46,6 +48,14 @@ def install(conn) -> None:
     if conn.execute(text("SELECT 1 FROM change_log LIMIT 1")).first() is None:
         for table, kind, _columns, cond in _WATCH:
             conn.execute(text(f"INSERT OR IGNORE INTO change_log (kind, ref_id, op, at) SELECT '{kind}', id, 'upsert', {_NOW} FROM {table} WHERE {cond.format(r=table)} ORDER BY id"))
+    else:
+        _seed_rels(conn)
+
+
+def _seed_rels(conn) -> None:
+    """辺の変更の記録を後から足した前の版のファイル用: 辺があって変更の記録に rels が 1 行も無ければ、いまある辺を全部「変更あり」として入れる（冪等）。"""
+    if conn.execute(text("SELECT 1 FROM change_log WHERE kind = 'rels' LIMIT 1")).first() is None:
+        conn.execute(text(f"INSERT OR IGNORE INTO change_log (kind, ref_id, op, at) SELECT 'rels', id, 'upsert', {_NOW} FROM relationships ORDER BY id"))
 
 
 def trim(db: Session) -> int:
@@ -80,6 +90,12 @@ def _event_row(ev: Event, members: dict[int, list[int]]) -> dict:
             "entities": ents, "article_ids": members.get(ev.id, [])[:200]}
 
 
+def _rel_row(r: Relationship) -> dict:
+    return {"id": r.id, "subject_id": r.subject_id, "object_id": r.object_id, "type": r.type, "directed": bool(r.directed), "confidence": r.confidence, "status": r.status,
+            "evidence_count": int(r.evidence_count or 0), "stat_n": int(r.stat_n or 0), "stat_ratio": r.stat_ratio, "first_at": store.iso(r.first_at) if r.first_at else None, "last_at": store.iso(r.last_at) if r.last_at else None,
+            "sensitivity": r.sensitivity, "ai_use": r.ai_use}
+
+
 def _tags(db: Session, ids: list[int]) -> dict[int, list[str]]:
     from qnapnewshub.db import ArticleEntity
 
@@ -91,11 +107,11 @@ def _tags(db: Session, ids: list[int]) -> dict[int, list[str]]:
 
 
 def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: list[str] | None = None, channels: list[str] | None = None,
-         categories: list[str] | None = None) -> dict:
+         categories: list[str] | None = None, sens: frozenset[str] | None = None) -> dict:
     """{"cursor", "latest", "has_more", "reset", "changes": [{"seq", "kind", "id", "op", "data"}]}。kinds が不正なら ValueError。"""
     kinds = list(kinds or KINDS)
-    if any(k not in KINDS for k in kinds):
-        raise ValueError("kinds は items・entities・events です")
+    if any(k not in ALL_KINDS for k in kinds):
+        raise ValueError("kinds は items・entities・events・rels です")
     cursor = max(0, int(cursor))
     limit = max(1, min(int(limit or LIMIT_DEFAULT), LIMIT_MAX))
     latest = latest_seq(db)
@@ -103,7 +119,7 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
                       .order_by(ChangeLog.seq.asc()).limit(limit + 1)).all()
     more = len(rows) > limit
     rows = rows[:limit]
-    ids = {k: [r[2] for r in rows if r[1] == k and r[3] == "upsert"] for k in KINDS}
+    ids = {k: [r[2] for r in rows if r[1] == k and r[3] == "upsert"] for k in ALL_KINDS}
     items: dict[int, NewsItem] = {}
     ents: dict[int, Entity] = {}
     evs: dict[int, Event] = {}
@@ -113,6 +129,9 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
         ents.update({r.id: r for r in db.scalars(select(Entity).where(Entity.id.in_(ids["entities"][i:i + 400])))})
     for i in range(0, len(ids["events"]), 400):
         evs.update({r.id: r for r in db.scalars(select(Event).where(Event.id.in_(ids["events"][i:i + 400])))})
+    rels: dict[int, Relationship] = {}
+    for i in range(0, len(ids["rels"]), 400):
+        rels.update({r.id: r for r in db.scalars(select(Relationship).where(Relationship.id.in_(ids["rels"][i:i + 400])))})
     members: dict[int, list[int]] = {}
     for i in range(0, len(evs), 400):
         for eid, aid in db.execute(select(EventArticle.event_id, EventArticle.article_id).where(EventArticle.event_id.in_(list(evs)[i:i + 400])).order_by(EventArticle.article_id)):
@@ -137,7 +156,13 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
             else:
                 out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _item_row(r, tags)})
         elif kind == "entities" and ref in ents:
+            if sens is not None and ents[ref].sensitivity not in sens:      # 許された区分の外の物は出さない（cursor は進む）
+                continue
             out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _entity_row(ents[ref])})
+        elif kind == "rels" and ref in rels:
+            if sens is not None and rels[ref].sensitivity not in sens:
+                continue
+            out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _rel_row(rels[ref])})
         elif kind == "events" and ref in evs:
             out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _event_row(evs[ref], members)})
     return {"cursor": rows[-1][0] if rows else cursor, "latest": latest, "has_more": more, "reset": cursor > latest, "changes": out}

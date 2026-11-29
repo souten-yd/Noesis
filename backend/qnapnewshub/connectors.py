@@ -29,6 +29,8 @@ from qnapnewshub import funnel, net, secretbox, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.connector_terms import TERMS
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.connectors")
 
 KINDS = {"feed": "フィード", "api": "API", "historical": "過去・一覧", "change": "変化の検出", "discovery": "発見", "market": "数値（市場）", "stats": "数値（統計）"}
@@ -741,6 +743,7 @@ def due(cid: str, now: float | None = None) -> bool:
     return last is None or now - float(last) >= conf(cid)["interval_minutes"] * 60
 
 
+@loadlog.timed("connectors")
 async def run_due() -> list[str]:
     """間隔の来た・入の・予算の残っている connector を順に 1 回ずつ（同時には走らせない）。走らせた id を返す。"""
     ran = []

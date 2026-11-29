@@ -32,6 +32,8 @@ from qnapnewshub import extract, funnel, llm, llm_models, rest, settings, writer
 from qnapnewshub.db import NewsItem
 from qnapnewshub.topics import extract_topics
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.prep")
 
 # 1 回の件数。2026-11-24 の実測（docs/research-free-llm-batch.md の追記）: 要素の取り出し（entities・facts）を足すと 1 件あたり
@@ -285,6 +287,7 @@ def _parse_or_empty(text: str, count: int, sources: list[str] | None = None, ext
         return {}
 
 
+@loadlog.timed("prep")
 async def run(items: list[dict]) -> dict:
     """items（store.item_dict の形。新しい・抜粋が変わった記事）と、前に失敗した記事を 20 件ずつ 1 回の呼び出しで下ごしらえする。
     {"done": 件数, "calls": 呼び出し回数, "error": 理由 or ""}。設定が切・対象が無ければ何もしない（呼び出しも 0 回）。"""
@@ -364,6 +367,7 @@ def _backfill_candidates(limit: int) -> list[dict]:
         return [store.item_dict(r) for r in eff if not (r.extract_v or 0)][:limit]
 
 
+@loadlog.timed("prep_backfill")
 async def run_backfill() -> dict:
     """夜（設定の night_from 時以降）に、使い残した枠の分だけ、取り出し済みでない記事の要素を取り出す（概要は作り直さない）。
     {"done", "calls", "error"}。昼・設定が切・枠が無いなら何もしない（呼び出しも 0 回）。"""

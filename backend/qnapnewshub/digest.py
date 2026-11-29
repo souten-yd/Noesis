@@ -26,6 +26,8 @@ from qnapnewshub import db as news_db
 from qnapnewshub import llm, rest, settings, store, writer
 from qnapnewshub.db import NewsAction, NewsDigest, NewsItem
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.digest")
 
 PERIODS = {"daily": {"label": "今朝のまとめ", "span": timedelta(hours=24), "per_channel": 5},
@@ -261,6 +263,7 @@ async def generate(period: str, day: str, *, now: datetime | None = None) -> dic
         _running.discard(key)
 
 
+@loadlog.timed("digest")
 async def run_due(now: datetime | None = None) -> list[dict]:
     """予定の時刻を過ぎていて、まだ作っていない（失敗の行も「作った」に数える）まとめを作る。見張りが 1 分ごとに呼ぶ。"""
     if rest.blocks_analysis():

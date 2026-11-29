@@ -24,6 +24,8 @@ from qnapnewshub import auto_resolve, entity_merge, event_llm, extract, kg, llm,
 from qnapnewshub import logbuf
 from qnapnewshub.db import Claim, Entity, EntityCard, NewsItem, NewsMeta, Relationship, ArticleEntity
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.kg_job")
 BATCH = 10
 MAX_PER_RUN = 30
@@ -251,6 +253,7 @@ def _record_last(info: dict) -> None:
         logger.exception("知識カードの結果を保存できませんでした")
 
 
+@loadlog.timed("cards")
 async def run_cards() -> dict:
     """{"done", "calls", "error", "failed"（検査に落ちて tries を数えた物の数）, "todo"（この回の対象の数）}。"""
     cfg = settings.load()["llm"]
@@ -310,6 +313,7 @@ def diag(db) -> dict:
             "last": last, "pending": pending, "made": made, "gave_up": gave_up, "max_tries": MAX_TRIES}
 
 
+@loadlog.timed("extract")
 async def run() -> dict:
     """夜に 1 日 1 回の集計（LLM なし）と、知識カードの概要。"""
     info: dict = {"aggregate": None, "cards": {"done": 0, "calls": 0, "error": "", "failed": 0, "todo": 0}}

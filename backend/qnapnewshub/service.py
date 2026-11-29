@@ -14,6 +14,8 @@ from qnapnewshub import db as news_db
 from qnapnewshub import net
 from qnapnewshub.db import NewsItem
 
+from qnapnewshub import loadlog, peer
+
 logger = logging.getLogger("qnapnewshub.service")
 
 FIRST_DELAY_SECONDS = 60
@@ -183,6 +185,7 @@ async def _after_save(saved: dict) -> dict:
     return info
 
 
+@loadlog.timed("fetch")
 async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, keys: list[str] | None = None) -> dict:
     """全ソースを取り直す。実行中・直前に取ったばかりなら取らない（force で間隔だけ無視）。
     channel_ids を渡すと、そのチャンネルの検索（source_key が search:<id>:）だけを取り直す（チャンネルの語を変えた直後。ほかのソースの状態は触らない）。
@@ -293,7 +296,7 @@ async def news_loop() -> None:
         if os.environ.get("NEWSHUB_AUTO") != "0":
             try:
                 conf = settings.load()
-                if not settings.in_quiet(conf, datetime.now()) and not rest.blocks_fetch():
+                if not settings.in_quiet(conf, datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():      # 追う側（peer.py）は相手が集めたものを写すので、自分では取りに行かない
                     listing = sources.build_sources(sources.load_config(), channels.load()["channels"])
                     default = channels.load()["interval_minutes"]
                     cfg = sources.load_config()
@@ -307,7 +310,7 @@ async def news_loop() -> None:
             except Exception:  # noqa: BLE001 - 1 回の失敗で見張りを止めない
                 logger.exception("ニュースの取得に失敗しました")
             try:      # 新しい connector（発見・API・sitemap・変化の検出）。間隔・予算・入切は connectors が見る
-                if not settings.in_quiet(settings.load(), datetime.now()) and not rest.blocks_fetch():
+                if not settings.in_quiet(settings.load(), datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():
                     for cid in await connectors.run_due():
                         logger.info("connector を実行しました: %s", cid)
             except Exception:  # noqa: BLE001

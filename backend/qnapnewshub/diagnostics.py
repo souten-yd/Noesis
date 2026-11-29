@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import and_, func, select, text
 
-from qnapnewshub import funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from qnapnewshub import loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.config import data_dir
 from qnapnewshub.db import NewsFetchLog, NewsItem
@@ -253,6 +253,14 @@ def funnel_section() -> dict:
     return sm
 
 
+def peer_section() -> dict:
+    """追う側（follower）の要約（つないでいなければ paired: false だけ）。相手の負荷そのものは /peer/load。"""
+    from qnapnewshub import peer
+
+    st = peer.public_status()
+    return {k: st[k] for k in ("paired", "enabled", "name", "last_ok", "last_attempt", "last_error", "lag", "fetch_paused", "stop_own_fetch")}
+
+
 def problems(section: dict) -> list[dict]:
     """自動の判定（level: error / warn）。ホームの一行の知らせもここから。"""
     out: list[dict] = []
@@ -314,11 +322,14 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "funnel", "level": "warn", "text": f"{bad['id']} は {bad['days']} 日で {bad['found']} 件見つけましたが、新しく保存した物が 0 件です（効果が無ければ切ってください）"})
     if m["rss"] > RSS_TARGET:
         out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
+    p = section.get("peer") or {}
+    if p.get("enabled") and p.get("last_error"):
+        out.append({"area": "peer", "level": "warn", "text": f"相手の Noesis との同期に失敗しています（{p['last_error'][:80]}）"})
     return out
 
 
 def build(db) -> dict:
-    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section()}
+    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section()}
     section["problems"] = problems(section)
     return section
 

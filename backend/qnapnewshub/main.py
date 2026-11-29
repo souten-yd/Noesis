@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from qnapnewshub import __version__, maintenance, migration, migration_router, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from qnapnewshub import __version__, maintenance, migration, migration_router, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("qnapnewshub.main")
 
@@ -66,6 +66,9 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(service.news_loop()))
         tasks.append(asyncio.create_task(updater.loop()))
         tasks.append(asyncio.create_task(maintenance.loop()))
+    if os.environ.get("NEWSHUB_AUTO") != "0" or os.environ.get("NEWSHUB_PEER_LOOPS") == "1":      # 負荷の計測と相手との同期（試験では動かさない。2 つ起こす実機の確かめだけ NEWSHUB_PEER_LOOPS=1）
+        tasks.append(asyncio.create_task(loadlog.loop()))
+        tasks.append(asyncio.create_task(peer.loop()))
     udp = await discovery.start()
     try:
         yield
@@ -135,6 +138,8 @@ def create_app() -> FastAPI:
     api.include_router(analytics_router.router)
     api.include_router(link_router.router)
     api.include_router(knowledge_router.router)
+    api.include_router(load_router.router)
+    api.include_router(peer_router.router)
     api.include_router(connectors_router.router)
     api.include_router(connectors_router.documents)
     api.include_router(retrieval_router.router)

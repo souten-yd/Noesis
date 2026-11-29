@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from qnapnewshub import artifacts, changes, discovery, jobs, link
+from qnapnewshub import auth as auth_mod
 from qnapnewshub.auth import AuthUser, link_user, require_admin
 from qnapnewshub.auth import current_user as get_current_user
 from qnapnewshub.db import get_news_db
@@ -65,13 +66,14 @@ class PairBody(BaseModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     name: str = Field(min_length=1, max_length=60)
     public_key: str = Field(min_length=40, max_length=60)
+    kind: str = Field(default="controldeck", pattern="^(controldeck|noesis)$")      # noesis: 追う側の Noesis（読み取りだけのトークンを渡す）
 
 
 @router.post("/link/pair")
 async def pair(body: PairBody, request: Request):
     """ControlDeck がつなぐ番号で呼ぶ。認証なし（番号が認証）。間違いは同じ文言で、番号ごと・IP ごとに数える。"""
     try:
-        return await asyncio.to_thread(link.pair, body.code, body.name, body.public_key, _ip(request))
+        return await asyncio.to_thread(link.pair, body.code, body.name, body.public_key, _ip(request), body.kind)
     except link.LinkError as exc:
         _raise(exc)
 
@@ -117,7 +119,7 @@ def get_changes(cursor: int = 0, limit: int = 500, kinds: str = "", channels: st
     split = lambda v: [x for x in v.split(",") if x]  # noqa: E731
     try:
         return changes.feed(db, cursor=cursor, limit=limit, kinds=split(kinds) or None, channels=split(channels) or None,
-                            categories=split(categories) or None)
+                            categories=split(categories) or None, sens=None if user.via == "session" else auth_mod.allowed_sensitivities(user))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 

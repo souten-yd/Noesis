@@ -18,6 +18,8 @@ from qnapnewshub import bodies, rest, searchindex, settings, translate_flow, wri
 from qnapnewshub import db as news_db
 from qnapnewshub.db import NewsCold, NewsItem
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.maintenance")
 
 COMPACT_ROWS = 2000
@@ -25,6 +27,7 @@ TICK_SECONDS = 60
 _UTC = timezone.utc
 
 
+@loadlog.timed("index")
 def index_step(rows: int = searchindex.BATCH_ROWS) -> dict:
     """索引の作り直しを 1 バッチ進める（書き手のスレッドで 1 トランザクション）。作り直し中でなければ何もしない（書かない）。"""
     with news_db.engine().connect() as conn:
@@ -40,6 +43,7 @@ def index_step(rows: int = searchindex.BATCH_ROWS) -> dict:
     return writer.run("news.index", do, user=False)
 
 
+@loadlog.timed("compact")
 def compact_step(years: int | None = None, rows: int = COMPACT_ROWS, now: datetime | None = None) -> dict:
     """years 年より古い記事の抜粋を圧縮して news_cold へ移し、索引からも外す（1 バッチ・1 トランザクション）。対象が無ければ書かない。"""
     years = settings.load()["storage"]["compress_years"] if years is None else years
