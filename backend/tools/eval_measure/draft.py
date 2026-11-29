@@ -21,7 +21,7 @@ from qnapnewshub import measure_vocab as mv
 
 from .common import locate, read_jsonl, write_jsonl
 
-METRIC_IDS = sorted({*mv.METRIC_RULES, "time", "power", "frequency", "percent"})
+METRIC_IDS = sorted(mv.METRIC_VOCAB)
 COND_KEYS = sorted({k for d in mv.DOMAINS.values() for k in d})
 MAX_BODY_CHARS = 24000
 TIMEOUT = 300

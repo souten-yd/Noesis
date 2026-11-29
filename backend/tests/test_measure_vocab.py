@@ -155,3 +155,66 @@ def test_measure_vocab_does_not_import_bench():
     src = Path(mv.__file__).read_text(encoding="utf-8")
     assert "from qnapnewshub import bench" not in src
     assert "import qnapnewshub.bench" not in src
+
+
+def test_new_unit_families_share_dimension_and_base():
+    """目的: 倍率・毎秒の回数・画素・通信の速さ・寸法・重さ・電池・効率・明るさの単位が、同じ次元・同じ基準に寄る。
+
+    根拠: 物差し（C6a）の取りこぼし 133 件のうち、単位の語彙に無かったもの。gold の単位表記（x・calls/s・Gbps・inch・
+    lb・mAh・tok/W・nits）と取り出しの表記（×・倍・pixels・インチ・型・pounds・tokens per watt）が
+    normalize_unit で同じ次元・同じ基準の値になる。
+    """
+    def same(a, b):
+        va, ua, da = mv.normalize_unit(1, a)
+        vb, ub, db = mv.normalize_unit(1, b)
+        assert (round(va, 6), ua, da) == (round(vb, 6), ub, db), (a, b)
+        assert not da.startswith("unit:"), a
+
+    same("x", "×")
+    same("x", "倍")
+    same("calls/s", "cps")
+    same("calls/s", "/sec")
+    same("px", "pixels")
+    same("MP", "メガピクセル")
+    same("Gbps", "gbps")
+    assert mv.normalize_unit(1, "GB/s") == (8e9, "bit/s", "datarate")        # バイト毎秒はビット毎秒の 8 倍
+    assert mv.normalize_unit(1, "TB/s")[0] == 8e12
+    same("inch", "インチ")
+    same("inch", "型")
+    assert mv.normalize_unit(1, "cm") == (10.0, "mm", "length")
+    same("lb", "pounds")
+    assert mv.normalize_unit(2, "kg") == (2000.0, "g", "mass")
+    same("mAh", "mah")
+    assert mv.normalize_unit(1, "Ah")[0] == 1000.0
+    same("tok/W", "tokens per watt")
+    same("nits", "nit")
+    # 次元の違う量は比べない
+    assert mv.unit_dim("GB/s") != mv.unit_dim("GB")
+    assert mv.unit_dim("mm") != mv.unit_dim("g")
+
+
+def test_unit_with_denominator_and_case_sensitive_g():
+    """目的: calls/s/vCPU は合計の calls/s と別の次元にする。5G（世代）や大文字の G を g（グラム）にしない。"""
+    assert mv.unit_dim("calls/s") == "rate"
+    assert mv.unit_dim("calls/s/vCPU") == "rate:vcpu"
+    assert mv.unit_dim("calls/s/vCPU") != mv.unit_dim("calls/s")
+    assert mv.unit_dim("g") == "mass"
+    assert mv.unit_dim("G").startswith("unit:")
+
+
+def test_default_metric_from_unit():
+    """目的: 指標の語が無いとき、単位から既定の指標が決まる。inch は画面、MP はカメラ。未知の単位は決めない。"""
+    assert mv.default_metric("inch") == "hw.display_size"
+    assert mv.default_metric("型") == "hw.display_size"
+    assert mv.default_metric("mm") == "hw.dimensions"
+    assert mv.default_metric("MP") == "hw.camera_resolution"
+    assert mv.default_metric("px") == "hw.resolution"
+    assert mv.default_metric("Gbps") == "hw.data_rate"
+    assert mv.default_metric("lb") == "hw.weight"
+    assert mv.default_metric("mAh") == "hw.battery_capacity"
+    assert mv.default_metric("tok/W") == "efficiency"
+    assert mv.default_metric("x") == "ratio"
+    assert mv.default_metric("calls/s") == "rate"
+    assert mv.default_metric("flops") == ""
+    assert mv.default_metric("") == ""
+    assert {"hw.display_size", "hw.weight", "rate", "ratio", "efficiency"} <= mv.METRIC_VOCAB

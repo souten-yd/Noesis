@@ -13,6 +13,8 @@
   - 条件 Precision = 対応づいた組で、取り出した条件のうち gold に同じ key・値があるものの割合。条件 Recall も併記。
   - 結び付けの正確さ = 対応づいた組のうち、指標が gold と同じで、取り出した条件に間違い（gold に無い key・値）が 1 つも無い組の割合。
     条件の取りこぼしは結び付けの誤りに数えない（Recall の側に出る）。
+    gold の指標が取り出しの語彙（measure_vocab.METRIC_VOCAB）に無い測定（bandwidth・length・capacity など、
+    取り出しが出し得ない名前）は、指標の一致を問わず、条件の誤りだけを見る（出せない名前との不一致は結び付けの誤りでない）。
   - 原文に無い条件 = 取り出した条件のうち、位置の範囲が本文に無い、または範囲の中に条件の語が無いものの数（全取り出しが対象）。
   - 別の測定の誤った統合 = 対応づいた取り出しの誤った条件のうち、同じ記事の別の gold 測定が持つ（同じ key・値の）条件である組の数。
     別の測定の条件が混ざった印（MEASUREMENT 0 章の P1・P4）。
@@ -138,7 +140,8 @@ def score(samples: dict[int, dict], gold: list[dict], analyze: Callable[..., dic
             t["conds_ok"] += len(ec & gc)
             t["gold_conds"] += len(gc)
             t["conds_found"] += len(ec & gc)
-            if e.get("metric_id") == g.get("metric_id") and not wrong:
+            metric_ok = g.get("metric_id") not in mv.METRIC_VOCAB or e.get("metric_id") == g.get("metric_id")
+            if metric_ok and not wrong:
                 t["binding_ok"] += 1
             for key, val in sorted(wrong):
                 details["wrong_conds"].append({**where, "value_text": g.get("value_text"), "key": key, "got": val,

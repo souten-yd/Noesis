@@ -155,6 +155,30 @@ measure_domains            分野の定義（コードの中の辞書でもよ�
 
 **単位から指標が決まらないとき（2026-11-29 の決定）**: 指標の語で決まらず、単位が無い、または次元が上のどれでもない（未知の単位だけの `unit:flops` など）ときは `metric_id` を **空** にし、その数は測定にしない（kind をそのまま入れない）。空のまま保存すると比較の組を作れないため、表に入れない。**例外は移行分（`legacy:claims`）だけ**で、既存の比較の答えを変えないため `claims.kind` をそのまま `metric_id` にする（C2 の互換）。
 
+**単位の次元と既定の指標（C3 の直し・2026-11-29。物差し C6a で確かめた）**: 物差しで取りこぼしの多かった単位を足した。次元・基準の単位・既定の指標は `measure_vocab`（`UNIT_DIM`・`DIM_DEFAULT_METRIC`・`UNIT_METRIC`）に表で持つ。
+
+| 次元（基準の単位） | 単位 | 既定の指標 |
+|---|---|---|
+| ratio（x） | x・×・倍 | `ratio` |
+| rate（/s） | calls/s・cps・fps・/s・req/s（`calls/s/vCPU` のように分母の付く形は別の次元 `rate:vcpu`） | `rate` |
+| pixels（px） | px・pixels・画素・MP（×1e6）・メガピクセル | `hw.resolution`（MP・メガピクセルは `hw.camera_resolution`） |
+| datarate（bit/s） | bps・Kbps・Mbps・Gbps・Tbps・GB/s・TB/s（バイトは ×8） | `hw.data_rate` |
+| length（mm） | mm・cm・inch・インチ・型 | `hw.dimensions`（inch・インチ・型は `hw.display_size`） |
+| mass（g） | g（小文字だけ。5G や Gbps の G は別）・kg・lb・pounds | `hw.weight` |
+| charge（mAh）・energy（Wh） | mAh・Ah・Wh・kWh | `hw.battery_capacity` |
+| efficiency | tok/W（tokens per watt） | `efficiency` |
+| luminance（nit） | nits | `hw.brightness` |
+| temperature（°C） | °C | `temperature` |
+
+`pounds` は通貨でなく重さに寄せた（通貨は £・GBP・ポンドと書かれる）。仕様の指標（`hw.display_size`・`hw.dimensions`・`hw.weight`・`hw.battery_capacity`・`hw.camera_resolution`・`hw.resolution`・`hw.data_rate`・`hw.brightness`・`temperature`）は製品が主語なので、価格（§2.3）と同じく測定の条件（エンジン・量子化・機材）を付けない。「240 x 240」のように数が続く x は倍率にしない。箇条書きの「13-inch MacBook Air」のようなハイフンつきの単位は製品の名前として値にしない。取り出しが出し得る指標の全部は `measure_vocab.METRIC_VOCAB`（評価の物差しはこの外の gold の指標を問わない）。
+
+**測定にしない数（C3 の直し・2026-11-29。物差し C6a で確かめた）**:
+- コードの中の数。Markdown のフェンス・行内のコード（`...`）・フェンスの無いプレーンテキストのコードの行（`measure_blocks` が `kind=code` にする。行末の `{ } ; \`・`$変数`・`=>`・`//` コメント・罫線の図など、文には普通出ない記号で判定。句点で終わる文と箇条書きはコードにしない）。
+- 単位の無い数は、同じ節（読点まで）に指標の語があるか、表のセル（列の見出しが指標）のときだけ測定にする。節の見出しの語は付けない（旧: 見出しの「スコア」が設定値・版・上限の 44 件に付いた）。単位つきの数は見出しの指標を使う。
+- 単位の無い、製品名の直後の版（Speedometer 3.1・Python 3.15）と代入の右辺（`FOO=1`）。直前の語が指標の語（MMLU 75.3）なら値。
+- 年代（the 30s・'90s・1990s）。
+- 設定値の時間。指標の語の無い既定の `time` の数で、同じ節に再試行・間隔・待機・タイムアウト・しきい値・debounce・backoff・おき・interval・retry などの語があるもの。時間の次元だけで、同じ節の仕様（128GB）は消さない。
+
 ### 2.5 正規化
 - **単位**: 自前の単位表（次元と倍率）。時間（ns・µs・ms・s・min・h）・速さ（tok/s・tok/min）・大きさ（B・KB・MB・GB・TB、KiB 系は別）・電力（mW・W・kW）・周波数（MHz・GHz）・割合（%）・通貨（換算しない。通貨ごとに分ける）。次元の違う量は比べない。
   **表記の正規化（2026-11-29）**: NFKC・大文字小文字・空白/下線を寄せ、複数形（tokens → tok）・/sec（second）・通貨の語（dollar/yen）を規則で揃える。通貨は記号・語を ISO（USD・JPY・EUR・GBP）に、速さは tok/s にする。**値の倍率は変えない**（GB を B に直すと値も直さなければならないため。換算は `normalize_unit` が次元ごとに行う）。
@@ -290,7 +314,8 @@ ControlDeck 側（ResearchDataHub・特許・論文の測定値）は、同じ�
 - 既存の値の読み取り（`bench.parse_value`）は「7万8800円」「30 hours」「165Hz」を読めない。移行はこれに合わせる（比較の答えを変えないため）ので、これらの主張は移行で除かれる。C3 の取り出しは読める。C5 で比較を測定の表へ移すときに埋める。
 - `hw.memory_size` に、メモリでない大きさ（携帯のデータ容量・ストレージ）も入る（次元はどちらもバイト）。指標を分けるかは物差し（C6a）で決める。
 - 単位の走査は、知らない英字の語を「直後が日本語」のときだけ単位にする。そのため、日本語の文で値の直後に英語の語が来る（「スコアは 75〜80 overall だった」）と、その語を単位に採って測定が消える（英語の `overall`・`total` は単位にしない）。実データでの頻度は未測定。
-- **実データの物差し（C6a）は未**。したがって「結び付けの正確さ・原文に無い条件 0」の数値は未測定で、§5.2 の目標は目標のまま。試験は合成の本文だけ。
+- **実データの物差し（C6a）で確かめた直し（2026-11-29）**: 45 記事の物差しで見つかった余計な取り出し（コードの中の数・見出しの指標が単位の無い数に付く・版・年代・設定値の時間）と取りこぼし（単位の語彙）を §2.4 のとおり直した。点数の前後は PR に書く（評価の結果と正解データは公開のリポジトリに入れない）。評価の道具（`tools/eval_measure/score.py`）は、gold の指標が取り出しの語彙（`METRIC_VOCAB`）に無い測定の指標の一致を問わない。
+- （旧）**実データの物差し（C6a）は未**。したがって「結び付けの正確さ・原文に無い条件 0」の数値は未測定で、§5.2 の目標は目標のまま。試験は合成の本文だけ。
 - `/metrics/compare` はまだ `claims`（と `metric_points`）を読む。measurements の表は比較に使っていない（C5 で移す）。
 - 夜の仕事・既存の数値パスには繋いでいない。呼び出しは `./hub.sh measure-migrate` と `./hub.sh measure-extract` の一度きりだけ。
 - `measure_domains` は表でなく `measure_vocab.DOMAINS` の辞書。価格の `region`・`edition`・`channel`・`period` は定義だけで規則は未実装（**通貨・税は 2026-11-29 に実装済み**。付けられない欄は「定義だけ」のまま残す）。

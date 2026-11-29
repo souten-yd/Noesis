@@ -244,3 +244,16 @@ def test_sample_stratifies_and_opens_db_read_only(tmp_path):
         smp.open_ro(db).execute("DELETE FROM news_items")
     with pytest.raises(ValueError):
         smp.parse_ratio("nope=1")
+
+
+def test_gold_metric_outside_the_extractor_vocabulary_is_not_a_binding_error():
+    """目的: gold の指標が取り出しの語彙（METRIC_VOCAB）に無い測定は、指標の不一致を結び付けの誤りに数えない。
+
+    根拠: 物差し（C6a）の gold には bandwidth・length・capacity など、取り出しが出し得ない名前がある。
+    出せない名前との不一致を誤りにすると、結び付けの正確さが実力でなく名前の差を測ってしまう。
+    条件の誤りは語彙の外でも見る。
+    """
+    g = [gm(1, "60", "tok/s", "llm.bandwidth_unknown")]
+    assert run(g, [ex("60", "tok/s", "llm.decode_tps")])["binding_accuracy"] == 1.0
+    g = [gm(1, "60", "tok/s", "llm.bandwidth_unknown", [("hw", "RTX 4090")])]
+    assert run(g, [ex("60", "tok/s", "llm.decode_tps", [("hw", "R9700")])])["binding_accuracy"] == 0.0

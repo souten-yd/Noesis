@@ -27,16 +27,20 @@ BUDGET_MAX_CALLS = 1
 
 # 単位の走査も measure_vocab の正規化（_unit_key・canonical_unit）と同じ規則を使う（M-1）。
 # 数の直後にある「単位らしい並び」を一般に拾い、知らない単位も捨てずに残す。
-_UNIT_SYMBOL = r"[%％$€£¥µμ]"
+_UNIT_SYMBOL = r"[%％$€£¥µμ×°]"
 _UNIT_WORD = rf"(?:{_UNIT_SYMBOL}|[A-Za-z][A-Za-z0-9]*)"
 # tok/s・tokens/second・tokens per second のような 2 語の形も 1 つの単位として読む。
-_UNIT_TOKEN = rf"(?:{_UNIT_WORD})(?:(?:[ \t]*/[ \t]*|\s+per\s+)(?:{_UNIT_WORD}))?"
+# 分母が 2 段のもの（calls/s/vCPU）も 1 つの単位として読む。
+_UNIT_TOKEN = rf"(?:{_UNIT_WORD})(?:(?:[ \t]*/[ \t]*|\s+per\s+)(?:{_UNIT_WORD})(?:/(?:{_UNIT_WORD}))?)?"
 # 日本語の単位（秒・円・ドル・日本円など）。長い語を先に試して「円」を「日本円」に分割しない。
 _UNIT_JA = "|".join(re.escape(u) for u in sorted(
     {u for u in mv.UNIT_DIM if not u.isascii()}, key=len, reverse=True))
-_UNIT_ANY = rf"(?:{_UNIT_TOKEN}|{_UNIT_JA})"
+# 「/s」だけの単位（10/s）。分子の語が無い毎秒の回数。
+_UNIT_PER_SEC = r"/[ \t]*s(?:ec(?:ond)?s?)?"
+_UNIT_ANY = rf"(?:{_UNIT_TOKEN}|{_UNIT_JA}|{_UNIT_PER_SEC})"
 # 日本語の続き（「1.2 秒だった」）を単位の直後として認める。英数字が続くときは単位でない。
-_UNIT_AFTER = re.compile(rf"\s*({_UNIT_ANY})(?![A-Za-z0-9/])", re.I)
+# 数と単位の間は空白か、ハイフン（6.9-inch）。ハイフンでつながるのは次元の分かる単位だけ（_unit で確かめる）。
+_UNIT_AFTER = re.compile(rf"(?:\s*|-)({_UNIT_ANY})(?![A-Za-z0-9/])", re.I)
 _UNIT_BEFORE = re.compile(r"(?:(?:USD|EUR|GBP|JPY|\$|€|£|¥|円)\s*)$", re.I)
 # 知らない英字の語（overall・total・vs など）を単位にしない。日本語の文章は単位の直後が
 # 「12 flops だった」のように日本語になるので、そのときだけ単位として採る。
@@ -65,6 +69,21 @@ _DATE_TOKEN = re.compile(
 _RANGE = re.compile(
     r"(" + mq.NUMBER + r")\s*(" + _UNIT_ANY + r")?\s*"
     r"(?:[–—−~〜～-]|\bto\b)\s*(" + mq.NUMBER + r")(?:\s*(" + _UNIT_ANY + r"))?", re.I)
+
+
+# 行内のコード（`...`）の中の数は、コードの一部であって測定の値ではない。
+_INLINE_CODE = re.compile(r"`[^`\n]+`")
+# 設定の値の語（時間の次元の数にだけ使う）。同じ節にあれば、時間は「測った値」でなく「決めた値」。
+# 再試行・間隔・待機・タイムアウト・しきい値・おき（毎）など、種類が限られる語の表。
+_SETTING_WORDS = re.compile(
+    r"再試行|リトライ|間隔|待機|待ち時間|待って|待つ|タイムアウト|しきい値|閾値|おき|猶予|保持|有効期間|期限|"
+    r"[秒分時間]ごと|\bretr(?:y|ies)\b|\bintervals?\b|\btime-?outs?\b|\bdebounce\w*|\bthrottle\w*|\bbackoff\b|バックオフ|"
+    r"\bdelays?\b|\bwait(?:s|ing)?\b|\bsleep\b|\bthresholds?\b|\bevery\b|\bttl\b|\bexpir\w*|レート(?:ルール|制限)|\brate[- ]?limit", re.I)
+# 年代（the 30s・'90s・1990s）。時間の秒ではない。
+_DECADE = re.compile(r"(?:(?<![\w])(?:the|early|mid|late|in)\s+|[\'’]|\bmid-|\bearly-|\blate-)(\d0)s\b|\b((?:19|20)\d0)s\b", re.I)
+# 製品名の直後の版（Speedometer 3.1・Python 3.15）と代入（FOO=1）は、単位の無い数のときだけ測定の値にしない。
+_NAME_BEFORE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Za-z0-9+.-]*)\s+$")
+_ASSIGN_BEFORE = re.compile(r"[\w\])]\s*=\s*$")
 
 
 def _mapper(block: dict[str, Any]) -> Callable[[int], int]:
@@ -142,6 +161,28 @@ def _counter_after(s: str, end: int) -> bool:
     return not (unit and len(unit.group(1)) > len(m.group(0).strip()))
 
 
+def _decade_spans(s: str) -> list[tuple[int, int]]:
+    """年代（the 30s・'90s・1990s）の数の位置。"""
+    return [m.span(1) if m.group(1) else m.span(2) for m in _DECADE.finditer(s)]
+
+
+def _name_or_assignment(s: str, start: int, end: int, unit: str) -> bool:
+    """単位の無い数が、製品名の直後の版（Speedometer 3.1）か代入の右辺（FOO=1）なら True。
+
+    指標の語（MMLU 75.3 の MMLU）が直前の語なら測定の値なので除く。単位があれば仕様の値。
+    """
+    if unit:
+        return False
+    before = s[max(0, start - 40):start]
+    if _ASSIGN_BEFORE.search(before) and not re.search(r"[<>!=]=\s*$", before):
+        return True
+    m = _NAME_BEFORE.search(before)
+    if not m:
+        return False
+    word = m.group(1)
+    return not any(p.search(word) for p in mv.METRIC_RULES.values() if p.pattern != "(?!)")
+
+
 def _inside(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
     return any(a <= start and end <= b for a, b in spans)
 
@@ -163,6 +204,8 @@ def _unit_plausible(s: str, raw: str, dim: str, end: int) -> bool:
     知らない英字の語は、直後が日本語のときだけ採る（日本語の文章の「12 flops だった」）。
     英語の文章の overall・total・vs などを単位にすると、指標の語を落として測定ごと消える。
     """
+    if dim == "ratio" and re.match(r"\s*\d", s[end:]):
+        return False                      # 240 x 240・60×110 は寸法の区切りで、倍率の単位ではない
     if not dim.startswith("unit:"):
         return True
     if "/" in raw or "%" in raw or "％" in raw or _PER_WORD.search(raw):
@@ -184,7 +227,8 @@ def _unit(s: str, start: int, end: int):
     if after:
         raw = after.group(1)
         dim = mv.unit_dim(raw)
-        if _unit_plausible(s, raw, dim, after.end(1)):
+        hyphen = s[end:after.start(1)].strip() == "-"
+        if _unit_plausible(s, raw, dim, after.end(1)) and not (hyphen and dim.startswith("unit:")):
             if dim.startswith("unit:"):
                 before = _UNIT_BEFORE.search(s, 0, start)
                 if before:
@@ -223,6 +267,9 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
         at = _mapper(block)
         bid = block.get("id", "")
         spans = _name_spans(s, names)
+        is_code = block.get("kind") == "code"
+        spans += [m.span() for m in _INLINE_CODE.finditer(s)]
+        decades = _decade_spans(s)
 
         # 数値。範囲と位取りのある数は 1 件として先に読み、数字だけの列からは除く。
         grouped = list(_JP_GROUP.finditer(s))
@@ -230,12 +277,15 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
         ranges = [m for m in _RANGE.finditer(s) if not _is_change(s, m.start(1))]
         special = [m.span() for m in grouped] + [m.span() for m in ranges]
         date_spans = [m.span() for m in _DATE_TOKEN.finditer(s)]
-        for m in mq.scalar_tokens(text, allow_qualified=True):
+        for m in ([] if is_code else mq.scalar_tokens(text, allow_qualified=True)):
             if any(a < m.end() and m.start() < b for a, b in spans):
                 continue
             if any(a < m.end() and m.start() < b for a, b in special):
                 continue
             unit, unit_span = _unit(s, m.start(), m.end())
+            if (unit_span is not None and block.get("kind") == "list"
+                    and s[m.end():unit_span[0]].strip() == "-"):
+                unit, unit_span = "", None     # 箇条書きの「13-inch MacBook Air」は製品の名前で、寸法の値ではない
             start, end, value_text = _source(block, at, m.start(), m.end())
             unit_text = ""
             unit_start = unit_end = None
@@ -248,11 +298,13 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": value, "value_min": None, "value_max": None,
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans),
+                            "counter": (_counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans)
+                                        or _inside(m.start(), m.end(), decades)
+                                        or _name_or_assignment(s, m.start(), m.end(), unit)),
                             "approx": _approx_before(s, m.start()),
                             "start": start, "end": end, "block_id": bid})
 
-        for m in grouped:
+        for m in ([] if is_code else grouped):
             if any(a < m.end() and m.start() < b for a, b in spans):
                 continue
             value = _grouped_value(m.group(1))
@@ -267,11 +319,12 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": value, "value_min": None, "value_max": None,
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end(1)) or _inside(m.start(1), m.end(1), date_spans),
+                            "counter": (_counter_after(s, m.end(1)) or _inside(m.start(1), m.end(1), date_spans)
+                                        or _inside(m.start(1), m.end(1), decades)),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
-        for m in ranges:
+        for m in ([] if is_code else ranges):
             if any(a < m.end() and m.start() < b for a, b in spans):
                 continue
             if _is_change(s, m.start(1)):
@@ -297,7 +350,8 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
             numbers.append({"value": float(low), "value_min": float(low), "value_max": float(high),
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": _counter_after(s, m.end(3)) or _inside(m.start(1), m.end(3), date_spans),
+                            "counter": (_counter_after(s, m.end(3)) or _inside(m.start(1), m.end(3), date_spans)
+                                        or _inside(m.start(1), m.end(3), decades)),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
@@ -380,8 +434,6 @@ _SENTENCE_END = re.compile(r"[。．！？!?\n]")
 _CLAUSE_SPLIT = re.compile(r"、|,|;|；|\bwith\b|\bon\b|\busing\b", re.I)
 _SHARED_WORDS = re.compile(r"すべて|共通|全体|\ball\b|\bsame\b|\balways\b", re.I)
 _PRICE_KEYS = frozenset(mv.DOMAINS["price"])
-_DEFAULT_METRIC = {"time": "time", "power": "power", "frequency": "frequency",
-                   "percent": "percent"}
 # 指標の語が前提にする単位の次元（MEASUREMENT 2.4・2.5）。次元の違う語は採らない。
 _METRIC_DIMS = {
     "llm.decode_tps": "speed",
@@ -396,6 +448,10 @@ _METRIC_DIMS = {
     "llm.score": "percent",
     "price.amount": "money",
     "hw.memory_size": "bytes",
+    "hw.display_size": "length", "hw.dimensions": "length", "hw.weight": "mass",
+    "hw.battery_capacity": ("charge", "energy"), "hw.camera_resolution": "pixels", "hw.resolution": "pixels",
+    "hw.data_rate": "datarate", "hw.brightness": "luminance", "ratio": "ratio", "rate": "rate",
+    "efficiency": "efficiency", "temperature": "temperature",
 }
 
 
@@ -514,14 +570,7 @@ def _unit_dim(unit: str) -> str:
 
 
 def _default_metric(unit: str) -> str:
-    dim = _unit_dim(unit)
-    if dim == "speed":
-        return "llm.tps_unspecified"
-    if dim.startswith("money:"):
-        return "price.amount"
-    if dim == "bytes":
-        return "hw.memory_size"
-    return _DEFAULT_METRIC.get(dim, "")
+    return mv.default_metric(unit)
 
 
 def _metric_fits_unit(metric: str, unit: str) -> bool:
@@ -532,9 +581,7 @@ def _metric_fits_unit(metric: str, unit: str) -> bool:
     want = _METRIC_DIMS.get(metric)
     if want is None:
         return False                      # 次元の分からない指標を、単位つきの数に付けない（安全側）
-    if want == "money":
-        return dim.startswith("money:")
-    return dim == want
+    return mv.dim_base(dim) in ((want,) if isinstance(want, str) else want)
 
 
 def _gap(metric: dict[str, Any], number: dict[str, Any]) -> int:
@@ -644,8 +691,10 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
             if not pool and block:
                 block_metrics = [m for m in metrics if m["block_id"] == number["block_id"]]
                 pool = _nearest_pool(ctx, block_metrics, number, block["start"], block["end"])
-        # 節の見出し（「MMLU スコア」など）は、その節の数の指標として使う（単位の無い数も）。
-        if not pool and block and block.get("heading"):
+        # 節の見出し（「メモリ」「価格」など）は、その節の単位つきの数の指標として使う。
+        # 単位の無い数は、同じ節（読点まで）に指標の語があるときと表のセルのときだけ測定にする
+        # （見出しの語を節の全部の数に付けると、設定値（VLLM_BATCH_INVARIANT=1）・版・上限が点数になる）。
+        if not pool and number["unit"] and block and block.get("heading"):
             pool = [m for m in metrics if ctx["by_id"].get(m["block_id"], {}).get("heading") == block["heading"]]
     # 単位の次元と食い違う語は候補から外す（$ に decode、GB に tok/s を付けない。C-2）。
     # 一意に決まる前に外すので、「メモリ 32 GB でデコードは 60 tok/s」の 60 は decode のまま。
@@ -903,6 +952,15 @@ def _price_conditions(ctx: dict[str, Any], number: dict[str, Any]) -> list[dict[
     return out
 
 
+def _is_setting_time(ctx: dict[str, Any], number: dict[str, Any]) -> bool:
+    """時間の数が、同じ節の設定の語（再試行・間隔・タイムアウト・待機など）に係る設定値か。
+
+    次元が時間（指標の語の無い既定の `time`）のときだけ呼ぶ。仕様（最大 128GB のメモリ）など別の次元は消さない。
+    """
+    _sent, clause = _span_in(ctx, number["start"], number["end"])
+    return bool(_SETTING_WORDS.search(mq.normalized(ctx["text"][clause[0]:clause[1]])))
+
+
 def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | None = None) -> dict:
     """S4 + S6: 数値ごとの下書き・曖昧・衝突・予算を返す（LLM なし・外へ通信しない）。
 
@@ -930,8 +988,12 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
         metric, metric_text = _metric_for(ctx, number)
         if not metric:
             continue                      # C-1: 2.4 の指標に当たらない数（単位も指標も無い）は測定にしない
+        if metric == "time" and _is_setting_time(ctx, number):
+            continue                      # 再試行・間隔・タイムアウトなど、決めた値の時間は測った値でない
         conds, amb, conf = _bind_conditions(ctx, number)
-        if metric == "price.amount":      # 2.3: 価格に製品の仕様を付けない
+        if metric in mv.SPEC_METRICS:     # 製品の仕様の測定に、llm_perf の測定の条件を付けない
+            conds, amb, conf = [], {}, []
+        elif metric == "price.amount":    # 2.3: 価格に製品の仕様を付けない
             conds = [c for c in conds if c["key"] in _PRICE_KEYS]
             amb = {k: v for k, v in amb.items() if k in _PRICE_KEYS}
             conf = [c for c in conf if c["key"] in _PRICE_KEYS]

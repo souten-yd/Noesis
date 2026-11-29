@@ -362,13 +362,15 @@ def test_date_numbers_do_not_take_the_price_word_of_the_same_sentence():
     assert drafts[0]["metric_id"] == "price.amount"
 
 
-def test_heading_metric_still_applies_to_a_unitless_value():
-    """目的: 節の見出しが指標を名指すとき（「MMLU スコア」）、単位の無い値にもその指標を付ける。
+def test_heading_metric_does_not_apply_to_a_unitless_value():
+    """目的: 単位の無い数は、同じ節（読点まで）に指標の語があるときだけ測定にする。節の見出しの語は付けない。
 
-    根拠: レビュー重大（2026-11-29）。C-1 の節限定で見出しのフォールバックまで外し、
-    「MMLU スコア → この結果は 80」が 0 件になっていた。見出しは別の数値の節ではないので使う。
+    根拠: 物差し（C6a・実データ 45 記事）で、見出しの「スコア」が節の全部の単位の無い数（設定値
+    VLLM_BATCH_INVARIANT=1・版 Speedometer 3.1・上限「26 択」）に付き、44 件が llm.score の余計な取り出しだった。
+    2026-11-29 の旧試験（見出しの「MMLU スコア」→ 80）は、この実データの誤りを見ていなかった。
     """
-    drafts = mx.analyze("## MMLU スコア\nこの結果は 80 だった。\n")["measurements"]
+    assert mx.analyze("## MMLU スコア\nこの結果は 80 だった。\n")["measurements"] == []
+    drafts = mx.analyze("## 結果\nMMLU スコアは 80 だった。\n")["measurements"]
     assert [(d["value"], d["metric_id"]) for d in drafts] == [(80.0, "llm.score")]
     # 単位の要る指標（速さ・時間・金額・大きさ）は、見出しからでも単位の無い数に付けない（Claude の評価 2026-11-29:
     # 見出しの「メモリ」「価格」が、引用番号・層の数・設定値に付いていた）
@@ -695,3 +697,112 @@ def test_tax_condition_attaches_to_only_the_nearest_price():
         assert 2.0 not in pairs and 3.0 not in pairs       # 助数詞は測定にならない
         price = 9800.0 if "9800" in text else 100.0
         assert pairs[price]["tax"] == ("税込", "explicit"), text
+
+
+# ---- 物差し（C6a）で分かった誤りの直し（2026-11-29）。規則ごとに正例と負例 ----
+
+def _vm(text):
+    return [(d["value"], d["metric_id"], d["unit"]) for d in mx.analyze(text)["measurements"]]
+
+
+def test_numbers_in_code_are_not_measurements():
+    """目的: コードの塊・行内のコード・フェンスの無いコードの行の数を測定にしない。
+
+    根拠: 物差し（C6a）の余計な取り出し 217 件の最大の原因。Swift の `$0` が価格 0 ドル・JSON の秒が時間になっていた。
+    """
+    assert _vm("価格は $100 です。\n") == [(100.0, "price.amount", "USD")]
+    assert _vm("```\nprice = $100\n```\n") == []
+    assert _vm("設定は `timeout = 300 ms` です。\n") == []
+    assert _vm(" .map { $0.items }\n .filter { $1 > 3 }\n") == []
+    assert _vm("\"alignmentPeriod\": \"300s\",\n") == []
+    # 負例: 普通の文の測定は残す
+    assert _vm("デコードは 60 tok/s でした。\n") == [(60.0, "llm.decode_tps", "tok/s")]
+
+
+def test_unitless_number_needs_a_metric_word_in_the_clause():
+    """目的: 単位の無い数は、同じ節に指標の語があるときだけ測定にする。節の見出しの語は付けない。
+
+    根拠: 見出しの「スコア」が設定値（VLLM_BATCH_INVARIANT=1）・版（Speedometer 3.1）・上限（26 択）に付き、44 件
+    が llm.score の余計な取り出しだった。単位つきの数は見出しの指標を引き続き使う（「## メモリ」の 32 GB）。
+    """
+    heading = "## スコアの測定\n"
+    assert _vm(heading + "VLLM_BATCH_INVARIANT=1 を付けて起動します。\n") == []
+    assert _vm(heading + "Speedometer 3.1 を実行しました。\n") == []
+    assert _vm(heading + "上限は 64 問、26 択です。\n") == []
+    assert _vm("## 結果\nMMLU スコアは 80 でした。\n") == [(80.0, "llm.score", "")]
+    assert _vm("## メモリ\n必要なのは 32 GB です。\n") == [(32.0, "hw.memory_size", "GB")]
+
+
+def test_version_after_product_name_and_assignment_are_not_values():
+    """目的: 単位の無い、製品名の直後の版（Python 3.15・Speedometer 3.1）と代入の右辺（FOO=1）を値にしない。
+
+    負例: 指標の語の直後の数（MMLU 75.3）・単位つきの数は値として残す。
+    """
+    assert _vm("MMLU スコア Speedometer 3.1 と Python 3.15 を使った。\n") == []
+    assert _vm("MMLU スコア: FOO=1 と x = 2 を設定した。\n") == []
+    assert _vm("MMLU 75.3 を記録した。\n") == [(75.3, "llm.score", "")]
+    assert _vm("Python 3.15 は 12 GB 使う。\n") == [(12.0, "hw.memory_size", "GB")]
+
+
+def test_decades_are_not_seconds():
+    """目的: 「the 30s」「1990s」「'90s」は年代であって秒ではない。負例: 「30s」だけ・「30 s」は時間。"""
+    assert _vm("Photos from the 30s and the 1990s and '90s are shown.\n") == []
+    assert _vm("The run took 30s.\n") == [(30.0, "time", "s")]
+
+
+def test_setting_time_is_not_a_measurement_but_other_dimensions_stay():
+    """目的: 同じ節に再試行・間隔・タイムアウト・待機・debounce・backoff などの設定の語がある時間は測定にしない。
+
+    負例: 同じ節の別の次元（仕様の 128GB）・指標の語のある時間（TTFT）・設定の語の無い所要時間は残す。
+    """
+    assert _vm("再試行の間隔は 10 秒です。\n") == []
+    assert _vm("The retry interval is 30 s.\n") == []
+    assert _vm("debounce は 300ms にした。\n") == []
+    assert _vm("最大 128GB のメモリで、再試行は 5 秒おき。\n") == [(128.0, "hw.memory_size", "GB")]
+    assert _vm("TTFT は 120 ms でした。\n") == [(120.0, "llm.ttft_ms", "ms")]
+    assert _vm("処理に 12 秒かかった。\n") == [(12.0, "time", "秒")]
+
+
+def test_new_units_become_measurements_with_default_metrics():
+    """目的: 倍率・毎秒の回数・画素・通信の速さ・寸法・重さ・電池・効率・明るさが、既定の指標つきの測定になる。
+
+    負例: 240 x 240 の x は倍率にしない（寸法の区切り）。5G の G はグラムにしない。
+    """
+    cases = {
+        "速度は 2.5 倍でした。": (2.5, "ratio"),
+        "It is 1.37× faster.": (1.37, "ratio"),
+        "It handled 8,348 calls/s.": (8348.0, "rate"),
+        "Rendered at 22.5 fps.": (22.5, "rate"),
+        "A 200MP main camera.": (200.0, "hw.camera_resolution"),
+        "Supports 10Gbps ports.": (10.0, "hw.data_rate"),
+        "Memory bandwidth of 13.4 TB/s.": (13.4, "hw.data_rate"),
+        "A 6.9-inch display.": (6.9, "hw.display_size"),
+        "ディスプレイは約5.4型です。": (5.4, "hw.display_size"),
+        "本体は約70mmです。": (70.0, "hw.dimensions"),
+        "重さは約260gです。": (260.0, "hw.weight"),
+        "It weighs 3,300 pounds.": (3300.0, "hw.weight"),
+        "バッテリーは7050mAhです。": (7050.0, "hw.battery_capacity"),
+        "At 8.6 tokens per watt.": (8.6, "efficiency"),
+        "Up to 2,600 nits of brightness.": (2600.0, "hw.brightness"),
+    }
+    for text, (value, metric) in cases.items():
+        got = [(v, m) for v, m, _u in _vm(text)]
+        assert (value, metric) in got, (text, got)
+    assert [m for _v, m, _u in _vm("It has a 240 x 240 resolution.")] == []
+    assert _vm("ドコモの5Gホームルーター。\n") == []
+
+
+def test_spec_metrics_do_not_take_benchmark_conditions():
+    """目的: 製品の仕様の測定（画面の大きさ・重さ・電池など）に、エンジン・量子化など測定の条件を付けない。
+
+    根拠: 価格に製品の仕様を付けない（2.3）のと同じ。物差しで 6.9-inch に hw=snapdragon8elite が付いていた。
+    """
+    drafts = mx.analyze("Snapdragon 8 Elite 搭載で、6.9-inch の画面と 5,000mAh の電池を備える。\n")["measurements"]
+    assert [d["metric_id"] for d in drafts] == ["hw.display_size", "hw.battery_capacity"]
+    assert all(d["conds"] == [] for d in drafts)
+
+
+def test_hyphenated_unit_in_a_list_item_is_a_product_name():
+    """目的: 箇条書きの「13-inch MacBook Air」は製品の名前で、寸法の値にしない。本文の「6.9-inch display」は値。"""
+    assert _vm("- 13-inch MacBook Air (M5 chip)\n") == []
+    assert [(v, m) for v, m, _u in _vm("It has a 6.9-inch display.\n")] == [(6.9, "hw.display_size")]
