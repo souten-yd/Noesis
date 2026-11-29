@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from qnapnewshub import link, loadlog, secretbox, settings, writer
+from qnapnewshub import egress, link, loadlog, secretbox, settings, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.knowledge import intake, pool, registry
 from qnapnewshub.knowledge.registry import ShardError
@@ -170,7 +170,7 @@ class _Client:
     """相手への GET だけ。書き込みの道具を持たない（follower は primary へ書かない）。つなぐときの POST は pair() が別に 1 回だけ行う。"""
 
     def __init__(self, base: str, token: str) -> None:
-        self._http = httpx.Client(base_url=base, timeout=HTTP_TIMEOUT, follow_redirects=False, headers={"Authorization": f"Bearer {token}", "User-Agent": "Noesis-peer/1"})
+        self._http = egress.lan_sync_client(base_url=base, timeout=HTTP_TIMEOUT, headers={"Authorization": f"Bearer {token}", "User-Agent": "Noesis-peer/1"})
 
     def get(self, path: str, **params) -> dict:
         try:
@@ -188,6 +188,8 @@ class _Client:
                         pass
                     raise PeerError(f"相手が {r.status_code} を返しました{('：' + detail) if detail else ''}", r.status_code)
                 return json.loads(data)
+        except egress.EgressRejected as exc:
+            raise PeerError(f"相手へは接続しませんでした（{exc}）", 502) from None
         except httpx.HTTPError as exc:
             raise PeerError(f"相手につながりません（{type(exc).__name__}）。URL と、相手が起きているかを確かめてください", 502) from None
 
@@ -203,7 +205,10 @@ def pair(url: str, code: str, name: str = "") -> dict:
     me = link.hub_identity()
     label = " ".join((name or socket.gethostname() or "follower").split())[:60]
     try:
-        r = httpx.post(f"{base}/api/v1/link/pair", json={"code": code, "name": label, "public_key": me["public_key"], "kind": "noesis"}, timeout=HTTP_TIMEOUT, follow_redirects=False)
+        with egress.lan_sync_client(timeout=HTTP_TIMEOUT) as http:
+            r = http.post(f"{base}/api/v1/link/pair", json={"code": code, "name": label, "public_key": me["public_key"], "kind": "noesis"})
+    except egress.EgressRejected as exc:
+        raise PeerError(f"相手へは接続しませんでした（{exc}）", 502) from None
     except httpx.HTTPError as exc:
         raise PeerError(f"相手につながりません（{type(exc).__name__}）", 502) from None
     if r.status_code != 200:

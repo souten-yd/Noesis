@@ -4,14 +4,14 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 22 件、画面: 13 本、API: 161 本、ファイル: 190 件、資料: 11 件、ルートマップのルート: 28 本
+- 機能: 22 件、画面: 13 本、API: 173 本、ファイル: 197 件、資料: 11 件、ルートマップのルート: 30 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 0・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ニュース（`news`） | `/` | 23 | 27 | 12 | 13 | 2 | 3 |
+| ニュース（`news`） | `/` | 23 | 27 | 13 | 13 | 2 | 3 |
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 2 | 2 | 0 | 2 |
 | ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 2 | 0 | 0 |
@@ -22,7 +22,7 @@
 |---|---|---|---|---|---|---|---|
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 22 | 13 | 3 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
-| 検索・取得の道具（`retrieval`） | - | 7 | 8 | 10 | 0 | 0 | 2 |
+| 検索・取得の道具（`retrieval`） | - | 7 | 8 | 11 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 8 | 9 | 2 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 1 | 0 | 0 | 2 |
 
@@ -30,10 +30,10 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 18 | 4 | 0 | 5 |
+| 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 19 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 5 | 6 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings` | 2 | 5 | 8 | 9 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 7 | 0 | 1 |
+| 設定（`settings`） | `/settings` | 2 | 5 | 9 | 10 | 0 | 0 |
+| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 8 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
 
@@ -41,8 +41,8 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 5 |
-| Noesis 同士のデータリンク（作成中）（`peer-link`） | - | 0 | 0 | 0 | 0 | 0 | 1 |
+| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 6 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 2 | 0 | 0 | 4 |
 
 ## 基盤
 
@@ -63,7 +63,7 @@
 - 画面: `/`（`frontend/src/pages/News.tsx`）
 - API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
 - ファイル（27 件）: `backend/qnapnewshub/`（13）、`frontend/src/api/`（1）、`frontend/src/features/news/`（11）、`frontend/src/pages/`（1）、`frontend/src/styles/`（1）
-- 試験（backend 12 件）: `test_auth.py`、`test_events.py`、`test_link.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
+- 試験（backend 13 件）: `test_auth.py`、`test_events.py`、`test_link.py`、`test_loadlog.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
 - E2E（13 件）: `analytics.spec.ts`、`app.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-probe`、`llm-callers`
@@ -125,7 +125,7 @@
 
 - API（7 本）: `/artifacts/images`（1）、`/artifacts/items`（1）、`/changes`（1）、`/research`（2）、`/retrieve/evidence`（1）、`/retrieve/seeds`（1）
 - ファイル（8 件）: `backend/qnapnewshub/`（8）
-- 試験（backend 10 件）: `test_depth_meet_cards.py`、`test_eval_measure.py`、`test_link.py`、`test_measure_store.py`、`test_migration.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
+- 試験（backend 11 件）: `test_depth_meet_cards.py`、`test_eval_measure.py`、`test_link.py`、`test_loadlog.py`、`test_measure_store.py`、`test_migration.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
 - ルートマップ（2 本）: `ui-api-retrieval`、`link-read`
 
 ### 知識の分野（`knowledge-shards`）
@@ -154,7 +154,7 @@
 - 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
 - API（25 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（27 件）: `backend/qnapnewshub/`（19）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
-- 試験（backend 18 件）: `test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_map_limits.py`、`test_migration.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
+- 試験（backend 19 件）: `test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
 - E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
 - ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
 
@@ -174,8 +174,8 @@
 - 画面: `/settings`（`frontend/src/pages/Settings.tsx`）
 - API（2 本）: `/news/settings`（2）
 - ファイル（5 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/pages/`（1）
-- 試験（backend 8 件）: `test_events.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_translate.py`、`test_writer.py`
-- E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- 試験（backend 9 件）: `test_events.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_translate.py`、`test_writer.py`
+- E2E（10 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 
 ### 診断（`diagnostics`）
 
@@ -185,7 +185,7 @@
 - API（7 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）
 - ファイル（11 件）: `backend/qnapnewshub/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
 - 試験（backend 5 件）: `test_auth.py`、`test_search_storage.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
-- E2E（7 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（8 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - ルートマップ（1 本）: `ui-api-admin`
 
 ### 更新（`update`）
@@ -214,13 +214,16 @@
 - API（8 本）: `/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
 - ファイル（6 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
 - 試験（backend 3 件）: `test_discovery.py`、`test_link.py`、`test_translate.py`
-- ルートマップ（5 本）: `link-pair`、`link-read`、`link-write`、`link-secret`、`lan-discovery`
+- ルートマップ（6 本）: `link-pair`、`link-read`、`link-write`、`link-secret`、`lan-discovery`、`peer-serve`
 
-### Noesis 同士のデータリンク（作成中）（`peer-link`）
+### Noesis 同士のデータリンクと負荷の記録（`peer-link`）
 
-つなぐ。別の Noesis とデータを渡し合う（feat/peer-link。マージ後に整合）
+つなぐ。別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期
 
-- ルートマップ（1 本）: `peer-link`
+- API（12 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/rows`（1）、`/peer/sync`（1）
+- ファイル（7 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
+- 試験（backend 2 件）: `test_loadlog.py`、`test_peer_link.py`
+- ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 
 ### 認証（`auth`）
 

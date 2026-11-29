@@ -112,8 +112,8 @@ ROUTES: tuple[Route, ...] = (
     Route("ui-api-knowledge", "frontend", "knowledge", "api", "知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ）", ("auth", "same_origin", "vault"),
           _o("knowledge_router.py", "knowledge/intake.py", "knowledge/access.py"), "ui",
           "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),
-    Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定", ("admin", "same_origin", "path_check"),
-          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
+    Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約", ("admin", "same_origin", "path_check"),
+          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
     Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）。読むだけの POST", ("read_token", "budget"),
           _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ"),
     # ------------------------------------------------------------ link
@@ -168,10 +168,14 @@ ROUTES: tuple[Route, ...] = (
     # ------------------------------------------------------------ lan
     Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす）", ("loopback", "approval"),
           _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),
-    Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（作成中。feat/peer-link。マージ後に整合させる）", ("approval", "ssrf_guard", "no_secrets"),
+    Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
           _o("peer.py", "peer_router.py"), "lan",
-          "作成中の道。いまの案は httpx を直に使う（egress の関所を通らない）。マージしたら egress.lan_client へ寄せ、status を active にして route_verify を通す",
-          status="wip"),
+          "出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない。トークンは secretbox（peer_token）。取り込みは knowledge/intake.py を通す。"
+          "2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした"),
+    Route("peer-serve", "noesis_peer", "news", "api", "primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない）", ("read_token", "auth"),
+          _o("load_router.py", "link_router.py"), "lan", "つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない"),
+    Route("store-load", "backend", "data_files", "file", "負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）", ("path_check",),
+          _o("loadlog.py", "load_router.py"), "store", "記事の DB は読まない。要約・書き出しは管理者の画面だけ"),
 )
 
 NOTE_SOURCES = {"purposes": "LLM の用途（llm.PURPOSES）"}

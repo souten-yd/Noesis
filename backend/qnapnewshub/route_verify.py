@@ -36,7 +36,7 @@ GUARD_MARKERS: dict[str, tuple[str, ...]] = {
     "same_origin": ("_same_origin",),
     "rate_limit": ("429", "attempts", "too many"),
     "ssrf_guard": ("guarded_client", "guarded_transport", "lan_client", "egress.", "net.get", "net.post", "net.get_json"),
-    "lan_only": ("lan_client",),
+    "lan_only": ("lan_client", "lan_sync_client"),
     "robots": ("robots", "robotparser", "Protego"),
     "budget": ("check_budget", "_reserve", "daily_limit", "daily_items", "MAX_PER_RUN", "MAX_BYTES", "minute_limit", "TRIAL_MAX_CALLS",
                "per_minute", "daily_mb", "max_bytes", "MAX_BYTES", "MAX_NUMBERS", "daily_max"),
@@ -53,7 +53,7 @@ NETWORK_CALLS = {"httpx.Client", "httpx.AsyncClient", "httpx.get", "httpx.post",
                  "requests.get", "requests.post", "requests.put", "requests.delete", "requests.request", "requests.Session",
                  "aiohttp.ClientSession", "http.client.HTTPConnection", "http.client.HTTPSConnection", "socket.create_connection"}
 # 関所の呼び出し（これを使うファイルは、地図の egress のルートの owner であること）
-GUARD_CALLS = {"guarded_client", "guarded_transport", "lan_client", "open_guarded"}
+GUARD_CALLS = {"guarded_client", "guarded_transport", "lan_client", "lan_sync_client", "open_guarded"}
 # 関所そのもの（通信の呼び出しの定義の側）
 EGRESS_IMPLEMENTERS = {"backend/qnapnewshub/egress.py"}
 # 関所を使わない通信のうち、理由があって許すもの（キーはファイル）。いまは無い（外へ出うるものは入れず KNOWN_GAPS に書く）

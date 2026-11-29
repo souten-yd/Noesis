@@ -53,12 +53,25 @@ def test_only_the_intended_routes_are_public():
     assert open_routes - {"GET /{path:path}"} == set(rv.PUBLIC_ROUTES) - {"GET /{path:path}"}
 
 
-def test_the_peer_link_route_is_listed_as_work_in_progress():
-    # 目的: 作成中のルート（peer-link）は地図に載り、owner が無くても検査を落とさない。マージしたら active にする
-    wip = [r for r in route_map.ROUTES if r.status == "wip"]
-    assert [r.id for r in wip] == ["peer-link"]
-    findings = rv.check_owners(route_map.ROUTES, route_map.REPO)
-    assert any(f.target == "peer-link" and f.check == "wip_route" and f.ok for f in findings)
+def test_work_in_progress_routes_skip_owner_and_guard_checks():
+    # 目的: 作成中（wip）のルートは、owner のファイルがまだ無くても・守りが未実装でも検査を落とさない。マージしたら active にして検査を通す（ControlDeck の peer-link の例）
+    wip = route(id="later", channel="egress", guards=("lan_only",), owner=("backend/qnapnewshub/not_yet.py",), status="wip")
+    findings = rv.check_owners([wip], route_map.REPO) + rv.check_guards([wip], route_map.REPO)
+    assert all(f.ok for f in findings) and [f.check for f in findings] == ["wip_route"]
+    assert [r.id for r in route_map.ROUTES if r.status == "wip"] == []      # いまは作成中の道は無い（peer-link は #79 で active）
+
+
+def test_peer_link_goes_through_the_sync_lan_gate():
+    # 目的: Noesis 同士のデータリンク（peer.py）の外向きの通信は egress.lan_sync_client の関所を通り、素の httpx を呼ばない。メタデータのアドレスは断る
+    import pytest as _pytest
+
+    from qnapnewshub import peer
+
+    assert not [f for f in rv.check_egress(route_map.ROUTES, route_map.REPO) if not f.ok]
+    with _pytest.raises(egress.EgressRejected):
+        egress.resolve_public_sync("169.254.169.254", 80, egress.PRIVATE_OK_POLICY)
+    assert egress.resolve_public_sync("127.0.0.1", 18080, egress.PRIVATE_OK_POLICY) == ["127.0.0.1"]
+    assert peer._Client("http://127.0.0.1:1", "t")._http.follow_redirects is False  # noqa: SLF001
 
 
 # ------------------------------------------------------------ 仮のコード木で「落とす」ことを確かめる
