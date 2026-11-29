@@ -1,0 +1,298 @@
+"""情報の伝達ルートの地図（ルートマップ）。地図の正本はこのファイルのデータ。
+
+目的: 「誰から・どの道で・どこへ・何が」流れるかをデータで持ち、docs/ROUTE-MAP.md の図と表をここから作る。
+新しく情報を渡す機能（外への通信・LLM・外部プロセス・新しい API）を作るときは、先にここへルートを書く。
+backend/tests/test_route_map.py と route_verify.py が、コードの実際（API を持つファイル・LLM を呼ぶファイル・外への出口・subprocess・認証の無い API）と
+突き合わせ、地図に無いルートがあると落ちる。ControlDeck の app/route_map.py（正）と同じ作りで、Noesis の道に合わせた。
+根拠: 2026-11-30 利用者「QnapAssistant の統合の段 1。ルートマップ・機能マップ・関所の検査を、アシスタントを足す前に入れる」。
+
+作り直し: `./hub.sh route-map`（docs/ROUTE-MAP.md を書き直す。手で編集しない）。
+秘密（鍵の値）はここに書かない。「どこに保存されるか」「誰が読まないか」だけを書く。
+
+状態（status）: `active`（実在する）・`wip`（作成中。別のブランチで作っている道。地図には載せるが、owner の実在・守りの裏付けは見ない。
+マージしたら `active` にして、検査を通す）。
+"""
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+DOC = REPO / "docs" / "ROUTE-MAP.md"
+
+CHANNELS = ("api", "llm", "egress", "file", "subprocess", "udp")
+CHANNEL_LABELS = {"api": "画面・API", "llm": "LLM の呼び出し", "egress": "外部への通信", "file": "ファイル・保存",
+                  "subprocess": "外部プロセス", "udp": "LAN への UDP"}
+GUARDS = {
+    "auth": "ログイン（session）・API トークンが要る（認証の依存: current_user・read_user・link_user・require_admin）",
+    "admin": "管理者のログイン（session）だけ。API トークンは通さない（require_admin）",
+    "link_token": "つないだ ControlDeck の連携トークン（scope=link）だけが書ける（link_user）",
+    "read_token": "読むだけの API。session か読み取りのトークン（read_user。副作用のある API には付けない）",
+    "same_origin": "書き込みは同じオリジンからだけ（CSRF 対策。auth._same_origin）",
+    "rate_limit": "総当たりの制限（番号の間違い回数・同じ IP の回数）",
+    "ssrf_guard": "出口の検査（名前解決 → 全アドレスを検査 → 検査済みの IP へ接続。内部・メタデータへは出ない。egress の関所）",
+    "lan_only": "設定した LAN の機器だけ（egress.lan_client。私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）",
+    "robots": "robots.txt を守る・ロボット確認はすり抜けない",
+    "budget": "回数・件数・通信量・時間の上限（1 日・1 分・1 回）",
+    "vault": "守る資料（金庫）は LLM へ渡さない（knowledge/guard の入口の検査）",
+    "no_secrets": "鍵・トークンの値をログ・画面・応答に出さない（secretbox で暗号化して保存・0600）",
+    "path_check": "パスの検証（許した置き場の外へ出さない）",
+    "signature": "署名の検査（Ed25519。Release の manifest）",
+    "loopback": "同じ機械（127.0.0.1）の中だけ",
+    "approval": "利用者の操作・設定（切り替え・番号の確認・指紋の目視）が要る",
+}
+AREAS = {
+    "ui": "利用者・画面・API",
+    "link": "ControlDeck とのつなぎ",
+    "fetch": "収集（外から取る）",
+    "llm": "LLM の呼び出し",
+    "update": "更新・外部プロセス",
+    "store": "保存・移行・秘密",
+    "lan": "LAN・他の Noesis",
+}
+
+
+@dataclass(frozen=True)
+class Node:
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
+class Route:
+    id: str
+    src: str
+    dst: str
+    channel: str
+    carries: str
+    guards: tuple[str, ...]
+    owner: tuple[str, ...]      # このルートを持つファイル（リポジトリからの相対パス）
+    area: str
+    notes: str = ""
+    status: str = "active"      # active | wip（作成中。別のブランチ）
+    purposes: tuple[str, ...] = ()   # llm: llm.PURPOSES の値（用途）
+
+
+def _o(*paths: str) -> tuple[str, ...]:
+    return tuple(f"backend/qnapnewshub/{p}" for p in paths)
+
+
+NODES: tuple[Node, ...] = (
+    Node("user", "利用者（ブラウザ・iPhone）"),
+    Node("frontend", "画面（frontend / React）"),
+    Node("backend", "Noesis の API（FastAPI）"),
+    Node("news", "ニュース・分析（記事の DB）"),
+    Node("knowledge", "知識の分野（公開・金庫）"),
+    Node("controldeck", "つないだ ControlDeck"),
+    Node("noesis_peer", "別の Noesis（データリンク）"),
+    Node("web", "公開インターネット（RSS・Web・API）"),
+    Node("github", "GitHub（Release・API）"),
+    Node("wikidata", "Wikidata"),
+    Node("llm_core", "LLM の入口（llm.py）"),
+    Node("openrouter", "OpenRouter（外部の LLM）"),
+    Node("gateway", "ControlDeck の LLM ゲートウェイ（LAN）"),
+    Node("secret_store", "鍵の保存（暗号化・0600）"),
+    Node("data_files", "データの置き場（SQLite・設定・バックアップ）"),
+    Node("installer", "QPKG のインストーラー（ホストの sh）"),
+    Node("lan", "LAN の ControlDeck（発見）"),
+    Node("cli", "CLI（hub.sh）"),
+)
+
+ROUTES: tuple[Route, ...] = (
+    # ------------------------------------------------------------ ui
+    Route("ui-browser", "user", "frontend", "api", "画面の配信（build した React。/api 以外は index.html）と、ヘルス（health）。ログインの状態の確認（auth/status）", ("path_check",),
+          _o("main.py"), "ui", "静的ファイルは resolve() して配る場所の中かを確かめる。health は認証なし・中身を出さない"),
+    Route("ui-auth", "frontend", "backend", "api", "最初の管理者・ログイン・ログアウト・API トークンの管理（ControlDeck 用）", ("rate_limit", "no_secrets", "same_origin", "admin"),
+          _o("auth_router.py", "auth.py"), "ui", "パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る"),
+    Route("ui-api-news", "frontend", "news", "api", "ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作", ("auth", "same_origin"),
+          _o("router.py", "analytics_router.py", "events_router.py", "entities_router.py", "things_router.py", "kg_router.py", "watch_router.py", "translate_router.py"), "ui",
+          "設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user）"),
+    Route("ui-api-knowledge", "frontend", "knowledge", "api", "知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ）", ("auth", "same_origin", "vault"),
+          _o("knowledge_router.py", "knowledge/intake.py", "knowledge/access.py"), "ui",
+          "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),
+    Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定", ("admin", "same_origin", "path_check"),
+          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
+    Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）。読むだけの POST", ("read_token", "budget"),
+          _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ"),
+    # ------------------------------------------------------------ link
+    Route("link-pair", "controldeck", "backend", "api", "つなぐ番号の受け付け（POST /link/pair。認証なし）", ("rate_limit", "approval"),
+          _o("link_router.py", "link.py"), "link",
+          "番号は 6 桁・10 分・1 回だけ・メモリだけ。同じ番号の間違い 5 回で無効・同じ IP は 10 分に 8 回で 429。管理者が画面で番号を出したときだけ受ける"),
+    Route("link-read", "controldeck", "news", "api", "変更の配り（/changes）・検索・調査の読み取り（トークンの範囲だけ。既定は公開）", ("read_token", "auth"),
+          _o("link_router.py", "retrieval_router.py", "changes.py"), "link", "金庫は vault スコープのトークンだけ"),
+    Route("link-write", "controldeck", "backend", "api", "借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ）", ("link_token", "vault"),
+          _o("link_router.py", "knowledge_router.py", "knowledge/intake.py"), "link", "管理の API には入れない。知識への書き込みは intake の入口"),
+    Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）", ("link_token", "no_secrets"),
+          _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
+    # ------------------------------------------------------------ fetch
+    Route("fetch-feeds", "web", "news", "egress", "ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API）", ("ssrf_guard", "robots", "budget"),
+          _o("sources.py", "connectors.py", "conn_impl.py", "conn_v08.py", "net.py", "polling.py", "politeness.py", "sitemap_discover.py", "service.py"), "fetch",
+          "取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない"),
+    Route("fetch-bodies", "web", "news", "egress", "記事の本文の取得（1 分・1 日の上限。robots を守る）", ("ssrf_guard", "robots", "budget"),
+          _o("bodies.py"), "fetch", "リダイレクト先のホストの robots も見る"),
+    Route("fetch-images", "web", "news", "egress", "画像の無い記事の og:image・Google ニュースの元の URL の解決", ("ssrf_guard", "budget"),
+          _o("images.py", "gnews.py"), "fetch", "新しく入った記事だけ・1 回の件数と時間に上限"),
+    Route("fetch-probe", "web", "backend", "egress", "利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回", ("ssrf_guard", "robots", "approval", "admin"),
+          _o("probe.py", "router.py"), "fetch", "ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる"),
+    Route("fetch-wikidata", "wikidata", "news", "egress", "名寄せの候補の問い合わせ（Wikidata の Action API。読むだけ・認証なし）", ("ssrf_guard", "budget"),
+          _o("wikidata.py", "auto_resolve.py"), "fetch", "夜の仕事の回数に上限。通信は net.get"),
+    Route("fetch-translate-model", "web", "data_files", "egress", "軽い翻訳（QuickMT）のモデルの取得（初回だけ）", ("ssrf_guard", "budget", "path_check"),
+          _o("translate.py"), "fetch", "取得は egress.guarded_client。置き場の中だけへ書く"),
+    # ------------------------------------------------------------ llm
+    Route("llm-callers", "news", "llm_core", "llm", "下ごしらえ・要約・まとめ・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て）", ("budget", "vault"),
+          _o("prep.py", "gist.py", "digest.py", "kg_job.py", "trend.py", "event_llm.py", "auto_resolve.py", "numeric.py", "llm_task.py", "llm.py"), "llm",
+          "LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。呼ぶファイルはここに載せる（route_verify が見る）",
+          purposes=("prep", "digest", "gist", "card", "trend", "event", "resolve", "backfill")),
+    Route("llm-openrouter", "llm_core", "openrouter", "egress", "OpenRouter の chat completions（記事の題・抜粋・出どころだけ。公開情報）", ("ssrf_guard", "budget", "vault", "no_secrets"),
+          _o("llm.py", "llm_models.py"), "llm", "出口は egress.guarded_client。鍵は secretbox から開いてここだけで使う（応答・ログ・例外に出さない）。1 日 800 回・用途ごとの割り当て・1 分 15 回"),
+    Route("llm-gateway", "llm_core", "gateway", "egress", "ControlDeck のゲートウェイ（OpenAI 互換。設定の URL・モデル名 gateway:<名前>）", ("lan_only", "budget", "vault", "no_secrets"),
+          _o("llm.py", "llm_models.py"), "llm", "出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す"),
+    Route("llm-trial", "cli", "llm_core", "llm", "評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない", ("vault", "budget", "no_secrets"),
+          _o("llm_try.py", "numeric_try.py", "cli.py"), "llm", "入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NEWSHUB_LLM_TRY_KEY だけ"),
+    # ------------------------------------------------------------ update
+    Route("update-check", "github", "backend", "egress", "新しい Release の確認（GitHub API・1 日 1 回と手動）と、署名つきの取得", ("ssrf_guard", "signature", "budget", "path_check"),
+          _o("updater.py", "release_key.py"), "update", "https・github.com と配布のホストだけ・300MB まで・リダイレクトは各段を検査。manifest を Ed25519 で検査してから入れる"),
+    Route("update-install", "backend", "installer", "subprocess", "QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す）", ("admin", "signature", "path_check", "approval"),
+          _o("proc.py", "updater.py", "update_router.py"), "update", "subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない"),
+    # ------------------------------------------------------------ store
+    Route("store-writer", "backend", "data_files", "file", "記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手）", ("path_check",),
+          _o("writer.py", "db.py", "config.py"), "store", "データの置き場は NEWSHUB_DATA。まとめ書きは 30 分ごと（強制終了では最大 30 分の分が戻る）"),
+    Route("store-secrets", "backend", "secret_store", "file", "鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し", ("no_secrets",),
+          _o("secretbox.py"), "store", "AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ"),
+    Route("store-knowledge", "frontend", "knowledge", "file", "知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB）", ("vault", "path_check"),
+          _o("knowledge/intake.py", "knowledge/shardstore.py", "knowledge/pool.py", "knowledge/registry.py"), "store", "金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）"),
+    Route("store-migration", "frontend", "data_files", "file", "データの書き出し・取り込み（全データごと別の機械へ）", ("admin", "path_check", "no_secrets"),
+          _o("migration.py", "migration_router.py", "portability.py"), "store", "鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る"),
+    # ------------------------------------------------------------ lan
+    Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす）", ("loopback", "approval"),
+          _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),
+    Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（作成中。feat/peer-link。マージ後に整合させる）", ("approval", "ssrf_guard", "no_secrets"),
+          _o("peer.py", "peer_router.py"), "lan",
+          "作成中の道。いまの案は httpx を直に使う（egress の関所を通らない）。マージしたら egress.lan_client へ寄せ、status を active にして route_verify を通す",
+          status="wip"),
+)
+
+NOTE_SOURCES = {"purposes": "LLM の用途（llm.PURPOSES）"}
+
+
+def validate() -> list[str]:
+    """地図の形の検査（データだけ。コードとの突き合わせは route_verify）。問題の文を返す。"""
+    problems: list[str] = []
+    node_ids = {n.id for n in NODES}
+    seen: set[str] = set()
+    for route in ROUTES:
+        if route.id in seen:
+            problems.append(f"id が重なっています: {route.id}")
+        seen.add(route.id)
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", route.id):
+            problems.append(f"id は小文字の英数字とハイフンだけ: {route.id}")
+        if route.channel not in CHANNELS:
+            problems.append(f"{route.id}: channel が不明です: {route.channel}")
+        if route.area not in AREAS:
+            problems.append(f"{route.id}: area が不明です: {route.area}")
+        if route.status not in ("active", "wip"):
+            problems.append(f"{route.id}: status が不明です: {route.status}")
+        for guard in route.guards:
+            if guard not in GUARDS:
+                problems.append(f"{route.id}: guards が不明です: {guard}")
+        for end in (route.src, route.dst):
+            if end not in node_ids:
+                problems.append(f"{route.id}: ノードが無い: {end}")
+    return problems
+
+
+# ------------------------------------------------------------------ 文書の生成
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def _label(text: str) -> str:
+    return text.replace('"', "'")
+
+
+def _mermaid(area: str, nodes: dict[str, Node]) -> list[str]:
+    routes = [r for r in ROUTES if r.area == area]
+    used: list[str] = []
+    for route in routes:
+        for end in (route.src, route.dst):
+            if end not in used:
+                used.append(end)
+    lines = ["```mermaid", "flowchart LR"]
+    for node_id in used:
+        lines.append(f'  {node_id}["{_label(nodes[node_id].label)}"]')
+    for route in routes:
+        mark = "（作成中）" if route.status == "wip" else ""
+        lines.append(f'  {route.src} -->|"{route.id} ({route.channel}){mark}"| {route.dst}')
+    lines.append("```")
+    return lines
+
+
+def _verify_summary() -> list[str]:
+    from qnapnewshub import route_verify
+
+    return route_verify.render_summary(route_verify.verify(ROUTES, REPO))
+
+
+def render() -> str:
+    nodes = {n.id: n for n in NODES}
+    wip = [r.id for r in ROUTES if r.status == "wip"]
+    out = [
+        "# 情報の伝達ルートの地図",
+        "",
+        "**このファイルは `./hub.sh route-map` が `backend/qnapnewshub/route_map.py` から作る。手で編集しない**（試験と `./hub.sh check` が内容の一致を見る）。",
+        "新しく情報を渡す機能（外への通信・LLM の呼び出し・外部プロセス・新しい API）を作るときは、先に `route_map.py` にルートを書き、作り直す（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。",
+        "`./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。",
+        "秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。",
+        "",
+        f"- ルート: {len(ROUTES)} 本（作成中 {len(wip)} 本）、ノード: {len(NODES)} 個",
+        "",
+        *_verify_summary(),
+        "## 守りの印（guards）",
+        "",
+        "| 印 | 意味 |",
+        "|---|---|",
+    ]
+    out += [f"| `{key}` | {_cell(text)} |" for key, text in GUARDS.items()]
+    out += ["", "## 領域ごとのルート", ""]
+    for area, title in AREAS.items():
+        routes = [r for r in ROUTES if r.area == area]
+        out += [f"### {title}（{len(routes)} 本）", ""]
+        out += _mermaid(area, nodes)
+        out += ["", "| id | from | to | channel | 流れるもの | guards | owner | 備考 |", "|---|---|---|---|---|---|---|---|"]
+        for r in routes:
+            owner = "<br>".join(f"`{p}`" for p in r.owner)
+            guards = " ".join(f"`{g}`" for g in r.guards) or "**なし**"
+            mark = " **（作成中）**" if r.status == "wip" else ""
+            out.append(f"| `{r.id}`{mark} | {_cell(nodes[r.src].label)} | {_cell(nodes[r.dst].label)} | {r.channel} | {_cell(r.carries)} | {guards} | {owner} | {_cell(r.notes)} |")
+        out.append("")
+    out += ["## 名前の対応表（route_verify がコードの一覧と突き合わせる）", ""]
+    for field, title in NOTE_SOURCES.items():
+        out += [f"### {title}", "", "| 名前 | ルート |", "|---|---|"]
+        for r in ROUTES:
+            for name in getattr(r, field):
+                out.append(f"| `{name}` | `{r.id}` |")
+        out.append("")
+    out += ["## ノード", "", "| id | 名前 |", "|---|---|"]
+    out += [f"| `{n.id}` | {_cell(n.label)} |" for n in NODES]
+    return "\n".join(out) + "\n"
+
+
+def main(argv: list[str]) -> int:
+    problems = validate()
+    if problems:
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+    if "--check" in argv:    # 生成物が古いかの検査（hub.sh check）。書き換えない
+        stale = (not DOC.exists()) or DOC.read_text(encoding="utf-8") != render()
+        print("不合格 docs/ROUTE-MAP.md: 生成物が古い（`./hub.sh route-map` で作り直す）" if stale else "合格")
+        return 1 if stale else 0
+    DOC.write_text(render(), encoding="utf-8")
+    print(f"wrote {DOC.relative_to(REPO)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from qnapnewshub import __version__, maintenance, migration, migration_router, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from qnapnewshub import __version__, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("qnapnewshub.main")
 
@@ -148,6 +148,8 @@ def create_app() -> FastAPI:
     api.include_router(watch_router.metrics_router)
     api.include_router(translate_router.router)
     api.include_router(migration_router.router)
+    api.include_router(route_map_api.router)
+    api.include_router(route_map_api.feature_router)
     app.include_router(api)
     root = web_dir()
     if root is not None:

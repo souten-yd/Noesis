@@ -138,15 +138,12 @@ def _use_data_dir(args: argparse.Namespace) -> None:
 
 def _hub_running() -> bool:
     """この機械のハブが待ち受けているか（health が返るか）。"""
-    import urllib.request
-
-    from qnapnewshub import config
+    from qnapnewshub import config, egress
 
     host, port = config.listen()
     host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
     try:
-        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/health", timeout=1.5) as res:      # noqa: S310 - この機械のハブだけ
-            return res.status == 200
+        return egress.local_status(f"http://{host}:{port}/api/v1/health") == 200      # この機械（ループバック）のハブだけ。出口は egress の関所
     except Exception:  # noqa: BLE001
         return False
 

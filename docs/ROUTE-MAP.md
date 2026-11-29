@@ -1,0 +1,235 @@
+# 情報の伝達ルートの地図
+
+**このファイルは `./hub.sh route-map` が `backend/qnapnewshub/route_map.py` から作る。手で編集しない**（試験と `./hub.sh check` が内容の一致を見る）。
+新しく情報を渡す機能（外への通信・LLM の呼び出し・外部プロセス・新しい API）を作るときは、先に `route_map.py` にルートを書き、作り直す（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
+`./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
+秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
+
+- ルート: 28 本（作成中 1 本）、ノード: 18 個
+
+## 検証の結果（`./hub.sh route-verify`）
+
+- 検査 341 件: 合格 341・既知の不合格 0・新しい不合格 0
+- 守りなしのルート: なし
+
+| 検査 | 合格 | 既知の不合格 | 新しい不合格 |
+|---|---|---|---|
+| `api_auth` | 156 | 0 | 0 |
+| `api_auth_public` | 5 | 0 | 0 |
+| `egress_guarded` | 7 | 0 | 0 |
+| `guard` | 70 | 0 | 0 |
+| `llm_caller_on_map` | 10 | 0 | 0 |
+| `llm_purpose_exists` | 8 | 0 | 0 |
+| `owner_exists` | 83 | 0 | 0 |
+| `subprocess_in_proc` | 1 | 0 | 0 |
+| `wip_route` | 1 | 0 | 0 |
+
+## 守りの印（guards）
+
+| 印 | 意味 |
+|---|---|
+| `auth` | ログイン（session）・API トークンが要る（認証の依存: current_user・read_user・link_user・require_admin） |
+| `admin` | 管理者のログイン（session）だけ。API トークンは通さない（require_admin） |
+| `link_token` | つないだ ControlDeck の連携トークン（scope=link）だけが書ける（link_user） |
+| `read_token` | 読むだけの API。session か読み取りのトークン（read_user。副作用のある API には付けない） |
+| `same_origin` | 書き込みは同じオリジンからだけ（CSRF 対策。auth._same_origin） |
+| `rate_limit` | 総当たりの制限（番号の間違い回数・同じ IP の回数） |
+| `ssrf_guard` | 出口の検査（名前解決 → 全アドレスを検査 → 検査済みの IP へ接続。内部・メタデータへは出ない。egress の関所） |
+| `lan_only` | 設定した LAN の機器だけ（egress.lan_client。私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ） |
+| `robots` | robots.txt を守る・ロボット確認はすり抜けない |
+| `budget` | 回数・件数・通信量・時間の上限（1 日・1 分・1 回） |
+| `vault` | 守る資料（金庫）は LLM へ渡さない（knowledge/guard の入口の検査） |
+| `no_secrets` | 鍵・トークンの値をログ・画面・応答に出さない（secretbox で暗号化して保存・0600） |
+| `path_check` | パスの検証（許した置き場の外へ出さない） |
+| `signature` | 署名の検査（Ed25519。Release の manifest） |
+| `loopback` | 同じ機械（127.0.0.1）の中だけ |
+| `approval` | 利用者の操作・設定（切り替え・番号の確認・指紋の目視）が要る |
+
+## 領域ごとのルート
+
+### 利用者・画面・API（6 本）
+
+```mermaid
+flowchart LR
+  user["利用者（ブラウザ・iPhone）"]
+  frontend["画面（frontend / React）"]
+  backend["Noesis の API（FastAPI）"]
+  news["ニュース・分析（記事の DB）"]
+  knowledge["知識の分野（公開・金庫）"]
+  user -->|"ui-browser (api)"| frontend
+  frontend -->|"ui-auth (api)"| backend
+  frontend -->|"ui-api-news (api)"| news
+  frontend -->|"ui-api-knowledge (api)"| knowledge
+  frontend -->|"ui-api-admin (api)"| backend
+  frontend -->|"ui-api-retrieval (api)"| news
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `ui-browser` | 利用者（ブラウザ・iPhone） | 画面（frontend / React） | api | 画面の配信（build した React。/api 以外は index.html）と、ヘルス（health）。ログインの状態の確認（auth/status） | `path_check` | `backend/qnapnewshub/main.py` | 静的ファイルは resolve() して配る場所の中かを確かめる。health は認証なし・中身を出さない |
+| `ui-auth` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 最初の管理者・ログイン・ログアウト・API トークンの管理（ControlDeck 用） | `rate_limit` `no_secrets` `same_origin` `admin` | `backend/qnapnewshub/auth_router.py`<br>`backend/qnapnewshub/auth.py` | パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る |
+| `ui-api-news` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作 | `auth` `same_origin` | `backend/qnapnewshub/router.py`<br>`backend/qnapnewshub/analytics_router.py`<br>`backend/qnapnewshub/events_router.py`<br>`backend/qnapnewshub/entities_router.py`<br>`backend/qnapnewshub/things_router.py`<br>`backend/qnapnewshub/kg_router.py`<br>`backend/qnapnewshub/watch_router.py`<br>`backend/qnapnewshub/translate_router.py` | 設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user） |
+| `ui-api-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | api | 知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ） | `auth` `same_origin` `vault` | `backend/qnapnewshub/knowledge_router.py`<br>`backend/qnapnewshub/knowledge/intake.py`<br>`backend/qnapnewshub/knowledge/access.py` | 書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る |
+| `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定 | `admin` `same_origin` `path_check` | `backend/qnapnewshub/diag_router.py`<br>`backend/qnapnewshub/update_router.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/connectors_router.py`<br>`backend/qnapnewshub/route_map_api.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
+| `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）。読むだけの POST | `read_token` `budget` | `backend/qnapnewshub/retrieval_router.py`<br>`backend/qnapnewshub/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ |
+
+### ControlDeck とのつなぎ（4 本）
+
+```mermaid
+flowchart LR
+  controldeck["つないだ ControlDeck"]
+  backend["Noesis の API（FastAPI）"]
+  news["ニュース・分析（記事の DB）"]
+  secret_store["鍵の保存（暗号化・0600）"]
+  controldeck -->|"link-pair (api)"| backend
+  controldeck -->|"link-read (api)"| news
+  controldeck -->|"link-write (api)"| backend
+  controldeck -->|"link-secret (file)"| secret_store
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `link-pair` | つないだ ControlDeck | Noesis の API（FastAPI） | api | つなぐ番号の受け付け（POST /link/pair。認証なし） | `rate_limit` `approval` | `backend/qnapnewshub/link_router.py`<br>`backend/qnapnewshub/link.py` | 番号は 6 桁・10 分・1 回だけ・メモリだけ。同じ番号の間違い 5 回で無効・同じ IP は 10 分に 8 回で 429。管理者が画面で番号を出したときだけ受ける |
+| `link-read` | つないだ ControlDeck | ニュース・分析（記事の DB） | api | 変更の配り（/changes）・検索・調査の読み取り（トークンの範囲だけ。既定は公開） | `read_token` `auth` | `backend/qnapnewshub/link_router.py`<br>`backend/qnapnewshub/retrieval_router.py`<br>`backend/qnapnewshub/changes.py` | 金庫は vault スコープのトークンだけ |
+| `link-write` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ） | `link_token` `vault` | `backend/qnapnewshub/link_router.py`<br>`backend/qnapnewshub/knowledge_router.py`<br>`backend/qnapnewshub/knowledge/intake.py` | 管理の API には入れない。知識への書き込みは intake の入口 |
+| `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/qnapnewshub/link.py`<br>`backend/qnapnewshub/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
+
+### 収集（外から取る）（6 本）
+
+```mermaid
+flowchart LR
+  web["公開インターネット（RSS・Web・API）"]
+  news["ニュース・分析（記事の DB）"]
+  backend["Noesis の API（FastAPI）"]
+  wikidata["Wikidata"]
+  data_files["データの置き場（SQLite・設定・バックアップ）"]
+  web -->|"fetch-feeds (egress)"| news
+  web -->|"fetch-bodies (egress)"| news
+  web -->|"fetch-images (egress)"| news
+  web -->|"fetch-probe (egress)"| backend
+  wikidata -->|"fetch-wikidata (egress)"| news
+  web -->|"fetch-translate-model (egress)"| data_files
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API） | `ssrf_guard` `robots` `budget` | `backend/qnapnewshub/sources.py`<br>`backend/qnapnewshub/connectors.py`<br>`backend/qnapnewshub/conn_impl.py`<br>`backend/qnapnewshub/conn_v08.py`<br>`backend/qnapnewshub/net.py`<br>`backend/qnapnewshub/polling.py`<br>`backend/qnapnewshub/politeness.py`<br>`backend/qnapnewshub/sitemap_discover.py`<br>`backend/qnapnewshub/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
+| `fetch-bodies` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 記事の本文の取得（1 分・1 日の上限。robots を守る） | `ssrf_guard` `robots` `budget` | `backend/qnapnewshub/bodies.py` | リダイレクト先のホストの robots も見る |
+| `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image・Google ニュースの元の URL の解決 | `ssrf_guard` `budget` | `backend/qnapnewshub/images.py`<br>`backend/qnapnewshub/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
+| `fetch-probe` | 公開インターネット（RSS・Web・API） | Noesis の API（FastAPI） | egress | 利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回 | `ssrf_guard` `robots` `approval` `admin` | `backend/qnapnewshub/probe.py`<br>`backend/qnapnewshub/router.py` | ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる |
+| `fetch-wikidata` | Wikidata | ニュース・分析（記事の DB） | egress | 名寄せの候補の問い合わせ（Wikidata の Action API。読むだけ・認証なし） | `ssrf_guard` `budget` | `backend/qnapnewshub/wikidata.py`<br>`backend/qnapnewshub/auto_resolve.py` | 夜の仕事の回数に上限。通信は net.get |
+| `fetch-translate-model` | 公開インターネット（RSS・Web・API） | データの置き場（SQLite・設定・バックアップ） | egress | 軽い翻訳（QuickMT）のモデルの取得（初回だけ） | `ssrf_guard` `budget` `path_check` | `backend/qnapnewshub/translate.py` | 取得は egress.guarded_client。置き場の中だけへ書く |
+
+### LLM の呼び出し（4 本）
+
+```mermaid
+flowchart LR
+  news["ニュース・分析（記事の DB）"]
+  llm_core["LLM の入口（llm.py）"]
+  openrouter["OpenRouter（外部の LLM）"]
+  gateway["ControlDeck の LLM ゲートウェイ（LAN）"]
+  cli["CLI（hub.sh）"]
+  news -->|"llm-callers (llm)"| llm_core
+  llm_core -->|"llm-openrouter (egress)"| openrouter
+  llm_core -->|"llm-gateway (egress)"| gateway
+  cli -->|"llm-trial (llm)"| llm_core
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `llm-callers` | ニュース・分析（記事の DB） | LLM の入口（llm.py） | llm | 下ごしらえ・要約・まとめ・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て） | `budget` `vault` | `backend/qnapnewshub/prep.py`<br>`backend/qnapnewshub/gist.py`<br>`backend/qnapnewshub/digest.py`<br>`backend/qnapnewshub/kg_job.py`<br>`backend/qnapnewshub/trend.py`<br>`backend/qnapnewshub/event_llm.py`<br>`backend/qnapnewshub/auto_resolve.py`<br>`backend/qnapnewshub/numeric.py`<br>`backend/qnapnewshub/llm_task.py`<br>`backend/qnapnewshub/llm.py` | LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。呼ぶファイルはここに載せる（route_verify が見る） |
+| `llm-openrouter` | LLM の入口（llm.py） | OpenRouter（外部の LLM） | egress | OpenRouter の chat completions（記事の題・抜粋・出どころだけ。公開情報） | `ssrf_guard` `budget` `vault` `no_secrets` | `backend/qnapnewshub/llm.py`<br>`backend/qnapnewshub/llm_models.py` | 出口は egress.guarded_client。鍵は secretbox から開いてここだけで使う（応答・ログ・例外に出さない）。1 日 800 回・用途ごとの割り当て・1 分 15 回 |
+| `llm-gateway` | LLM の入口（llm.py） | ControlDeck の LLM ゲートウェイ（LAN） | egress | ControlDeck のゲートウェイ（OpenAI 互換。設定の URL・モデル名 gateway:<名前>） | `lan_only` `budget` `vault` `no_secrets` | `backend/qnapnewshub/llm.py`<br>`backend/qnapnewshub/llm_models.py` | 出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す |
+| `llm-trial` | CLI（hub.sh） | LLM の入口（llm.py） | llm | 評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない | `vault` `budget` `no_secrets` | `backend/qnapnewshub/llm_try.py`<br>`backend/qnapnewshub/numeric_try.py`<br>`backend/qnapnewshub/cli.py` | 入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NEWSHUB_LLM_TRY_KEY だけ |
+
+### 更新・外部プロセス（2 本）
+
+```mermaid
+flowchart LR
+  github["GitHub（Release・API）"]
+  backend["Noesis の API（FastAPI）"]
+  installer["QPKG のインストーラー（ホストの sh）"]
+  github -->|"update-check (egress)"| backend
+  backend -->|"update-install (subprocess)"| installer
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `update-check` | GitHub（Release・API） | Noesis の API（FastAPI） | egress | 新しい Release の確認（GitHub API・1 日 1 回と手動）と、署名つきの取得 | `ssrf_guard` `signature` `budget` `path_check` | `backend/qnapnewshub/updater.py`<br>`backend/qnapnewshub/release_key.py` | https・github.com と配布のホストだけ・300MB まで・リダイレクトは各段を検査。manifest を Ed25519 で検査してから入れる |
+| `update-install` | Noesis の API（FastAPI） | QPKG のインストーラー（ホストの sh） | subprocess | QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す） | `admin` `signature` `path_check` `approval` | `backend/qnapnewshub/proc.py`<br>`backend/qnapnewshub/updater.py`<br>`backend/qnapnewshub/update_router.py` | subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない |
+
+### 保存・移行・秘密（4 本）
+
+```mermaid
+flowchart LR
+  backend["Noesis の API（FastAPI）"]
+  data_files["データの置き場（SQLite・設定・バックアップ）"]
+  secret_store["鍵の保存（暗号化・0600）"]
+  frontend["画面（frontend / React）"]
+  knowledge["知識の分野（公開・金庫）"]
+  backend -->|"store-writer (file)"| data_files
+  backend -->|"store-secrets (file)"| secret_store
+  frontend -->|"store-knowledge (file)"| knowledge
+  frontend -->|"store-migration (file)"| data_files
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `store-writer` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手） | `path_check` | `backend/qnapnewshub/writer.py`<br>`backend/qnapnewshub/db.py`<br>`backend/qnapnewshub/config.py` | データの置き場は NEWSHUB_DATA。まとめ書きは 30 分ごと（強制終了では最大 30 分の分が戻る） |
+| `store-secrets` | Noesis の API（FastAPI） | 鍵の保存（暗号化・0600） | file | 鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し | `no_secrets` | `backend/qnapnewshub/secretbox.py` | AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ |
+| `store-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | file | 知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB） | `vault` `path_check` | `backend/qnapnewshub/knowledge/intake.py`<br>`backend/qnapnewshub/knowledge/shardstore.py`<br>`backend/qnapnewshub/knowledge/pool.py`<br>`backend/qnapnewshub/knowledge/registry.py` | 金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る） |
+| `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/qnapnewshub/migration.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
+
+### LAN・他の Noesis（2 本）
+
+```mermaid
+flowchart LR
+  lan["LAN の ControlDeck（発見）"]
+  backend["Noesis の API（FastAPI）"]
+  noesis_peer["別の Noesis（データリンク）"]
+  lan -->|"lan-discovery (udp)"| backend
+  backend -->|"peer-link (egress)（作成中）"| noesis_peer
+```
+
+| id | from | to | channel | 流れるもの | guards | owner | 備考 |
+|---|---|---|---|---|---|---|---|
+| `lan-discovery` | LAN の ControlDeck（発見） | Noesis の API（FastAPI） | udp | LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす） | `loopback` `approval` | `backend/qnapnewshub/discovery.py`<br>`backend/qnapnewshub/hubconf.py` | 待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ） |
+| `peer-link` **（作成中）** | Noesis の API（FastAPI） | 別の Noesis（データリンク） | egress | Noesis 同士のデータリンク（作成中。feat/peer-link。マージ後に整合させる） | `approval` `ssrf_guard` `no_secrets` | `backend/qnapnewshub/peer.py`<br>`backend/qnapnewshub/peer_router.py` | 作成中の道。いまの案は httpx を直に使う（egress の関所を通らない）。マージしたら egress.lan_client へ寄せ、status を active にして route_verify を通す |
+
+## 名前の対応表（route_verify がコードの一覧と突き合わせる）
+
+### LLM の用途（llm.PURPOSES）
+
+| 名前 | ルート |
+|---|---|
+| `prep` | `llm-callers` |
+| `digest` | `llm-callers` |
+| `gist` | `llm-callers` |
+| `card` | `llm-callers` |
+| `trend` | `llm-callers` |
+| `event` | `llm-callers` |
+| `resolve` | `llm-callers` |
+| `backfill` | `llm-callers` |
+
+## ノード
+
+| id | 名前 |
+|---|---|
+| `user` | 利用者（ブラウザ・iPhone） |
+| `frontend` | 画面（frontend / React） |
+| `backend` | Noesis の API（FastAPI） |
+| `news` | ニュース・分析（記事の DB） |
+| `knowledge` | 知識の分野（公開・金庫） |
+| `controldeck` | つないだ ControlDeck |
+| `noesis_peer` | 別の Noesis（データリンク） |
+| `web` | 公開インターネット（RSS・Web・API） |
+| `github` | GitHub（Release・API） |
+| `wikidata` | Wikidata |
+| `llm_core` | LLM の入口（llm.py） |
+| `openrouter` | OpenRouter（外部の LLM） |
+| `gateway` | ControlDeck の LLM ゲートウェイ（LAN） |
+| `secret_store` | 鍵の保存（暗号化・0600） |
+| `data_files` | データの置き場（SQLite・設定・バックアップ） |
+| `installer` | QPKG のインストーラー（ホストの sh） |
+| `lan` | LAN の ControlDeck（発見） |
+| `cli` | CLI（hub.sh） |

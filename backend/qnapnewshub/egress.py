@@ -28,12 +28,17 @@ class EgressRejected(Exception):
 @dataclass(frozen=True)
 class Policy:
     ports: frozenset[int] = ALLOWED_PORTS
+    # 設定した LAN の機器（ControlDeck のゲートウェイなど）へ行くための方針。任意のポートと、私的・ループバック・CGNAT のアドレスを許す。
+    # リンクローカル（クラウドのメタデータ 169.254.169.254 を含む）・マルチキャスト・予約・未指定は、この方針でも通さない。
+    private_ok: bool = False
     # 試験だけで使う: 名前 → 返すアドレス（実際の DNS を引かない）と、公開とみなす範囲（ローカルの試験サーバー）
     resolver_override: dict[str, list[str]] = field(default_factory=dict)
     allow_networks: tuple[str, ...] = ()
 
 
 DEFAULT_POLICY = Policy()
+# 設定した LAN のゲートウェイ専用（LLM の呼び出し）。宛先の URL は設定の値だけで、記事の中の URL からは決して呼ばない。
+PRIVATE_OK_POLICY = Policy(private_ok=True)
 
 
 def is_public(address: str) -> bool:
@@ -56,9 +61,27 @@ def is_public(address: str) -> bool:
     return True
 
 
+def is_lan_ok(address: str) -> bool:
+    """private_ok の方針で通すアドレスか。公開に加えて、私的・ループバック・CGNAT を通す。リンクローカル（メタデータ）・マルチキャスト・予約・未指定は通さない。"""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        mapped = ip.ipv4_mapped or ip.sixtofour
+        if mapped is not None:
+            return is_lan_ok(str(mapped))
+        if ip.teredo:
+            return False
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or (ip.is_reserved and not ip.is_private):
+        return False
+    return True
+
+
 async def resolve_public(host: str, port: int, policy: Policy = DEFAULT_POLICY) -> list[str]:
-    """名前を解決し、**すべて**が公開のアドレスなら返す。1 つでも内部なら拒否（混ぜて返す DNS への備え）。"""
-    if port not in policy.ports:
+    """名前を解決し、**すべて**が公開のアドレスなら返す。1 つでも内部なら拒否（混ぜて返す DNS への備え）。
+    policy.private_ok のときは、私的・ループバックも通す（リンクローカル・メタデータは通さない）。"""
+    if not policy.private_ok and port not in policy.ports:
         raise EgressRejected(f"ポート {port} への接続は許可していません")
     host = host.strip("[]")
     if host in policy.resolver_override:
@@ -76,7 +99,8 @@ async def resolve_public(host: str, port: int, policy: Policy = DEFAULT_POLICY) 
     if not addresses:
         raise EgressRejected(f"名前を解決できません: {host}")
     allowed = [ipaddress.ip_network(n) for n in policy.allow_networks]
-    bad = [a for a in addresses if not is_public(a) and not any(ipaddress.ip_address(a) in n for n in allowed)]
+    ok = is_lan_ok if policy.private_ok else is_public
+    bad = [a for a in addresses if not ok(a) and not any(ipaddress.ip_address(a) in n for n in allowed)]
     if bad:
         raise EgressRejected(f"内部のアドレスへは接続しません（{host} → {bad[0]}）")
     return addresses
@@ -115,7 +139,7 @@ def guarded_transport(policy: Policy = DEFAULT_POLICY) -> httpx.AsyncHTTPTranspo
     return transport
 
 
-def guarded_client(*, timeout: float = 30, policy: Policy = DEFAULT_POLICY, headers: dict | None = None) -> httpx.AsyncClient:
+def guarded_client(*, timeout: float | httpx.Timeout = 30, policy: Policy = DEFAULT_POLICY, headers: dict | None = None) -> httpx.AsyncClient:
     """外部の取得に使うクライアント。リダイレクトは自動で追わない（呼び出し側が各段の URL を検査して追う）。
     環境変数のプロキシは使わない（中継で検査を外されないため）。"""
     return httpx.AsyncClient(transport=guarded_transport(policy), timeout=timeout, follow_redirects=False,
@@ -132,3 +156,31 @@ async def open_guarded(host: str, port: int, policy: Policy = DEFAULT_POLICY, ti
         except (OSError, asyncio.TimeoutError) as exc:
             last = exc
     raise EgressRejected(f"接続できません: {host}:{port}（{last}）")
+
+
+def lan_client(*, timeout: float | httpx.Timeout = 30, headers: dict | None = None) -> httpx.AsyncClient:
+    """設定した LAN の機器（ControlDeck のゲートウェイ）へ行くクライアント。名前解決 → 検査 → 検査済みの IP へ接続は同じ。
+    私的・ループバックは通すが、メタデータ（リンクローカル）は通さない。URL は設定の値だけを渡す（記事の中の URL は使わない）。"""
+    return guarded_client(timeout=timeout, policy=PRIVATE_OK_POLICY, headers=headers)
+
+
+def local_status(url: str, *, timeout: float = 1.5) -> int:
+    """この機械（ループバック・自分の LAN のアドレス）の HTTP の状態だけを読む（CLI がハブの生き死にを見る）。公開のアドレス・名前は断る。"""
+    import http.client
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").strip("[]")
+    try:
+        ip = ipaddress.ip_address(host)
+        local = ip.is_loopback or (ip.is_private and is_lan_ok(host))
+    except ValueError:
+        local = host == "localhost"
+    if parts.scheme != "http" or not local:
+        raise EgressRejected("ループバック・私的なアドレス以外へは接続しません")
+    conn = http.client.HTTPConnection(host, parts.port or 80, timeout=timeout)
+    try:
+        conn.request("GET", parts.path or "/")
+        return conn.getresponse().status
+    finally:
+        conn.close()

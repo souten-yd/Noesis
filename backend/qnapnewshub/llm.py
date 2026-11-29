@@ -10,6 +10,7 @@
   夜（night_from 時以降）は、使い残した割り当ての合計までを、後回しの仕事 backfill（古い記事の取り出し直し）が使える。
 - 混み合い（429・temporarily rate-limited など）は 20・60・120 秒待って最大 3 回やり直す。待っても変わらない失敗（鍵が無効・モデルが無い）はやり直さない。
 - **ControlDeck のゲートウェイ**（OpenAI 互換。設定 llm.gateway・鍵 gateway_key）も行き先の 1 つ（モデル名は "gateway:<名前>"）。1 日の上限・用途ごとの割り当ては OpenRouter にだけ掛け、
+  （出口は egress の関所: OpenRouter は egress.guarded_client、ゲートウェイは egress.lan_client。LLM の呼び出しの入口は complete と trial_complete だけ）
   ゲートウェイには 1 分の上限（gateway.minute_limit）と同時 1 本だけを掛ける。URL は設定の値だけを使う（記事の中の URL からは決して呼ばない。LAN の私的な IP も許す）。
   つながらない（接続できない・時間切れ・5xx）と分かったら gateway.cooldown_minutes の間は順番から外す（llm_models.gateway_down）。
 - 使った回数・失敗の理由は stats() で設定の画面へ出す（用途別 prep・digest・gist）。
@@ -56,6 +57,14 @@ class LlmNotAllowed(RuntimeError):
 
 class LlmUnavailable(RuntimeError):
     """LLM が使えない・失敗した（呼び出し側は元の題と抜粋・見出しの一覧のままにする）。"""
+
+
+class LlmHttpError(LlmUnavailable):
+    """HTTP の状態が 400 以上で返った（評価の入口 trial_complete が、状態つきで投げる。400・422 は構造化出力の断りの判定に使う）。"""
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class LlmDailyLimit(LlmUnavailable):
@@ -448,6 +457,42 @@ async def _complete_once(model: str, messages: list[dict], *, max_tokens: int, t
     return _content_from(model, text)
 
 
+# ---- 評価の入口（hub.sh の llm-try・numeric-try） ----
+
+TRIAL_MAX_CALLS = 400      # 1 つのプロセスで評価の入口から送れる回数の上限（台帳には数えない代わりに、ここで止める）
+_trial_calls = [0]
+
+
+async def trial_complete(provider: str, model: str, messages: list[dict], *, key: str, base_url: str = "", max_tokens: int = 6000,
+                         temperature: float = 0.2, timeout: float = 300, response_format: dict | None = None) -> str:
+    """評価用の 1 回の呼び出し。返すのは**生の応答の本文**（reply_text で答えを取り出す。再生のために保存できる）。
+    LLM の呼び出しの入口は llm.py の中だけ（complete と、この関数。route_verify が、外から _post・_post_gateway を直に呼ぶのを落とす）。
+    評価は 1 日の回数の台帳・用途の割り当てには数えない（何も書かない決まり）。代わりに、金庫の検査（_refuse_vault）と、
+    プロセスごとの上限（TRIAL_MAX_CALLS）を通す。鍵は引数の値だけ（設定の鍵には触れない）。400 以上は LlmHttpError。"""
+    if provider not in ("gateway", "openrouter"):
+        raise ValueError("provider が違います")
+    _refuse_vault(messages)
+    if _trial_calls[0] >= TRIAL_MAX_CALLS:
+        raise LlmQuotaLimit(f"評価の呼び出しの上限（{TRIAL_MAX_CALLS} 回）に達しました")
+    _trial_calls[0] += 1
+    body: dict = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    if response_format is not None:
+        body["response_format"] = response_format
+    if provider == "gateway":
+        status, text = await _post_gateway(base_url, body, key, timeout)
+    else:
+        body["reasoning"] = {"enabled": False}
+        status, text = await _post(body, key)
+    if status >= 400:
+        raise LlmHttpError(_error_message(status, text), status)
+    return text
+
+
+def reply_text(provider: str, model: str, raw: str) -> str:
+    """trial_complete が返した生の応答から、答えの本文を取り出す（形が違う・空なら LlmUnavailable）。"""
+    return _content_from(f"{GATEWAY_PREFIX}{model}" if provider == "gateway" else model, raw)
+
+
 # ---- ControlDeck のゲートウェイ（OpenAI 互換） ----
 
 _gw_sems: dict[int, asyncio.Semaphore] = {}
@@ -490,14 +535,17 @@ def _gw_headers(key: str) -> dict:
 
 
 async def _post_gateway(base_url: str, body: dict, key: str, timeout: float) -> tuple[int, str]:
-    """ゲートウェイへ 1 回 POST（試験が差し替える）。URL は設定の値だけ（LAN の私的な IP も許す。リダイレクトは追わない）。"""
+    """ゲートウェイへ 1 回 POST（試験が差し替える）。URL は設定の値だけ（LAN の私的な IP は許すが、メタデータ・リンクローカルは通さない。
+    出口は egress.lan_client の関所。リダイレクトは追わない）。"""
     import httpx
 
     _refuse_vault(body)
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), follow_redirects=False) as client:
+        async with egress.lan_client(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
             resp = await client.post(base_url.rstrip("/") + "/chat/completions", json=body, headers=_gw_headers(key))
             return resp.status_code, resp.text[:200_000]
+    except egress.EgressRejected as exc:
+        raise LlmUnavailable(f"接続しませんでした: {exc}") from exc
     except httpx.TimeoutException as exc:
         raise LlmUnavailable("ゲートウェイが時間内に応答しませんでした") from exc
     except httpx.HTTPError as exc:
@@ -505,13 +553,15 @@ async def _post_gateway(base_url: str, body: dict, key: str, timeout: float) -> 
 
 
 async def get_gateway_models(base_url: str, key: str, timeout: float = 15.0) -> tuple[int, str]:
-    """GET {base}/models（接続を試す・モデルの一覧。試験が差し替える）。"""
+    """GET {base}/models（接続を試す・モデルの一覧。試験が差し替える）。出口は _post_gateway と同じ（egress.lan_client）。"""
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=8.0), follow_redirects=False) as client:
+        async with egress.lan_client(timeout=httpx.Timeout(timeout, connect=8.0)) as client:
             resp = await client.get(base_url.rstrip("/") + "/models", headers=_gw_headers(key))
             return resp.status_code, resp.text[:500_000]
+    except egress.EgressRejected as exc:
+        raise LlmUnavailable(f"接続しませんでした: {exc}") from exc
     except httpx.TimeoutException as exc:
         raise LlmUnavailable("ゲートウェイが時間内に応答しませんでした") from exc
     except httpx.HTTPError as exc:

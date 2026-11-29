@@ -672,6 +672,23 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("POST", "/translate/try")) return json(route, { ja: "量子化はプリフィルの速度を改善します。", units: 2, failed: 0 });
     if (is("GET", "/translate/articles/1")) return json(route, { translated: true, title_ja: "新しい量子化", summary_ja: "", body_ja: "", engine: "mock@1", hq: false, partial: false, untranslated_mark: "〔未訳〕" });
     if (is("POST", "/translate/articles/1")) return json(route, { translated: true, title_ja: "新しい量子化", summary_ja: "", body_ja: "本文の訳です。\n〔未訳〕An English sentence.", engine: "mock@1", hq: false, partial: true, untranslated_mark: "〔未訳〕" });
+    if (is("GET", "/route-map")) return json(route, {
+      nodes: [{ id: "user", label: "利用者" }, { id: "backend", label: "Noesis の API" }, { id: "openrouter", label: "OpenRouter" }, { id: "noesis_peer", label: "別の Noesis" }],
+      routes: [
+        { id: "ui-auth", src: "user", dst: "backend", channel: "api", carries: "ログイン・API トークン", guards: ["rate_limit", "no_secrets"], owner: ["backend/qnapnewshub/auth.py"], area: "ui", notes: "", status: "active", purposes: [] },
+        { id: "llm-openrouter", src: "backend", dst: "openrouter", channel: "egress", carries: "OpenRouter の chat completions", guards: ["ssrf_guard", "budget", "vault"], owner: ["backend/qnapnewshub/llm.py"], area: "llm", notes: "出口は egress.guarded_client", status: "active", purposes: [] },
+        { id: "peer-link", src: "backend", dst: "noesis_peer", channel: "egress", carries: "Noesis 同士のデータリンク", guards: ["approval"], owner: ["backend/qnapnewshub/peer.py"], area: "lan", notes: "作成中", status: "wip", purposes: [] }],
+      channels: [{ id: "api", label: "画面・API" }, { id: "egress", label: "外部への通信" }], guards: [{ id: "ssrf_guard", label: "出口の検査" }, { id: "budget", label: "回数の上限" }],
+      areas: [{ id: "ui", label: "利用者・画面・API" }, { id: "llm", label: "LLM の呼び出し" }, { id: "lan", label: "LAN・他の Noesis" }], unguarded: [],
+      verify: { total: 338, ok: 337, known: 1, failed: state.diagProblems ? [{ target: "backend/qnapnewshub/x.py", check: "egress_raw_call", detail: "httpx.AsyncClient を直に呼んでいる" }] : [],
+        kinds: { api_auth: { ok: 160, known: 0, failed: 0 }, egress_raw_call: { ok: 0, known: 0, failed: state.diagProblems ? 1 : 0 } },
+        known_gaps: [{ target: "x", check: "subprocess_outside_proc", risk: "低", reason: "例の既知の不合格" }] } });
+    if (is("GET", "/feature-map")) return json(route, {
+      features: [
+        { id: "news", label: "ニュース", group: "read", summary: "ニュースを読む画面", screens: [{ path: "/", file: "frontend/src/pages/News.tsx", label: "ニュース" }], api: [{ method: "GET", path: "/news/items", file: "x" }], files: ["a", "b"], tests: ["t"], e2e: ["e"], docs: [], routes: [] },
+        { id: "llm", label: "LLM の入口", group: "manage", summary: "llm.py と台帳", screens: [], api: [], files: ["c"], tests: [], e2e: [], docs: [], routes: [{ id: "llm-openrouter", area: "llm", label: "x" }] }],
+      groups: [{ id: "read", label: "読む" }, { id: "manage", label: "整える" }], stats: { features: 2, api: 1, screens: 1, files: 3, docs: 0, routes: 3 },
+      unassigned: { api: [], screens: [], files: [], docs: [], tests: [], e2e: [] }, problems: [] });
     if (is("GET", "/diagnostics")) return json(route, diagnostics(state));
     if (is("GET", "/diagnostics/notice")) return json(route, state.diagProblems ? { message: "取得が止まった可能性のある取得先が 1 件あります", level: "warn", count: 1 } : { message: null, level: null, count: 0 });
     if (is("POST", "/diagnostics/selfcheck")) return json(route, { at: ago(0), ok: false, checks: [

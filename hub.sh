@@ -27,6 +27,11 @@
 #   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NEWSHUB_DATA の DB に書く）
 #   ./hub.sh map-bench [--sizes 1500,3000,...] [--no-browser] [--browser chromium|firefox|webkit] [--real 実データの写し] [--out 置き場]
 #                           地図の点・線の上限の実測（サーバーの時間・応答の大きさ・メモリ・画面の描画と操作のフレーム）。結果は JSON と Markdown。本物のデータには触れない
+#   ./hub.sh route-map     情報の伝達ルートの地図 docs/ROUTE-MAP.md を backend/qnapnewshub/route_map.py から作り直す（手で編集しない。--check で古さの検査）
+#   ./hub.sh feature-map   機能の地図 docs/FEATURE-MAP.md を feature_map.py とコードから作り直す（手で編集しない。--check でずれの検査）
+#   ./hub.sh route-verify  ルートマップの妥当性検証（地図がコードの実際と合っているか・関所を通らない道が無いか。既知の不合格は route_verify.KNOWN_GAPS。新しい不合格で終了コード 1）
+#   ./hub.sh git-setup     生成物の docs（ROUTE-MAP・FEATURE-MAP）のぶつかりを自動で解く git の合流の設定（merge driver regen）を登録する（clone ごとに 1 回。worktree とは共有）
+#   ./hub.sh check         関門（route-verify → route-map --check → feature-map --check → 試験）。どれか 1 つでも落ちたら終了コード 1。--fast は試験を飛ばす
 #   ./hub.sh <cli のコマンド>  python -m qnapnewshub.cli へそのまま渡す
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -165,6 +170,39 @@ case "$cmd" in
     cd "$ROOT/backend"
     exec "$PY" -m qnapnewshub.cli run
     ;;
+  route-map)
+    need_venv
+    cd "$ROOT/backend"
+    exec "$PY" -W ignore -m qnapnewshub.route_map "$@"
+    ;;
+  feature-map)
+    need_venv
+    cd "$ROOT/backend"
+    exec "$PY" -W ignore -m qnapnewshub.feature_map "$@"
+    ;;
+  route-verify)
+    need_venv
+    cd "$ROOT/backend"
+    exec "$PY" -W ignore -m qnapnewshub.route_verify "$@"
+    ;;
+  git-setup)
+    # 3 方向の合流を試し、ぶつかったら自分側（rebase では main 側）を取る。生成物は合流の後に作り直す（hub.sh check が古さを見つける）
+    git -C "$ROOT" config merge.regen.name "generated docs: 3-way merge, on conflict keep our side (regenerate afterwards)"
+    git -C "$ROOT" config merge.regen.driver 'cp %A %A.keep && { git merge-file -q %A %O %B || cp %A.keep %A; }; rm -f %A.keep; true'
+    echo "登録しました: merge.regen.driver（解いた後は ./hub.sh route-map・feature-map で作り直す）"
+    ;;
+  check)
+    # 関門: 1 つでも不合格なら止まる（`| tail && …` のように最後の行だけ見て進めない。終了コードで判断する）
+    need_venv
+    cd "$ROOT/backend"
+    echo "== route-verify"; "$PY" -W ignore -m qnapnewshub.route_verify || { echo "不合格: route-verify" >&2; exit 1; }
+    echo "== route-map --check"; "$PY" -W ignore -m qnapnewshub.route_map --check || { echo "不合格: route-map" >&2; exit 1; }
+    echo "== feature-map --check"; "$PY" -W ignore -m qnapnewshub.feature_map --check || { echo "不合格: feature-map" >&2; exit 1; }
+    if [ "${1:-}" != "--fast" ]; then
+      echo "== test"; "$PY" -m pytest -q || { echo "不合格: 試験" >&2; exit 1; }
+    fi
+    echo "合格"
+    ;;
   print-service|install-service|uninstall-service)
     UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     UNIT="$UNIT_DIR/qnapnewshub.service"
@@ -216,7 +254,7 @@ UNIT_EOF
     esac
     ;;
   help|-h|--help)
-    sed -n '2,19p' "${BASH_SOURCE[0]}"
+    sed -n '2,40p' "${BASH_SOURCE[0]}"
     ;;
   *)
     need_venv

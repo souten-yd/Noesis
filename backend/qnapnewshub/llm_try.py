@@ -35,14 +35,8 @@ async def try_once(provider: str, base: str, model: str, key: str, items: list[d
             base = settings.gateway_url(base)
             if not base:
                 return {"sent": len(items), "seconds": 0.0, "error": "--base にゲートウェイの URL を入れてください"}
-            body = {"model": model, "messages": messages, "max_tokens": 6000, "temperature": 0.2}
-            status, text = await llm._post_gateway(base, body, key, timeout)  # noqa: SLF001
-        else:
-            body = {"model": model, "messages": messages, "max_tokens": 6000, "temperature": 0.2, "reasoning": {"enabled": False}}
-            status, text = await llm._post(body, key)  # noqa: SLF001
-        if status >= 400:
-            raise llm.LlmUnavailable(llm._error_message(status, text))  # noqa: SLF001
-        content = llm._content_from(f"gateway:{model}" if provider == "gateway" else model, text)  # noqa: SLF001
+        raw = await llm.trial_complete(provider, model, messages, key=key, base_url=base, max_tokens=6000, temperature=0.2, timeout=timeout)
+        content = llm.reply_text(provider, model, raw)
     except Exception as exc:  # noqa: BLE001
         message = str(exc).replace(key, "[鍵]") if key else str(exc)
         return {"sent": len(items), "seconds": round(time.monotonic() - started, 1), "error": message}
