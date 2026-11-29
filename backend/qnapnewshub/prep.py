@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from qnapnewshub import db as news_db
-from qnapnewshub import extract, llm, llm_models, rest, settings, writer
+from qnapnewshub import extract, funnel, llm, llm_models, rest, settings, writer
 from qnapnewshub.db import NewsItem
 from qnapnewshub.topics import extract_topics
 
@@ -303,6 +303,15 @@ async def run(items: list[dict]) -> dict:
     return await _run_batches(todo, lambda: batch_size(cfg), lambda part, strict=False: _ask(cfg, part, strict=strict))
 
 
+def _note_funnel(pending: list[dict], good: dict[int, dict]) -> None:
+    """収集の漏斗（funnel.py）: 下ごしらえできた記事と、そのうち要素を取り出せた記事を数える。"""
+    for n, rec in good.items():
+        key = pending[n - 1].get("source_key", "")
+        funnel.note("prepped", key, 1)
+        if rec.get("extract") is not None:
+            funnel.note("extracted", key, 1)
+
+
 def batch_size(cfg: dict) -> int:
     """いまのモデルに合わせた 1 回の件数。OpenRouter は 20 件、ゲートウェイ（ローカルのモデル。ControlDeck のチャット・開発を邪魔しない）は設定の件数（既定 10）。"""
     model = llm_models.current(llm_models.build_chain(cfg))
@@ -326,11 +335,14 @@ async def _run_batches(todo: list[dict], batch, ask) -> dict:
                 return {"done": done, "calls": calls, "error": str(exc)}
             good = {n: rec for n, rec in got.items() if is_valid(pending[n - 1], rec)}
             done += await asyncio.to_thread(_apply, [i["id"] for i in pending], good)
+            _note_funnel(pending, good)
             pending = [item for n, item in enumerate(pending, 1) if n not in good]
             if not pending:
                 break
         if pending:
             await asyncio.to_thread(_mark_failed, [i["id"] for i in pending])
+            for item in pending:
+                funnel.note("prep_fail", item.get("source_key", ""), 1, "invalid_reply")
     return {"done": done, "calls": calls, "error": ""}
 
 
@@ -376,6 +388,9 @@ async def run_backfill() -> dict:
             logger.info("夜の取り出し直しをやめます: %s", exc)
             return {"done": done, "calls": calls, "error": str(exc)}
         done += await asyncio.to_thread(_apply_extract_only, [i["id"] for i in part], got)
+        for n, rec in got.items():
+            if rec.get("extract") is not None:
+                funnel.note("extracted", part[n - 1].get("source_key", ""), 1)
     return {"done": done, "calls": calls, "error": ""}
 
 

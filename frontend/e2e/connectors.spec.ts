@@ -19,7 +19,7 @@ for (const vp of SIZES) {
         await mockApi(page, state);
         await page.goto("/sources");
         await page.getByTestId("news-tab-connector").click();
-        await expect(page.getByTestId("connector-row")).toHaveCount(11);
+        await expect(page.getByTestId("connector-row")).toHaveCount(12);
         const disc = page.locator('[data-testid="connector-row"][data-id="github_discover"]');
         await expect(disc.getByTestId("connector-budget-stop")).toContainText("1 日の件数の予算");
         await expect(disc.getByTestId("connector-usage-items")).toContainText("300 / 300 件");
@@ -55,7 +55,7 @@ for (const vp of SIZES) {
         await row.getByTestId("connector-key").getByRole("button", { name: "保存" }).click();
         await expect(row.getByTestId("connector-key")).toContainText("入っています");
         expect(await page.locator("body").innerText()).not.toContain(SECRET);
-        expect(await page.locator('input[type="password"]').first().inputValue()).toBe("");
+        await expect(row.getByTestId("connector-key").locator('input[type="password"]')).toHaveValue("");
       });
 
       test("新しい connector が一覧に出て、鍵の要るものは「鍵が要る」と出て、鍵を入れるまで入れられない", async ({ page }) => {
@@ -96,6 +96,53 @@ for (const vp of SIZES) {
         await row.getByTestId("connector-enabled").click();
         await expect.poll(() => state.calls.find((c) => c.method === "PUT" && c.path === "/connectors/hn_search")?.body).toMatchObject({ enabled: true, terms_ack: true });
         await expectNoHorizontalOverflow(page);
+      });
+
+      test("sitemap の候補（RSS の有る無しを問わない）を調べて追加できる・GDELT の関心の設定が出る", async ({ page }) => {
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/sources");
+        await page.getByTestId("news-tab-connector").click();
+        const row = page.locator('[data-testid="connector-row"][data-id="sitemap"]');
+        await row.getByTestId("connector-open").click();
+        await expect(row.getByTestId("sitemap-suggest-row")).toHaveCount(2);
+        await expect(row.locator('[data-domain="b.example.test"]')).toContainText("RSS なし");
+        const b = row.locator('[data-domain="b.example.test"]');
+        await b.getByTestId("sitemap-probe").click();
+        await expect(b.getByTestId("sitemap-probe-found")).toContainText("News sitemap");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `connector-sitemap-suggest-${vp.name}-${scheme}`);
+        await b.getByTestId("sitemap-add").click();
+        await expect.poll(() => state.calls.find((c) => c.method === "PUT" && c.path === "/connectors/sitemap")?.body).toMatchObject({ settings: { sites: [{ name: "見本のサイト" }, { name: "b.example.test", url: "https://b.example.test/" }] } });
+        const a = row.locator('[data-domain="a.example.test"]');
+        await a.getByTestId("sitemap-probe").click();
+        await expect(a.getByTestId("sitemap-probe-none")).toContainText("見つかりませんでした");
+        const g = page.locator('[data-testid="connector-row"][data-id="gdelt"]');
+        await g.getByTestId("connector-open").click();
+        await expect(g.getByTestId("connector-settings")).toContainText("チャンネルの語・ウォッチ（公開の物）からも問いを作る");
+        await expect(g.getByTestId("connector-settings")).toContainText("関心から作る問いの数");
+        expect(state.unhandled).toEqual([]);
+      });
+
+      test("OpenAlex は鍵が無いと案内（作り方のリンク）が出て、鍵を入れると入にできる", async ({ page }) => {
+        const state = newState();
+        state.connectors.find((c) => c.id === "openalex")!.has_key = false;
+        state.connectors.find((c) => c.id === "openalex")!.enabled = false;
+        await mockApi(page, state);
+        await page.goto("/sources");
+        await page.getByTestId("news-tab-connector").click();
+        const row = page.locator('[data-testid="connector-row"][data-id="openalex"]');
+        await expect(row.getByTestId("connector-key-needed")).toContainText("2026-02");
+        await expect(row.getByTestId("connector-key-needed").getByRole("link")).toHaveAttribute("href", "https://example.test/openalex-key");
+        await expect(row.getByTestId("connector-enabled")).toBeDisabled();
+        await row.getByTestId("connector-key-inline").fill(SECRET);
+        await row.getByTestId("connector-key-inline-save").click();
+        await expect(row.getByTestId("connector-key-ready")).toContainText("「入」にできます");
+        await expect(row.getByTestId("connector-enabled")).toBeEnabled();
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `connector-openalex-key-${vp.name}-${scheme}`);
+        expect(await page.locator("body").innerText()).not.toContain(SECRET);
+        expect(state.unhandled).toEqual([]);
       });
     });
   }

@@ -335,6 +335,22 @@ class _Robots:
             return bool(self._p.can_fetch(url, UA))
         return bool(self._std.can_fetch(UA, url))
 
+    def crawl_delay(self) -> float | None:
+        """Crawl-delay（秒）。無ければ None。"""
+        try:
+            value = self._p.crawl_delay(UA) if self._p is not None else self._std.crawl_delay(UA)
+            return float(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    def sitemaps(self) -> list[str]:
+        """robots.txt の Sitemap 行（そのまま。呼ぶ側が同じホストか確かめる）。"""
+        try:
+            found = list(self._p.sitemaps) if self._p is not None else list(self._std.site_maps() or [])
+        except (AttributeError, TypeError):
+            found = []
+        return [str(u) for u in found][:20]
+
 
 async def robots_allows(url: str) -> bool:
     """同じホストの robots.txt が url の取得を許すか。robots.txt が無い（4xx）なら許す。取れない（5xx・通信失敗）なら許さない。"""

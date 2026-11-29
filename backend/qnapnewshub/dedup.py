@@ -135,7 +135,7 @@ def _root(row: dict, known: Known) -> dict:
     return row
 
 
-def annotate(items: list[dict], known: Known, *, now: datetime | None = None) -> tuple[list[dict], dict]:
+def annotate(items: list[dict], known: Known, *, now: datetime | None = None, on_drop=None) -> tuple[list[dict], dict]:
     """取った記事に canon_url・guid・simhash・dup_of（または同じ回の代表の URL: dup_of_url）を付け、捨てるものを除く。
     すでに保存されている URL の記事は、そのまま通す（取り直し＝更新。重複の判定はしない）。(残す記事, 数) を返す。"""
     kept: list[dict] = []
@@ -143,6 +143,8 @@ def annotate(items: list[dict], known: Known, *, now: datetime | None = None) ->
     batch: set[str] = set()
     for item in items:
         if item["url"] in batch:      # 同じ回に同じ URL が 2 回（後のものは捨てる。先の注釈を保つ）
+            if on_drop:
+                on_drop(item, "same_batch")
             continue
         batch.add(item["url"])
         if item["url"] in known.urls:
@@ -156,6 +158,8 @@ def annotate(items: list[dict], known: Known, *, now: datetime | None = None) ->
         if hit is not None:
             if hit["source_key"] == item["source_key"]:
                 stats["dropped_same_source"] += 1
+                if on_drop:
+                    on_drop(item, "same_source")
                 continue
             _link(item, _root(hit, known))
             stats["merged_url"] += 1
@@ -163,6 +167,8 @@ def annotate(items: list[dict], known: Known, *, now: datetime | None = None) ->
             same = known.by_guid.get((item["source_key"], guid)) if guid else None
             if same is not None:
                 stats["dropped_guid"] += 1
+                if on_drop:
+                    on_drop(item, "same_guid")
                 continue
             near = _nearest(item, known)
             if near is not None:
@@ -221,7 +227,7 @@ def load_known(db, urls: list[str], canons: list[str], pending: list, now: datet
     return known
 
 
-def prepare(items: list[dict]) -> tuple[list[dict], dict]:
+def prepare(items: list[dict], on_drop=None) -> tuple[list[dict], dict]:
     """service から呼ぶ入口: DB とバッファから窓を読み、annotate する。"""
     from qnapnewshub import db as news_db
     from qnapnewshub import writer
@@ -231,4 +237,4 @@ def prepare(items: list[dict]) -> tuple[list[dict], dict]:
     canons = list({normalize_url(i["url"]) for i in items})
     with news_db.session() as db:
         known = load_known(db, [i["url"] for i in items], canons, writer.get().pending_items())
-    return annotate(items, known)
+    return annotate(items, known, on_drop=on_drop)

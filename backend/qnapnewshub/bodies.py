@@ -20,7 +20,7 @@ from urllib.parse import urljoin, urlsplit
 from sqlalchemy import func, select
 
 from qnapnewshub import db as news_db
-from qnapnewshub import net, probe, rest, settings, writer, ztext
+from qnapnewshub import funnel, net, politeness, probe, rest, settings, writer, ztext
 from qnapnewshub.db import NewsBody, NewsItem
 
 logger = logging.getLogger("qnapnewshub.bodies")
@@ -80,6 +80,8 @@ async def _robots_for(url: str) -> probe._Robots | None:
         raise Deferred(host)
     rules = probe._Robots(body.decode("utf-8", "replace")) if status < 400 else None      # 4xx（robots.txt なし）は許す
     _robots[host] = (now, rules)
+    if rules is not None:
+        politeness.set_crawl_delay(parts.netloc.split(":")[0], rules.crawl_delay())      # robots.txt の Crawl-delay は間隔の下限
     return rules
 
 
@@ -191,16 +193,16 @@ def candidates(db, limit: int, now: datetime | None = None) -> list[dict]:
     dups = select(func.count()).select_from(d).where(d.c.dup_of == NewsItem.id).correlate(NewsItem).scalar_subquery()
     ae = news_db.ArticleEntity.__table__
     ents = select(func.count()).select_from(ae).where(ae.c.article_id == NewsItem.id).correlate(NewsItem).scalar_subquery()
-    rows = db.execute(select(NewsItem.id, NewsItem.url, NewsItem.published_at, dups, ents).where(
+    rows = db.execute(select(NewsItem.id, NewsItem.url, NewsItem.published_at, dups, ents, NewsItem.source_key).where(
         NewsItem.kind.in_(KINDS), NewsItem.dup_of.is_(None), NewsItem.body_state == 0, NewsItem.published_at >= since,
         NewsItem.url.like("http%"), NewsItem.url.not_like("%://news.google.com/%")).order_by(NewsItem.published_at.desc()).limit(600)).all()
     coord = writer.get()
     out = []
-    for item_id, url, published, n_dups, n_ents in rows:
+    for item_id, url, published, n_dups, n_ents, skey in rows:
         if coord.has_unsaved_body(item_id):
             continue
         age = max(0.0, (now.replace(tzinfo=None) - published.replace(tzinfo=None)).total_seconds()) / (CANDIDATE_DAYS * 86400)
-        out.append({"id": item_id, "url": url, "score": 3 * int(n_dups or 0) + int(n_ents or 0) + 2 * (1 - min(age, 1.0))})
+        out.append({"id": item_id, "url": url, "source_key": skey, "score": 3 * int(n_dups or 0) + int(n_ents or 0) + 2 * (1 - min(age, 1.0))})
     out.sort(key=lambda r: -r["score"])
     return out[:limit]
 
@@ -243,6 +245,10 @@ async def run_once(now: datetime | None = None) -> dict:
         await asyncio.to_thread(writer.get().stage_body, c["id"], rec)
         out["tried"] += 1
         out["ok" if rec["state"] == 1 else "failed"] += 1
+        if rec["state"] == 1:
+            funnel.note("body_ok", c.get("source_key", ""), 1)
+        else:
+            funnel.note("body_fail", c.get("source_key", ""), 1, rec.get("reason", "") or "unknown")
 
     await asyncio.gather(*[one(c) for c in todo])
     return out

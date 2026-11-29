@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from qnapnewshub import connectors, docstore, kg, rest, writer
+from qnapnewshub import connectors, docstore, kg, net, rest, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.auth import AuthUser as User
 from qnapnewshub.auth import current_user, require_admin
@@ -37,6 +37,48 @@ async def list_connectors(user: User = Depends(require_admin), db: Session = Dep
                 "limits": {"interval": [connectors.INTERVAL_MIN, connectors.INTERVAL_MAX], "daily_items": connectors.MAX_ITEMS_LIMIT, "daily_mb": connectors.MAX_MB_LIMIT}}
 
     return await asyncio.to_thread(build)
+
+
+@router.get("/sitemap/suggestions")
+async def sitemap_suggestions(user: User = Depends(require_admin)):
+    """sitemap の候補（登録済みの取得先のドメインで、まだ入れていない物。通信しない）。入れるのは利用者。"""
+    from qnapnewshub import sitemap_discover
+
+    return {"suggestions": await asyncio.to_thread(sitemap_discover.suggestions)}
+
+
+class SitemapProbeIn(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+
+
+@router.post("/sitemap/probe")
+async def sitemap_probe(body: SitemapProbeIn, user: User = Depends(require_admin)):
+    """そのサイトの sitemap を探す（robots.txt の Sitemap 行・既定の場所。最大 8 要求・文書は作らない）。robots.txt・お休みモードを守る。"""
+    from urllib.parse import urlsplit
+
+    from qnapnewshub import sitemap_discover, sources
+    from qnapnewshub.conn_impl import RobotsUnavailable, _robots_rules
+
+    try:
+        url = sources.https_url(body.url)
+    except sources.ConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if rest.blocks_fetch():
+        raise HTTPException(status_code=409, detail="お休みモードのため調べません")
+    try:
+        rules = await _robots_rules(url)
+    except RobotsUnavailable:
+        raise HTTPException(status_code=409, detail="robots.txt を読めないため調べません") from None
+    allowed = (lambda u: True if rules is None else rules.allowed(u))
+    ctx = connectors.Ctx("sitemap", connectors.conf("sitemap")["settings"], manual=True)
+    try:
+        found = await sitemap_discover.probe_site(ctx, url, rules, allowed)
+    except connectors.BudgetStop:
+        raise HTTPException(status_code=409, detail="通信量の予算に達しています") from None
+    except (net.NetError, net.HttpError) as exc:
+        raise HTTPException(status_code=502, detail=f"取れませんでした（{type(exc).__name__}）") from exc
+    connectors.note_usage("sitemap", nbytes=ctx.nbytes, requests=ctx.requests)
+    return {**found, "notes": ctx.notes, "host_in_url": urlsplit(url).hostname}
 
 
 class PromotionIn(BaseModel):

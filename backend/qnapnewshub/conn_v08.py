@@ -7,6 +7,7 @@ conn_impl.py と同じ形: `async def name(ctx) -> Result`。整形（parse_*・
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
@@ -415,10 +416,58 @@ def gdelt_docs(data: object, *, query: str) -> list[dict]:
     return out
 
 
+_GDELT_MIN_CHARS = 3
+_GDELT_TERMS_PER_QUERY = 4
+
+
+def _gdelt_term(term: str) -> str:
+    """GDELT の語: 空白・記号を含む語は引用符で囲む。英数字は 3 文字未満を GDELT が断るので使わない（日本語は 2 文字から。未実測）。"""
+    t = re.sub(r"[\"()]", " ", str(term)).strip()
+    if len(t) < (2 if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", t) else _GDELT_MIN_CHARS):
+        return ""
+    return f'"{t}"' if re.search(r"\s", t) else t
+
+
+def interest_queries(channel_terms: list[list[str]], watch_names: list[str], limit: int) -> list[str]:
+    """利用者の関心（チャンネルの含める語・ウォッチの物の名前）から GDELT の問いを作る。通信をしない純粋な関数。
+    チャンネルごとに 1 問い（語を OR で最大 4 つ）→ ウォッチは 4 つずつ OR でまとめて 1 問い。合計は limit 問いまで（重複は除く）。"""
+    out: list[str] = []
+
+    def add(terms: list[str]) -> None:
+        words = list(dict.fromkeys(t for t in (_gdelt_term(x) for x in terms) if t))[:_GDELT_TERMS_PER_QUERY]
+        if words:
+            q = words[0] if len(words) == 1 else "(" + " OR ".join(words) + ")"
+            if q not in out:
+                out.append(q)
+
+    for terms in channel_terms:
+        add(terms)
+    for i in range(0, len(watch_names), _GDELT_TERMS_PER_QUERY):
+        add(watch_names[i:i + _GDELT_TERMS_PER_QUERY])
+    return out[:limit]
+
+
+def _interest_inputs() -> tuple[list[list[str]], list[str]]:
+    """（チャンネルの含める語の一覧, ウォッチの物の名前）。外の GDELT へ出すので、**公開（public）の物の名前だけ**（機密・自分のアイデアの語は使わない）。"""
+    from qnapnewshub import channels, kg, watch
+    from qnapnewshub import db as news_db
+
+    chans = [list(c.get("include") or []) for c in channels.load()["channels"] if c.get("include")]
+    with news_db.session() as db:
+        names = [w["entity"]["name"] for w in watch.listing(db, kg.scope_list(False))]
+    return chans, names
+
+
 async def gdelt(ctx: Ctx) -> Result:
     res = ctx.begin()
     s = ctx.settings
-    for q in s["queries"]:
+    queries = list(s["queries"])
+    if s.get("from_interests"):
+        chans, names = await asyncio.to_thread(_interest_inputs)
+        made = interest_queries(chans, names, int(s.get("max_queries") or 5))
+        queries += [q for q in made if q not in queries]
+        ctx.notes.append(f"関心から {len(made)} 問いを作りました")
+    for q in queries:
         try:
             data = await ctx.json(GDELT, params={"query": q, "mode": "artlist", "format": "json", "maxrecords": s["max_records"], "timespan": s["timespan"], "sort": "datedesc"}, with_key=False)
         except net.HttpError as exc:

@@ -12,6 +12,7 @@ import hashlib
 import html
 import json
 import re
+import time
 import zlib
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote, urlsplit
@@ -495,11 +496,13 @@ def title_from_url(url: str) -> str:
     return re.sub(r"[-_+]+", " ", seg).strip()[:200] or (parts.hostname or "")
 
 
-def sitemap_docs(rows: list[tuple[str, str]], *, site: str, host: str, allowed, max_urls: int, cid: str = "sitemap") -> tuple[list[dict], int]:
+def sitemap_docs(rows: list[tuple], *, site: str, host: str, allowed, max_urls: int, cid: str = "sitemap") -> tuple[list[dict], int]:
     """sitemap の行を L0 の文書にする。同じホストだけ（sitemap の決まり）・http/https・robots.txt が許すものだけ。新しい lastmod の順に max_urls 件。（文書, robots で除いた数）。"""
     seen, out, blocked = set(), [], 0
-    ordered = sorted(rows, key=lambda r: r[1], reverse=True)
-    for loc, lastmod in ordered:
+    ordered = sorted(rows, key=lambda r: (r[3] if len(r) > 3 and r[3] else r[1]), reverse=True)
+    for row in ordered:
+        loc, lastmod = row[0], row[1]
+        news_title, pub = (row[2], row[3]) if len(row) > 3 else ("", "")
         url = sources.safe_url(loc)
         if not url or (urlsplit(url).hostname or "").lower() != host or url in seen:
             continue
@@ -507,8 +510,8 @@ def sitemap_docs(rows: list[tuple[str, str]], *, site: str, host: str, allowed, 
         if not allowed(url):
             blocked += 1
             continue
-        out.append({"kind": "other", "ids": {"url": url}, "title": title_from_url(url), "url": url, "source": site[:120], "published_at": sources.parse_time(lastmod), "tier": 0,
-                    "reason": "sitemap で見つかった", "meta": {"lastmod": lastmod or None}, "ai_use": _ai_use(cid), "connector": cid})
+        out.append({"kind": "other", "ids": {"url": url}, "title": _text(news_title, 200) or title_from_url(url), "url": url, "source": site[:120], "published_at": sources.parse_time(pub or lastmod), "tier": 0,
+                    "reason": "sitemap で見つかった", "meta": {"lastmod": lastmod or None, **({"news_title": True} if news_title else {})}, "ai_use": _ai_use(cid), "connector": cid})
         if len(out) >= max_urls:
             break
     return out, blocked
@@ -529,9 +532,12 @@ class RobotsUnavailable(Exception):
 
 
 async def sitemap(ctx: Ctx) -> Result:
+    """登録したサイトの sitemap を、前回との差分だけ L0 の文書にする。URL が sitemap そのものなら直接、トップなどなら自動で発見する（sitemap_discover.py）。"""
+    from qnapnewshub import sitemap_discover as sd
+
     res = ctx.begin()
     s = ctx.settings
-    blocked_total = 0
+    blocked_total = unchanged = new_total = 0
     for site in s["sites"]:
         url = site["url"]
         host = (urlsplit(url).hostname or "").lower()
@@ -541,30 +547,39 @@ async def sitemap(ctx: Ctx) -> Result:
             ctx.notes.append(f"{host}: robots.txt を読めないため取りません")
             continue
         allowed = (lambda u, r=rules: True if r is None else r.allowed(u))
-        if not allowed(url):
-            ctx.notes.append(f"{host}: robots.txt が sitemap を許していません")
-            continue
-        status, _, body = await ctx.get(url, accept="application/xml,text/xml,*/*", max_bytes=MAX_SITEMAP_BYTES, with_key=False)
-        if status >= 400:
-            ctx.notes.append(f"{host}: sitemap が取れません（HTTP {status}）")
-            continue
-        kind, rows = parse_sitemap(body)
-        if kind == "index":
-            children = [loc for loc, _ in sorted(rows, key=lambda r: r[1], reverse=True)][:MAX_SITEMAP_CHILDREN]
-            rows = []
-            for child in children:
-                child_url = sources.safe_url(child)
-                if not child_url or (urlsplit(child_url).hostname or "").lower() != host or not allowed(child_url):
+        st = sd.site_state(host)
+        crawl = sd.Crawl(ctx, host, allowed, st)
+        if sd.is_sitemap_url(url):
+            if not allowed(url):
+                ctx.notes.append(f"{host}: robots.txt が sitemap を許していません")
+                continue
+            if not await crawl.walk(url):
+                continue
+        else:
+            worked = False
+            if st.get("roots") and time.time() - float(st.get("found_at", 0)) < sd.REDISCOVER_SECONDS:      # 見つけた sitemap を使い回す（毎回は探さない）
+                for root_url in st["roots"]:
+                    if allowed(root_url):
+                        worked = await crawl.walk(root_url) or worked
+            if not worked:
+                roots = await sd.find_roots(ctx, url, host, rules, allowed, crawl)
+                if not roots:
+                    ctx.notes.append(f"{host}: sitemap が見つかりません（robots.txt の Sitemap 行・既定の場所）")
                     continue
-                st, _, b = await ctx.get(child_url, accept="application/xml,text/xml,*/*", max_bytes=MAX_SITEMAP_BYTES, with_key=False)
-                if st < 400:
-                    k2, r2 = parse_sitemap(b)
-                    if k2 == "urlset":
-                        rows += r2
+                st["roots"], st["found_at"] = [u for u, _ in roots], time.time()
+                for root_url, got in roots:
+                    await crawl.walk(root_url, first=got)
+        unchanged += crawl.skipped_unchanged
+        fresh = sd.select_new(crawl.rows, st)
+        rows = [(r["loc"], r["lastmod"], r["title"], r["pub"]) for r in fresh]
         docs, blocked = sitemap_docs(rows, site=site["name"], host=host, allowed=allowed, max_urls=s["max_urls"])
+        emitted = {d["url"] for d in docs}
+        sd.remember(st, [r for r in fresh if r["loc"] in emitted])
         blocked_total += blocked
+        new_total += len(docs)
         res.docs.extend(docs)
-    res.note = "; ".join([*ctx.notes, *([f"robots.txt で除いた URL {blocked_total} 件"] if blocked_total else [])])
+    extra = [f"新しい・更新された URL {new_total} 件", *([f"前回と同じ子 sitemap {unchanged} 本は取り直さない"] if unchanged else []), *([f"robots.txt で除いた URL {blocked_total} 件"] if blocked_total else [])]
+    res.note = "; ".join([*ctx.notes, *extra])
     return res
 
 
