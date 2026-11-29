@@ -3,7 +3,7 @@ import { useNewsPresets, type NewsPreset } from "../../api/news";
 import { intervalLabel, keyOf } from "./sourceUtil";
 
 const KIND_NAME: Record<string, string> = { rss: "RSS", github: "Release", codeberg: "Release", discourse: "フォーラム", reddit: "Reddit" };
-const btn = "min-h-9 rounded-lg border border-zinc-300 px-2 text-xs dark:border-zinc-700 disabled:opacity-40";
+const btn = "min-h-11 rounded-lg border border-zinc-300 px-2 text-xs dark:border-zinc-700 disabled:opacity-40";
 type AddItem = { kind: string; value: string; name: string; interval?: number };
 const asItem = (p: NewsPreset): AddItem => ({ kind: p.kind, value: p.value, name: p.name, interval: p.interval || undefined });
 
@@ -30,12 +30,12 @@ export function PresetPanel({ have, canEdit, busy, onAdd, onRemove }: {
       <p className="text-[11px] leading-relaxed text-zinc-500">無料で読めるものだけを並べています（{data.verified} に、HTTP 200・RSS/Atom として読める・最新の記事が 90 日以内であることを確かめました）。足すと取得に加わります。全部を一度に足すと取得が重くなるので、分野を選んで足してください。</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" disabled={!canEdit || busy || recTodo.length === 0} onClick={() => onAdd(recTodo.map(asItem))} data-testid="news-preset-add-recommended"
-          className="min-h-10 rounded-lg bg-accent-600 px-4 text-xs font-medium text-white hover:bg-accent-700 disabled:opacity-40">おすすめをまとめて足す（{recTodo.length} 件）</button>
+          className="min-h-11 rounded-lg bg-accent-600 px-4 text-xs font-medium text-white hover:bg-accent-700 disabled:opacity-40">おすすめをまとめて足す（{recTodo.length} 件）</button>
         <span className="text-[11px] text-zinc-400">全部で {recommended.length} 件のおすすめ</span>
       </div>
       <label className="mt-3 flex items-center gap-2 text-xs">分野
         <select aria-label="分野" data-testid="news-preset-group" value={group} onChange={(e) => setGroup(e.target.value)}
-          className="h-10 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+          className="h-11 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
           <option value="recommended">おすすめ（{recommended.length}）</option>
           {data.groups.map((g) => <option key={g.id} value={g.id}>{g.label}（{g.count}）</option>)}
         </select>

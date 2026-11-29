@@ -46,7 +46,7 @@ function ChannelEditor({ channel, index, total, kinds, palette, disabled, onChan
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold tracking-widest text-zinc-500">CH {String(index + 1).padStart(2, "0")}</span>
         <input aria-label={`CH ${index + 1} の名前`} value={channel.name} disabled={disabled} onChange={(e) => set({ name: e.target.value })} className={`${field} min-w-0 flex-1`} />
-        <input type="color" aria-label={`CH ${index + 1} の色`} value={channel.color} disabled={disabled} onChange={(e) => set({ color: e.target.value })} className="h-10 w-12 shrink-0 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" />
+        <input type="color" aria-label={`CH ${index + 1} の色`} value={channel.color} disabled={disabled} onChange={(e) => set({ color: e.target.value })} className="h-11 w-12 shrink-0 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" />
         {!disabled && (
           <span className="flex gap-1">
             <button type="button" aria-label={`${channel.name} を上へ`} disabled={index === 0} onClick={() => onMove(-1)} className={ghost}>↑</button>
@@ -72,7 +72,7 @@ function ChannelEditor({ channel, index, total, kinds, palette, disabled, onChan
       <fieldset className="mt-3"><legend className="text-xs text-zinc-500">ソースの絞り込み（記事の種類。無ければすべて）</legend>
         <div className="mt-1 flex flex-wrap gap-1.5">{Object.entries(kinds).map(([k, l]) => (
           <button key={k} type="button" disabled={disabled} aria-pressed={channel.kinds.includes(k)} onClick={() => set({ kinds: channel.kinds.includes(k) ? channel.kinds.filter((x) => x !== k) : [...channel.kinds, k] })}
-            className={`min-h-9 rounded-full border px-3 text-xs ${channel.kinds.includes(k) ? "border-accent-600 bg-accent-600 text-white" : "border-zinc-300 dark:border-zinc-700"}`}>{l}</button>))}</div></fieldset>
+            className={`min-h-11 rounded-full border px-3 text-xs ${channel.kinds.includes(k) ? "border-accent-600 bg-accent-600 text-white" : "border-zinc-300 dark:border-zinc-700"}`}>{l}</button>))}</div></fieldset>
       <div className="mt-3"><Toggle label="語で検索して取る" hint="Google ニュース・Hacker News・フォーラム・Reddit（キーがあれば）を、含める語で検索します" value={channel.search} disabled={disabled} onChange={(on) => set({ search: on })} /></div>
     </li>
   );
@@ -179,7 +179,7 @@ function PrefsCards() {
           {SELECT("列数（PC）", d.columns, [["auto", "自動"], ["1", "1 列"], ["2", "2 列"], ["3", "3 列"]], (v) => display({ columns: v }))}
           <div className="flex items-end gap-2">
             <label className="block text-xs text-zinc-500">アクセント色
-              <input type="color" aria-label="アクセント色" value={d.accent || "#f5c518"} onChange={(e) => display({ accent: e.target.value })} className="mt-1 block h-10 w-16 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" /></label>
+              <input type="color" aria-label="アクセント色" value={d.accent || "#f5c518"} onChange={(e) => display({ accent: e.target.value })} className="mt-1 block h-11 w-16 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" /></label>
             <button type="button" onClick={() => display({ accent: "" })} disabled={!d.accent} className={ghost}>デザインの色に戻す</button>
           </div>
         </div>

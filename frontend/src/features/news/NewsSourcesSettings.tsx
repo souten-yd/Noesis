@@ -25,7 +25,7 @@ export function NewsSourcesSettings() {
     <section aria-labelledby="news-sources-title" className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 md:p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 id="news-sources-title" className="text-sm font-semibold text-zinc-500">ニュースのソース</h2>
-        <Link to="/sources" data-testid="news-manage-link" className="inline-flex min-h-10 items-center rounded-lg bg-accent-600 px-4 text-xs font-medium text-white hover:bg-accent-700">取得先を管理</Link>
+        <Link to="/sources" data-testid="news-manage-link" className="inline-flex min-h-11 items-center rounded-lg bg-accent-600 px-4 text-xs font-medium text-white hover:bg-accent-700">取得先を管理</Link>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-zinc-400">
         ニュースのページが集めるソースです。有料のものは使いません。取得先の一覧・通信確認・追加と削除・取得の間隔・プリセット（目録）は「取得先を管理」にあります。

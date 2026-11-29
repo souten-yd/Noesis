@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useConnectorMutations, useConnectors, type Connector, type SettingValue } from "../../api/connectors";
 import { useToasts } from "../../stores";
 
-const btn = "min-h-9 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
-const input = "h-9 min-w-0 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
+const btn = "min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
+const input = "h-11 min-w-0 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
 const STATUS: Record<string, { label: string; cls: string }> = {
   confirmed: { label: "確認済み", cls: "border-emerald-500/60 text-emerald-800 dark:text-emerald-300" },
   partial: { label: "一部確認", cls: "border-amber-500/60 text-amber-800 dark:text-amber-300" },
@@ -84,7 +84,7 @@ function ConnectorCard({ c }: { c: Connector }) {
           </div>
           <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">{c.desc}</p>
         </div>
-        <label className="flex min-h-9 items-center gap-1 text-[11px]">
+        <label className="flex min-h-11 items-center gap-1 text-[11px]">
           <input type="checkbox" role="switch" checked={c.enabled} disabled={busy || (!c.enabled && (keyMissing || (c.needs_ack && !ack)))} aria-label={`${c.label} を入れる`} data-testid="connector-enabled" onChange={(e) => toggle(e.target.checked)} />{c.enabled ? "入" : "切"}</label>
       </div>
       {keyMissing && <p role="note" data-testid="connector-key-needed" className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-900 dark:text-amber-300">鍵が要ります。詳細を開いて鍵を入れると、入にできます。</p>}
@@ -169,7 +169,7 @@ export function ConnectorsPanel() {
         <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">{Object.entries(d.tier_labels).map(([t, l]) => <li key={t}><span className="text-zinc-500">{l}</span> <span className="num font-medium" data-testid={`connector-tier-${t}`}>{total(t).toLocaleString()}</span></li>)}</ul>
         <p className="mt-2 font-semibold">昇格の規則（L0・L1 → L2。理由と時刻を残します）</p>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{rules.map(([k, l]) => (
-          <label key={k} className="flex min-h-8 items-center gap-1 text-[11px]"><input type="checkbox" checked={Boolean(d.promotion[k])} data-testid={`connector-rule-${k}`}
+          <label key={k} className="flex min-h-11 items-center gap-1 text-[11px]"><input type="checkbox" checked={Boolean(d.promotion[k])} data-testid={`connector-rule-${k}`}
             onChange={(e) => m.promotion.mutate({ [k]: e.target.checked }, { onError: (er) => toast(er instanceof Error ? er.message : "できませんでした", "error") })} />{l}</label>))}</div>
       </div>
       <ul className="space-y-2" data-testid="connector-list">

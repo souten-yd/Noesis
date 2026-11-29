@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAnalyticsFilters, useCompare, useHotTopics, useOverview, useSeries, useSourcesAnalysis, useTrendStats, type By, type Filters, type HotTopic, type Range, type Series } from "../api/analytics";
-import { Sparkline, Skeleton } from "../components/ui";
+import { ChipLink, Delta, ErrorNote, PageHeader, Segmented as Seg, Skeleton, Sparkline } from "../components/ui";
 import { Chart } from "../features/analytics/Chart";
 import { chartColors, colorOf, useIsDark } from "../features/analytics/theme";
 import type { EChartsOption } from "../features/analytics/echarts";
@@ -11,51 +11,46 @@ const BYS: [By, string][] = [["none", "分けない"], ["kind", "分類"], ["cha
 const num = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("ja-JP"));
 const pct = (n: number | null | undefined) => (n == null ? "—" : `${n.toFixed(n % 1 ? 1 : 0)}%`);
 
-function Seg<T extends string>({ value, onChange, items, label, testId }: { value: T; onChange: (v: T) => void; items: [T, string][]; label: string; testId?: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} data-testid={testId} className="flex flex-wrap gap-1">
-      {items.map(([id, text]) => (
-        <button key={id} type="button" role="radio" aria-checked={value === id} onClick={() => onChange(id)}
-          className={`min-h-10 rounded-lg border px-3 text-xs ${value === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{text}</button>
-      ))}
-    </div>
-  );
-}
-
 function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section id={id} data-testid={id} className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-4">
-      <h2 className="text-base font-bold">{title}</h2>
+    <section id={id} data-testid={id} className="min-w-0 scroll-mt-4 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-5">
+      <h2 className="flex items-center gap-2 text-base font-bold"><span aria-hidden className="h-4 w-1 rounded-full bg-accent-500" />{title}</h2>
       {hint && <p className="mb-2 mt-0.5 text-xs text-zinc-500">{hint}</p>}
       <div className="mt-2 min-w-0">{children}</div>
     </section>
   );
 }
 
-function Stat({ label, value, sub, id }: { label: string; value: string; sub?: string; id: string }) {
+/** 数字の札。大きな数字・単位は小さく・右上に変化（矢印と色）。 */
+function Stat({ label, value, unit, sub, id, delta }: { label: string; value: string; unit?: string; sub?: string; id: string; delta?: React.ReactNode }) {
   return (
-    <div data-testid={id} className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+    <div data-testid={id} className="nh-lift min-w-0 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-4">
       <div className="text-xs text-zinc-500">{label}</div>
-      <div className="num mt-1 text-2xl font-bold leading-none">{value}</div>
-      {sub && <div className="mt-1.5 text-[11px] leading-snug text-zinc-500">{sub}</div>}
+      <div className="mt-1.5 flex min-w-0 flex-wrap items-end justify-between gap-x-2 gap-y-1">
+        <div className="num text-[1.75rem] font-bold leading-none tracking-tight">{value}{unit && <span className="ml-1 text-sm font-semibold text-zinc-500"> {unit}</span>}</div>
+        {delta}
+      </div>
+      {sub && <div className="mt-2 text-[11px] leading-snug text-zinc-500">{sub}</div>}
     </div>
   );
 }
 
 function Cards({ f }: { f: Filters }) {
   const o = useOverview(f);
-  if (o.isLoading) return <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}</div>;
-  if (o.isError || !o.data) return <p role="alert" className="text-sm text-red-600">数字を読み込めませんでした。</p>;
+  if (o.isLoading) return <div className="grid grid-cols-2 gap-2 md:grid-cols-5">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-28 rounded-3xl" />)}</div>;
+  if (o.isError || !o.data) return <ErrorNote onRetry={() => void o.refetch()}>数字を読み込めませんでした。</ErrorNote>;
   const d = o.data;
   const ratio = d.ratio_24h;
   return (
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="cards">
-      <Stat id="card-today" label="今日の記事" value={`${num(d.today)} 件`} sub={d.unsaved > 0 ? `ほか未保存 ${d.unsaved} 件（数えていません）` : `直近 24 時間 ${num(d.last24h)} 件`} />
-      <Stat id="card-indep" label="独立した記事" value={`${num(d.today_indep)} 件`} sub="近い重複を除いた今日の数" />
-      <Stat id="card-events" label="独立したイベント" value={d.independent_events_24h == null ? "—" : `${num(d.independent_events_24h)} 件`}
+    <div className="nh-stagger grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="cards">
+      <Stat id="card-today" label="今日の記事" value={num(d.today)} unit="件" sub={d.unsaved > 0 ? `ほか未保存 ${d.unsaved} 件（数えていません）` : `直近 24 時間 ${num(d.last24h)} 件`} />
+      <Stat id="card-indep" label="独立した記事" value={num(d.today_indep)} unit="件" sub="近い重複を除いた今日の数" />
+      <Stat id="card-events" label="独立したイベント" value={d.independent_events_24h == null ? "—" : num(d.independent_events_24h)} unit={d.independent_events_24h == null ? undefined : "件"}
+        delta={d.independent_events_24h != null && d.independent_events_prev_daily ? <Delta value={d.independent_events_24h - d.independent_events_prev_daily} text={`${Math.abs(Math.round((d.independent_events_24h / d.independent_events_prev_daily - 1) * 100))}%`} /> : undefined}
         sub={d.independent_events_24h == null ? "" : `直近 24 時間。まとまり ${num(d.events_24h)} 件 + 単独の記事 ${num(d.singles_24h)} 件${d.independent_events_prev_daily != null ? `（前の 7 日の 1 日平均 ${d.independent_events_prev_daily} 件）` : ""}`} />
-      <Stat id="card-sources" label="取得先" value={`${num(d.sources_today)} 件`} sub="今日、記事を出した取得先の数" />
+      <Stat id="card-sources" label="取得先" value={num(d.sources_today)} unit="件" sub="今日、記事を出した取得先の数" />
       <Stat id="card-ratio" label="前の 7 日との比" value={ratio == null ? "—" : `×${ratio.toFixed(2)}`}
+        delta={ratio == null ? undefined : <Delta value={Math.round((ratio - 1) * 100)} text={`${Math.abs(Math.round((ratio - 1) * 100))}%`} />}
         sub={d.prev7_daily_avg == null ? "比べる履歴がまだありません" : `直近 24 時間 ÷ 前の 7 日の 1 日平均（${d.prev7_daily_avg} 件）`} />
     </div>
   );
@@ -89,13 +84,13 @@ function Trend({ f, range }: { f: Filters; range: Range }) {
   return (
     <Section id="sec-trend" title="新着の傾向" hint="記事の数を、時間ごと・日ごとに積み上げます。凡例を押すと絞り込み、下の帯で範囲を選べます。">
       <div className="mb-2 flex flex-col gap-2">
-        <Seg label="分け方" value={by} onChange={setBy} items={BYS} testId="trend-by" />
+        <Seg label="分け方" value={by} onChange={setBy} items={BYS} testId="trend-by" rail />
         <div className="flex flex-wrap gap-x-4 gap-y-2">
           <Seg label="粒度" value={eff as "hour" | "day"} onChange={setGrain} items={[["hour", "時間ごと"], ["day", "日ごと"]]} testId="trend-grain" />
           <Seg label="数え方" value={metric} onChange={setMetric} items={[["all", "すべて"], ["indep", "重複を除く"]]} testId="trend-metric" />
         </div>
       </div>
-      {s.isLoading ? <Skeleton className="h-72" /> : s.isError || !option ? <p role="alert" className="text-sm text-red-600">グラフを読み込めませんでした。</p>
+      {s.isLoading ? <Skeleton className="h-72" /> : s.isError || !option ? <ErrorNote onRetry={() => void s.refetch()}>グラフを読み込めませんでした。</ErrorNote>
         : s.data!.total === 0 ? <p className="py-8 text-center text-sm text-zinc-500" data-testid="trend-empty">この期間の記事はありません。</p>
         : <Chart option={option} height={340} testId="trend-chart" label={`記事の数の推移（${s.data!.grain === "hour" ? "時間" : "日"}ごと・${BYS.find((b) => b[0] === by)?.[1]}別の積み上げ。合計 ${s.data!.total} 件）`} />}
     </Section>
@@ -105,7 +100,7 @@ function Trend({ f, range }: { f: Filters; range: Range }) {
 function TopicRow({ t, rank, showScore = true }: { t: HotTopic; rank: number; showScore?: boolean }) {
   return (
     <li data-testid="hot-row" className="flex min-w-0 items-center gap-2 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
-      <span className="num w-5 shrink-0 text-right text-xs text-zinc-500">{rank}</span>
+      <span className={`num grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${rank <= 3 ? "bg-accent-600 text-white" : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>{rank}</span>
       <Link to={t.kind === "entity" && t.entity_id ? `/entities/${t.entity_id}` : `/?q=${encodeURIComponent(t.label)}`} data-testid="hot-link" className="flex min-h-11 min-w-0 flex-1 items-center gap-2" aria-label={t.kind === "entity" ? `${t.label}（Things）のページを見る` : `${t.label} の記事を見る`}>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-sm font-semibold">{t.label}</span>{t.kind === "entity" && <span data-testid="hot-entity-mark" className="shrink-0 rounded-md bg-accent-600/10 px-1 py-0.5 text-[10px] font-medium text-accent-700 dark:text-accent-300">Things</span>}</span>
@@ -121,7 +116,7 @@ function Hot({ f }: { f: Filters }) {
   const h = useHotTopics(f);
   return (
     <Section id="sec-hot" title="ホットトピック" hint="直近 24 時間に、いつもより増えた語。常に多い語（AI・ゲームなど）は平均が高いので上に来ません。押すとその語の記事を探します。">
-      {h.isLoading ? <Skeleton className="h-48" /> : h.isError || !h.data ? <p role="alert" className="text-sm text-red-600">読み込めませんでした。</p> : (
+      {h.isLoading ? <Skeleton className="h-48" /> : h.isError || !h.data ? <ErrorNote onRetry={() => void h.refetch()}>読み込めませんでした。</ErrorNote> : (
         <div className="grid min-w-0 gap-4 lg:grid-cols-2">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold">急に増えた語 上位 10</h3>
@@ -160,7 +155,7 @@ function Arrivals() {
   const t = useTrendStats();
   return (
     <Section id="sec-arrivals" title="新着の傾向" hint="直近 24 時間を、その前の 7 日（1 日あたり）と比べます。数字は集計の表から（LLM なし）。解説だけが AI です。">
-      {t.isLoading ? <Skeleton className="h-64" /> : t.isError || !t.data ? <p role="alert" className="text-sm text-red-600">読み込めませんでした。</p> : (() => {
+      {t.isLoading ? <Skeleton className="h-64" /> : t.isError || !t.data ? <ErrorNote onRetry={() => void t.refetch()}>読み込めませんでした。</ErrorNote> : (() => {
         const d = t.data;
         const rows: [string, string, string, string][] = [
           ["記事", `${num(d.cur.n)} 件`, d.prev.n_per_day == null ? "—" : `${num(d.prev.n_per_day)} 件/日`, d.ratio == null ? "" : `×${d.ratio.toFixed(2)}`],
@@ -204,13 +199,13 @@ function Arrivals() {
               <div>
                 <h3 className="text-sm font-semibold">新しく出たThings</h3>
                 {d.new_entities.length === 0 ? <p className="py-1 text-xs text-zinc-500" data-testid="arrivals-new-empty">ありません。</p> : (
-                  <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="arrivals-new">{d.new_entities.map((e) => <li key={e.id}><Link to={`/entities/${e.id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{e.name}<span className="num text-zinc-500">{e.count}</span></Link></li>)}</ul>
+                  <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="arrivals-new">{d.new_entities.map((e) => <li key={e.id}><ChipLink to={`/entities/${e.id}`} count={e.count}>{e.name}</ChipLink></li>)}</ul>
                 )}
               </div>
               <div>
                 <h3 className="text-sm font-semibold">急に増えたThings</h3>
                 {d.surging_entities.length === 0 ? <p className="py-1 text-xs text-zinc-500">ありません。</p> : (
-                  <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="arrivals-surging">{d.surging_entities.map((e) => <li key={e.entity_id}><Link to={`/entities/${e.entity_id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{e.label}<span className="num text-zinc-500">{e.count} 件</span></Link></li>)}</ul>
+                  <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="arrivals-surging">{d.surging_entities.map((e) => <li key={e.entity_id}><ChipLink to={`/entities/${e.entity_id}`} count={`${e.count} 件`}>{e.label}</ChipLink></li>)}</ul>
                 )}
               </div>
               {d.channels.length > 0 && (
@@ -252,7 +247,7 @@ function SourcesPanel({ f, range }: { f: Filters; range: Range }) {
   const option = useMemo(() => (s.data && top.length ? heatOption(s.data.days, top, dark) : null), [s.data, dark]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Section id="sec-sources" title="取得先の分析" hint="量・取得の成功率・304（変更なし）の割合・画像のある割合・近い重複の割合。成功率と 304 は絞り込みの影響を受けません。">
-      {s.isLoading ? <Skeleton className="h-48" /> : s.isError || !s.data ? <p role="alert" className="text-sm text-red-600">読み込めませんでした。</p> : top.length === 0 ? <p className="py-4 text-center text-sm text-zinc-500">この期間の取得先のデータはありません。</p> : (
+      {s.isLoading ? <Skeleton className="h-48" /> : s.isError || !s.data ? <ErrorNote onRetry={() => void s.refetch()}>読み込めませんでした。</ErrorNote> : top.length === 0 ? <p className="py-4 text-center text-sm text-zinc-500">この期間の取得先のデータはありません。</p> : (
         <>
           <div className="max-w-full overflow-x-auto" data-testid="sources-scroll">
             <table className="w-full min-w-[34rem] text-xs" data-testid="sources-table">
@@ -300,8 +295,8 @@ function ComparePanel({ f }: { f: Filters }) {
   }, [c.data, dark]);
   return (
     <Section id="sec-compare" title="期間の比較" hint="今週（直近 7 日）と先週（その前の 7 日）の記事の数。">
-      <Seg label="比べる分け方" value={by} onChange={setBy} items={[["kind", "分類"], ["channel", "チャンネル"], ["lang", "言語"], ["origin", "出どころ"]]} testId="compare-by" />
-      {c.isLoading ? <Skeleton className="mt-2 h-48" /> : c.isError || !c.data ? <p role="alert" className="mt-2 text-sm text-red-600">読み込めませんでした。</p> : !option ? <p className="py-4 text-center text-sm text-zinc-500">比べるデータがまだありません。</p> : (
+      <Seg label="比べる分け方" value={by} onChange={setBy} items={[["kind", "分類"], ["channel", "チャンネル"], ["lang", "言語"], ["origin", "出どころ"]]} testId="compare-by" rail />
+      {c.isLoading ? <Skeleton className="mt-2 h-48" /> : c.isError || !c.data ? <ErrorNote className="mt-2" onRetry={() => void c.refetch()}>読み込めませんでした。</ErrorNote> : !option ? <p className="py-4 text-center text-sm text-zinc-500">比べるデータがまだありません。</p> : (
         <>
           <p className="num mt-2 text-xs text-zinc-500" data-testid="compare-total">今週 {num(c.data.total_this)} 件 / 先週 {num(c.data.total_prev)} 件（{c.data.this_week[0]}〜{c.data.this_week[1]}）</p>
           <Chart option={option} height={Math.max(160, Math.min(12, c.data.rows.length) * 44 + 60)} testId="compare-chart" label="今週と先週の記事の数の比較" />
@@ -330,15 +325,12 @@ export default function AnalyticsPage() {
   }, [hash]);
   const f: Filters = { kind, lang };
   return (
-    <div className="mx-auto min-w-0 max-w-6xl space-y-3 p-2 md:p-6" data-testid="analytics-page">
-      <header className="min-w-0">
-        <h1 className="text-xl font-bold">分析</h1>
-        <p className="text-xs text-zinc-500">1 日に集まる記事を、数字とグラフで見ます（LLM は使いません。保存した記事の集計だけ）。</p>
-      </header>
-      <div className="flex flex-col gap-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" data-testid="filters">
-        <Seg label="期間" value={range} onChange={setRange} items={RANGES} testId="filter-range" />
-        <Seg label="分類" value={kind} onChange={setKind} items={[["", "すべての分類"], ...((flt.data?.kinds ?? []).map((k) => [k.id, k.label] as [string, string]))]} testId="filter-kind" />
-        <Seg label="言語" value={lang} onChange={setLang} items={[["", "すべての言語"], ["ja", "日本語"], ["en", "英語"]]} testId="filter-lang" />
+    <div className="nh-page mx-auto min-w-0 max-w-6xl space-y-4 p-2 md:p-6" data-testid="analytics-page">
+      <PageHeader title="分析" lead="1 日に集まる記事を、数字とグラフで見ます（LLM は使いません。保存した記事の集計だけ）。" />
+      <div className="flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" data-testid="filters">
+        <Seg label="期間" value={range} onChange={setRange} items={RANGES} testId="filter-range" rail />
+        <Seg label="分類" value={kind} onChange={setKind} items={[["", "すべての分類"], ...((flt.data?.kinds ?? []).map((k) => [k.id, k.label] as [string, string]))]} testId="filter-kind" rail />
+        <Seg label="言語" value={lang} onChange={setLang} items={[["", "すべての言語"], ["ja", "日本語"], ["en", "英語"]]} testId="filter-lang" rail />
       </div>
       <Cards f={f} />
       <Arrivals />
@@ -347,11 +339,11 @@ export default function AnalyticsPage() {
       <SourcesPanel f={f} range={range} />
       <ComparePanel f={f} />
       <div className="grid gap-2 md:grid-cols-2">
-        <Link to="/map" data-testid="map-link" className="block min-w-0 rounded-2xl border border-zinc-200 p-3 hover:border-accent-600 dark:border-zinc-800">
+        <Link to="/map" data-testid="map-link" className="nh-lift block min-w-0 rounded-3xl border border-zinc-200 bg-white p-4 hover:border-accent-600 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-sm font-bold">知識の地図 →</h2>
           <p className="mt-1 text-xs text-zinc-500">Things（モデル・会社・技術）のつながりを地図で見る。点を選ぶとカード、周りから段階的に広げる</p>
         </Link>
-        <Link to="/entities" data-testid="entities-link" className="block min-w-0 rounded-2xl border border-zinc-200 p-3 hover:border-accent-600 dark:border-zinc-800">
+        <Link to="/entities" data-testid="entities-link" className="nh-lift block min-w-0 rounded-3xl border border-zinc-200 bg-white p-4 hover:border-accent-600 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-sm font-bold">Things →</h2>
           <p className="mt-1 text-xs text-zinc-500">記事から AI が取り出したThings（モデル・会社・技術）の一覧と、Thingsごとの年表・facts を見る</p>
         </Link>

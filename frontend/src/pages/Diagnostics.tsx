@@ -1,5 +1,6 @@
 import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagPoint, type Diagnostics } from "../api/diag";
 import { useToasts } from "../stores";
+import { ErrorNote, LoadingRows, PageHeader } from "../components/ui";
 import { Card, ghost, primary } from "../features/news/settingsUi";
 
 const bytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1 << 10 ? `${(n / (1 << 10)).toFixed(0)} KB` : `${n} B`);
@@ -24,7 +25,7 @@ function Bars({ points }: { points: DiagPoint[] }) {
 }
 
 function Problems({ d }: { d: Diagnostics }) {
-  if (d.problems.length === 0) return <p role="status" data-testid="diag-ok" className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-300">いま気づいている問題はありません</p>;
+  if (d.problems.length === 0) return <p role="status" data-testid="diag-ok" className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300"><span aria-hidden className="nh-live text-emerald-500" />いま気づいている問題はありません</p>;
   return (
     <ul className="space-y-1.5" data-testid="diag-problems">
       {d.problems.map((p) => <li key={p.text} className={`rounded-xl border px-3 py-2 text-xs font-medium ${p.level === "error" ? "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300" : "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-300"}`}>{p.text}</li>)}
@@ -57,16 +58,14 @@ export default function DiagnosticsPage() {
   const flush = useFlushNow();
   const rebuild = useRebuildSearch();
   const toast = useToasts((s) => s.show);
-  if (q.isLoading) return <div className="p-6 text-sm text-zinc-500" role="status">読み込み中…</div>;
-  if (q.isError || !q.data) return <div className="p-6 text-sm" role="alert">診断を読み込めませんでした。{q.error instanceof Error ? q.error.message : ""}</div>;
+  if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={4} className="h-32" /></div>;
+  if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote onRetry={() => void q.refetch()}>診断を読み込めませんでした。{q.error instanceof Error ? q.error.message : ""}</ErrorNote></div>;
   const d = q.data, s = d.storage, m = d.machine, l = d.llm;
   const stalled = d.fetch.sources.filter((x) => x.stalled);
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="diag-page">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">診断</h1>
-        <a href="/api/v1/diagnostics/bundle" download className={`${ghost} ml-auto inline-flex items-center`} data-testid="bundle-link">診断の束を書き出す</a>
-      </div>
+    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="diag-page">
+      <PageHeader title="診断" lead="取得・LLM・保存・機械の今の状態です。気づいた問題は上にまとめて出します。"
+        actions={<a href="/api/v1/diagnostics/bundle" download className={`${ghost} nh-press inline-flex min-h-11 items-center rounded-full px-4`} data-testid="bundle-link">診断の束を書き出す</a>} />
       <Problems d={d} />
 
       <Card id="diag-fetch" title="取得" hint="取得先ごとの成否・理由・最終成功。止まった可能性のあるものを先に並べます。">

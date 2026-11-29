@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
-import { ENTITY_TYPE_LABEL } from "../api/news";
 import { useMoc, useMocIndex } from "../api/things";
+import { ChipLink, ErrorNote, LoadingRows, PageHeader, TypeBadge } from "../components/ui";
 import { Card } from "../features/news/settingsUi";
 
 /** 主題の入口（MOC。Map of Content）。/moc は入口の一覧（まとまりごと・チャンネルごと）、/moc/community/:id・/moc/channel/:id は 1 つの入口。
@@ -10,23 +10,21 @@ const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP", { 
 export function MocIndexPage() {
   const q = useMocIndex();
   return (
-    <div className="mx-auto min-w-0 max-w-3xl space-y-3 p-3 md:p-6" data-testid="moc-index">
-      <Link to="/entities" className="text-xs text-accent-700 underline dark:text-accent-300">← Things の一覧</Link>
-      <h1 className="text-xl font-semibold tracking-tight">主題の入口</h1>
-      <p className="text-xs leading-relaxed text-zinc-500">調べ始める入口です。まとまりは関係（一緒に出る・型つき）から夜に自動で作ります。チャンネルは設定の検索テーマです。</p>
-      {q.isLoading && <p role="status" className="text-sm text-zinc-500">読み込み中…</p>}
-      {q.isError && <p role="alert" className="text-sm">入口を読み込めませんでした。</p>}
+    <div className="nh-page mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-index">
+      <PageHeader back={{ to: "/entities", label: "Things の一覧" }} title="主題の入口" lead="調べ始める入口です。まとまりは関係（一緒に出る・型つき）から夜に自動で作ります。チャンネルは設定の検索テーマです。" />
+      {q.isLoading && <LoadingRows rows={2} className="h-32" />}
+      {q.isError && <ErrorNote onRetry={() => void q.refetch()}>入口を読み込めませんでした。</ErrorNote>}
       {q.data && (
         <>
           <Card id="moc-channels" title="チャンネルごと" hint="設定の検索テーマごとに、最近の記事に出た Things をまとめます。">
-            <ul className="flex flex-wrap gap-1.5" data-testid="moc-channels">{q.data.channels.map((c) => (
-              <li key={c.id}><Link to={`/moc/channel/${c.id}`} data-testid="moc-channel" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color }} />{c.name}</Link></li>
+            <ul className="flex flex-wrap gap-2" data-testid="moc-channels">{q.data.channels.map((c) => (
+              <li key={c.id} className="min-w-0 max-w-full"><ChipLink to={`/moc/channel/${c.id}`} testId="moc-channel" color={c.color}>{c.name}</ChipLink></li>
             ))}</ul>
           </Card>
           <Card id="moc-communities" title="まとまりごと" hint="関係で強くつながる Things の集まりです。名前は中心の Things と、そのまとまりらしい語です。">
             {q.data.communities.length === 0 ? <p className="text-xs text-zinc-500" data-testid="moc-no-communities">まだまとまりがありません（夜に計算します）。</p> : (
-              <ul className="flex flex-wrap gap-1.5" data-testid="moc-communities">{q.data.communities.map((c) => (
-                <li key={c.id}><Link to={`/moc/community/${c.id}`} data-testid="moc-community" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{c.name}<span className="num text-zinc-500">{c.size}</span></Link></li>
+              <ul className="flex flex-wrap gap-2" data-testid="moc-communities">{q.data.communities.map((c) => (
+                <li key={c.id} className="min-w-0 max-w-full"><ChipLink to={`/moc/community/${c.id}`} testId="moc-community" count={c.size}>{c.name}</ChipLink></li>
               ))}</ul>
             )}
           </Card>
@@ -39,22 +37,20 @@ export function MocIndexPage() {
 export function MocPage() {
   const { kind = "", id = "" } = useParams();
   const q = useMoc(kind, id);
-  if (q.isLoading) return <div className="p-6 text-sm text-zinc-500" role="status">読み込み中…</div>;
-  if (q.isError || !q.data) return <div className="p-6 text-sm" role="alert">その入口は見つかりません。<Link to="/moc" className="ml-2 text-accent-700 underline">入口の一覧へ</Link></div>;
+  if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={3} className="h-28" /></div>;
+  if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>その入口は見つかりません。<Link to="/moc" className="ml-2 font-semibold underline">入口の一覧へ</Link></ErrorNote></div>;
   const m = q.data;
   return (
-    <div className="mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-page">
-      <Link to="/moc" className="text-xs text-accent-700 underline dark:text-accent-300">← 主題の入口</Link>
-      <header>
-        <h1 className="break-words text-xl font-semibold tracking-tight" data-testid="moc-title">{m.title}</h1>
-        <p className="num mt-1 text-xs text-zinc-500">{m.kind === "community" ? `${m.size} 件の Things のまとまり` : `最近 30 日の記事 ${m.size} 件`}</p>
-        {m.kind === "community" && <p className="mt-2"><Link to={`/map?community=${m.id}`} data-testid="moc-open-map" className="inline-flex min-h-9 items-center rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">知識の地図で見る</Link></p>}
-      </header>
+    <div className="nh-page mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-page">
+      <PageHeader back={{ to: "/moc", label: "主題の入口" }} title={m.title} titleTestId="moc-title"
+        lead={<span className="num">{m.kind === "community" ? `${m.size} 件の Things のまとまり` : `最近 30 日の記事 ${m.size} 件`}</span>}>
+        {m.kind === "community" && <p className="mt-2"><ChipLink to={`/map?community=${m.id}`} testId="moc-open-map">知識の地図で見る</ChipLink></p>}
+      </PageHeader>
       <Card id="moc-things" title="主要な Things" hint="記事の多い順です。1 行の定義は AI が夜に作ります。">
-        <ul className="space-y-1.5" data-testid="moc-things">{m.things.map((t) => (
-          <li key={t.id}><Link to={`/entities/${t.id}`} className="block rounded-xl border border-zinc-200 px-3 py-2 hover:border-accent-600 dark:border-zinc-800">
+        <ul className="nh-stagger space-y-1.5" data-testid="moc-things">{m.things.map((t) => (
+          <li key={t.id}><Link to={`/entities/${t.id}`} className="nh-lift block min-h-11 rounded-2xl border border-zinc-200 px-3 py-2.5 hover:border-accent-600 dark:border-zinc-800">
             <span className="flex items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm font-semibold">{t.name}</span>
-              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{ENTITY_TYPE_LABEL[t.type] ?? t.type}</span>
+              <TypeBadge type={t.type} />
               <span className="num shrink-0 text-xs text-zinc-500">{t.recent_articles ?? t.article_count} 件</span></span>
             {t.definition && <span className="mt-0.5 block text-[11px] leading-snug text-zinc-500">{t.definition}</span>}
           </Link></li>
@@ -63,7 +59,7 @@ export function MocPage() {
       <Card id="moc-events" title="最近の出来事">
         {m.events.length === 0 ? <p className="text-xs text-zinc-500" data-testid="moc-no-events">最近の出来事はありません。</p> : (
           <ul className="space-y-1.5" data-testid="moc-events">{m.events.map((e) => (
-            <li key={e.id}><Link to={`/events/${e.id}`} className="block rounded-xl border border-zinc-200 px-3 py-2 text-sm hover:border-accent-600 dark:border-zinc-800"><span className="num mr-2 text-[11px] text-zinc-500">{day(e.last_at)}</span>{e.title}<span className="num ml-2 text-[11px] text-zinc-500">記事 {e.n_articles}</span></Link></li>
+            <li key={e.id}><Link to={`/events/${e.id}`} className="nh-lift block min-h-11 rounded-2xl border border-zinc-200 px-3 py-2.5 text-sm hover:border-accent-600 dark:border-zinc-800"><span className="num mr-2 text-[11px] text-zinc-500">{day(e.last_at)}</span>{e.title}<span className="num ml-2 text-[11px] text-zinc-500">記事 {e.n_articles}</span></Link></li>
           ))}</ul>
         )}
       </Card>
