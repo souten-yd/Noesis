@@ -3,7 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import type Graph from "graphology";
 import type Sigma from "sigma";
 import { REL_COLOR, REL_LABEL, REL_TYPES, exportZip, neighbors, type GraphEdge, type GraphNode, type RelType } from "../api/kg";
-import { ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
+import { PageHeader } from "../components/ui";
+import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, type OverviewNode } from "../api/things";
 import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, sizeCap, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
@@ -20,13 +21,7 @@ import { Card, field, ghost, primary } from "../features/news/settingsUi";
  *  描画は sigma.js（WebGL）＋ graphology を地図を開いたときに遅延読み込み（版固定）。 */
 const PERIODS: [number, string][] = [[0, "全期間"], [30, "30 日"], [90, "90 日"], [365, "1 年"]];
 const CONFS: [number, string][] = [[0, "すべて"], [0.3, "0.3 以上"], [0.5, "0.5 以上"], [0.7, "0.7 以上"]];
-/** 種類ごとの色。落ち着いた色合い（彩度を少し下げる）。ダークは明るめ・ライトは少し濃く。 */
-const NODE_COLOR_DARK: Record<EntityType, string> = {
-  model: "#7aa2f7", software: "#4fd1c5", org: "#e0a458", person: "#f28fb8", tech: "#b79cff", product: "#5ec8e0", game: "#a3d977", policy: "#f08080", place: "#9ca3af", other: "#8b93a7",
-};
-const NODE_COLOR: Record<EntityType, string> = {
-  model: "#3b64d9", software: "#0f8f84", org: "#b0741f", person: "#c2477f", tech: "#6d4fd1", product: "#0c8aa6", game: "#5a9a1f", policy: "#cc4a4a", place: "#5b6170", other: "#6b7285",
-};
+const NODE_COLOR = ENTITY_TYPE_COLOR, NODE_COLOR_DARK = ENTITY_TYPE_COLOR_DARK;      // 種類の色は Things の札と同じ（api/news.ts）
 const LOCAL_LIMIT = [200, 400, 700, 900, 1000];      // ローカルの深さ 1〜5 ごとの辺の上限（サーバーの上限は 1000。点の数は辺の数を超えない）
 const LOCAL_HUB_K = 20;      // 深さ 3 以上は、点 1 つにつき読む辺をこの数までに絞る（ハブで広がりすぎない）
 const LOCAL_FADE = [1, 1, 0.82, 0.64, 0.46, 0.35];      // 深さ（始めの点 0・1 段目 1…）ごとの濃さ。深いほど薄く
@@ -682,10 +677,13 @@ export default function KnowledgeMapPage() {
 
   return (
     <div className="mx-auto min-w-0 max-w-5xl space-y-3 p-2 md:p-6" data-testid="map-page">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">知識の地図</h1>
-        <p className="text-xs leading-relaxed text-zinc-500">銀河のように、関係のある Things が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（左上の「設定」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。語で探すと一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
-      </header>
+      <PageHeader title="知識の地図" lead="関係のある Things が銀河のように広がります。点を押すと、つながる点と線が明るくなります。">
+        {/* 長い説明は畳む（狭い画面で地図が下へ押し出されないように）。中身は前と同じ */}
+        <details className="mt-1 text-xs text-zinc-500" data-testid="map-howto">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
+          <p className="leading-relaxed">銀河のように、関係のある Things が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（左上の「設定」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。語で探すと一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
+        </details>
+      </PageHeader>
 
       <section className="space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" aria-label="探す">
         <div className="flex flex-wrap items-center gap-2">
@@ -693,23 +691,23 @@ export default function KnowledgeMapPage() {
           <div role="radiogroup" aria-label="探し方" className="flex gap-1" data-testid="map-mode">
             {([["highlight", "強調"], ["filter", "絞る"]] as const).map(([id, label]) => (
               <button key={id} type="button" role="radio" aria-checked={mode === id} data-testid={`mode-${id}`} onClick={() => setMode(id)}
-                className={`min-h-9 rounded-lg border px-3 text-xs ${mode === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
+                className={`min-h-11 rounded-lg border px-3 text-xs ${mode === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
             ))}
           </div>
         </div>
         {q.trim() && <p className="num text-[11px] text-zinc-500" data-testid="map-hits" role="status">{found.isFetching ? "探しています…" : `一致 ${found.data?.total ?? 0} 件${(found.data?.total ?? 0) > 100 ? "（上位 100 件を表示）" : ""}${mode === "filter" ? "・一致と近傍だけを表示" : "・一致を強調"}`}</p>}
         {q.trim() && results.length > 0 && (
           <ul className="flex flex-wrap gap-1.5" data-testid="map-results">
-            {results.map((r) => <li key={r.id}><button type="button" data-testid="map-result" onClick={() => void enterLocal(r.id, 1)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{r.name}<span className="num text-zinc-500">{r.article_count}</span></button></li>)}
+            {results.map((r) => <li key={r.id}><button type="button" data-testid="map-result" onClick={() => void enterLocal(r.id, 1)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{r.name}<span className="num text-zinc-500">{r.article_count}</span></button></li>)}
           </ul>
         )}
         {view === "overview" && (o?.communities.length ?? 0) > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1" data-testid="map-groups"><span className="shrink-0 whitespace-nowrap text-[11px] text-zinc-500">まとまり:</span>
             {o!.communities.slice(0, 14).map((c) => (
               <button key={c.id} type="button" data-testid="map-group" aria-pressed={group === c.id} onClick={() => void openGroup(c.id)}
-                className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs hover:border-accent-600 ${group === c.id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{c.name}<span className="num text-zinc-500">{c.size}</span></button>
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs hover:border-accent-600 ${group === c.id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{c.name}<span className="num text-zinc-500">{c.size}</span></button>
             ))}
-            <Link to="/moc" className="min-h-9 shrink-0 whitespace-nowrap content-center px-2 text-xs text-accent-700 underline dark:text-accent-300">主題の入口へ</Link>
+            <Link to="/moc" className="min-h-11 shrink-0 whitespace-nowrap content-center px-2 text-xs text-accent-700 underline dark:text-accent-300">主題の入口へ</Link>
           </div>
         )}
         {view === "local" && (
@@ -725,7 +723,7 @@ export default function KnowledgeMapPage() {
         <div ref={box} data-testid="map-canvas" data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="h-[58vh] min-h-80 w-full touch-none" />
         <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)]">
           <button type="button" data-testid="map-settings-toggle" aria-expanded={panel} onClick={() => setPanel((v) => !v)}
-            className="min-h-9 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">{panel ? "設定を閉じる" : "設定"}</button>
+            className="min-h-11 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">{panel ? "設定を閉じる" : "設定"}</button>
           {panel && (
             <div data-testid="map-settings" className="mt-1 max-h-[calc(58vh-3.5rem)] w-72 max-w-full space-y-3 overflow-y-auto rounded-xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200">
               <fieldset className="space-y-1.5"><legend className="font-semibold">表示の型</legend>
@@ -738,20 +736,20 @@ export default function KnowledgeMapPage() {
                   <input aria-label="型の名前" data-testid="map-preset-name" value={presetName} maxLength={20} onChange={(e) => setPresetName(e.target.value)} placeholder="名前をつけて保存" className={`${field} min-w-0 flex-1`} />
                   <button type="button" data-testid="map-preset-save" disabled={!presetName.trim() || BUILTIN.some(([n]) => n === presetName.trim())} onClick={savePreset} className={ghost}>保存</button>
                 </div>
-                {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map(([n]) => <button key={n} type="button" data-testid="map-preset-delete" onClick={() => { const next = presets.filter(([m]) => m !== n); setPresets(next); saveJson(LS_PRESETS, next); }} className="min-h-8 rounded-md border border-zinc-300 px-2 dark:border-zinc-700">{n} を消す</button>)}</div>}
+                {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map(([n]) => <button key={n} type="button" data-testid="map-preset-delete" onClick={() => { const next = presets.filter(([m]) => m !== n); setPresets(next); saveJson(LS_PRESETS, next); }} className="min-h-11 rounded-md border border-zinc-300 px-2 dark:border-zinc-700">{n} を消す</button>)}</div>}
                 <p className="text-[11px] text-zinc-500">端末に保存します（ほかの端末へは行きません）。</p>
               </fieldset>
               <fieldset className="space-y-1.5"><legend className="font-semibold">表示</legend>
                 <Slide label="点の大きさ" value={cfg.nodeScale} min={0.5} max={2.5} step={0.05} testid="map-set-size" onChange={(v) => setCfg((c) => ({ ...c, nodeScale: v }))} />
                 <Slide label="線の透明度" value={cfg.edgeAlpha} min={0.03} max={0.6} step={0.01} testid="map-set-edge" onChange={(v) => setCfg((c) => ({ ...c, edgeAlpha: v }))} />
                 <Slide label="名前の量" value={cfg.labels} min={0} max={1} step={0.05} testid="map-set-labels" onChange={(v) => setCfg((c) => ({ ...c, labels: v }))} />
-                <label className="flex min-h-9 items-center gap-2"><input type="checkbox" data-testid="map-set-glow" checked={cfg.glow} onChange={(e) => setCfg((c) => ({ ...c, glow: e.target.checked }))} />重要な点を光らせる</label>
+                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" data-testid="map-set-glow" checked={cfg.glow} onChange={(e) => setCfg((c) => ({ ...c, glow: e.target.checked }))} />重要な点を光らせる</label>
               </fieldset>
               <fieldset className="space-y-1.5"><legend className="font-semibold">色</legend>
                 <div role="radiogroup" aria-label="色の分け方" className="flex gap-1.5">
                   {([["cluster", "まとまりごと"], ["kind", "種類ごと"]] as const).map(([id, label]) => (
                     <button key={id} type="button" role="radio" aria-checked={cfg.color === id} data-testid={`map-color-${id}`} onClick={() => setCfg((c) => ({ ...c, color: id }))}
-                      className={`min-h-9 flex-1 rounded-lg border px-2 ${cfg.color === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
+                      className={`min-h-11 flex-1 rounded-lg border px-2 ${cfg.color === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
                   ))}
                 </div>
               </fieldset>
@@ -765,14 +763,14 @@ export default function KnowledgeMapPage() {
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="関係の型" data-testid="map-legend">
           {REL_TYPES.map((t) => (
             <button key={t} type="button" aria-pressed={active.has(t)} data-testid={`legend-${t}`} onClick={() => toggle(t)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs ${active.has(t) ? "border-zinc-400 font-semibold dark:border-zinc-500" : "border-zinc-200 text-zinc-400 line-through dark:border-zinc-800"}`}>
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs ${active.has(t) ? "border-zinc-400 font-semibold dark:border-zinc-500" : "border-zinc-200 text-zinc-400 line-through dark:border-zinc-800"}`}>
               <span aria-hidden className="inline-block h-0.5 w-4" style={{ backgroundColor: REL_COLOR[t], borderTop: t === "co_occurs" ? "2px dashed" : undefined }} />{REL_LABEL[t]}
             </button>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="map-node-legend" aria-label="点の色（種類）">
           {used.map((t) => <span key={t} className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: (dark ? NODE_COLOR_DARK : NODE_COLOR)[t] }} />{ENTITY_TYPE_LABEL[t] ?? t}</span>)}
-          <label className="ml-auto inline-flex min-h-9 items-center gap-2 text-xs"><input type="checkbox" data-testid="map-iso" checked={showIso} onChange={(e) => setShowIso(e.target.checked)} />孤立した点も表示（{o?.isolated.length ?? 0}）</label>
+          <label className="ml-auto inline-flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-testid="map-iso" checked={showIso} onChange={(e) => setShowIso(e.target.checked)} />孤立した点も表示（{o?.isolated.length ?? 0}）</label>
         </div>
       </section>
               </fieldset>
@@ -845,8 +843,8 @@ function ExportPanel({ ids, hasMap }: { ids: () => number[]; hasMap: boolean }) 
     <Card id="map-export" title="Obsidian へ書き出す（脳の vault）" hint="押したときだけ、範囲の物を 1 つずつの .md（front matter・[[関係する物]]・根拠の URL つき）にして zip で受け取ります。常には書き出しません。">
       <div className="grid gap-2 sm:grid-cols-2" data-testid="export-form">
         <fieldset className="space-y-1 text-xs"><legend className="text-[11px] text-zinc-500">範囲</legend>
-          <label className="flex min-h-9 items-center gap-2"><input type="radio" name="scope" checked={scope === "range"} onChange={() => setScope("range")} />条件で選ぶ</label>
-          <label className="flex min-h-9 items-center gap-2"><input type="radio" name="scope" checked={scope === "map"} disabled={!hasMap} onChange={() => setScope("map")} />いま地図にある物</label>
+          <label className="flex min-h-11 items-center gap-2"><input type="radio" name="scope" checked={scope === "range"} onChange={() => setScope("range")} />条件で選ぶ</label>
+          <label className="flex min-h-11 items-center gap-2"><input type="radio" name="scope" checked={scope === "map"} disabled={!hasMap} onChange={() => setScope("map")} />いま地図にある物</label>
         </fieldset>
         {scope === "range" && (
           <div className="grid gap-2">
@@ -856,8 +854,8 @@ function ExportPanel({ ids, hasMap }: { ids: () => number[]; hasMap: boolean }) 
           </div>
         )}
       </div>
-      <label className="flex min-h-9 items-center gap-2 text-xs"><input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} />自分のメモも含める</label>
-      <label className="flex min-h-9 items-center gap-2 text-xs"><input type="checkbox" data-testid="export-confidential" checked={conf} onChange={(e) => setConf(e.target.checked)} />機密の区分（confidential）も含める（既定は公開だけ）</label>
+      <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} />自分のメモも含める</label>
+      <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-testid="export-confidential" checked={conf} onChange={(e) => setConf(e.target.checked)} />機密の区分（confidential）も含める（既定は公開だけ）</label>
       <button type="button" data-testid="export-button" disabled={state.busy} onClick={() => void run()} className={primary}>{state.busy ? "書き出し中…" : "zip で書き出す"}</button>
       {state.text && <p role={state.err ? "alert" : "status"} data-testid="export-state" className="text-xs">{state.text}</p>}
     </Card>

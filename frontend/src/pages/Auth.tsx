@@ -4,11 +4,16 @@ import { field, primary } from "../features/news/settingsUi";
 
 function Shell({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
-    <main className="safe-top safe-bottom mx-auto flex min-h-full max-w-sm flex-col justify-center p-6">
-      <p className="text-center text-2xl font-bold tracking-tight" data-testid="brand">ニュースハブ</p>
-      <h1 className="mt-6 text-lg font-semibold">{title}</h1>
-      <p className="mt-1 text-xs leading-relaxed text-zinc-500">{hint}</p>
-      {children}
+    <main className="nh-glow safe-top safe-bottom mx-auto flex min-h-full max-w-sm flex-col justify-center p-6">
+      <div className="nh-page">
+        <p className="text-center text-3xl font-bold tracking-tight" data-testid="brand">ニュースハブ</p>
+        <p className="mt-1 text-center text-xs text-zinc-500">集める・ためる・読む</p>
+        <div className="mt-6 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <h1 className="text-lg font-semibold">{title}</h1>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-500">{hint}</p>
+          {children}
+        </div>
+      </div>
     </main>
   );
 }

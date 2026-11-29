@@ -5,6 +5,7 @@ import {
   type CheckResult, type GeneratedFeed, type ManagedSource,
 } from "../api/news";
 import { useToasts } from "../stores";
+import { EmptyState, LoadingRows, PageHeader } from "../components/ui";
 import { CheckResultView, SiteAdder } from "../features/news/NewsSourceTools";
 import { FeedMaker } from "../features/news/FeedMaker";
 import { PresetPanel } from "../features/news/NewsPresetPanel";
@@ -14,8 +15,8 @@ import { INTERVAL_CHOICES, STATE_LABEL, failRate, intervalLabel, nextLabel, poll
 
 /** 取得先の管理（/news/sources）。ニュースの取得先（RSS・Atom・一覧の巡回・GitHub・Steam・arXiv・Reddit など）の一覧・実績・通信確認・有効/無効・間隔・追加と削除。
  *  2026-11-24 利用者「設定の中にボタンを置き、別の管理ページに飛ばして、疎通確認だったりとか、これまでの取得実績、最終取得日時などを確認、サイトごとに確認できたりとか、新しいサイトの追加、削除などができるように」。 */
-const btn = "min-h-9 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
-const sel = "h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
+const btn = "nh-press min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
+const sel = "h-11 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
 const SORTS = [["last", "最終取得が新しい順"], ["fail", "失敗の多い順"], ["total", "記事の多い順"], ["name", "名前順"]] as const;
 type Sort = (typeof SORTS)[number][0];
 const STATE_STYLE: Record<SourceState, string> = {
@@ -74,7 +75,7 @@ function Detail({ s, canEdit, def, groupName, origins, onToggle, onInterval, onF
         <button type="button" className={btn} disabled={check.busy} onClick={run} data-testid="news-detail-check">{check.busy ? "確認中…" : "通信確認"}</button>
         {canEdit && <button type="button" className={btn} onClick={onToggle} data-testid="news-detail-toggle">{s.enabled ? "無効にする" : "有効にする"}</button>}
         {canEdit && <label className="flex items-center gap-1">基準の間隔 <IntervalSelect value={s.interval} def={def} onChange={onInterval} label={`${s.name} の取得の間隔`} /></label>}
-        {canEdit && <label className="flex min-h-9 items-center gap-1"><input type="checkbox" checked={s.fixed} onChange={(e) => onFixed(e.target.checked)} data-testid="news-fixed" />間隔を固定する（自動で変えない）</label>}
+        {canEdit && <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={s.fixed} onChange={(e) => onFixed(e.target.checked)} data-testid="news-fixed" />間隔を固定する（自動で変えない）</label>}
         {canEdit && <label className="flex items-center gap-1">出どころ <OriginSelect s={s} origins={origins} onChange={onOrigin} /></label>}
         {canEdit && !confirm && <button type="button" className={`${btn} text-red-600`} onClick={() => setConfirm(true)} data-testid="news-detail-delete">削除</button>}
         {canEdit && confirm && (
@@ -157,7 +158,7 @@ export default function NewsSourcesPage() {
     };
     return [...list].sort(by[sort]);
   }, [items, q, group, status, sort, now]);
-  if (!data) return <p className="p-4 text-sm text-zinc-500">読み込み中…</p>;
+  if (!data) return <div className="mx-auto max-w-6xl p-4"><LoadingRows rows={5} className="h-24" /></div>;
   const have = new Set(items.map((s) => s.key));
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "保存できませんでした", "error");
   const doBulk = (action: "enable" | "disable" | "delete" | "interval", keys: string[], interval?: number, message?: string) =>
@@ -180,28 +181,30 @@ export default function NewsSourcesPage() {
   const busy = bulk.isPending || add.isPending || save.isPending;
   const allPicked = rows.length > 0 && rows.every((s) => picked.has(s.key));
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4" data-testid="news-sources-page">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <Link to="/" className="text-xs text-zinc-500 underline">← ニュースへ戻る</Link>
-          <h1 className="text-lg font-semibold">取得先の管理</h1>
-        </div>
-        <Link to="/settings" className={`${btn} inline-flex items-center`}>ニュースの設定</Link>
-      </header>
-      <p className="text-xs leading-relaxed text-zinc-500" data-testid="news-sources-summary">
-        全 {items.length} 件 · 正常 {counts.ok} · 失敗中 {counts.failing} · 止まっている {counts.stalled} · 無効 {counts.disabled} · 未取得 {counts.waiting}。
-        間隔は取得先ごとに決められます（既定 {intervalLabel(data.default_interval)}）。{!data.reddit_key && " Reddit は API キーが無いので取得しません。"}
-      </p>
+    <div className="nh-page mx-auto max-w-6xl space-y-4 p-3 md:p-6" data-testid="news-sources-page">
+      <PageHeader back={{ to: "/", label: "ニュースへ戻る" }} title="取得先の管理"
+        actions={<Link to="/settings" className="nh-press inline-flex min-h-11 items-center rounded-full border border-zinc-300 px-4 text-xs font-medium dark:border-zinc-700">ニュースの設定</Link>}
+        lead={<span data-testid="news-sources-summary">全 {items.length} 件。間隔は取得先ごとに決められます（既定 {intervalLabel(data.default_interval)}）。{!data.reddit_key && " Reddit は API キーが無いので取得しません。"}</span>} />
+      {/* 状態ごとの数。押すと一覧をその状態で絞る（もう一度押すと外す） */}
+      <div role="group" aria-label="状態ごとの数" className="nh-stagger grid grid-cols-3 gap-2 sm:grid-cols-5" data-testid="news-src-health">
+        {(["ok", "failing", "stalled", "disabled", "waiting"] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={status === k} data-testid={`news-src-health-${k}`} onClick={() => { setStatus(status === k ? "" : k); setTab("list"); }}
+            className={`nh-press min-h-14 min-w-0 rounded-2xl border bg-white px-2 py-2 text-left dark:bg-zinc-900 ${status === k ? "border-accent-600 ring-1 ring-accent-600" : "border-zinc-200 dark:border-zinc-800"}`}>
+            <span className={`num block text-xl font-bold leading-none ${counts[k] ? STATE_STYLE[k] : "text-zinc-400"}`}>{counts[k]}</span>
+            <span className="mt-1 block truncate text-[11px] text-zinc-500">{STATE_LABEL[k]}</span>
+          </button>
+        ))}
+      </div>
       <div role="tablist" aria-label="表示" className="flex flex-wrap gap-1.5">
         {([["list", "取得先の一覧"], ["add", "追加・目録"], ["io", "取り込み・書き出し"], ["connector", "connector"]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`news-tab-${id}`}
-            className={`min-h-10 whitespace-nowrap rounded-full border px-3 text-sm sm:px-4 ${tab === id ? "border-accent-600 bg-accent-50 font-semibold dark:bg-accent-600/15" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
+            className={`nh-press min-h-11 whitespace-nowrap rounded-full border px-3.5 text-sm transition-colors sm:px-4 ${tab === id ? "border-accent-600 bg-accent-600 font-semibold text-white dark:border-accent-500 dark:bg-accent-500" : "border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900"}`}>{label}</button>
         ))}
       </div>
       {tab === "list" && (
         <section aria-label="取得先の一覧" className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <input aria-label="名前・URL で探す" data-testid="news-src-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="名前・URL で探す" className="h-9 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900 sm:max-w-xs" />
+            <input aria-label="名前・URL で探す" data-testid="news-src-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="名前・URL で探す" className="h-11 min-w-0 flex-1 basis-full sm:basis-0 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900 sm:max-w-xs" />
             <select aria-label="分野" className={sel} value={group} onChange={(e) => setGroup(e.target.value)} data-testid="news-src-group">
               <option value="">すべての分野</option>{data.groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}</select>
             <select aria-label="状態" className={sel} value={status} onChange={(e) => setStatus(e.target.value as "" | SourceState)} data-testid="news-src-status">
@@ -211,7 +214,7 @@ export default function NewsSourcesPage() {
           </div>
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="news-bulk-bar">
-              <label className="flex min-h-9 items-center gap-1"><input type="checkbox" checked={allPicked} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((s) => s.key)) : new Set())} data-testid="news-pick-all" /> 表示中をすべて選ぶ</label>
+              <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={allPicked} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((s) => s.key)) : new Set())} data-testid="news-pick-all" /> 表示中をすべて選ぶ</label>
               <span className="text-zinc-500" data-testid="news-picked">{picked.size} 件を選択中</span>
               <button type="button" className={btn} disabled={!picked.size || bulkBusy} onClick={() => void runChecks(keys.slice(0, 40))} data-testid="news-bulk-check">{bulkBusy ? "確認中…" : "通信確認"}</button>
               <button type="button" className={btn} disabled={!picked.size || busy} onClick={() => doBulk("enable", keys)} data-testid="news-bulk-enable">有効にする</button>
@@ -254,7 +257,7 @@ export default function NewsSourcesPage() {
                     <div className="flex w-full shrink-0 items-center justify-between gap-1 sm:w-auto sm:flex-col sm:items-end">
                       {canEdit && <IntervalSelect value={s.interval} def={data.default_interval} disabled={busy} label={`${s.name} の取得の間隔`} onChange={(m) => doBulk("interval", [s.key], m)} />}
                       {canEdit && (
-                        <label className="flex min-h-9 items-center gap-1 text-[11px]">
+                        <label className="flex min-h-11 items-center gap-1 text-[11px]">
                           <input type="checkbox" role="switch" checked={s.enabled} disabled={busy} aria-label={`${s.name} を取得する`} data-testid="news-src-enabled" onChange={(e) => doBulk(e.target.checked ? "enable" : "disable", [s.key])} />有効</label>
                       )}
                     </div>
@@ -268,7 +271,7 @@ export default function NewsSourcesPage() {
                 </li>
               );
             })}
-            {rows.length === 0 && <li className="p-4 text-center text-xs text-zinc-400">条件に合う取得先はありません。</li>}
+            {rows.length === 0 && <li><EmptyState title="条件に合う取得先はありません" hint="検索の語・分野・状態をゆるめるか、「追加・目録」から取得先を足してください。" /></li>}
           </ul>
         </section>
       )}

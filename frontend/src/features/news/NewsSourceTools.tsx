@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { checkNewsSource, discoverNewsSite, type CheckResult, type DiscoverResult, type NewsConfig } from "../../api/news";
 
-const btn = "min-h-9 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
-const field = "h-10 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900";
+const btn = "min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
+const field = "h-11 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
 /** 通信確認の結果（取れた件数・最新の見出し 3 件・かかった時間・HTTP の状態・失敗の理由）。 */
 export function CheckResultView({ result, testId = "news-check-result" }: { result: CheckResult; testId?: string }) {
@@ -69,7 +69,7 @@ export function SiteAdder({ config, busy, onChange }: { config: NewsConfig; busy
       <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">サイトのアドレスを入れると、RSS を探して取れるか確かめます。RSS が無いサイトは、記事の一覧のページを巡回できます（robots.txt を守り、同じサイトの中だけ・1 時間に 1 回・30 件まで）。ログインが要るサイトやロボット確認のあるサイトは取れません。</p>
       <form className="mt-2 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (url.trim()) void discover(); }}>
         <input aria-label="サイトの URL" data-testid="news-site-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/" className={field} />
-        <button type="submit" disabled={busy || state.loading || !url.trim()} className="min-h-10 shrink-0 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white hover:bg-accent-700 disabled:opacity-40" data-testid="news-site-discover">{state.loading ? "調べています…" : "調べる"}</button>
+        <button type="submit" disabled={busy || state.loading || !url.trim()} className="min-h-11 shrink-0 rounded-lg bg-accent-600 px-4 text-sm font-medium text-white hover:bg-accent-700 disabled:opacity-40" data-testid="news-site-discover">{state.loading ? "調べています…" : "調べる"}</button>
       </form>
       {state.failed && <p role="alert" className="mt-2 text-xs text-red-600">{state.failed}</p>}
       {r && (
@@ -84,7 +84,7 @@ export function SiteAdder({ config, busy, onChange }: { config: NewsConfig; busy
               <p className="break-all font-medium">{f.url}</p>
               <p className="text-zinc-500">{f.count} 件 · 最新 {f.latest}</p>
               <ul className="mt-1 list-disc pl-4 text-zinc-600 dark:text-zinc-300">{f.titles.map((t) => <li key={t} className="break-words">{t}</li>)}</ul>
-              <button type="button" disabled={busy} onClick={() => addFeed(f.url)} className="mt-2 min-h-9 rounded-lg bg-accent-600 px-3 text-xs font-medium text-white hover:bg-accent-700 disabled:opacity-40">この RSS を追加</button>
+              <button type="button" disabled={busy} onClick={() => addFeed(f.url)} className="mt-2 min-h-11 rounded-lg bg-accent-600 px-3 text-xs font-medium text-white hover:bg-accent-700 disabled:opacity-40">この RSS を追加</button>
             </div>
           ))}
           {r.page && (
@@ -93,7 +93,7 @@ export function SiteAdder({ config, busy, onChange }: { config: NewsConfig; busy
               <p className="text-zinc-500">{r.page.count} 件の記事らしいリンクが見つかりました。</p>
               <ul className="mt-1 list-disc pl-4 text-zinc-600 dark:text-zinc-300">{r.page.titles.map((t) => <li key={t} className="break-words">{t}</li>)}</ul>
               {!r.page.robots && <p className="mt-1 text-red-600 dark:text-red-400">このページは robots.txt が巡回を許していません。追加しても取得されません。</p>}
-              <button type="button" disabled={busy} onClick={addPage} className="mt-2 min-h-9 rounded-lg border border-zinc-300 px-3 text-xs font-medium hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700">{r.page.robots ? "巡回で追加" : "それでも追加"}</button>
+              <button type="button" disabled={busy} onClick={addPage} className="mt-2 min-h-11 rounded-lg border border-zinc-300 px-3 text-xs font-medium hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700">{r.page.robots ? "巡回で追加" : "それでも追加"}</button>
             </div>
           )}
           {r.error && (

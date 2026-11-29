@@ -70,7 +70,7 @@ function Groups({ groups }: { groups: RelationGroup[] }) {
     <div className="space-y-2" data-testid="card-relations">
       {groups.map((g) => (
         <details key={g.key} open={g.key !== "other" && g.key !== "peers" ? true : g.count <= 6} data-testid={`group-${g.key}`} className="rounded-xl">
-          <summary className="flex min-h-9 cursor-pointer select-none items-center gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300">{g.label}<span className="num rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium dark:bg-zinc-800">{g.count}</span></summary>
+          <summary className="flex min-h-11 cursor-pointer select-none items-center gap-2 text-xs font-semibold text-zinc-600 dark:text-zinc-300">{g.label}<span className="num rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium dark:bg-zinc-800">{g.count}</span></summary>
           <ul className="mt-1 space-y-1.5">{g.items.map((r) => <RelationItem key={r.id} r={r} />)}</ul>
           {g.more > 0 && <p className="mt-1 text-[11px] text-zinc-500">ほか {g.more} 件（確かさの高い順に上位だけを出しています）</p>}
         </details>
@@ -118,8 +118,8 @@ function Mentions({ c }: { c: KnowledgeCardData }) {
         {c.mentions.map((m) => (
           <li key={m.article_id} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
             <span className="min-w-0 flex-1 break-words">{m.url ? <a href={m.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{m.title}</a> : m.title}<span className="num ml-2 text-[11px] text-zinc-500">{day(m.published_at)} · 「{m.matched}」</span></span>
-            <button type="button" data-testid="mention-confirm" disabled={decide.isPending} onClick={() => decide.mutate({ articleId: m.article_id, accept: true })} className="min-h-9 rounded-lg border border-accent-600 px-3 text-xs font-semibold">つなぐ</button>
-            <button type="button" data-testid="mention-dismiss" disabled={decide.isPending} onClick={() => decide.mutate({ articleId: m.article_id, accept: false })} className="min-h-9 rounded-lg border border-zinc-300 px-3 text-xs dark:border-zinc-700">違う</button>
+            <button type="button" data-testid="mention-confirm" disabled={decide.isPending} onClick={() => decide.mutate({ articleId: m.article_id, accept: true })} className="min-h-11 rounded-lg border border-accent-600 px-3 text-xs font-semibold">つなぐ</button>
+            <button type="button" data-testid="mention-dismiss" disabled={decide.isPending} onClick={() => decide.mutate({ articleId: m.article_id, accept: false })} className="min-h-11 rounded-lg border border-zinc-300 px-3 text-xs dark:border-zinc-700">違う</button>
           </li>
         ))}
       </ul>
@@ -199,7 +199,7 @@ export default function KnowledgeCard({ id }: { id: number }) {
         {c.elements.topics.length > 0 && (
           <p className="flex flex-wrap gap-1.5" data-testid="card-topics" aria-label="話題の語">{c.elements.topics.map((t) => <Badge key={t}>{t}</Badge>)}</p>
         )}
-        <p><Link to={`/map?focus=${c.id}`} data-testid="card-open-map" className="inline-flex min-h-9 items-center rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">知識の地図で見る</Link></p>
+        <p><Link to={`/map?focus=${c.id}`} data-testid="card-open-map" className="inline-flex min-h-11 items-center rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">知識の地図で見る</Link></p>
       </Card>
 
       <Card id="card-groups" title="関係（型ごと）" hint="上位・下位・仲間・使う・使われる・置き換え・矛盾に分けています。「推測」は原文に根拠が見つからなかった関係で、確定ではありません。">

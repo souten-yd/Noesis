@@ -5,7 +5,7 @@ import { useToasts } from "../../stores";
 
 /** CSV・OPML の取り込み（確認の表 → 「通信確認してから追加」か「そのまま追加（無効で）」）と、OPML・CSV の書き出し。
  *  確認の表までは何も保存せず、通信もしない。重複（同じ URL）は足さず、数を出す。 */
-const btn = "min-h-9 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
+const btn = "min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
 const STATUS_LABEL = { new: "追加できる", duplicate: "重複", invalid: "使えない" } as const;
 const STATUS_STYLE = { new: "text-emerald-700 dark:text-emerald-300", duplicate: "text-zinc-500", invalid: "text-red-700 dark:text-red-300" } as const;
 const CHUNK = 25;
@@ -70,7 +70,7 @@ export function SourceImport({ origins, onDone }: { origins: Record<string, stri
           OPML は他の RSS リーダーの書き出しをそのまま読めます。確認の表を見てから追加します（この段階では保存も通信もしません）。
         </p>
         <input type="file" accept=".csv,.tsv,.txt,.opml,.xml,text/csv,text/xml,text/x-opml" aria-label="取り込むファイル" data-testid="news-import-file" disabled={!!busy}
-          onChange={(e) => void onFile(e.target.files?.[0])} className="block w-full text-xs file:mr-2 file:min-h-9 file:rounded-lg file:border file:border-zinc-300 file:bg-transparent file:px-3 dark:file:border-zinc-700" />
+          onChange={(e) => void onFile(e.target.files?.[0])} className="block w-full text-xs file:mr-2 file:min-h-11 file:rounded-lg file:border file:border-zinc-300 file:bg-transparent file:px-3 dark:file:border-zinc-700" />
         {busy && <p role="status" className="text-xs text-zinc-500">{busy}</p>}
         {error && <p role="alert" className="text-xs text-red-600" data-testid="news-import-error">{error}</p>}
       </div>

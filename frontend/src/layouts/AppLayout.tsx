@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useLogout } from "../api/auth";
 import { useUpdateNotice } from "../api/update";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { Segmented } from "../components/ui";
 import { useTheme, type Theme } from "../stores";
 
 /** 画面の殻。携帯は左から出るドロワー（下部ナビは置かない）、PC は折りたためるサイドバー。 */
@@ -16,14 +17,15 @@ const icon = (path: ReactNode) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
 );
 const IconMenu = () => icon(<><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>);
-const NAV: { to: string; label: string; end?: boolean; icon: ReactNode }[] = [
-  { to: "/", label: "ニュース", end: true, icon: icon(<><path d="M4 5h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z" /><path d="M8 9h7" /><path d="M8 13h7" /></>) },
-  { to: "/analytics", label: "分析", icon: icon(<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>) },
+/** 行き先。group は見出し（読む・調べる・整える）で、その行の上に 1 度だけ出す。並びは変えない。 */
+const NAV: { to: string; label: string; end?: boolean; icon: ReactNode; group?: string }[] = [
+  { to: "/", label: "ニュース", end: true, group: "読む", icon: icon(<><path d="M4 5h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z" /><path d="M8 9h7" /><path d="M8 13h7" /></>) },
+  { to: "/analytics", label: "分析", group: "調べる", icon: icon(<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>) },
   { to: "/events", label: "イベント", icon: icon(<><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="8" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2" /></>) },
   { to: "/entities", label: "Things", icon: icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8 7l8 1M7 8l4 8M17 10l-4 6" /></>) },
   { to: "/watch", label: "ウォッチ", icon: icon(<><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>) },
   { to: "/map", label: "知識の地図", icon: icon(<><circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="5" r="2.5" /><circle cx="19" cy="19" r="2.5" /><path d="M7.3 11l9.4-4.9M7.3 13l9.4 4.9" /></>) },
-  { to: "/sources", label: "取得先の管理", icon: icon(<><path d="M4 11a9 9 0 0 1 9 9" /><path d="M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1" /></>) },
+  { to: "/sources", label: "取得先の管理", group: "整える", icon: icon(<><path d="M4 11a9 9 0 0 1 9 9" /><path d="M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1" /></>) },
   { to: "/diagnostics", label: "診断", icon: icon(<><path d="M3 12h4l3-8 4 16 3-8h4" /></>) },
   { to: "/settings", label: "設定", icon: icon(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></>) },
 ];
@@ -36,26 +38,28 @@ function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavig
   const setTheme = useTheme((s) => s.setTheme);
   return (
     <div className="flex h-full flex-col">
-      <nav aria-label="メニュー" className="flex-1 space-y-1 p-2">
-        {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} title={n.label}
-            className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium ${isActive ? "bg-accent-600/10 text-accent-700 dark:text-accent-300" : "text-zinc-700 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800"}`}>
-            {n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>
-            {n.to === "/settings" && update.data?.available && <span data-testid="update-mark" role="img" aria-label="新しい版があります" title={update.data.message ?? ""} className="ml-auto h-2.5 w-2.5 rounded-full bg-accent-600" />}
-          </NavLink>
+      <nav aria-label="メニュー" className="flex-1 space-y-0.5 p-2">
+        {NAV.map((n, i) => (
+          <div key={n.to}>
+            {n.group && (compact ? i > 0 && <div aria-hidden className="mx-3 my-1.5 h-px bg-zinc-200 dark:bg-zinc-800" />
+              : <p className="px-3 pb-1 pt-3 text-[10px] font-bold tracking-[0.18em] text-zinc-400 dark:text-zinc-500">{n.group}</p>)}
+            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label}
+              className={({ isActive }) => `nh-press group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${isActive ? "bg-accent-600/10 font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-700 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800"}`}>
+              {({ isActive }) => (<>
+                <span aria-hidden className={`absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-accent-600 transition-opacity dark:bg-accent-400 ${isActive ? "opacity-100" : "opacity-0"}`} />
+                {n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>
+                {n.to === "/settings" && update.data?.available && <span data-testid="update-mark" role="img" aria-label="新しい版があります" title={update.data.message ?? ""} className="nh-live ml-auto text-accent-600" />}
+              </>)}
+            </NavLink>
+          </div>
         ))}
       </nav>
       {!compact && (
         <div className="space-y-2 border-t border-zinc-200/80 p-3 dark:border-zinc-800/80">
-          <div role="radiogroup" aria-label="テーマ" className="grid grid-cols-3 gap-1">
-            {THEMES.map(([id, label]) => (
-              <button key={id} type="button" role="radio" aria-checked={theme === id} onClick={() => setTheme(id)}
-                className={`min-h-10 rounded-lg border text-xs ${theme === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
-            ))}
-          </div>
+          <Segmented label="テーマ" value={theme} onChange={setTheme} items={THEMES} stretch className="flex-nowrap" />
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-xs text-zinc-500" data-testid="whoami">{username}</span>
-            <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="min-h-10 rounded-lg border border-zinc-300 px-3 text-xs dark:border-zinc-700">ログアウト</button>
+            <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="nh-press min-h-11 rounded-full border border-zinc-300 px-4 text-xs dark:border-zinc-700">ログアウト</button>
           </div>
         </div>
       )}
@@ -106,7 +110,7 @@ export function AppLayout({ username }: { username: string }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* 携帯の上の行: ☰ とニュースハブの名前。PC ではサイドバーが担うので出さない */}
-        <header data-shell-topbar className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50 dark:border-zinc-800/80 dark:bg-zinc-950 md:hidden">
+        <header data-shell-topbar className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85 md:hidden">
           <div className="flex h-14 items-center gap-1 px-3">
             <button ref={menuButton} type="button" onClick={() => setDrawer(true)} aria-label="メニューを開く" aria-haspopup="dialog" aria-expanded={drawer} className={`${iconBtn} relative -ml-1.5`}><IconMenu />{updateNotice.data?.available && <span data-testid="update-mark-menu" aria-hidden className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-accent-600 ring-2 ring-zinc-50 dark:ring-zinc-950" />}</button>
             <span className="pl-1 text-lg font-bold tracking-tight" data-testid="brand">ニュースハブ</span>

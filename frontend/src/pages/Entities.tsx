@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityRow, type EntityType } from "../api/news";
+import { hoursSince } from "../api/events";
 import { mergeStage, useMergeAction, useMergeCandidates } from "../api/things";
+import { ChipLink, EmptyState, ErrorNote, LoadingRows, Meter, PageHeader, Segmented, TypeBadge, typeColorVars } from "../components/ui";
 import KnowledgeCard from "../features/knowledge/KnowledgeCard";
 import { Card, field } from "../features/news/settingsUi";
 
@@ -9,28 +11,37 @@ import { Card, field } from "../features/news/settingsUi";
  *  Thingsのページ（/entities/:id）は記事の年表・facts・一緒に出るThings。facts は「AI の取り出し」の印つき（確かめた事実ではない）。 */
 const AI_MARK = "AI の取り出し";
 const DAY_CHOICES: [number, string][] = [[0, "全期間"], [1, "1 日"], [7, "7 日"], [30, "30 日"]];
+const SORTS = [["count", "記事の多い順"], ["recent", "最近出た順"]] as const;
 const FACT_KIND: Record<string, string> = { release: "公開", benchmark: "性能", price: "価格", date: "日付", claim: "主張", other: "その他" };
 
 const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP", { year: "numeric", month: "numeric", day: "numeric" }) : "—");
 
-function TypeBadge({ type }: { type: EntityType }) {
-  return <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{ENTITY_TYPE_LABEL[type] ?? type}</span>;
-}
-
-function Row({ e, days }: { e: EntityRow; days: number }) {
+/** 一覧の 1 枚。左の線と点は種類の色（知識の地図と同じ）。数は大きく、棒は一覧の中での多さ。24 時間以内に出たものには点が灯る。 */
+function Row({ e, days, max }: { e: EntityRow; days: number; max: number }) {
+  const fresh = hoursSince(e.last_seen) < 24;
+  const n = days ? e.period_count : e.article_count;
   return (
-    <li>
-      <Link to={`/entities/${e.id}`} data-testid="entity-row" className="flex min-h-12 items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 hover:border-accent-600 dark:border-zinc-800">
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{e.name}</span>
-        <TypeBadge type={e.type} />
-        <span className="num shrink-0 text-xs text-zinc-500" title="記事の数">{days ? `${e.period_count} / ` : ""}{e.article_count} 件</span>
-        <span className="num hidden shrink-0 text-xs text-zinc-400 sm:inline">{relativeTime(e.last_seen)}</span>
+    <li className="min-w-0">
+      <Link to={`/entities/${e.id}`} data-testid="entity-row" style={typeColorVars(e.type)}
+        className="nh-lift relative flex h-full min-h-[4.5rem] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-zinc-200 bg-white py-2.5 pl-4 pr-3 hover:border-accent-600 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-accent-400">
+        <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-[var(--tc)] dark:bg-[var(--tcd)]" />
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">{e.name}</span>
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500">
+            <TypeBadge type={e.type} />
+            <span className="inline-flex items-center gap-1">{fresh && <span data-testid="entity-fresh" title="24 時間以内に記事に出ました" className="nh-live text-emerald-500" />}{relativeTime(e.last_seen)}</span>
+          </span>
+          <span className="mt-1.5 block"><Meter ratio={n / max} className="text-[var(--tc)] dark:text-[var(--tcd)]" /></span>
+        </span>
+        <span className="num shrink-0 text-right leading-none" title="記事の数">
+          <span className="block text-xl font-bold">{n}</span>
+          <span className="mt-1 block text-[10px] text-zinc-500">{days ? `/ ${e.article_count} 件` : "件"}</span>
+        </span>
       </Link>
     </li>
   );
 }
 
-/** 最近自動で寄せたもの（管理者だけ。管理者でなければ 403 で何も出さない）。同じ物の別表記は夜に自動で寄せる（規則 → Wikidata → AI の判断）。利用者の操作は「戻す」だけ（確定の操作は無い）。 */
 function MergePanel() {
   const q = useMergeCandidates();
   const act = useMergeAction();
@@ -44,7 +55,7 @@ function MergePanel() {
             <li key={m.id} data-testid="merge-row" className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-800">
               <span className="min-w-0 flex-1"><span className="font-semibold">{m.loser.name}</span> → <span className="font-semibold">{m.winner.name}</span>
                 <span className="ml-2 text-zinc-500">{mergeStage(m)}</span></span>
-              {m.can_undo && <button type="button" data-testid="merge-undo" disabled={act.isPending} onClick={() => act.mutate({ path: `/merges/${m.id}/undo` })} className="min-h-9 rounded-lg border border-zinc-300 px-3 dark:border-zinc-700">戻す</button>}
+              {m.can_undo && <button type="button" data-testid="merge-undo" disabled={act.isPending} onClick={() => act.mutate({ path: `/merges/${m.id}/undo` })} className="nh-press min-h-11 rounded-full border border-zinc-300 px-4 font-semibold dark:border-zinc-700">戻す</button>}
             </li>
           ))}
         </ul>
@@ -60,44 +71,43 @@ export default function EntitiesPage() {
   const [days, setDays] = useState(0);
   const [sort, setSort] = useState<"count" | "recent">("count");
   const list = useEntities({ q, type, days, sort });
+  const items = list.data?.items ?? [];
+  const max = Math.max(1, ...items.map((e) => (days ? e.period_count : e.article_count)));
+  const filtered = Boolean(q.trim() || type || days);
   return (
-    <div className="mx-auto max-w-3xl space-y-3 p-3 md:p-6" data-testid="entities-page">
-      <h1 className="text-xl font-semibold tracking-tight">Things</h1>
-      <p className="text-xs leading-relaxed text-zinc-500">記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</p>
-      <p className="flex flex-wrap gap-2 text-xs">
-        <Link to="/moc" data-testid="things-moc-link" className="inline-flex min-h-9 items-center rounded-lg border border-zinc-300 px-3 hover:border-accent-600 dark:border-zinc-700">主題の入口（まとまり・チャンネル）</Link>
-        <Link to="/map" data-testid="things-map-link" className="inline-flex min-h-9 items-center rounded-lg border border-zinc-300 px-3 hover:border-accent-600 dark:border-zinc-700">知識の地図（全体）</Link>
-      </p>
-      <MergePanel />
-      <div className="grid gap-2 sm:grid-cols-4">
-        <input type="search" aria-label="Thingsを探す" placeholder="名前で探す" value={q} onChange={(e) => setQ(e.target.value)} className={`${field} sm:col-span-2`} />
-        <select aria-label="種類" value={type} onChange={(e) => setType(e.target.value)} className={field}>
-          <option value="">すべての種類</option>
-          {(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((t) => <option key={t} value={t}>{ENTITY_TYPE_LABEL[t]}</option>)}
-        </select>
-        <select aria-label="期間" value={days} onChange={(e) => setDays(Number(e.target.value))} className={field}>
-          {DAY_CHOICES.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
-        </select>
-      </div>
-      <div role="radiogroup" aria-label="並び" className="flex gap-1.5">
-        {([["count", "記事の多い順"], ["recent", "最近出た順"]] as const).map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={sort === id} onClick={() => setSort(id)}
-            className={`min-h-9 rounded-lg border px-3 text-xs ${sort === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
-        ))}
-      </div>
-      {list.isLoading && <p role="status" className="text-sm text-zinc-500">読み込み中…</p>}
-      {list.isError && <p role="alert" className="text-sm">Thingsを読み込めませんでした。</p>}
-      {list.data && list.data.items.length === 0 && (
-        <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700" data-testid="entities-empty">
-          まだThingsがありません。OpenRouter の鍵を入れると、新しい記事から順に取り出します。
+    <div className="nh-page mx-auto max-w-4xl space-y-4 p-3 md:p-6" data-testid="entities-page">
+      <PageHeader title="Things" lead={<>記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</>}>
+        <p className="mt-3 flex flex-wrap gap-2">
+          <ChipLink to="/moc" testId="things-moc-link">主題の入口</ChipLink>
+          <ChipLink to="/map" testId="things-map-link">知識の地図</ChipLink>
         </p>
+      </PageHeader>
+      <div className="space-y-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input type="search" aria-label="Thingsを探す" placeholder="名前で探す" value={q} onChange={(e) => setQ(e.target.value)} className={`${field} h-11 sm:col-span-2`} />
+          <select aria-label="種類" value={type} onChange={(e) => setType(e.target.value)} className={`${field} h-11`}>
+            <option value="">すべての種類</option>
+            {(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((t) => <option key={t} value={t}>{ENTITY_TYPE_LABEL[t]}</option>)}
+          </select>
+        </div>
+        <Segmented label="期間" value={days} onChange={setDays} items={DAY_CHOICES} testId="entity-days" rail />
+        <Segmented label="並び" value={sort} onChange={setSort} items={SORTS} rail />
+      </div>
+      {list.isLoading && <LoadingRows rows={6} className="h-[4.5rem]" />}
+      {list.isError && <ErrorNote onRetry={() => void list.refetch()}>Thingsを読み込めませんでした。</ErrorNote>}
+      {list.data && items.length === 0 && (
+        <EmptyState testId="entities-empty" title={filtered ? "この条件に合うThingsはありません" : "まだThingsがありません"}
+          hint={filtered ? "名前・種類・期間をゆるめると見つかるかもしれません。" : "OpenRouter の鍵を入れると、新しい記事から順に取り出します。"}
+          action={filtered ? <button type="button" onClick={() => { setQ(""); setType(""); setDays(0); }} className="nh-press min-h-11 rounded-full border border-zinc-300 px-4 text-xs font-semibold dark:border-zinc-700">条件をすべて外す</button>
+            : <Link to="/settings" className="nh-press inline-flex min-h-11 items-center rounded-full bg-accent-600 px-4 text-xs font-semibold text-white">設定を開く</Link>} />
       )}
-      {list.data && list.data.items.length > 0 && (
-        <>
-          <p className="num text-xs text-zinc-500" data-testid="entities-total">{list.data.total} 件{days ? `（左の数は直近 ${days} 日の記事）` : ""}</p>
-          <ul className="space-y-1.5">{list.data.items.map((e) => <Row key={e.id} e={e} days={days} />)}</ul>
-        </>
+      {list.data && items.length > 0 && (
+        <section aria-label="Things の一覧" className="space-y-2">
+          <p className="num text-xs text-zinc-500" data-testid="entities-total">{list.data.total} 件{days ? `（大きい数は直近 ${days} 日の記事）` : ""}</p>
+          <ul className="nh-stagger grid gap-2 sm:grid-cols-2">{items.map((e) => <Row key={e.id} e={e} days={days} max={max} />)}</ul>
+        </section>
       )}
+      <MergePanel />
     </div>
   );
 }
@@ -105,19 +115,22 @@ export default function EntitiesPage() {
 export function EntityPage() {
   const id = Number(useParams().id);
   const q = useEntity(id);
-  if (q.isLoading) return <div className="p-6 text-sm text-zinc-500" role="status">読み込み中…</div>;
-  if (q.isError || !q.data) return <div className="p-6 text-sm" role="alert">そのThingsは見つかりません。<Link to="/entities" className="ml-2 text-accent-700 underline">Thingsの一覧へ</Link></div>;
+  if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={4} className="h-24" /></div>;
+  if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>そのThingsは見つかりません。<Link to="/entities" className="ml-2 font-semibold underline">Thingsの一覧へ</Link></ErrorNote></div>;
   const d = q.data;
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
-      <Link to="/entities" className="text-xs text-accent-700 underline dark:text-accent-300">← Thingsの一覧</Link>
-      <header>
-        <h1 className="break-words text-xl font-semibold tracking-tight" data-testid="entity-name">{d.name}</h1>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-          <TypeBadge type={d.type} /><span className="num">記事 {d.article_count} 件 · 初出 {day(d.first_seen)} · 最後 {day(d.last_seen)}</span>
+    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
+      <PageHeader back={{ to: "/entities", label: "Thingsの一覧" }} title={d.name} titleTestId="entity-name">
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+          <TypeBadge type={d.type} />{hoursSince(d.last_seen) < 24 && <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><span className="nh-live" />24 時間以内に動き</span>}
         </p>
-        {d.aliases.length > 0 && <p className="mt-1 text-xs text-zinc-500">別の表記: {d.aliases.join("、")}</p>}
-      </header>
+        <dl className="num mt-3 grid grid-cols-3 gap-2 text-center">
+          {([["記事", `${d.article_count} 件`], ["初出", day(d.first_seen)], ["最後", day(d.last_seen)]] as const).map(([k, v]) => (
+            <div key={k} className="min-w-0 rounded-2xl border border-zinc-200 bg-white px-1 py-2 dark:border-zinc-800 dark:bg-zinc-900"><dt className="text-[10px] text-zinc-500">{k}</dt><dd className="mt-0.5 break-words text-sm font-bold">{v}</dd></div>
+          ))}
+        </dl>
+        {d.aliases.length > 0 && <p className="mt-2 text-xs text-zinc-500">別の表記: {d.aliases.join("、")}</p>}
+      </PageHeader>
 
       <KnowledgeCard id={id} />
 
@@ -125,10 +138,10 @@ export function EntityPage() {
         {d.facts.length === 0 ? <p className="text-xs text-zinc-500" data-testid="entity-no-facts">取り出した fact はありません。</p> : (
           <ul className="space-y-2" data-testid="entity-facts">
             {d.facts.map((f) => (
-              <li key={f.id} className="rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+              <li key={f.id} className="rounded-2xl border border-zinc-200 p-3 text-sm dark:border-zinc-700">
                 <p className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-md bg-accent-600/10 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700 dark:text-accent-300">{FACT_KIND[f.kind] ?? f.kind}</span>
-                  {f.value && <span className="num rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] dark:bg-zinc-800">{f.value}</span>}
+                  <span className="rounded-full bg-accent-600/10 px-2 py-0.5 text-[11px] font-semibold text-accent-700 dark:text-accent-300">{FACT_KIND[f.kind] ?? f.kind}</span>
+                  {f.value && <span className="num rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-bold dark:bg-zinc-800">{f.value}</span>}
                   <span className="min-w-0 break-words">{f.text}</span>
                 </p>
                 <p className="mt-1 text-[11px] text-zinc-500">
@@ -142,9 +155,10 @@ export function EntityPage() {
       </Card>
 
       <Card id="entity-timeline" title="記事の年表" hint="このThingsが出た記事を、新しい順に並べます。">
-        <ol className="space-y-2" data-testid="entity-timeline">
+        <ol className="relative ml-1.5 space-y-3 border-l-2 border-accent-600/25" data-testid="entity-timeline">
           {d.timeline.map((a) => (
-            <li key={a.id} className="border-l-2 border-accent-600/50 pl-3">
+            <li key={a.id} className="relative pl-4">
+              <span aria-hidden className="absolute -left-[7px] top-1 h-3 w-3 rounded-full border-2 border-white bg-accent-500 dark:border-zinc-900" />
               <p className="num text-[11px] text-zinc-500">{day(a.published_at)} · {a.source}</p>
               <p className="break-words text-sm font-medium">{a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{a.title}</a> : a.title}</p>
               {a.summary && <p className="line-clamp-2 text-xs text-zinc-500">{a.summary}</p>}
@@ -155,10 +169,8 @@ export function EntityPage() {
 
       {d.related.length > 0 && (
         <Card id="entity-related" title="一緒に出るThings" hint="同じ記事に出た回数の多い順です。">
-          <ul className="flex flex-wrap gap-1.5" data-testid="entity-related">
-            {d.related.map((r) => (
-              <li key={r.id}><Link to={`/entities/${r.id}`} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{r.name}<span className="num text-zinc-500">{r.count}</span></Link></li>
-            ))}
+          <ul className="flex flex-wrap gap-2" data-testid="entity-related">
+            {d.related.map((r) => <li key={r.id} className="min-w-0 max-w-full"><ChipLink to={`/entities/${r.id}`} count={r.count}>{r.name}</ChipLink></li>)}
           </ul>
         </Card>
       )}
