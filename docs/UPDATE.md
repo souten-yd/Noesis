@@ -4,7 +4,7 @@
 
 ## 仕組み
 1. **Release**（GitHub）に、`QnapNewsHub_<版>_x86_64.qpkg` と、署名の 2 ファイル `….qpkg.manifest.json`・`….qpkg.manifest.sig` を添付する（`./hub.sh release` が作る）。
-2. **確認**: GitHub の API（`/repos/souten-yd/QnapNewsHub/releases`）で、今の版より新しい Release を探す。1 日 1 回（起動の 2 分あとから）と、画面の「今すぐ確認」。ETag を付けて GitHub の制限を節約する（304 なら前の結果のまま）。結果は**メモリだけ**（ディスクへ書かない）。お休みモードの間は自動の確認をしない。
+2. **確認**: GitHub の API（`/repos/souten-yd/Noesis/releases`）で、今の版より新しい Release を探す。1 日 1 回（起動の 2 分あとから）と、画面の「今すぐ確認」。ETag を付けて GitHub の制限を節約する（304 なら前の結果のまま）。結果は**メモリだけ**（ディスクへ書かない）。お休みモードの間は自動の確認をしない。
    - 版の比較は SemVer（0.1.0 < 0.1.1 < 0.2.0-rc1 < 0.2.0）。試験版（prerelease）は設定で含めたときだけ対象（既定は含めない。`<データの置き場>/update-settings.json`）。
 3. **更新**（QPKG で動いているときだけ。管理者の操作・確認の画面つき）:
    1. manifest と署名を取り、**署名を確かめてから**大きい .qpkg を取る（https だけ・`github.com`・`objects.githubusercontent.com`・`release-assets.githubusercontent.com` だけ・リダイレクトは各段を検査・300MB まで・manifest の大きさを超えたら止める）。

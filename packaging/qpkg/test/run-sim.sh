@@ -38,7 +38,7 @@ for which, key in (("good", Ed25519PrivateKey.generate()), ("evil", Ed25519Priva
     shutil.copy(new, d / new.name)
     sign.sign_qpkg(d / new.name, key)
     assets = [{"name": n, "size": (d / n).stat().st_size, "browser_download_url": n} for n in (new.name, new.name + ".manifest.json", new.name + ".manifest.sig")]
-    (d / "releases.json").write_text(json.dumps([{"tag_name": "v" + ver, "prerelease": False, "draft": False, "body": "## 試験の Release\n- 模擬", "html_url": "https://github.com/souten-yd/QnapNewsHub/releases/tag/v" + ver, "published_at": "2026-11-24T00:00:00Z", "assets": assets}]))
+    (d / "releases.json").write_text(json.dumps([{"tag_name": "v" + ver, "prerelease": False, "draft": False, "body": "## 試験の Release\n- 模擬", "html_url": "https://github.com/souten-yd/Noesis/releases/tag/v" + ver, "published_at": "2026-11-24T00:00:00Z", "assets": assets}]))
     if which == "good":
         good_pub = base64.b64encode(key.public_key().public_bytes_raw()).decode()
 print(good_pub)

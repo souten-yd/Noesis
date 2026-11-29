@@ -138,7 +138,7 @@ case "$cmd" in
     [ -f "$Q" ] || { echo ".qpkg ができていません: $Q" >&2; exit 1; }
     "$PY" "$ROOT/packaging/release/sign.py" "$Q"
     # 5. Release（ノートは日本語・更新の方法と戻し方・確かめていないこと）
-    ARGS=(release create "v$VER" "$Q" "$Q.sha256" "$Q.manifest.json" "$Q.manifest.sig" -R souten-yd/QnapNewsHub --title "Noesis $VER")
+    ARGS=(release create "v$VER" "$Q" "$Q.sha256" "$Q.manifest.json" "$Q.manifest.sig" -R souten-yd/Noesis --title "Noesis $VER")
     [ -z "$PRE" ] || ARGS+=("$PRE")
     if [ -n "$NOTES" ]; then ARGS+=(--notes-file "$NOTES"); else ARGS+=(--notes "Noesis $VER"); fi
     if [ "$DRY" = 1 ]; then echo "（dry-run）gh ${ARGS[*]}"; exit 0; fi

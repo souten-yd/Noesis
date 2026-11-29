@@ -1,4 +1,4 @@
-# Noesis（ノエシス。旧 QNAP ニュースハブ。リポジトリ名・QPKG 名は QnapNewsHub のまま）
+# Noesis（ノエシス。旧 QNAP ニュースハブ。GitHub は souten-yd/Noesis（2026-11-29 に QnapNewsHub から改名・旧名は自動で転送）。QPKG 名は QnapNewsHub のまま）
 
 ずっと電源の入っている QNAP（または Linux の PC）で、ニュースを集める・ためる・読むための小さなサーバーです。
 
