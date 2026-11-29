@@ -3,6 +3,7 @@
 import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
+import type { LoadSummary, PeerStatus } from "../src/api/peer";
 import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
 import type { EventDetail, EventRow } from "../src/api/events";
@@ -203,6 +204,30 @@ export const SHARDS_BASE: ShardList = {
   options: { max_open_bodies: 3, idle_seconds: 120 }, states: ["resident", "index_only", "dormant"], vault_permitted: true,
 };
 
+export const PEER_BASE: PeerStatus = {
+  paired: false, enabled: false, url: "", name: "", peer_fingerprint: "", my_fingerprint: "", paired_at: "", sensitivities: [], last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false,
+  stop_own_fetch: true, fetch_paused: false, lag: { news: 0 }, cursors: { news: 0, load: 0 }, counts: { items: 0, entities: 0, events: 0, rels: 0, docs: 0 }, load: { samples: 0, latest: 0 }, history: [],
+  settings: { stop_own_fetch: true, interval_minutes: 15, sync_news: true, sync_things: true, sync_load: true, shards: [] },
+};
+export const PEER_PAIRED: PeerStatus = {
+  ...PEER_BASE, paired: true, enabled: true, url: "http://qnap.example.test:8787", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",
+  sensitivities: ["public"], last_ok: "2026-11-30T01:20:00Z", last_attempt: "2026-11-30T01:20:00Z", last_seconds: 1.4, fetch_paused: true, lag: { news: 12 }, cursors: { news: 4210, load: 1795000000 },
+  counts: { items: 4210, entities: 380, events: 41, rels: 920, docs: 64 }, load: { samples: 4300, latest: 1795000000 },
+  history: [{ at: "2026-11-30T01:20:00Z", step: "news", ok: 1, detail: "取り込み 31 件・削除 0 件" }, { at: "2026-11-30T01:05:00Z", step: "shard:ideas_vault", ok: 0, detail: "相手が 403 を返しました：守る資料（金庫）を読む権限がありません" }],
+};
+const T0 = 1_795_000_000;
+export const LOAD_SUMMARY: LoadSummary = {
+  series: Array.from({ length: 144 }, (_, i) => ({ t: T0 - (144 - i) * 600, cpu_proc: 4 + 3 * Math.sin(i / 9) + (i % 37 === 0 ? 30 : 0), cpu_mach: 9, cpu_max: 12, rss: 600_000_000 + i * 600_000, mem_avail: 3_000_000_000,
+    io_wb: 400_000, io_rb: 90_000, disk_wb: i % 12 === 0 ? 8_000_000 : 200_000, disk_rb: 90_000, sql_ms: 40, queue: i % 20 })),
+  daily: [{ day: "2026-11-29", n: 1440, cpu_avg: 3.8, cpu_max: 41.2, mach_avg: 8, mach_max: 55, rss_max: 690_000_000, rss_avg: 640_000_000, avail_min: 2_400_000_000, io_rb: 1e8, io_wb: 4e8, io_rc: 9000, io_wc: 3000, disk_rb: 2e8, disk_wb: 9e8, disk_rio: 4000, disk_wio: 6000,
+    db_bytes: 800_000_000, sql_n: 300_000, sql_ms: 90_000, queue_max: 140, self_ms: 0.2 },
+  { day: "2026-11-30", n: 800, cpu_avg: 4.1, cpu_max: 38.5, mach_avg: 9, mach_max: 48, rss_max: 701_000_000, rss_avg: 650_000_000, avail_min: 2_300_000_000, io_rb: 6e7, io_wb: 2e8, io_rc: 5000, io_wc: 1500, disk_rb: 1e8, disk_wb: 5e8, disk_rio: 2000, disk_wio: 3000, db_bytes: 812_000_000, sql_n: 160_000, sql_ms: 52_000, queue_max: 90, self_ms: 0.2 }],
+  ops: [{ name: "fetch", n: 96, ms: 640_000, max_ms: 21_000 }, { name: "body", n: 1440, ms: 380_000, max_ms: 9_000 }, { name: "prep", n: 48, ms: 120_000, max_ms: 8_000 }, { name: "peer_sync", n: 4, ms: 5600, max_ms: 2100 }],
+  slow: [{ sql: "SELECT news_items.id, news_items.kind, news_items.title FROM news_items WHERE news_items.id IN (?…) ORDER BY news_items.published_at DESC", n: 3200, ms: 18_000, max_ms: 410 },
+    { sql: "SELECT COUNT(*) FROM news_items WHERE body_state = ?", n: 1440, ms: 9000, max_ms: 120 }, { sql: "UPDATE news_items SET summary = ? WHERE id = ?", n: 900, ms: 4100, max_ms: 60 }, { sql: "SELECT * FROM entities WHERE key = ?", n: 5000, ms: 2500, max_ms: 8 }],
+  funnel: { found: 1200, saved: 310, body_ok: 80 }, cost: { samples: 1440, self_ms_avg: 0.2, hook_ms_per_min: 0.9, cpu_share_pct: 0.0018 }, info: { samples: 4300, file_bytes: 3_400_000, latest: T0 },
+};
+
 export const LINK_BASE: LinkStatus = {
   fingerprint: "1a2b-3c4d-5e6f-7a8b-9c0d", peers: [], secrets: [], pairing: null, allowed_secrets: ["openrouter"],
   jobs: { queued: 0, leased: 0, expired: 0, dead: 0, done_24h: 0, queued_by_kind: {} },
@@ -302,6 +327,8 @@ export interface MockState {
   migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
   link: LinkStatus;
+  /** 追う側の Noesis（別の Noesis を追う設定）と、負荷の記録 */
+  peer: PeerStatus;
   shards: ShardList;
   connectors: typeof CONNECTORS;
   /** 知識カードの利用者のメモ（PUT で更新される） */
@@ -317,7 +344,7 @@ export interface MockState {
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -570,7 +597,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       llm_stats: { day: new Date(NOW).toLocaleDateString("en-CA"), calls: { prep: 12, digest: 2, gist: 0 }, total: 14, daily_limit: state.settings.llm.daily_limit, minute_limit: state.settings.llm.minute_limit, failed: 1, last_error: "混み合っています（429）", key_set: state.keySet,
         quota: state.settings.llm.quota, spare_used: 4, night_from: 21, leftover: 730 },
     });
-    if (is("PUT", "/news/settings")) { state.settings = body as NewsRuntimeSettings; return json(route, { settings: state.settings }); }
+    if (is("PUT", "/news/settings")) { state.settings = body as NewsRuntimeSettings; const pr = (body as { peer?: PeerStatus["settings"] }).peer; if (pr) state.peer = { ...state.peer, settings: { ...state.peer.settings, ...pr }, stop_own_fetch: pr.stop_own_fetch ?? state.peer.stop_own_fetch }; return json(route, { settings: state.settings }); }
     if (is("GET", "/news/openrouter-key")) return json(route, { set: state.keySet });
     if (is("PUT", "/news/openrouter-key")) { state.keySet = true; return json(route, { set: true }); }
     if (is("DELETE", "/news/openrouter-key")) { state.keySet = false; return json(route, { set: false }); }
@@ -620,6 +647,14 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", /^\/knowledge\/shards\/[a-z_0-9]+\/state$/)) { const row = state.shards.shards.find((x) => x.id === path.split("/")[3]); if (row) { row.state = (body as { state: Shard["state"] }).state; if (row.state === "dormant") row.docs = null; else if (row.docs == null) row.docs = 0; } return json(route, row); }
     if (is("PUT", "/knowledge/options")) { Object.assign(state.shards.options, Object.fromEntries(Object.entries(body as object).filter(([, v]) => v != null))); return json(route, state.shards.options); }
     if (is("POST", "/knowledge/shards")) { const b = body as { id: string; label: string; vault: boolean }; const row = SH(b.id, b.label, { vault: b.vault || b.id.endsWith("_vault"), builtin: false }); state.shards.shards.push(row); return json(route, row); }
+    if (is("GET", "/peer")) return json(route, state.peer);
+    if (is("POST", "/peer/pair")) { state.peer = structuredClone(PEER_PAIRED); return json(route, state.peer); }
+    if (is("POST", "/peer/sync")) { state.peer = { ...state.peer, last_ok: new Date(NOW).toISOString() }; return json(route, { ok: true, steps: {} }); }
+    if (is("PUT", "/peer/enabled")) { const on = (body as { enabled: boolean }).enabled; state.peer = { ...state.peer, enabled: on, fetch_paused: on && state.peer.stop_own_fetch }; return json(route, state.peer); }
+    if (is("POST", "/peer/resync")) return json(route, { ok: true });
+    if (is("DELETE", "/peer")) { state.peer = structuredClone(PEER_BASE); return json(route, state.peer); }
+    if (is("GET", "/peer/load")) return json(route, { ...LOAD_SUMMARY, peer: { name: "開発用の PC" } });
+    if (is("GET", "/load/summary")) return json(route, LOAD_SUMMARY);
     if (is("GET", "/link")) return json(route, state.link);
     if (is("POST", "/link/pairing")) {
       const expires_at = new Date(Date.now() + 600_000).toISOString();

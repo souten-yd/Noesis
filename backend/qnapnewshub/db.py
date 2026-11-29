@@ -1005,7 +1005,9 @@ def _open(file: Path) -> Engine:
         cur.close()
 
     from qnapnewshub.searchindex import ensure as ensure_search
+    from qnapnewshub import loadlog
 
+    loadlog.install_sql_hooks(engine)      # 問い合わせの時間を数える（負荷の計測。値は記録しない）
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
         _add_missing_columns(conn)

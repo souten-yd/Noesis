@@ -68,6 +68,7 @@ TOP: dict[str, tuple[bool, str]] = {
     "setup-token.txt": (False, "最初の管理者を作る一回限りの番号（その機械だけのもの）"),
     "updates": (False, "更新の作業の置き場（この機械に入れた版のもの）"),
     "logs": (False, "この機械のログ"),
+    "peer": (False, "追う側（follower）の写し（相手から取り直せる。相手とのつなぎの状態もここなので、移した先では、つなぎ直す）"),
     "models": (False, "翻訳モデル（大きい・取得し直せる。移したあと設定の「翻訳」で取得する）"),
     PENDING: (False, "取り込みの予約（移行の作業用）"),
     WORK: (False, "移行の一時の置き場"),

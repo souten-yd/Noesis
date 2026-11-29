@@ -10,6 +10,7 @@ from __future__ import annotations
 
 
 from qnapnewshub.auth import AuthUser
+from qnapnewshub import loadlog
 from qnapnewshub.knowledge import guard, pool, registry, shardstore
 from qnapnewshub.knowledge.registry import Shard, ShardError
 
@@ -20,7 +21,7 @@ def vault_permitted(user: AuthUser) -> bool:
     """金庫の読み書きが許されるか。本人のログイン（session）か、連携の鍵（scope=link）でつないだとき金庫を許した（sens に vault）トークン。"""
     if user.via == "session":
         return True
-    return user.scope == "link" and "vault" in (user.sens or "").split(",")
+    return user.scope in ("link", "peer") and "vault" in (user.sens or "").split(",")
 
 
 def scope_of(user: AuthUser, include_vault: bool = False) -> pool.Scope:
@@ -181,6 +182,7 @@ def llm_text(shard_id: str, doc_id: int) -> str:
     return "\n\n".join(x for x in (d["title"], d["abstract"], text) if x)
 
 
+@loadlog.timed("shard_state")
 def set_state(shard_id: str, state: str) -> Shard:
     sh = registry.set_state(shard_id, state)
     pool.apply_state(shard_id)

@@ -40,6 +40,7 @@ KEY_NAME = "link_x25519"
 INFO = b"qnapnewshub-link-v1"
 ALLOWED_SECRETS = {"openrouter": llm.KEY_NAME}      # 受け取れる名前 → secretbox の名前
 SECRET_MAX = 512
+PEER_KINDS = ("controldeck", "noesis")
 
 _lock = threading.Lock()
 _pairing: dict | None = None
@@ -131,12 +132,14 @@ def _ip_blocked(ip: str) -> bool:
     return len(recent) >= IP_MAX_WRONG
 
 
-def pair(code: str, name: str, public_key: str, ip: str) -> dict:
+def pair(code: str, name: str, public_key: str, ip: str, kind: str = "controldeck") -> dict:
     """番号が合えばトークン（scope=link）を発行する。合わない・失効・使用済み・多すぎる試行は LinkError。"""
     global _pairing  # noqa: PLW0603
+    if kind not in PEER_KINDS:
+        raise LinkError(422, "相手の種類が正しくありません")
     name = " ".join(str(name or "").split())[:60]
     if not name:
-        raise LinkError(422, "ControlDeck の名前を入れてください")
+        raise LinkError(422, "相手の名前を入れてください")
     pub = _decode_pub(public_key)
     with _lock:
         if _ip_blocked(ip):
@@ -157,24 +160,27 @@ def pair(code: str, name: str, public_key: str, ip: str) -> dict:
     lk = settings.load()["link"]
     # つないだときの設定で、読める区分の範囲が決まる（既定 public だけ）。vault は守る資料（金庫の分野）の読み書き。つないだあとに変えても、つないだ相手は変わらない
     sens = ",".join(["public", *(["confidential"] if lk["allow_confidential"] else []), *(["vault"] if lk.get("allow_vault") else [])])
-    token = auth.create_token(user_id, f"ControlDeck: {name}", scope="link", sens=sens)
+    if kind == "noesis":      # 追う側の Noesis: 読み取りだけ（scope=peer）。金庫は、つなぐときの設定 link.allow_vault が true のときだけ
+        token = auth.create_token(user_id, f"Noesis: {name}", scope="peer", sens=sens)
+    else:
+        token = auth.create_token(user_id, f"ControlDeck: {name}", scope="link", sens=sens)
     fp = fingerprint(pub)
 
     def save() -> int:
-        return int(auth._db().execute("INSERT INTO link_peers (token_id, name, public_key, fingerprint, created_at) VALUES (?, ?, ?, ?, ?)",  # noqa: SLF001
-                                      (token["id"], name, base64.b64encode(pub).decode(), fp, _now())).lastrowid)
+        return int(auth._db().execute("INSERT INTO link_peers (token_id, name, public_key, fingerprint, created_at, kind) VALUES (?, ?, ?, ?, ?, ?)",  # noqa: SLF001
+                                      (token["id"], name, base64.b64encode(pub).decode(), fp, _now(), kind)).lastrowid)
     peer_id = writer.run("auth.link_peer", save)
-    logger.info("ControlDeck とつなぎました: 相手 #%s", peer_id)
+    logger.info("%s とつなぎました: 相手 #%s", "Noesis（追う側）" if kind == "noesis" else "ControlDeck", peer_id)
     return {"token": token["token"], "peer_id": peer_id, "sensitivities": token["sens"].split(","), **hub_identity()}
 
 
 # ---- つないだ相手 ----
 
 def list_peers() -> list[dict]:
-    rows = auth._db().execute("SELECT p.id, p.name, p.fingerprint, p.created_at, t.last_used_at, t.revoked_at, t.id, t.sens FROM link_peers p JOIN api_tokens t ON t.id = p.token_id ORDER BY p.id DESC").fetchall()  # noqa: SLF001
+    rows = auth._db().execute("SELECT p.id, p.name, p.fingerprint, p.created_at, t.last_used_at, t.revoked_at, t.id, t.sens, p.kind FROM link_peers p JOIN api_tokens t ON t.id = p.token_id ORDER BY p.id DESC").fetchall()  # noqa: SLF001
     staged = writer.get().buf.token_used
     return [{"id": r[0], "name": r[1], "fingerprint": r[2], "created_at": r[3], "last_seen_at": staged.get(r[6]) or r[4] or "", "revoked": bool(r[5]),
-             "sensitivities": (r[7] or "public").split(",")} for r in rows]
+             "sensitivities": (r[7] or "public").split(","), "kind": r[8]} for r in rows]
 
 
 def revoke_peer(peer_id: int) -> bool:

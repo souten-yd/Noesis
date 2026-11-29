@@ -6,6 +6,7 @@ import { useToasts } from "../../stores";
 import { NewsSourcesSettings } from "./NewsSourcesSettings";
 import { KnowledgeCard } from "./KnowledgeCard";
 import { LinkCard } from "./LinkCard";
+import { PeerCard } from "./PeerCard";
 import { TranslateCard } from "./TranslateCard";
 import { UpdateCard } from "./UpdateCard";
 import { MigrationCard } from "./MigrationCard";
@@ -280,6 +281,7 @@ export function NewsSettings() {
       <HubCard />
       <KnowledgeCard />
       <LinkCard />
+      <PeerCard />
       <UpdateCard />
       <MigrationCard />
     </>

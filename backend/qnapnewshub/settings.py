@@ -49,6 +49,11 @@ DEFAULTS: dict = {
     # ControlDeck とのつなぎ（link.py）。allow_confidential は **つなぐとき** に読む: true でつなぐと、そのトークンは機密（confidential）の区分も読める
     # （要求のたびに confidential=true を付けたときだけ）。既定は false＝公開（public）だけ。つないだあとに変えても、つないだ相手は変わらない（つなぎ直す）
     "link": {"allow_confidential": False, "allow_vault": False},
+    # 負荷の計測（loadlog.py）。1 分ごと・keep_days 日・max_mb を超えたら古い方から消す
+    "load": {"enabled": True, "keep_days": 30, "max_mb": 64},
+    # 相手の Noesis（primary）を追う側（follower。peer.py）の設定。つなぐ・止めるは画面の操作（鍵・相手の URL は peer の状態に別に持つ）。
+    # stop_own_fetch: つないでいる間は自分の取得（ニュース・connector）を止める。shards: 写す知識の分野（空なら写さない）。金庫の分野は相手が許したときだけ来る
+    "peer": {"stop_own_fetch": True, "interval_minutes": 15, "sync_news": True, "sync_things": True, "sync_load": True, "shards": []},
     # 知識の地図の「重力」（mapgrav.py）。点の大きさ＝重要度の混ぜ方（検索で当たった回数・カードを開いた回数・直近の記事での出現・関係の中心性）と、数える日数
     # limits は全体の地図・まとまりの地図の点・線の数の上限（things.map_limits。天井は MAP_LIMIT_CEIL。既定の決め方は docs/ARCHITECTURE.md「地図の上限」と ./hub.sh map-bench）
     "map": {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}, "limits": dict(MAP_LIMIT_DEFAULT)},
@@ -314,6 +319,14 @@ def normalize(raw: object) -> dict:
                   "limits": {k: _int(ml.get(k, d), f"{MAP_LIMIT_LABEL[k]}の上限", MAP_LIMIT_FLOOR[k], MAP_LIMIT_CEIL[k]) for k, d in MAP_LIMIT_DEFAULT.items()}}
     lk = _table(raw, "link")
     out["link"] = {"allow_confidential": _bool(lk, "allow_confidential", False), "allow_vault": _bool(lk, "allow_vault", False)}
+    ld = _table(raw, "load")
+    out["load"] = {"enabled": _bool(ld, "enabled", True), "keep_days": _int(ld.get("keep_days", 30), "負荷の記録を残す日数", 1, 365), "max_mb": _int(ld.get("max_mb", 64), "負荷の記録の大きさの上限（MB）", 1, 1024)}
+    pr = _table(raw, "peer")
+    shards = pr.get("shards", [])
+    if not isinstance(shards, list) or len(shards) > 50 or not all(isinstance(x, str) and re.match(r"^[a-z][a-z0-9_]{1,30}$", x) for x in shards):
+        raise ConfigError("写す知識の分野は分野の id の一覧です（50 まで）")
+    out["peer"] = {"stop_own_fetch": _bool(pr, "stop_own_fetch", True), "interval_minutes": _int(pr.get("interval_minutes", 15), "相手との同期の間隔（分）", 1, 1440),
+                   "sync_news": _bool(pr, "sync_news", True), "sync_things": _bool(pr, "sync_things", True), "sync_load": _bool(pr, "sync_load", True), "shards": list(dict.fromkeys(shards))}
     llm = _table(raw, "llm")
     out["llm"] = {"digest_model": _model(llm.get("digest_model", DEFAULT_MODEL), "まとめ"), "gist_enabled": _bool(llm, "gist_enabled", False),
                   "gist_model": _model(llm.get("gist_model", DEFAULT_MODEL), "一言要約"), "digest_focus": _focus(llm.get("digest_focus", "")),

@@ -617,6 +617,7 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 | `setup-token.txt` | 移さない | 最初の管理者を作る一回限りの番号（その機械だけ） |
 | `updates/` | 移さない | 更新の作業の置き場（この機械の版のもの） |
 | `logs/` | 移さない | この機械のログ |
+| `peer/` | 移さない | 追う側（follower）の写し（`mirror.sqlite3`・`load.sqlite3`）と、相手とのつなぎの状態。相手から取り直せる（移した先では、つなぎ直す） |
 | `models/` | 移さない | 翻訳モデル。大きく、取得し直せる（移した先の設定の「翻訳」で取得） |
 | `restore-pending/`・`restore-work/`・`restore-last.json`・`restore.lock`・`restore-backup-*`・`restore-failed-*` | 移さない | 移行の作業用・退避 |
 
@@ -634,6 +635,29 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 - **N3（PC の写しの ON/OFF と分野の選択）へ渡す口**: ①`GET /knowledge/shards`（分野の一覧・件数・`latest_seq`）で写す分野を選ぶ ②`GET /changes?shard=<分野>&cursor=`（分野ごとに追いつく。`reset` なら全件を取り直す）③書き込みは `POST /knowledge/documents`（同じ内容の再送は `unchanged`。送り待ちの再送に使える）④金庫の分野の写しは連携の鍵に `vault` が要る（`link.allow_vault`）。
 - **画面**: 設定の「知識の分野」（`KnowledgeCard.tsx`）。普段は分野の名前・件数・状態の切り替え・守る資料の印だけ。大きさ・開閉・埋め込みの数・開く数の上限・分野の追加は「詳細（エキスパート）」。
 - **確かめたこと**: 試験 `tests/test_knowledge_shards.py`（18 件）・E2E `knowledge-shards.spec.ts`・backend 全体 888 件合格。**確かめていないこと**: 大量（数百万件）の性能・QNAP 実機・ControlDeck 側の読み書き（N7）・分野ごとの埋め込みの検索の速さ（総当たりは INT8 を戻して比べるので、数十万チャンクで秒の単位になる見込み。測っていない）。
+
+### 14.7 Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link）
+
+利用者の依頼: 「ある程度できてきたら Noesis を QNAP にインストールして運用を始める。推論 PC で開発を続けるが、Noesis 同士でデータリンクできる機能を。QNAP の負荷・メモリ使用量・読み書き頻度と量など負荷計測に十分なデータを QNAP で取得しつつ、推論 PC 側でそのデータを同期取得して改善に役立てる」。
+
+**向きは一方向**: QNAP の Noesis が正本（primary）、推論 PC の開発用 Noesis が追う側（follower）。follower は primary の **読み取りの API を GET するだけ**で、primary へは書き戻さない（`peer._Client` に GET しか無い。つなぐ POST は 1 回だけでデータを送らない）。開発中の不具合で本番のデータを壊さないため。書き戻しを足すなら別の設定・既定は切。
+
+| 部品 | 役目 |
+|---|---|
+| `link.py`・`link_router.py`（広げた） | つなぐ番号（6 桁・10 分・1 回）で `POST /link/pair` に `kind=noesis` を送ると、primary は **scope=`peer` の読み取りだけのトークン**を返す（`link_user`＝仕事を借りる・鍵を受ける・画像を送る・知識へ書く API は 403）。`link_peers.kind` に相手の種類を残し、画面の一覧に「Noesis（追う側）」と出る。新しい認証は作っていない。機密・金庫の範囲は、つなぐときの primary の設定（`link.allow_confidential`・`link.allow_vault`）が決める（既定は公開だけ。金庫は許可が無ければ 403） |
+| `changes.py`（広げた） | `/changes` に `kinds=rels`（物どうしの辺）を足した。既定の kinds は従来のまま（ControlDeck の同期の形は変えない）。辺は trigger で変更の番号を付け、前の版の DB にも起動時に一度だけ足す。**機密の物・辺は、トークンが許された区分の外なら出さない**（cursor は進む） |
+| `peer.py`・`peer_router.py`（follower） | `POST /peer/pair`（URL＋番号）・`/peer/sync`・`/peer/enabled`（止める・再開）・`/peer/resync`・`DELETE /peer`・`/peer/load`・`/peer/load/export`・`/peer/rows`。トークンは secretbox（`peer_token`）に暗号化して置き、状態・ログ・画面には出さない。1 回の同期は時間の枠 25 秒（残りは次の回）で、段（news・shard:<分野>・load）ごとに成否を履歴へ残し、1 つの段の失敗で他を止めない。間隔は設定 `peer.interval_minutes`（既定 15 分）、失敗したら倍々（最大 1 時間）。お休み中は動かない |
+| 取り込み先 | **ニュース・物・イベント・辺**は手元の `peer/mirror.sqlite3`（rows）へ。**自分の記事の DB には混ぜない**（id が衝突する・開発用の自分のデータを壊さない）。**知識の分野**（設定 `peer.shards` の分野だけ）は `GET /changes?shard=` を **入口 `knowledge/intake.py` を通して**手元の同じ名前の分野へ（索引・全文検索がそのまま使える。墓標は `docmap` で手元の文書へ引き当てて消す。reset なら取り直し、相手に無くなった文書は消す）。埋め込みは配られないので手元で作る。金庫の分野は相手の許可が無ければ 403 で来ない（段の失敗として履歴に出る） |
+| 自分の取得 | つないで有効の間は、自動のニュース取得・connector を止める（設定 `peer.stop_own_fetch`・既定 true。`service.news_loop` が `peer.fetch_paused()` を見る）。同じ記事を 2 回取りに行かない。手動の「更新」は止めない。「止める」にすると自分の取得も戻る |
+
+**負荷の計測（`loadlog.py`。primary で常に・軽く）**
+- 1 分に 1 点（`NEWSHUB_LOAD_INTERVAL` は試験用）。項目: CPU（プロセス＝1 コア 100%・機械全体 `/proc/stat`）・メモリ（RSS・機械の総量と空き）・ディスク（プロセス `/proc/self/io` の量と回数・機械全体 `/proc/diskstats` の物理ディスクの量と回数）・DB の大きさ（news.sqlite3＋WAL・知識の分野）・SQLite の問い合わせ（ニュース DB の engine のフックで回数・合計の時間・遅いものの上位 3。値は記録せず、IN の並び・リテラルは丸める）・処理ごとの時間と回数（`@loadlog.timed("…")`: fetch・body・prep・prep_backfill・extract・cards・index・compact・translate・connectors・digest・shard_state・peer_sync）・取得の件数（`funnel.today_totals()` の 1 分ごとの増え）・待ち行列（未保存の数）。
+- **重ならない**: プロセスの読みは `metrics` の関数を使い回し、取得の件数は `funnel`、待ちは `writer` を呼ぶ。`metrics` の 5 分の点（24 時間・メモリだけ）は診断のグラフ用に残し、こちらは「30 日・ディスクに残る・相手へ配る」記録。
+- **保存**: 別の小さな SQLite `news/loadlog.sqlite3`（1 点＝数の列＋ extra の JSON）。書き込みは **Write Coordinator のまとめ書き**（`stage_state`。既定 30 分に 1 回・1 トランザクション）。1 分ごとにはメモリに積むだけで、お休み中・HDD の休止を妨げない（積む上限 2,880 点＝2 日、超えたら古い方から捨てる）。配るとき（`GET /load/samples`）はファイルの分とメモリの分を合わせて返す。**保持**: 既定 30 日（`load.keep_days`）・64MB（`load.max_mb`。超えたら書くとき古い方から削る）。
+- **自分のコスト**: 1 点ごとに測るのにかかった CPU 時間（`self_ms`）と SQL フックの合計の時間（`hook_ms`）を残し、診断の「計測の重さ」に出す。実測（開発 PC）: 1 点 約 0.15ms の CPU（1 分に 0.00025%）・フックは問い合わせ 1 回あたり数 µs。1 点の大きさは約 0.8KB（処理・遅い問い合わせが多い分）で、30 日で最大 約 35MB（上限 64MB の中）。
+- **follower の見方**: 診断に「相手の負荷」（つないでいるときだけ）と「この Noesis の負荷の記録」。普段は今日の 1 行（CPU 平均・最大、メモリ、書き込み、遅い問い合わせの上位）と 24 時間の折れ線 3 本、詳細（日ごとの最大・平均・合計の表・処理ごとの表・遅い問い合わせ・取得の件数・計測の重さ）はエキスパートで開く。改善の材料として JSON を書き出せる（`/peer/load/export`・`/load/export`）。同じ `summarize` を primary の自分の画面と follower の相手の画面で使う。
+
+**確かめていないこと**: QNAP（TS-253Be）の実機での計測の重さ・`/proc/diskstats` の物理ディスクの判定（md・dm は外す）・長期（30 日）の大きさ・インターネット越し（想定は LAN。URL は管理者が入れる私的な IP でよい）。
 
 ## 15. 性能の目標（受け入れの基準。今は目標で、実測ではない）
 | 項目 | 目標 |

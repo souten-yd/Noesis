@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS link_peers (id INTEGER PRIMARY KEY, token_id INTEGER 
   public_key TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS link_secrets (name TEXT PRIMARY KEY, peer_id INTEGER NOT NULL, received_at TEXT NOT NULL);
 """)
+            if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(link_peers)")}:      # 相手の種類（controldeck・noesis）。前の版の表にも足す
+                conn.execute("ALTER TABLE link_peers ADD COLUMN kind TEXT NOT NULL DEFAULT 'controldeck'")
             if "sens" not in {r[1] for r in conn.execute("PRAGMA table_info(api_tokens)")}:      # 許した機密の区分（v0.6）。前の版の表にも足す（既定は public だけ＝fail-closed）
                 conn.execute("ALTER TABLE api_tokens ADD COLUMN sens TEXT NOT NULL DEFAULT 'public'")
             if "scope" not in {r[1] for r in conn.execute("PRAGMA table_info(api_tokens)")}:      # 権限の区分（read: 読み取りだけ・link: つないだ ControlDeck）。前の版の表にも足す
@@ -258,7 +260,7 @@ def session_user(token: str) -> AuthUser | None:
 
 # ---- API トークン（ControlDeck 用。読み取りだけ） ----
 
-SCOPES = ("read", "link")
+SCOPES = ("read", "link", "peer")      # peer: 追う側の Noesis（follower）。読み取りだけ（link_user は通さない）。機密・金庫の範囲は link と同じくつないだときに決まる
 
 
 def create_token(user_id: int, name: str, scope: str = "read", sens: str = "public") -> dict:
@@ -267,7 +269,7 @@ def create_token(user_id: int, name: str, scope: str = "read", sens: str = "publ
     if scope not in SCOPES:
         raise ValueError("トークンの権限が正しくありません")
     # link だけが機密・金庫の範囲を持てる（read は常に public）。vault は守る資料（knowledge の金庫の分野）の読み書きのスコープ
-    parts = [x for x in ("public", "confidential", "vault") if x in sens.split(",")] if scope == "link" else []
+    parts = [x for x in ("public", "confidential", "vault") if x in sens.split(",")] if scope in ("link", "peer") else []
     sens = ",".join(dict.fromkeys(["public", *parts]))
     name = " ".join(str(name or "").split())[:60]
     if not name:

@@ -24,6 +24,8 @@ from qnapnewshub import bodies, rest, settings, translate, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.db import NewsItem, NewsTr
 
+from qnapnewshub import loadlog
+
 logger = logging.getLogger("qnapnewshub.translate_flow")
 
 _UTC = timezone.utc
@@ -171,6 +173,7 @@ def idle() -> bool:
     return not service._running.locked()      # noqa: SLF001
 
 
+@loadlog.timed("translate")
 async def run_once() -> dict:
     """1 回の巡回。{"titles", "summaries", "bodies", "reason"}。切・お休み・モデル無し・取得の最中は動かない。"""
     out = {"titles": 0, "summaries": 0, "bodies": 0, "reason": ""}

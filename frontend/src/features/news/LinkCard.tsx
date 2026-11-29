@@ -33,7 +33,7 @@ export function LinkCard() {
   const active = s?.peers.filter((p) => !p.revoked) ?? [];
   const mmss = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
   return (
-    <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
+    <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします（同じ番号で、別の Noesis が追う側としてつなぐこともできます）。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
       {!s && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {s && (
         <>
@@ -65,13 +65,13 @@ export function LinkCard() {
           )}
 
           <div>
-            <h3 className="text-xs font-semibold text-zinc-500">つないだ ControlDeck</h3>
+            <h3 className="text-xs font-semibold text-zinc-500">つないだ相手（ControlDeck・追う側の Noesis）</h3>
             {active.length === 0 ? <p data-testid="link-empty" className="mt-1 text-xs text-zinc-500">まだつないでいません。</p> : (
               <ul className="mt-1 space-y-1.5" data-testid="link-peers">
                 {active.map((p) => (
                   <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-700">
                     <div className="min-w-0 flex-1">
-                      <p className="break-words font-semibold">{p.name}</p>
+                      <p className="break-words font-semibold">{p.name}{p.kind === "noesis" && <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" data-testid="link-kind-noesis">Noesis（追う側・読み取りだけ）</span>}</p>
                       <p className="num text-zinc-500">最後に来た時刻 {when(p.last_seen_at)} · 相手の鍵 <span className="font-mono">{p.fingerprint}</span></p>
                     </div>
                     <button type="button" className={ghost} onClick={() => setConfirm(p.id)}>取り消す</button>
