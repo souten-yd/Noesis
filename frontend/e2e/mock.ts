@@ -97,6 +97,7 @@ export const SETTINGS: NewsRuntimeSettings = {
   feed_refresh_minutes: 15,
   digest_daily: { enabled: true, time: "06:30" }, digest_weekly: { enabled: true, weekday: 0, time: "07:00" }, quiet: { enabled: false, start: "01:00", end: "05:00" },
   rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 30, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1, import_max_mb: 2048 },
+  map: { window_days: 30, weights: { search: 0.25, card: 0.15, recent: 0.35, centrality: 0.25 }, limits: { nodes: 10000, edges: 30000, isolated: 500, community_nodes: 2000, community_edges: 10000 } },
   body: { enabled: true, per_day: 200, per_minute: 6 },
   translate: { engine: "quickmt", threads: 2, batch: 32, beam: 2, cpu_isa: "", body_enabled: true, body_per_day: 100, body_max_chars: 20000, ondemand: true, hq_jobs: true, llm_wait_hours: 6,
     glossary: { prefill: "プリフィル" }, keep: [], max_en_ratio: 0.5 },

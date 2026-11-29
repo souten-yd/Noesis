@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from qnapnewshub import channels as channels_mod
 from qnapnewshub import db as news_db
-from qnapnewshub import entities, entity_merge, kg_view, mapgrav, rcache, things, writer
+from qnapnewshub import entities, entity_merge, kg_view, mapgrav, rcache, settings, things, writer
 from qnapnewshub.auth import AuthUser as User
 from qnapnewshub.auth import current_user as get_current_user
 from qnapnewshub.auth import read_user, require_admin
@@ -23,6 +23,7 @@ from qnapnewshub.kg_router import scopes_for
 
 router = APIRouter(prefix="/things", tags=["things"])
 CONTEXT_IDS_MAX = 20
+MAP_CACHE_BYTES = 24_000_000      # 大きな地図（点 5 万・線 10 万級）も 5 分間の写しに入れる（rcache の全体の上限 32MB の中で）
 
 
 # ---- 一覧・ページ・カード（/entities と同じ中身の別名） ----
@@ -132,25 +133,31 @@ def post_context(body: ContextIn, user: User = Depends(read_user), db: Session =
 # ---- 全体の地図・主題の入口 ----
 
 @router.get("/map/overview")
-def map_overview(limit: int = Query(things.OVERVIEW_LIMIT_DEFAULT, ge=10, le=things.OVERVIEW_LIMIT_MAX), isolated: int = Query(things.OVERVIEW_ISOLATED, ge=0, le=500),
+def map_overview(limit: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["nodes"]), isolated: int | None = Query(None, ge=0, le=settings.MAP_LIMIT_CEIL["isolated"]),
+                 edges: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["edges"]),
                  confidential: bool = False, sensitivity: list[str] | None = Query(None), user: User = Depends(read_user), db: Session = Depends(get_news_db)):
-    """最初に出す全体の地図: 主要な点（次数・最近の重みの上位）・線・まとまりの代表・孤立した点（別の配列）。近づく・まとまりを押すと中を開く（/map/community/{id}）。"""
+    """最初に出す全体の地図: 主要な点（次数・最近の重みの上位）・線・まとまりの代表・孤立した点（別の配列）。近づく・まとまりを押すと中を開く（/map/community/{id}）。
+    点・線・孤立した点の数は、指定が無ければ設定（map.limits）の値。応答の limits に使った値と天井が入る（画面は固定の数を持たない）。"""
     scopes = scopes_for(user, confidential, sensitivity)
-    return rcache.cached("things_overview", scopes, {"limit": limit, "isolated": isolated}, lambda: things.overview(db, scopes, limit=limit, isolated=isolated))
+    lim = things.map_limits()
+    args = {"limit": limit if limit is not None else lim["nodes"], "isolated": isolated if isolated is not None else lim["isolated"], "edges": edges if edges is not None else lim["edges"]}
+    return rcache.cached("things_overview", scopes, args, lambda: things.overview(db, scopes, limit=args["limit"], isolated=args["isolated"], edges_max=args["edges"]), max_bytes=MAP_CACHE_BYTES)
 
 
 @router.get("/map/community/{community_id}")
-def map_community(community_id: int, limit: int = Query(300, ge=1, le=1000), confidential: bool = False, sensitivity: list[str] | None = Query(None),
+def map_community(community_id: int, limit: int | None = Query(None, ge=1, le=settings.MAP_LIMIT_CEIL["community_nodes"]), confidential: bool = False, sensitivity: list[str] | None = Query(None),
                   user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     scopes = scopes_for(user, confidential, sensitivity)
+    lim = things.map_limits()
+    n = limit if limit is not None else lim["community_nodes"]
 
     def compute() -> dict:
-        out = things.community_members(db, community_id, scopes, limit=limit)
+        out = things.community_members(db, community_id, scopes, limit=n, edges_max=lim["community_edges"])
         if out is None:
             raise HTTPException(status_code=404, detail="そのまとまりは見つかりません")
         return out
 
-    return rcache.cached("things_community", scopes, {"id": community_id, "limit": limit}, compute)
+    return rcache.cached("things_community", scopes, {"id": community_id, "limit": n, "edges": lim["community_edges"]}, compute, max_bytes=MAP_CACHE_BYTES)
 
 
 @router.get("/moc")

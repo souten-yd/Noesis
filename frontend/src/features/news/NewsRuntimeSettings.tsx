@@ -179,6 +179,23 @@ export function NewsRuntimeCards() {
         {saveButton}
       </Card>
 
+      {draft.map && <Card id="news-map" title="知識の地図" hint="地図に出す点・線の数の上限です。普段は既定のままで構いません（画面が重いときは下げ、点が切れているときは上げます）。">
+        <p className="text-xs text-zinc-500" data-testid="map-limits-now">いまの上限: 点 {draft.map.limits.nodes.toLocaleString()}・線 {draft.map.limits.edges.toLocaleString()}</p>
+        <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="map-limits-expert">
+          <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            {([["nodes", "全体の地図の点", 10, 100000], ["edges", "全体の地図の線", 10, 300000], ["isolated", "孤立した点（表示を選んだとき）", 0, 20000],
+               ["community_nodes", "まとまりの中の点", 1, 100000], ["community_edges", "まとまりの中の線", 1, 300000]] as const).map(([k, name, lo, hi]) => (
+              <label key={k} className={label}>{name}の上限（{lo.toLocaleString()}〜{hi.toLocaleString()}）
+                <input type="number" min={lo} max={hi} aria-label={`${name}の上限`} data-testid={`map-limit-${k}`} value={draft.map!.limits[k]} disabled={dis}
+                  onChange={(e) => set({ map: { ...draft.map!, limits: { ...draft.map!.limits, [k]: num(e.target.value, lo, hi, draft.map!.limits[k]) } } })} className={`${field} mt-1 w-full`} /></label>
+            ))}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-500">数が多いほど、読み込み・描画・操作が重くなります。目安は <code>./hub.sh map-bench</code> の実測（docs/ARCHITECTURE.md「地図の上限」）。点が 4,000 を超えると、動かしている間は線と名前を省きます。</p>
+        </details>
+        {saveButton}
+      </Card>}
+
       <KeyCard />
 
       <Card id="news-llm" title="使う LLM" hint="用途ごとに OpenRouter のモデルを選べます。ニュースは公開情報なので、無料のモデル（名前が :free で終わる）をおすすめします。LLM に送るのは記事の題・抜粋・出どころだけです。">

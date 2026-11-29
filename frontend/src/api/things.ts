@@ -11,11 +11,13 @@ export interface CommunityBrief { id: number; name: string; size: number; rep_id
 export interface Overview {
   nodes: OverviewNode[]; edges: OverviewEdge[]; isolated: OverviewNode[]; communities: CommunityBrief[]; truncated: boolean; limit: number; layout?: { version: number; at: string; placed: number } | null;
   totals: { with_relations: number; edges: number; shown_nodes: number; shown_edges: number };
+  /** サーバーが使った上限（設定の map.limits）と天井。画面は固定の数を持たず、これを使う。 */
+  limits?: { nodes: number; edges: number; isolated: number; ceiling: { nodes: number; edges: number; isolated: number } };
 }
 export interface CommunityMembers { id: number; name: string; size: number; nodes: OverviewNode[]; edges: OverviewEdge[] }
 
-export const useOverview = () => useQuery({ queryKey: ["things", "overview"], queryFn: () => api<Overview>("/things/map/overview?limit=1500&isolated=200"), staleTime: 60_000, retry: false });
-export const communityMembers = (id: number) => api<CommunityMembers>(`/things/map/community/${id}?limit=300`);
+export const useOverview = () => useQuery({ queryKey: ["things", "overview"], queryFn: () => api<Overview>("/things/map/overview"), staleTime: 60_000, retry: false });
+export const communityMembers = (id: number) => api<CommunityMembers>(`/things/map/community/${id}`);
 export type { GraphEdge };
 
 export interface MocThing { id: number; name: string; type: EntityType; article_count: number; last_seen: string; definition: string; recent_articles?: number }

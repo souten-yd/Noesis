@@ -120,6 +120,7 @@ export interface TranslateSettings {
   engine: "quickmt" | "off"; threads: number; batch: number; beam: number; cpu_isa: string; body_enabled: boolean; body_per_day: number; body_max_chars: number;
   ondemand: boolean; hq_jobs: boolean; llm_wait_hours: number; glossary: Record<string, string>; keep: string[]; max_en_ratio: number;
 }
+export interface MapLimits { nodes: number; edges: number; isolated: number; community_nodes: number; community_edges: number }
 /** 更新・LLM の設定（backend/qnapnewshub/settings.py）。 */
 export interface NewsRuntimeSettings {
   feed_refresh_minutes: number;
@@ -129,6 +130,8 @@ export interface NewsRuntimeSettings {
   rest: { enabled: boolean; start: string; end: string; mode: "keep_memory" | "stop_all" | "flush_at_limit" };
   storage: { flush_minutes: number; max_items: number; max_mb: number; log_file: boolean; access_log: boolean; compress_years: number; import_max_mb: number };
   body: { enabled: boolean; per_day: number; per_minute: number };
+  /** 知識の地図（点・線の上限は limits。天井はサーバーの settings.MAP_LIMIT_CEIL）。 */
+  map?: { window_days: number; weights: Record<string, number>; limits: MapLimits };
   translate: TranslateSettings;
   llm: { digest_model: string; gist_enabled: boolean; gist_model: string; digest_focus: string; prep_enabled: boolean; prep_model: string; prep_max_per_run: number; daily_limit: number; minute_limit: number;
     extract_enabled: boolean; fallback_models: string[]; quota: Record<string, number>; night_from: number; backfill_enabled: boolean; gateway: GatewaySettings };

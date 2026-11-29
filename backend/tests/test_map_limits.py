@@ -1,0 +1,80 @@
+"""目的: 知識の地図の点・線の上限が設定（map.limits）で決まり、API がその値と天井を返すこと。点が数万でも SQL が壊れない（SQLite の引数の上限に当たらない）こと。
+  ①既定と天井・範囲外は拒む ②設定を変えると overview の点・線の数が変わり、応答の limits に使った値が入る（画面は固定の数を持たない）③合成の 40,000 点で overview・次数・配置・まとまりが
+  1 回の SQL で通る ④応答の写し（rcache）は設定が変われば別のキー。
+根拠: 利用者の指示（2026-11-29「地図の点数制限をもっと緩和・後からベンチマークして決定できるように」）・SQLite の SQLITE_MAX_VARIABLE_NUMBER（32,766）に `IN (?, ?, …)` が当たる懸念。"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from qnapnewshub import db as news_db
+from qnapnewshub import kg_view, settings, things
+from qnapnewshub.sources import ConfigError
+
+
+def test_limits_default_ceiling_and_validation(client):
+    """既定は設定に入っていて、天井を超える・床を割る値は ConfigError。API の設定の応答にも出る。"""
+    lim = settings.load()["map"]["limits"]
+    assert lim == settings.MAP_LIMIT_DEFAULT and set(lim) == set(settings.MAP_LIMIT_CEIL)
+    assert settings.MAP_LIMIT_CEIL["nodes"] >= 100_000 and settings.MAP_LIMIT_CEIL["edges"] >= 300_000
+    for k, v in (("nodes", settings.MAP_LIMIT_CEIL["nodes"] + 1), ("edges", 0), ("isolated", -1)):
+        with pytest.raises(ConfigError):
+            settings.normalize({"map": {"limits": {k: v}}})
+    assert settings.normalize({"map": {"limits": {"nodes": 777}}})["map"]["limits"]["nodes"] == 777
+    assert client.get("/api/v1/news/settings").json()["settings"]["map"]["limits"] == lim
+
+
+def _seed(n_nodes: int, n_edges: int, n_iso: int = 0) -> None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+    eng = news_db.engine()
+    n = n_nodes + n_iso
+    with eng.begin() as c:
+        c.exec_driver_sql("INSERT INTO entities (id, key, name, type, first_seen, last_seen, article_count, sensitivity, ai_use) VALUES (?,?,?,?,?,?,1,'public','allowed')",
+                          [(i + 1, f"e{i}", f"E{i}", "org", now, now) for i in range(n)])
+        rows = []
+        for i in range(n_edges):
+            a = i % n_nodes
+            b = (a + 1 + (i // n_nodes) * 7 + i % 13) % n_nodes
+            if a == b:
+                b = (b + 1) % n_nodes
+            rows.append((a + 1, b + 1, f"t{i // n_nodes}", 1, 0.5, 1, now, "", "", "", "public", "allowed"))
+        c.exec_driver_sql("INSERT OR IGNORE INTO relationships (subject_id, object_id, type, directed, confidence, status, evidence_count, last_at, activity_model, activity_version, activity_by, sensitivity, ai_use) "
+                          "VALUES (?,?,?,?,?,'extracted',?,?,?,?,?,?,?)", rows)
+        c.exec_driver_sql("INSERT INTO communities (id, name, size, rep_id, top_ids, computed_at) VALUES (1, 'big', ?, 1, '[1,2]', ?)", (n_nodes, now))
+        c.exec_driver_sql("INSERT INTO entity_communities (entity_id, community_id) VALUES (?, 1)", [(i + 1,) for i in range(n_nodes)])
+        c.exec_driver_sql("INSERT INTO news_meta (key, value) VALUES ('map_layout_ver', '1')")
+        c.exec_driver_sql("INSERT INTO map_layout (entity_id, x, y, importance) VALUES (?,?,?,0.5)", [(i + 1, float(i), float(-i)) for i in range(n_nodes)])
+
+
+def test_overview_40000_nodes_single_sql_and_settings_drive_limits(client):
+    """点 40,000（SQLite の引数の上限 32,766 を超える）で overview・次数・配置・まとまりの中が通る。設定の上限が点・線の数になり、応答の limits に出る。"""
+    _seed(40_000, 60_000, 50)
+    cfg = settings.load()
+    cfg["map"]["limits"].update({"nodes": 40_000, "edges": 50_000, "isolated": 20, "community_nodes": 35_000, "community_edges": 40_000})
+    settings.save(cfg)
+    o = client.get("/api/v1/things/map/overview").json()
+    assert len(o["nodes"]) == 40_000 and len(o["edges"]) == 50_000 and o["truncated"] is True and len(o["isolated"]) == 20
+    assert o["limits"] == {"nodes": 40_000, "edges": 50_000, "isolated": 20, "ceiling": settings.MAP_LIMIT_CEIL} and o["limit"] == 40_000
+    assert sum(1 for n in o["nodes"] if "x" in n) == 40_000 and o["layout"]["placed"] == 40_000 and all(n["community"] == 1 for n in o["nodes"][:100])
+    cfg["map"]["limits"].update({"nodes": 3_000, "edges": 4_000})      # 設定を変えると別の応答（写しのキーに入る）
+    settings.save(cfg)
+    o2 = client.get("/api/v1/things/map/overview").json()
+    assert len(o2["nodes"]) == 3_000 and len(o2["edges"]) <= 4_000 and o2["limits"]["nodes"] == 3_000
+    assert client.get("/api/v1/things/map/overview?limit=500&edges=100").json()["limits"] == {**o2["limits"], "nodes": 500, "edges": 100}      # 引数は設定より優先（天井まで）
+    assert client.get(f"/api/v1/things/map/overview?limit={settings.MAP_LIMIT_CEIL['nodes'] + 1}").status_code == 422
+    cm = client.get("/api/v1/things/map/community/1").json()
+    assert len(cm["nodes"]) == 35_000 and len(cm["edges"]) <= 40_000 and cm["limits"]["nodes"] == 35_000
+    with news_db.session() as db:
+        deg = kg_view.degrees(db, list(range(1, 40_001)), ["public"])
+        assert len(deg) == 40_000 and sum(d for d, _ in deg.values()) == 2 * _count_edges(db)
+
+
+def _count_edges(db) -> int:
+    return int(db.connection().exec_driver_sql("SELECT count(*) FROM relationships").scalar())
+
+
+def test_id_list_is_one_argument():
+    """点の番号は JSON の配列 1 つで渡す（引数の数は点の数によらない）。"""
+    assert json.loads(kg_view.id_list(range(100_000))) == list(range(100_000)) and things.OVERVIEW_LIMIT_MAX >= 100_000
