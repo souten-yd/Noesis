@@ -14,7 +14,7 @@ for (const vp of VIEWPORTS) {
         await mockApi(page, newState({ authenticated: false }));
         await page.goto("/");
         await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
-        await expect(page.getByTestId("brand")).toHaveText("ニュースハブ");
+        await expect(page.getByTestId("brand")).toHaveText("Noesis");
         await expectNoHorizontalOverflow(page);
         await shot(page, `login-${vp.name}-${scheme}`);
       });

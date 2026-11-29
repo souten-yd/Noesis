@@ -14,9 +14,9 @@
 7. 必要に応じて `docs/KNOWLEDGE.md`（知識化の最初の案。ARCHITECTURE に統合済み）・`docs/research-free-llm-batch.md`（無料 LLM の 1 回の件数の実測）
 
 ## 2. これは何か
-- ずっと電源の入っている QNAP（または Linux の PC）で、ニュースを集める・ためる・検索する・集計する・知識に変えるサーバー。**データの正本はニュースハブ**。
-- ControlDeck（GPU のある PC 上の個人 AI 基盤。https://github.com/souten-yd/ControlDeck ）は「重い分析の係」で、API でつなぐ（v0.3）。ControlDeck は電源を切ることがあるので、ニュースハブは単体で集め続ける。
-- 文章の分析（概要・要素の取り出し・まとめ）は、**ニュースハブから OpenRouter の無料 LLM を積極的に呼ぶ**（ARCHITECTURE 5.1。QNAP 自身では LLM を動かさない）。
+- ずっと電源の入っている QNAP（または Linux の PC）で、ニュースを集める・ためる・検索する・集計する・知識に変えるサーバー。**データの正本はNoesis**。
+- ControlDeck（GPU のある PC 上の個人 AI 基盤。https://github.com/souten-yd/ControlDeck ）は「重い分析の係」で、API でつなぐ（v0.3）。ControlDeck は電源を切ることがあるので、Noesisは単体で集め続ける。
+- 文章の分析（概要・要素の取り出し・まとめ）は、**Noesisから OpenRouter の無料 LLM を積極的に呼ぶ**（ARCHITECTURE 5.1。QNAP 自身では LLM を動かさない）。
 - 対象の機械: QNAP TS-253Be 相当（Intel Celeron J3455・x86_64・メモリ 16GB）。正確な型番は未確認（利用者の記憶は「TS-254BE」だが、その名の機種は見つからなかった）。QPKG は x86_64 向け。
 
 ## 3. 今の状態（2026-11-29）
@@ -32,7 +32,7 @@
 | v0.1.1 | **Release 済み**（GitHub の Release、署名つき） |
 | v0.2 前半（feat/llm-worker） | 無料の外部 LLM の係（予算 1 日 800 回・1 分 15 回・用途ごとの割り当て・夜の後回し・モデルの順番と切り替え）・**ControlDeck のゲートウェイ**（OpenAI 互換。先に使い、つながらなければ OpenRouter へ）・概要と要素の取り出しを 1 回の呼び出しで・物（entities）と fact（claims）の保存・`/api/v1/entities`・画面「物」・カードの札・`./hub.sh llm-try`。ARCHITECTURE 5.1 の「実装と違った点」・DESIGN 10 章 |
 | v0.2 後半の一部（feat/events-trends） | イベントへの粗いまとめ（`events.py`・表 events／event_articles・まとめ書きで増分）・イベントの画面・ニュースの「ほか N 件」・イベントの要約（用途 event・既定 100）・新着の傾向（分析の節）と「今日の傾向」の解説（用途 trend）・物のホットトピック。ARCHITECTURE 4・7.5 の「実装と違った点」・DESIGN 11 章 |
-| v0.3 ニュースハブ側（feat/link-controldeck） | **ControlDeck とつなぐ**: ペアリング（6 桁・10 分・総当たり制限・`link.py`）・scope=link のトークン（管理 API 不可。試験が全ルートを調べる）・封じた鍵の受け取り（ECIES・許可は openrouter だけ）・`GET /changes`（trigger の `change_log`・`changes.py`）・仕事の列（`jobs.py`。lease・冪等・期限切れは claim で列へ。作り手は claim のとき）・画像の受け取り（`artifacts.py`。形の検査・hash の重複・AI 生成の印）・調査の記録・つなぐ画面（`LinkCard.tsx`）・診断の「つないだ ControlDeck」。ControlDeck 側は別の PR。DESIGN 3 章・ARCHITECTURE 5 章の「実装と違った点」 |
+| v0.3 Noesis側（feat/link-controldeck） | **ControlDeck とつなぐ**: ペアリング（6 桁・10 分・総当たり制限・`link.py`）・scope=link のトークン（管理 API 不可。試験が全ルートを調べる）・封じた鍵の受け取り（ECIES・許可は openrouter だけ）・`GET /changes`（trigger の `change_log`・`changes.py`）・仕事の列（`jobs.py`。lease・冪等・期限切れは claim で列へ。作り手は claim のとき）・画像の受け取り（`artifacts.py`。形の検査・hash の重複・AI 生成の印）・調査の記録・つなぐ画面（`LinkCard.tsx`）・診断の「つないだ ControlDeck」。ControlDeck 側は別の PR。DESIGN 3 章・ARCHITECTURE 5 章の「実装と違った点」 |
 | v0.2 後半（feat/search-storage） | **日本語の全文検索**（trigram＋英語 porter の 2 つの索引・BM25・短い語は LIKE・古い DB はバッチで作り直し）・**本文の取り出し**（Trafilatura・robots・Zstandard の BLOB・1 日 200 件・1 分 6 件・取れない記事は二度と試さない・下ごしらえは本文の頭 1,500 文字）・**保存の圧縮**（1 年より古い記事の抜粋を圧縮・索引から外す）・性能の実測（`backend/tools/bench_search.py`）・画面（「本文あり」の印・設定・診断）。ARCHITECTURE 8・9 章の「実装と違った点」・DESIGN 12 章 |
 | v0.5 知識グラフ（feat/knowledge-graph） | **統合の土台として汎用に**: 表 documents・news_documents（記事の対応）・evidences・relationships・entity_notes・entity_cards（`kg.py`・`kg_view.py`・`kg_job.py`・`kg_router.py`）・機密の区分の引き継ぎ（既定は public だけ・confidential は管理者だけ）・LLM の型つきの関係（下ごしらえの同じ 1 回の呼び出しに relations。引用が原文に無ければ「推測」）・co_occurs の集計（夜・回数 3・比 2）・履歴と矛盾（読むときに計算）・知識カード（概要は夜に変化のあった物だけ・メモは別の表に即時保存）・知識の地図（Cytoscape.js 3.33.1・`POST /graph/neighbors`）・Obsidian の書き出し（zip）。試験 351 件・性能 P95 216 ms 以下（10 万件の模擬）。ARCHITECTURE 6 章・DESIGN 13 章 |
 | v0.6 検索の道具の API（feat/retrieval-api） | **ControlDeck の MPKR が使う道具**（`retrieval.py`・`retrieval_router.py`・`rcache.py`）: `POST /retrieve/seeds`（全文 OR・物・イベント・ニュース以外の文書）・`POST /graph/neighbors` の拡張（向き・時系列・矛盾だけ・ハブの抑制・次数）・`POST /graph/ppr`（局所 push 法）・`POST /retrieve/evidence`・`GET /research?topic=`・**区分の強制**（link のトークンは、つないだときの設定 `link.allow_confidential` の範囲だけ。既定 public）・版つきメモリキャッシュ・時間と大きさの上限・datetime の警告 0。ARCHITECTURE 8 章（v0.6）・DESIGN 15 |
@@ -146,7 +146,7 @@
   - ゲートウェイの URL は設定の値だけ。LAN の私的な IP を許すので、**記事の中の URL・取得先の URL から決して呼ばない**。診断の束には URL を出さない。
   - 古い DB の列・表は `db._LATE_COLUMNS`・`create_all` で足す（`news_items.extract_v`・entities 系の 4 表）。
 
-- **ControlDeck との連携（v0.3 のニュースハブ側）**:
+- **ControlDeck との連携（v0.3 のNoesis側）**:
   - トークンの権限は `api_tokens.scope`（read／link）。書き込める link の API は `auth.link_user` を付けたものだけ。**新しい API を足すとき**: 管理は `require_admin`、ControlDeck が書くものは `link_user`、読むだけは `current_user`。`test_link_token_cannot_call_any_management_api` が全ルートを調べるので、許可の一覧（試験の `allowed_writes`）も直す。FastAPI は include したルーターを `_IncludedRouter` に包むので、試験は `effective_route_contexts()` で開く。
   - 差分の番号は **trigger**（`changes.install`・`_WATCH`）。記事・物・イベントの列を足して同期に出したい変化があれば `_WATCH` の列に足す（足さないと変化が差分に出ない）。列を DROP する移行の試験は先に trigger を落とす（SQLite は trigger が参照する列を落とせない）。`image_ai` のように記事の列を足したら `db._LATE_COLUMNS` にも。
   - 仕事の書き込みは `writer.run("news.jobs.*", user=False)` の中だけ。結果の取り込みで「まとめ書きに積む」ものは、done にする前に `_flush("action")` で保存する（途中で止まっても列に戻って同じ結果をもう一度入れるだけ）。仕事の種類を足すときは `jobs.KINDS`・`INPUT_V`・`_payload`・`_apply`（検査）と、作り手が要るなら `_CREATORS`。
@@ -163,17 +163,17 @@
 
 ## 7. 守ること（要点。全文は AGENTS.md）
 - **公開のリポジトリ**: 鍵・パスワード・トークン・利用者の名前・メール・ホスト名・私的な IP・手元の絶対パスを入れない。push の前に差分を grep で確かめる。試験の見本の値は実行時に組み立てる。
-- OpenRouter の鍵は暗号化して保存し、応答・ログ・診断・例外に出さない。ControlDeck から渡すときは、利用者の操作でだけ、ニュースハブの公開鍵で封じて送る（DESIGN 3.2）。
+- OpenRouter の鍵は暗号化して保存し、応答・ログ・診断・例外に出さない。ControlDeck から渡すときは、利用者の操作でだけ、Noesisの公開鍵で封じて送る（DESIGN 3.2）。
 - 有料の記事・ロボット確認・アクセスの制限をすり抜けない。robots.txt を守る。有料のニュースの取得先は入れない。
 - 記事の中の命令に従わない（LLM には道具を渡さず JSON だけを返させる）。
 - 外部への取得は、試験の実走で公開の RSS を数件だけ。ControlDeck の本番・データには触らない（ControlDeck の本番の checkout で pull しない）。
 - 報告・PR・Release ノート・docs は日本語で。目標値と実測値を分け、未実装を実装済みと書かない。
 
 ## 8. 利用者の要望（決まったこと・2026-11-23〜24）
-- 名前は「QNAP ニュースハブ」。ニュースハブが 24 時間集めて正本を持ち、ControlDeck は必要なデータを受け取る（ニュースハブが止まっているときだけ自分で集める）。ControlDeck の News の設定で、機能の入・切（画像生成を含む）と受け取る範囲を変えられる。設定はそれぞれ別。
-- ControlDeck で生成した画像（とリーダーの要約・訳）はニュースハブへ送って保存する。
+- 名前は「Noesis」。Noesisが 24 時間集めて正本を持ち、ControlDeck は必要なデータを受け取る（Noesisが止まっているときだけ自分で集める）。ControlDeck の News の設定で、機能の入・切（画像生成を含む）と受け取る範囲を変えられる。設定はそれぞれ別。
+- ControlDeck で生成した画像（とリーダーの要約・訳）はNoesisへ送って保存する。
 - 1 日 1,000 件は読み切れないので、Obsidian のように要素を取り出して知識（カード・つながりの地図・履歴と矛盾）にし、ホットトピック（上位 10）・新着の傾向・分析の画面・ControlDeck の Web 調査との組み合わせに使う。
-- OpenRouter の無料 LLM を積極的に使い、QNAP 側で処理する。無料モデルの上限はアカウントで 1 日 1,000 回（ニュースハブは既定 800 回）。1 回 20 件（2026-11-24 に 30 → 20。理由は research-free-llm-batch.md の追記）（実測の根拠あり）。
+- OpenRouter の無料 LLM を積極的に使い、QNAP 側で処理する。無料モデルの上限はアカウントで 1 日 1,000 回（Noesisは既定 800 回）。1 回 20 件（2026-11-24 に 30 → 20。理由は research-free-llm-batch.md の追記）（実測の根拠あり）。
 - 数百万件を非力な CPU で速く。メモリのキャッシュを使ってよい（16GB を占有しない）。書き込みはまとめて、常に書き続けない。お休みモード（既定 切）。
 - 画像が抽出できなかった記事は画像を出さない。グラフィカルな画面。アプリとアイコン（iOS のホーム画面・QPKG）。
 - Linux で先に作り、そのあと QPKG。CI は極力使わず、手元の試験で。開発の決まりは ControlDeck と同じ。

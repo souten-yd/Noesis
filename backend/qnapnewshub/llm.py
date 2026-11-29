@@ -353,7 +353,7 @@ async def _post(body: dict, key: str) -> tuple[int, str]:
     import httpx
 
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": net.UA,
-               "X-Title": "QNAP News Hub"}
+               "X-Title": "Noesis"}
     try:
         async with egress.guarded_client(timeout=TIMEOUT_SECONDS) as client:
             resp = await client.post(ENDPOINT, json=body, headers=headers)

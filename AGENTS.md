@@ -1,4 +1,4 @@
-# AGENTS.md — QNAP ニュースハブの開発の決まり
+# AGENTS.md — Noesisの開発の決まり
 
 ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで開発する。迷ったら ControlDeck の `AGENTS.md` を正とする。ここにはこのリポジトリで特に要るものを書く。
 

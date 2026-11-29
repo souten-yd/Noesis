@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 def web_client(tmp_path, monkeypatch):
     root = tmp_path / "dist"
     (root / "assets").mkdir(parents=True)
-    (root / "index.html").write_text("<!doctype html><title>ニュースハブ</title><div id=root></div>", encoding="utf-8")
+    (root / "index.html").write_text("<!doctype html><title>Noesis</title><div id=root></div>", encoding="utf-8")
     (root / "assets" / "app-abc123.js").write_text("console.log(1)", encoding="utf-8")
     (root / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("秘密", encoding="utf-8")
@@ -24,13 +24,13 @@ def web_client(tmp_path, monkeypatch):
 
 def test_index_assets_and_spa_fallback(web_client):
     r = web_client.get("/")
-    assert r.status_code == 200 and "ニュースハブ" in r.text and r.headers["cache-control"] == "no-cache"
+    assert r.status_code == 200 and "Noesis" in r.text and r.headers["cache-control"] == "no-cache"
     assert r.headers["x-content-type-options"] == "nosniff"
     asset = web_client.get("/assets/app-abc123.js")
     assert asset.status_code == 200 and "immutable" in asset.headers["cache-control"]
     assert web_client.get("/favicon.svg").status_code == 200
     # 画面の中の道（/sources・/settings）は index.html を返す（再読み込みで 404 にしない）
-    assert "ニュースハブ" in web_client.get("/sources").text and "ニュースハブ" in web_client.get("/settings").text
+    assert "Noesis" in web_client.get("/sources").text and "Noesis" in web_client.get("/settings").text
     assert web_client.get("/assets/missing.js").status_code == 404
 
 

@@ -1,4 +1,4 @@
-"""ニュースハブの FastAPI アプリ（1 プロセス: API・画面の配信・取得の見張り）。画面は frontend/dist（./hub.sh build）。"""
+"""Noesisの FastAPI アプリ（1 プロセス: API・画面の配信・取得の見張り）。画面は frontend/dist（./hub.sh build）。"""
 from __future__ import annotations
 
 import asyncio
@@ -116,7 +116,7 @@ def _mount_web(app: FastAPI, root: Path) -> None:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="QNAP News Hub", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Noesis", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     api = APIRouter(prefix="/api/v1")
 
     @api.get("/health")

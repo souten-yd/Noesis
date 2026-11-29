@@ -128,7 +128,7 @@ export default function NewsSourcesPage() {
   const save = useSaveNewsSources();
   const { bulk, add } = useManageMutations();
   const toast = useToasts((s) => s.show);
-  const canEdit = true;      // ニュースハブの利用者はすべて管理者
+  const canEdit = true;      // Noesisの利用者はすべて管理者
   const [tab, setTab] = useState<"list" | "add" | "io" | "connector">("list");
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("");

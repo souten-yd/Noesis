@@ -1,4 +1,4 @@
-"""ControlDeck との連携（v0.3 のニュースハブ側）の試験: つなぐ・権限・封じた鍵・差分の同期・仕事の列・生成物。
+"""ControlDeck との連携（v0.3 のNoesis側）の試験: つなぐ・権限・封じた鍵・差分の同期・仕事の列・生成物。
 ControlDeck 役の小さなクライアント（FakeControlDeck）で、つなぐ → 鍵を渡す → 差分を取る → 仕事を借りて返す → 画像を送る の一通りを流す。外への通信・LLM は使わない。
 
 根拠（2026-11-24 利用者の構想・docs/DESIGN.md 3 章・docs/ARCHITECTURE.md 5・13 章）:
@@ -295,7 +295,7 @@ def test_sealed_secret_roundtrip_stores_encrypted_and_never_leaks(client, cd, ca
 
 
 def test_sealed_secret_rejects_tamper_wrong_slot_wrong_recipient_and_unknown_name(client, cd):
-    """目的: 暗号文の改ざん・別の名前の枠への貼り替え・別の宛先（別のニュースハブ）向けは開けない。許可した名前以外は受け取らない。保存済みの鍵は壊れない。"""
+    """目的: 暗号文の改ざん・別の名前の枠への貼り替え・別の宛先（別のNoesis）向けは開けない。許可した名前以外は受け取らない。保存済みの鍵は壊れない。"""
     cd.send_secret("openrouter", fake_key("a"))
     good = link.seal(cd.hub_public, "openrouter", fake_key("b"))
     flipped = dict(good, c=base64.b64encode(bytes([base64.b64decode(good["c"])[0] ^ 1]) + base64.b64decode(good["c"])[1:]).decode())

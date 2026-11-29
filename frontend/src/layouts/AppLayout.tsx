@@ -103,17 +103,17 @@ export function AppLayout({ username }: { username: string }) {
         className={`hidden shrink-0 flex-col border-r border-zinc-200/80 bg-zinc-100/60 transition-[width] duration-200 ease-out motion-reduce:transition-none dark:border-zinc-800/80 dark:bg-zinc-900/60 md:flex ${collapsed ? "w-[60px]" : "w-64"}`}>
         <div className="safe-top flex h-14 items-center gap-1 px-2">
           <button type="button" onClick={toggleSidebar} aria-label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} aria-expanded={!collapsed} className={iconBtn}><IconMenu /></button>
-          {!collapsed && <span className="truncate text-base font-bold tracking-tight" data-testid="brand">ニュースハブ</span>}
+          {!collapsed && <span className="truncate text-base font-bold tracking-tight" data-testid="brand">Noesis</span>}
         </div>
         <div className="min-h-0 flex-1"><NavPanel compact={collapsed} username={username} /></div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* 携帯の上の行: ☰ とニュースハブの名前。PC ではサイドバーが担うので出さない */}
+        {/* 携帯の上の行: ☰ とNoesisの名前。PC ではサイドバーが担うので出さない */}
         <header data-shell-topbar className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85 md:hidden">
           <div className="flex h-14 items-center gap-1 px-3">
             <button ref={menuButton} type="button" onClick={() => setDrawer(true)} aria-label="メニューを開く" aria-haspopup="dialog" aria-expanded={drawer} className={`${iconBtn} relative -ml-1.5`}><IconMenu />{updateNotice.data?.available && <span data-testid="update-mark-menu" aria-hidden className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-accent-600 ring-2 ring-zinc-50 dark:ring-zinc-950" />}</button>
-            <span className="pl-1 text-lg font-bold tracking-tight" data-testid="brand">ニュースハブ</span>
+            <span className="pl-1 text-lg font-bold tracking-tight" data-testid="brand">Noesis</span>
           </div>
         </header>
         <main data-shell-main className="safe-bottom min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
@@ -127,7 +127,7 @@ export function AppLayout({ username }: { username: string }) {
         <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label="メニュー" data-testid="nav-drawer" {...(drawer ? {} : ({ inert: "" } as object))}
           className={`safe-top safe-bottom absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-zinc-50 shadow-xl transition-transform duration-200 motion-reduce:transition-none dark:bg-zinc-950 ${drawer ? "translate-x-0" : "-translate-x-full"}`}>
           <div className="flex h-14 items-center justify-between px-3">
-            <span className="text-lg font-bold tracking-tight">ニュースハブ</span>
+            <span className="text-lg font-bold tracking-tight">Noesis</span>
             <button type="button" onClick={() => { setDrawer(false); menuButton.current?.focus(); }} aria-label="メニューを閉じる" className={iconBtn}>×</button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto"><NavPanel compact={false} username={username} onNavigate={() => setDrawer(false)} /></div>

@@ -1,17 +1,17 @@
-# QNAP ニュースハブ（QnapNewsHub）の設計
+# Noesis（QnapNewsHub）の設計
 
 2026-11-24 利用者の決定（B 案）:
-- 「QNAP ニュースハブと名前します」。ずっと電源の入っている QNAP（非力）で、ニュースを **集める・ためる・読む** を受け持つ。
-- ControlDeck（メインの PC。電源を切ることがある）は **サブ**。必要なデータだけをニュースハブから抽出して使い、ニュースハブが止まっているときだけ自分で集める。ControlDeck のニュースの機能は最低限を持ち、機能の有効・無効を News の設定で変えられる。
-- ニュースハブでも、ControlDeck と同じようなグラフィカルな画面でニュースを読める。画像が抽出できなかった記事は、画像の部分を出さない（画像生成は ControlDeck の機能。ControlDeck で入・切できる）。
-- ニュースハブと ControlDeck の設定は別々に持つ。ニュースハブは全部のデータを集め、ControlDeck は必要なデータだけを抽出する。
+- 「Noesisと名前します」。ずっと電源の入っている QNAP（非力）で、ニュースを **集める・ためる・読む** を受け持つ。
+- ControlDeck（メインの PC。電源を切ることがある）は **サブ**。必要なデータだけをNoesisから抽出して使い、Noesisが止まっているときだけ自分で集める。ControlDeck のニュースの機能は最低限を持ち、機能の有効・無効を News の設定で変えられる。
+- Noesisでも、ControlDeck と同じようなグラフィカルな画面でニュースを読める。画像が抽出できなかった記事は、画像の部分を出さない（画像生成は ControlDeck の機能。ControlDeck で入・切できる）。
+- Noesisと ControlDeck の設定は別々に持つ。Noesisは全部のデータを集め、ControlDeck は必要なデータだけを抽出する。
 - Linux でも使えるように。まず Linux で開発してから、QNAP の QPKG として出力する。CI はなるべく使わず、ローカルの試験を前提に。開発の決まりは ControlDeck と同じ。
-- OpenRouter の鍵は、ControlDeck と最初につないだときに ControlDeck から受け取りたい。難しければニュースハブの設定で入れる。
+- OpenRouter の鍵は、ControlDeck と最初につないだときに ControlDeck から受け取りたい。難しければNoesisの設定で入れる。
 
 ## 1. 全体の形
 
 ```
-           ┌──────────────── QNAP ニュースハブ（24 時間）────────────────┐
+           ┌──────────────── Noesis（24 時間）────────────────┐
 RSS/Atom → │ 取得（間隔はソースごと） → 重複の除去 → 記事の DB（SQLite）      │
 一覧の巡回 │   ├ 記事の画像（og:image・Google ニュースを元の記事に解く）     │
 GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の上限つき）         │
@@ -22,17 +22,17 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
            └──────────────────────────────▲──────────────────────────────┘
                                           │ 電源を入れたとき・一定間隔で取りに行く
 ┌────────────── ControlDeck（サブ、電源を切ることがある）──────────────┐
-│ ニュースハブから「必要な分」だけ受け取る（チャンネル・分野で絞る）         │
+│ Noesisから「必要な分」だけ受け取る（チャンネル・分野で絞る）         │
 │ 重い処理: 本文の取り出しと訳（リーダー）・CPU の Gemma の下ごしらえ・      │
 │           画像生成（CPU）・RAG・導入候補の検出・ゲームの見張り            │
-│ ニュースハブが止まっているときだけ、自分で集める（今の取得の仕組み）        │
+│ Noesisが止まっているときだけ、自分で集める（今の取得の仕組み）        │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **取りこぼさない**: 多くの RSS は直近 10〜50 件しか出さない。電源の切れる ControlDeck では、記事の多いソース（GitHub・HN・ニュースサイト）が抜ける。24 時間のニュースハブが集める。
+- **取りこぼさない**: 多くの RSS は直近 10〜50 件しか出さない。電源の切れる ControlDeck では、記事の多いソース（GitHub・HN・ニュースサイト）が抜ける。24 時間のNoesisが集める。
 - **重い処理はしない**: QNAP は非力なので、LLM を動かさない・画像を作らない・埋め込み（RAG）を作らない。無料の外部 LLM を呼ぶだけ。
 
-## 2. ニュースハブの中身
+## 2. Noesisの中身
 
 ### 2.1 技術
 - Python 3.12 ＋ FastAPI ＋ SQLite（WAL・FTS5）。画面は React ＋ Vite の静的な build（ControlDeck のニュースの画面を移植）。
@@ -40,7 +40,7 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 - 1 プロセス（API・画面の配信・取得の見張り）。データの置き場は設定で変える（Linux は `~/.local/share/qnapnewshub`、QPKG は共有フォルダ）。
 
 ### 2.2 ControlDeck から移すもの（コードの元: `ControlDeck/backend/app/news/`）
-| 機能 | 元 | ニュースハブでの扱い |
+| 機能 | 元 | Noesisでの扱い |
 |---|---|---|
 | ソース・目録・取得先ごとの間隔・一覧の巡回・通信確認・取得の履歴 | sources.py・catalog.json・probe.py・sourcemgr.py・fetchlog.py・feedgen.py | そのまま移す |
 | 記事の DB・重複の除去・アーカイブ・全文検索 | db.py・store.py・fts.py | そのまま |
@@ -64,14 +64,14 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 - 1 日の上限（既定 800 回〔v0.2 で 300 から変更〕）・1 分の上限（既定 15 回）・用途ごとの割り当て（5.1）。上限に近づいたら止めて次の日へ。混み合いは 20・60・120 秒待って最大 3 回。
 - まとめ: 日刊・週刊で各 1 回。重点の指示・話題ごとの傾向・主な技術・注目点・3 行（ControlDeck と同じ）。
 - 使った回数・失敗の理由を設定の画面に出す。
-- 鍵は暗号化して保存（ニュースハブの置き場の鍵ファイルで。鍵の本文は画面・ログに出さない）。
+- 鍵は暗号化して保存（Noesisの置き場の鍵ファイルで。鍵の本文は画面・ログに出さない）。
 
 ### 2.5 実装で決めたこと（0.5 段・1 段。2026-11-24）
 **モジュールの形**（`backend/qnapnewshub/`。ControlDeck の `app/news/` から移し、ControlDeck 側の依存を小さな置き換えに）:
 - 核（ほぼそのまま）: `sources`（ソースの設定・整形・取得）・`catalog.json`・`presets`（目録）・`sourcemgr`（取得先の管理）・`fetchlog`（取得の履歴）・`feedgen`（フィードを作る手伝い）・`probe`（通信確認・サイトの発見・一覧の巡回・robots.txt）・`db`（SQLite・WAL）・`fts`（FTS5）・`store`（保存・重複の除去・アーカイブ・一覧・検索）・`images`（og:image・ロゴの除外）・`gnews`（Google ニュースを解く）・`channels`・`prefs`・`profile`（好み・おすすめの順位）・`home`・`topics`・`service`（取得の実行・見張り）。
 - 外部の LLM: `llm`（OpenRouter の chat completions を httpx で直接。回数の上限・混み合いのやり直し・鍵）・`prep`（下ごしらえ）・`gist`（一言要約）・`digest`（日刊・週刊のまとめ）・`settings`。
-- ニュースハブ側で新しく書いたもの: `config`（NEWSHUB_DATA・パスの検査）・`hubconf`（待ち受け）・`egress`・`net`（安全な取得）・`secretbox`（鍵の暗号化）・`auth`・`auth_router`・`router`（/api/v1/news）・`main`・`cli`。
-- 移さなかったもの: reader（リーダー）・imagegen・rag・cpu_llm・ControlDeck の利用者 DB・通知・チャットの題（好みの `use_chat` は既定で切、ニュースハブには会話が無い）。出来事（kind=event）の記録は移さない（読む側の除外だけ残る）。
+- Noesis側で新しく書いたもの: `config`（NEWSHUB_DATA・パスの検査）・`hubconf`（待ち受け）・`egress`・`net`（安全な取得）・`secretbox`（鍵の暗号化）・`auth`・`auth_router`・`router`（/api/v1/news）・`main`・`cli`。
+- 移さなかったもの: reader（リーダー）・imagegen・rag・cpu_llm・ControlDeck の利用者 DB・通知・チャットの題（好みの `use_chat` は既定で切、Noesisには会話が無い）。出来事（kind=event）の記録は移さない（読む側の除外だけ残る）。
 - 利用者の自分のリポジトリを隠す仕組み（`HIDDEN_SOURCE_PREFIXES`）は残し、既定は空（公開のリポジトリに利用者名を書かない）。既定のソースは `ggml-org/llama.cpp`・GIGAZINE・Phoronix・Hacker News・Hugging Face・2 つのフォーラム・r/LocalLLaMA（Reddit は鍵が無いので「取得しない」の注記になる）。
 
 **データの置き場**（`NEWSHUB_DATA`、既定 `~/.local/share/qnapnewshub`。0700）: `news/news.sqlite3`（記事・操作・まとめ・取得の履歴）・`news/*.json`（ソース・チャンネル・好み・設定・`llm-calls.json`＝今日の回数）・`auth.sqlite3`（利用者・session・API トークン。ハッシュだけ）・`secrets.json`＋`secret.key`（暗号化した鍵と暗号化の鍵。0600）・`hub.json`（待ち受け）。
@@ -107,32 +107,32 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 ## 3. ControlDeck との受け渡し
 
 ### 3.1 つなぐ（ペアリング）
-1. ニュースハブの設定に「ControlDeck とつなぐ」→ 6 桁のつなぐ番号（10 分有効）と、ニュースハブの公開鍵の指紋を表示。
-2. ControlDeck の News の設定に「ニュースハブとつなぐ」→ ニュースハブの URL とつなぐ番号を入れる。ControlDeck は公開鍵の指紋を表示して、利用者がニュースハブの画面の指紋と同じかを確かめる。
-3. ニュースハブが ControlDeck 用の API トークンを発行（ControlDeck は暗号化して保存）。
+1. Noesisの設定に「ControlDeck とつなぐ」→ 6 桁のつなぐ番号（10 分有効）と、Noesisの公開鍵の指紋を表示。
+2. ControlDeck の News の設定に「Noesisとつなぐ」→ Noesisの URL とつなぐ番号を入れる。ControlDeck は公開鍵の指紋を表示して、利用者がNoesisの画面の指紋と同じかを確かめる。
+3. Noesisが ControlDeck 用の API トークンを発行（ControlDeck は暗号化して保存）。
 
 ### 3.2 OpenRouter の鍵を渡す（できる。利用者の承認つき）
-- つなぐ画面の「OpenRouter の鍵もニュースハブに渡す」（既定は切、押したときだけ）。
-- **LAN の中でも鍵を平文で流さない**: ニュースハブの公開鍵（X25519）で ControlDeck が鍵を封じて（ECIES: X25519 ＋ HKDF ＋ AES-GCM。`cryptography` の部品で）送る。ニュースハブは自分の秘密鍵で開いて、置き場の鍵で暗号化して保存。公開鍵の指紋はつなぐときに利用者が目で確かめているので、途中のなりすましを防げる。
-- 渡したことは両方の監査に残す。ニュースハブの設定で鍵を消す・入れ直すこともできる（鍵を手で入れる道も残す）。
+- つなぐ画面の「OpenRouter の鍵もNoesisに渡す」（既定は切、押したときだけ）。
+- **LAN の中でも鍵を平文で流さない**: Noesisの公開鍵（X25519）で ControlDeck が鍵を封じて（ECIES: X25519 ＋ HKDF ＋ AES-GCM。`cryptography` の部品で）送る。Noesisは自分の秘密鍵で開いて、置き場の鍵で暗号化して保存。公開鍵の指紋はつなぐときに利用者が目で確かめているので、途中のなりすましを防げる。
+- 渡したことは両方の監査に残す。Noesisの設定で鍵を消す・入れ直すこともできる（鍵を手で入れる道も残す）。
 - 渡すのは **鍵だけ**。ControlDeck の秘密の会話・特許・記憶などは何も渡さない（ニュースは公開の情報）。
 
-### 3.3 同期の API（ニュースハブ → ControlDeck）
-- `GET /api/v1/sync/items?cursor=<最後の番号>&limit=500&categories=…&channels=…` → 変化した記事（新規・下ごしらえの結果・画像の URL・ミュート）を、単調に増える変更番号の順に。ControlDeck は受け取った最後の番号を覚え、次はその続きから（電源を切っていた間の分も、ニュースハブに残っている限り取れる）。
+### 3.3 同期の API（Noesis → ControlDeck）
+- `GET /api/v1/sync/items?cursor=<最後の番号>&limit=500&categories=…&channels=…` → 変化した記事（新規・下ごしらえの結果・画像の URL・ミュート）を、単調に増える変更番号の順に。ControlDeck は受け取った最後の番号を覚え、次はその続きから（電源を切っていた間の分も、Noesisに残っている限り取れる）。
 - `GET /api/v1/sync/digests?since=…`、`GET /api/v1/sync/sources`（取得先の状態）、`GET /api/v1/health`。
-- **ControlDeck が必要な分だけ**: ControlDeck の設定（受け取る分野・チャンネル・言語・期間）を問い合わせの絞り込みに入れる。ニュースハブは全部を持ち続ける。
+- **ControlDeck が必要な分だけ**: ControlDeck の設定（受け取る分野・チャンネル・言語・期間）を問い合わせの絞り込みに入れる。Noesisは全部を持ち続ける。
 - 受け取った記事は ControlDeck のニュースの DB に入れ、そこから先（リーダー・画像生成・RAG・導入候補の検出）は ControlDeck の処理。
 
 ### 3.4 ControlDeck の News の設定（機能の入・切）
-- **データの出どころ**: ニュースハブ（既定、つないでいれば）／自分で集める。ニュースハブに一定時間つながらなければ自動で「自分で集める」に切り替え、つながったら戻る（画面に今どちらかを出す）。
-- 機能の入・切: 自分での取得・下ごしらえ（CPU の Gemma）・**画像生成**・リーダー・まとめ・RAG への蓄積・導入候補の検出・ゲームの見張り。ニュースハブがやっていることは ControlDeck では切っておける（例: まとめはニュースハブのものを使う）。
+- **データの出どころ**: Noesis（既定、つないでいれば）／自分で集める。Noesisに一定時間つながらなければ自動で「自分で集める」に切り替え、つながったら戻る（画面に今どちらかを出す）。
+- 機能の入・切: 自分での取得・下ごしらえ（CPU の Gemma）・**画像生成**・リーダー・まとめ・RAG への蓄積・導入候補の検出・ゲームの見張り。Noesisがやっていることは ControlDeck では切っておける（例: まとめはNoesisのものを使う）。
 - 受け取る範囲: 分野・チャンネル・言語・保存の期間。
 
-### 3 章の実装と、設計と違った点（v0.3 のニュースハブ側・feat/link-controldeck）
-ControlDeck 側は別の PR。ここはニュースハブの API・画面・試験（`test_link.py`・`e2e/link.spec.ts`）。コードは `link.py`（つなぐ・鍵）・`changes.py`（差分）・`jobs.py`（仕事の列）・`artifacts.py`（画像・調査の記録）・`link_router.py`（API）。
-- **つなぐ（3.1）**: `POST /api/v1/link/pairing`（管理者。6 桁の番号・10 分・指紋）→ ControlDeck が `POST /api/v1/link/pair`（番号・名前・自分の X25519 公開鍵〔base64 の 32 バイト〕。認証なし）→ **scope=link のトークン**と、ニュースハブの公開鍵・指紋が返る。番号は **メモリだけ**（再起動で消える。1 回だけ使える）。総当たり: 同じ番号への間違い 5 回でその番号は無効・同じ IP は 10 分に 8 回間違えると 429（正しい番号でも）。指紋は公開鍵の SHA-256 の先頭 80 ビットを 4 文字ごと（`1a2b-3c4d-5e6f-7a8b-9c0d`）。
+### 3 章の実装と、設計と違った点（v0.3 のNoesis側・feat/link-controldeck）
+ControlDeck 側は別の PR。ここはNoesisの API・画面・試験（`test_link.py`・`e2e/link.spec.ts`）。コードは `link.py`（つなぐ・鍵）・`changes.py`（差分）・`jobs.py`（仕事の列）・`artifacts.py`（画像・調査の記録）・`link_router.py`（API）。
+- **つなぐ（3.1）**: `POST /api/v1/link/pairing`（管理者。6 桁の番号・10 分・指紋）→ ControlDeck が `POST /api/v1/link/pair`（番号・名前・自分の X25519 公開鍵〔base64 の 32 バイト〕。認証なし）→ **scope=link のトークン**と、Noesisの公開鍵・指紋が返る。番号は **メモリだけ**（再起動で消える。1 回だけ使える）。総当たり: 同じ番号への間違い 5 回でその番号は無効・同じ IP は 10 分に 8 回間違えると 429（正しい番号でも）。指紋は公開鍵の SHA-256 の先頭 80 ビットを 4 文字ごと（`1a2b-3c4d-5e6f-7a8b-9c0d`）。
 - **トークンの権限**: `api_tokens.scope`（read／link。前の版の表には起動時に列を足す）。read は読み取り（GET）だけ（従来どおり）。**link は `link_user` 依存を付けた API だけが書ける**（claim・complete・secret・画像・調査）。それ以外の POST/PUT/DELETE は従来の「トークンは読み取り専用」で 403、管理の API（`require_admin`）は session だけ。試験は全ルートを機械的に調べ、link トークンで管理の API・link_user の無い書き込みが通らないこと、link_user の付いた書き込みの一覧が許可の一覧と一致することを確かめる（新しい API に依存を付け忘れると落ちる）。
-- **鍵を封じて受け取る（3.2）**: `POST /link/secret`（link トークン）。ECIES の形は `link.py` の docstring が正（使い捨ての X25519 → ECDH → HKDF-SHA256〔salt = 使い捨て公開鍵 ‖ ニュースハブの公開鍵、info = `qnapnewshub-link-v1`〕→ AES-256-GCM、追加データ = `qnapnewshub-link-v1|<名前>`）。送る形は `{"v":1,"epk","n","c"}`（base64）。ControlDeck 側の実装の見本が `link.seal()`。ニュースハブの秘密鍵は secretbox（暗号化）の `link_x25519`。受け取れる名前は `openrouter` だけ（`llm.KEY_NAME` の枠へ）。名前と時刻と相手の名前だけを `link_secrets` に残し、値はログ・応答・診断・画面に出ない（試験で全部を grep）。改ざん・別の名前の枠への貼り替え・別の宛先向けは 422 で、保存済みの鍵は変わらない。
+- **鍵を封じて受け取る（3.2）**: `POST /link/secret`（link トークン）。ECIES の形は `link.py` の docstring が正（使い捨ての X25519 → ECDH → HKDF-SHA256〔salt = 使い捨て公開鍵 ‖ Noesisの公開鍵、info = `qnapnewshub-link-v1`〕→ AES-256-GCM、追加データ = `qnapnewshub-link-v1|<名前>`）。送る形は `{"v":1,"epk","n","c"}`（base64）。ControlDeck 側の実装の見本が `link.seal()`。Noesisの秘密鍵は secretbox（暗号化）の `link_x25519`。受け取れる名前は `openrouter` だけ（`llm.KEY_NAME` の枠へ）。名前と時刻と相手の名前だけを `link_secrets` に残し、値はログ・応答・診断・画面に出ない（試験で全部を grep）。改ざん・別の名前の枠への貼り替え・別の宛先向けは 422 で、保存済みの鍵は変わらない。
 - **差分の同期（3.3）**: 設計の `GET /sync/items` ではなく **`GET /api/v1/changes?cursor=&limit=500&kinds=items,entities,events&channels=&categories=`**（ARCHITECTURE 5 章の API 表に合わせた）。変更番号は **DB の trigger**（`change_log`。物ごとに最新の 1 行・AUTOINCREMENT で単調）が付けるので、まとめ書き・取り出し・イベントの更新・古い記事の削除のどの経路でも漏れない。保存済みだけ（バッファは出ない）。op は upsert・delete・archive（`dup_of` で畳まれた記事）。削除の印は 90 日残す（まとめ書きの中で掃除）。前の版の DB を開いたときは、いまある物を全部「変更あり」として入れる。`reset: true` は cursor が最新より大きいとき。絞り込みで落ちた物も cursor は進む。**`/sync/digests`・`/sync/sources` は作っていない**（まとめ・取得先は既存の `/news/digests`・`/news/sources/manage` を読み取りトークンで読める）。
 - **仕事の列**・**生成物**は ARCHITECTURE 5 章の「実装と違った点」に書いた。
 
@@ -164,7 +164,7 @@ ControlDeck 側は別の PR。ここはニュースハブの API・画面・試�
 ## 6. 決まっていないこと
 - QNAP の機種（CPU の種類・メモリ）→ QPKG の作り方。
 - 共通の「ニュースの核」をパッケージに切り出すか（移植のあとで判断）。
-- ニュースハブの外からの見方（スマホで外から読む）を許すか（既定は LAN の中だけ）。
+- Noesisの外からの見方（スマホで外から読む）を許すか（既定は LAN の中だけ）。
 
 ## 7. v0.1 の Write Coordinator・お休みモード・診断で、確かめたことと確かめていないこと（2026-11-24）
 実装の細部と設計との違いは `ARCHITECTURE.md` 9・9.5 章の「実装と、設計と違った点」。目標値と実測値は分けて書く。
@@ -544,7 +544,7 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 **確かめていないこと**
 - **e-Stat・EDINET・CoinGecko は本物を 1 回も呼んでいない**（鍵が要るため。形は e-Stat の仕様書・EDINET と CoinGecko は文書の記載と記憶による。e-Stat の応答は仕様書の形、EDINET・CoinGecko は仕様書を読めていない）。利用者の鍵で 1 回ずつ確かめる。
 - npm の本物（利用条件が未確認のため実走の対象外）。省略形に公開日時が無いので published_at は空。
-- 利用条件: e-Gov・e-Stat・EDINET・PyPI・npm は規約の本文を読めなかった（未確認・既定は切）。国会会議録は NDL のサイトの規約の会議録の条項を読めていない（発言は発言者の著作物なので外へ出さない）。日銀は「利用時の連絡」「クレジット表示」を公開するサービス向けに求める（ニュースハブは個人用。公開するなら表示と連絡が要る）。
+- 利用条件: e-Gov・e-Stat・EDINET・PyPI・npm は規約の本文を読めなかった（未確認・既定は切）。国会会議録は NDL のサイトの規約の会議録の条項を読めていない（発言は発言者の著作物なので外へ出さない）。日銀は「利用時の連絡」「クレジット表示」を公開するサービス向けに求める（Noesisは個人用。公開するなら表示と連絡が要る）。
 - GDELT の本物の記事の形・レートの実際（6 秒で足りるか）。QNAP 実機での負荷・DefiLlama の 10MB の応答の扱い。
 - e-Gov の「提案」の段（proposed）は取り込み元が無い（形だけ）。デジタル証券（digital_security）も取り込み元が無い（名前空間だけ）。npm・PyPI の版が監視の物の語に合ったときの昇格は既存の規則のまま（版の文書は L1）。
 - 画面は connector の一覧（鍵の要る印・設定の項目）まで。文書（発言・法令・脆弱性）・Metric の画面は無い（API だけ）。

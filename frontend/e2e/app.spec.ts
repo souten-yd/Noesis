@@ -11,7 +11,7 @@ test("manifest が配られ、名前・standalone・色・アイコンが揃っ�
   const res = await request.get("/manifest.webmanifest");
   expect(res.ok()).toBe(true);
   const manifest = await res.json();
-  expect(manifest).toMatchObject({ name: "ニュースハブ", display: "standalone", start_url: "/" });
+  expect(manifest).toMatchObject({ name: "Noesis", display: "standalone", start_url: "/" });
   expect(manifest.short_name).toBeTruthy();
   expect(manifest.theme_color).toMatch(/^#[0-9a-f]{6}$/i);
   expect(manifest.background_color).toMatch(/^#[0-9a-f]{6}$/i);
@@ -38,10 +38,10 @@ test("index.html に iOS のホーム画面用の指定がある（全画面・S
   expect(await meta("viewport")).toContain("viewport-fit=cover");
   expect(await meta("apple-mobile-web-app-capable")).toBe("yes");
   expect(await meta("apple-mobile-web-app-status-bar-style")).toBeTruthy();
-  expect(await meta("apple-mobile-web-app-title")).toBe("ニュースハブ");
+  expect(await meta("apple-mobile-web-app-title")).toBe("Noesis");
   await expect(page.locator('head link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/apple-touch-icon.png");
   await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
-  await expect(page).toHaveTitle("ニュースハブ");
+  await expect(page).toHaveTitle("Noesis");
 });
 
 test("上の Safe Area の余白が殻に効く（ノッチのある端末）", async ({ page }) => {

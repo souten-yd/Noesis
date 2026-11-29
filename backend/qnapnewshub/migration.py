@@ -332,7 +332,7 @@ def _check_manifest(raw: bytes) -> dict:
     except (ValueError, UnicodeDecodeError):
         raise MigrationError("manifest.json を読めません（壊れたファイルです）") from None
     if not isinstance(manifest, dict) or manifest.get("kind") != KIND:
-        raise MigrationError("ニュースハブの書き出しファイルではありません")
+        raise MigrationError("Noesisの書き出しファイルではありません")
     fmt = manifest.get("format")
     if not isinstance(fmt, int) or fmt < 1:
         raise MigrationError("形式の版が読めません")

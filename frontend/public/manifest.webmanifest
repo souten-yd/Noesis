@@ -1,6 +1,6 @@
 {
-  "name": "ニュースハブ",
-  "short_name": "ニュースハブ",
+  "name": "Noesis",
+  "short_name": "Noesis",
   "description": "ニュースを集める・ためる・読む",
   "start_url": "/",
   "scope": "/",

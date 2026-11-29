@@ -18,7 +18,7 @@ function PaidNote({ names }: { names: string[] }) {
   return <p role="alert" data-testid="paid-warning" className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-300">有料のモデル（{paid.join("、")}）が入っています。使うたびに OpenRouter の残高が減ります。無料のモデルは名前が :free で終わります。</p>;
 }
 
-/** OpenRouter のモデル名の入力（無料のモデルは :free で終わる）。一覧は取らない（ニュースハブは外へ余計に通信しない）。 */
+/** OpenRouter のモデル名の入力（無料のモデルは :free で終わる）。一覧は取らない（Noesisは外へ余計に通信しない）。 */
 function ModelInput({ name, value, disabled, onChange }: { name: string; value: string; disabled: boolean; onChange: (v: string) => void }) {
   return <input aria-label={name} value={value} disabled={disabled} spellCheck={false} autoComplete="off" onChange={(e) => onChange(e.target.value)} className={`${field} mt-1 w-full font-mono text-xs`} placeholder="例: provider/model:free" />;
 }
@@ -55,7 +55,7 @@ export function NewsRuntimeCards() {
   const saveChannels = useSaveChannels();
   const runDigest = useRunDigest();
   const toast = useToasts((s) => s.show);
-  const canEdit = true;      // ニュースハブの利用者はすべて管理者
+  const canEdit = true;      // Noesisの利用者はすべて管理者
   const [draft, setDraft] = useState<NewsRuntimeSettings | null>(null);
   const [interval, setInterval] = useState("");
   useEffect(() => { if (data) setDraft(data.settings); }, [data]);

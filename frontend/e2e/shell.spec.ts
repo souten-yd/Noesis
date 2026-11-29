@@ -13,9 +13,9 @@ for (const vp of VIEWPORTS) {
         await mockApi(page, state);
         await page.goto("/");
         await expect(page.getByTestId("news-root")).toBeVisible();
-        await expect(page.locator('[data-testid="brand"]:visible').first()).toHaveText("ニュースハブ");
+        await expect(page.locator('[data-testid="brand"]:visible').first()).toHaveText("Noesis");
         expect(await isDark(page)).toBe(scheme === "dark");
-        await expect(page.locator("img[alt='ニュースハブ'], header img, aside img")).toHaveCount(0);      // ロゴは文字だけ
+        await expect(page.locator("img[alt='Noesis'], header img, aside img")).toHaveCount(0);      // ロゴは文字だけ
         await expectNoHorizontalOverflow(page);
         await shot(page, `shell-${vp.name}-${scheme}`);
         expect(state.unhandled).toEqual([]);

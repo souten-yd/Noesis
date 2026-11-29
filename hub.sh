@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# QNAP ニュースハブの起動と試験の台本。
+# Noesisの起動と試験の台本。
 #   ./hub.sh setup          .venv を作って依存を入れる（版は backend/pyproject.toml で固定）
 #   ./hub.sh test [args]    試験（pytest）
 #   ./hub.sh build          画面を build する（frontend で npm ci → tsc → vite build。できた frontend/dist をバックエンドが / 以下で配る）
@@ -138,9 +138,9 @@ case "$cmd" in
     [ -f "$Q" ] || { echo ".qpkg ができていません: $Q" >&2; exit 1; }
     "$PY" "$ROOT/packaging/release/sign.py" "$Q"
     # 5. Release（ノートは日本語・更新の方法と戻し方・確かめていないこと）
-    ARGS=(release create "v$VER" "$Q" "$Q.sha256" "$Q.manifest.json" "$Q.manifest.sig" -R souten-yd/QnapNewsHub --title "QNAP ニュースハブ $VER")
+    ARGS=(release create "v$VER" "$Q" "$Q.sha256" "$Q.manifest.json" "$Q.manifest.sig" -R souten-yd/QnapNewsHub --title "Noesis $VER")
     [ -z "$PRE" ] || ARGS+=("$PRE")
-    if [ -n "$NOTES" ]; then ARGS+=(--notes-file "$NOTES"); else ARGS+=(--notes "QNAP ニュースハブ $VER"); fi
+    if [ -n "$NOTES" ]; then ARGS+=(--notes-file "$NOTES"); else ARGS+=(--notes "Noesis $VER"); fi
     if [ "$DRY" = 1 ]; then echo "（dry-run）gh ${ARGS[*]}"; exit 0; fi
     command -v gh >/dev/null || { echo "gh が要ります" >&2; exit 1; }
     exec gh "${ARGS[@]}"
@@ -172,7 +172,7 @@ case "$cmd" in
       # 停止の合図（SIGTERM）でバッファを書き切る時間を TimeoutStopSec に取る。ログは journal へ（標準出力は捨てる）
       cat <<UNIT_EOF
 [Unit]
-Description=QNAP News Hub
+Description=Noesis
 After=network-online.target
 Wants=network-online.target
 
