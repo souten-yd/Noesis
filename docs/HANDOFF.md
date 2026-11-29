@@ -1,5 +1,7 @@
 # 引き継ぎ（HANDOFF）
 
+> 2026-11-29: GitHub のリポジトリ名を QnapNewsHub → **Noesis** に変えた（旧名は GitHub が自動で転送）。更新の取得先（updater.REPO）・Release の作成先（hub.sh）を直した。QPKG 名・パッケージ名 qnapnewshub・データの置き場は変えない（NAS で今の版から更新できるように）。
+
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
 最終更新: 2026-11-29（画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）

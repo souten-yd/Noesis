@@ -37,7 +37,7 @@ from qnapnewshub.config import data_dir
 
 logger = logging.getLogger("qnapnewshub.updater")
 
-REPO = "souten-yd/QnapNewsHub"
+REPO = "souten-yd/Noesis"
 API_URL = f"https://api.github.com/repos/{REPO}/releases"
 API_HOSTS = frozenset({"api.github.com"})
 ASSET_HOSTS = frozenset({"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"})
