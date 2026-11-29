@@ -2,7 +2,7 @@
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-11-29（C2・C3 を main へ。Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-11-29（画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
@@ -59,7 +59,9 @@
 | 再レビュー #9（2026-11-29） | 助数詞・日付・見出しの数の除外、指標を数値ごとに最も近い語へ（並列は順番で 1 対 1）、位取り（万・億・千・桁区切り）、単位の正規化（$ / USD / 円 / ¥・tok/s / tokens/s）、範囲と「約」、from…to… の両端、価格の通貨・税、値が戻ったときの active の逆転（古い本文の保存し直しで最新の本文を失効させない・戻す行と条件の位置も更新）、claims.cond が変わったときの移行分の条件の入れ替え、移行済み DB の旧い単位表記でも増やさない、CLI `--limit` の既定 0（全件）。backend 774 件合格。MEASUREMENT §6.1 |
 | 最終レビュー M-1（2026-11-29） | C3 の単位の走査を `measure_vocab` の正規化に一本化（`t/s`・`tokens/second`・`msec` を落とさない・税込は同じ節の最も近い価格 1 つにだけ付ける）。backend 774 件合格。MEASUREMENT §6.1 |
 | Claude の取り込み前の確認（2026-11-29） | 実データの写しで移行（冪等・戻せる・`/metrics/compare` 不変）と取り出しを確かめた。節の見出しの「メモリ」「価格」が単位の無い数（引用番号・版・層の数・設定値）に付く誤りを直した: **単位の要る指標（速さ・時間・金額・大きさ）は単位の無い数に付けない**（表のセルは除く）。通貨の印の無い数は価格にしない（MEASUREMENT §6.1） |
+| 画面の共通の形（2026-11-29・feat/ui-refresh） | 利用者「使いやすい UI/UX・見てて楽しくなるデザイン」。`components/ui.tsx` に共通の部品（`PageHeader`・`Segmented`・`ChipLink`・`TypeBadge`・`Delta`・`Meter`・`LoadingRows`・`ErrorNote`・`EmptyState`）を置き、分析・イベント・Things・ウォッチ・主題の入口・取得先・診断・設定・知識の地図・ログインをそれに寄せた（ページごとに書いていた選ぶボタン 3 か所・札 8 か所・種類の札 3 か所・読み込み中と空の表示をまとめた）。Things とイベントの一覧はカード（種類の色＝地図と同じ・数を大きく・新しい動きに点）、分析の札に変化の矢印、取得先は状態ごとの数で絞れる、メニューは「読む・調べる・整える」。押せる所は 44px。動きは `index.css` の `nh-*`（動きを減らす設定でもフェードと点の明滅は残す）。API・backend は変えていない。決まりは DESIGN.md 29 章。E2E `look.spec.ts` 13 件 |
 
+- 試験（2026-11-29・画面の共通の形）: E2E **286 件合格**（それまでの 273 件は 1 件も書き換えずに通過＋ `look.spec.ts` 13 件）・build 合格・backend は変更なし。
 - 試験: backend 376 件（v0.7 前半の時点）・E2E 223 件（v0.5 で 211 件・v0.7 前半で `connectors.spec.ts` 12 件を足した）。QPKG は `packaging/qpkg/test/run-sim.sh` で合格。
 - 試験（2026-11-29・C2/C3 の統合後）: backend **774 件合格**（`../.venv/bin/python -m pytest -q -p no:cacheprovider`・警告 2 件は Starlette の非推奨と urllib3 の SOCKS 任意依存で、失敗ではない）。C3 は夜の仕事・比較に繋いでいない・QNAP 実機の時間は未測定。画面の build・E2E はこの回では流していない。
 - 実測（開発の PC）: 待機中の書き込み 0 バイト／10 分、お休み中も 0、常駐 114〜190MB、待機 CPU 0.1〜0.4%。
