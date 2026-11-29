@@ -168,14 +168,19 @@ export function NewsRuntimeCards() {
 
       <Card id="news-body" title="本文の取り出し" hint="重要な記事から、記事のページの本文を取り出して圧縮して保存します（robots.txt を守り、有料・ロボット確認・ログインの記事は取りません。取れなかった記事は二度と試しません）。本文はここでは表示せず、下ごしらえ（LLM）の入力と検索の質に使います。">
         <Toggle label="本文を取り出す" hint="切にすると、取り出しを止めます（保存済みの本文は残ります）" value={draft.body.enabled} disabled={dis} onChange={(on) => set({ body: { ...draft.body, enabled: on } })} />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={label}>1 日の件数の上限（件。取れなかった試行も数えます）
-            <input type="number" min={0} max={5000} aria-label="本文の取り出しの 1 日の件数" data-testid="body-per-day" value={draft.body.per_day} disabled={dis}
-              onChange={(e) => set({ body: { ...draft.body, per_day: num(e.target.value, 0, 5000, 200) } })} className={`${field} mt-1 w-full`} /></label>
-          <label className={label}>1 分の件数の上限（件）
-            <input type="number" min={1} max={60} aria-label="本文の取り出しの 1 分の件数" data-testid="body-per-minute" value={draft.body.per_minute} disabled={dis}
-              onChange={(e) => set({ body: { ...draft.body, per_minute: num(e.target.value, 1, 60, 6) } })} className={`${field} mt-1 w-full`} /></label>
-        </div>
+        <p className="text-xs text-zinc-500" data-testid="body-limits-now">いまの上限: 1 日 {draft.body.per_day.toLocaleString()} 件・1 分 {draft.body.per_minute} 件まで</p>
+        <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="body-limits-expert">
+          <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <label className={label}>1 日の件数の上限（件。取れなかった試行も数えます）
+              <input type="number" min={0} max={5000} aria-label="本文の取り出しの 1 日の件数" data-testid="body-per-day" value={draft.body.per_day} disabled={dis}
+                onChange={(e) => set({ body: { ...draft.body, per_day: num(e.target.value, 0, 5000, 600) } })} className={`${field} mt-1 w-full`} /></label>
+            <label className={label}>1 分の件数の上限（件）
+              <input type="number" min={1} max={60} aria-label="本文の取り出しの 1 分の件数" data-testid="body-per-minute" value={draft.body.per_minute} disabled={dis}
+                onChange={(e) => set({ body: { ...draft.body, per_minute: num(e.target.value, 1, 60, 6) } })} className={`${field} mt-1 w-full`} /></label>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-500">既定は 1 日 600 件（新着は 1 日 約 800 件で、重要なものから先に取ります）・1 分 6 件（同じサイトへは 3 秒あけます）。増やすほど取得先のサイトへの通信が増えます。</p>
+        </details>
         {saveButton}
       </Card>
 

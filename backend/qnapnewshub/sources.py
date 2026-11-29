@@ -417,11 +417,19 @@ def github_atom_items(raw: bytes, repo: str) -> list[dict]:
 
 
 async def fetch_github(repo: str) -> list[dict]:
-
+    """Release の差分。API は ETag の条件付きで取る（変わっていなければ 304＝本文なし・上限にも数えられない。Release の本文は大きく、毎回全部取ると 1 日の通信量を食う）。"""
+    meta = FETCH_META.get()
+    etag = meta.etag if meta else ""
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", **connectors.auth_headers("github")}
+    if etag:
+        headers["If-None-Match"] = etag
     try:
-        rows = await net.get_json(f"https://api.github.com/repos/{repo}/releases", params={"per_page": 10},
-                                  headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", **connectors.auth_headers("github")})
+        status, head, body = await net.get(f"https://api.github.com/repos/{repo}/releases", params={"per_page": 10}, headers=headers)
+        if status >= 400:
+            raise net.HttpError(status, net.parse_retry_after(head.get("retry-after")))
     except net.HttpError as exc:
+        if meta:
+            meta.status, meta.retry_after = exc.status, exc.retry_after
         if exc.status not in (403, 429):      # 上限（認証なしは 1 時間 60 回）なら Atom で取る。ほかの失敗はそのまま
             raise
         raw = await asyncio.to_thread(net.http_get, f"https://github.com/{repo}/releases.atom", pace=1.0, timeout=25)
@@ -429,6 +437,18 @@ async def fetch_github(repo: str) -> list[dict]:
             return github_atom_items(raw, repo)
         except ET.ParseError as exc2:
             raise RuntimeError(f"フィードを読めません: {exc2}") from exc2
+    if meta:
+        meta.status, meta.conditional = status, bool(etag)
+    if status == 304:
+        if meta:
+            meta.not_modified = True
+        return []
+    try:
+        rows = json.loads(body)
+    except ValueError as exc:
+        raise net.NetError("JSON として読めません") from exc
+    if meta:
+        meta.new_etag = head.get("etag", "")
     return release_items(rows, host="GitHub", repo=repo)
 
 
@@ -656,12 +676,33 @@ class Source:
     interval: int = 0          # 分。0 は設定の既定
 
 
+_RELEASE_ATOM = re.compile(r"^https://github\.com/([^/]+/[^/]+)/releases\.atom$", re.I)
+
+
+def release_atom_repo(url: str) -> str:
+    """GitHub の releases.atom の URL なら、そのリポジトリ（owner/name）。違えば空。"""
+    m = _RELEASE_ATOM.match(url or "")
+    return m.group(1) if m else ""
+
+
+def covered_by_release(cfg: dict, key: str) -> bool:
+    """この取得先（rss:…/releases.atom）は、GitHub の Release の取得（github:owner/name・入）が同じ物を取っているか。
+    同じ Release を Atom でも毎回取ると、通信量を倍にして新着は 0 件のままになる（取らない）。"""
+    if not key.startswith("rss:") or not cfg.get("enabled", {}).get("release"):
+        return False
+    repo = release_atom_repo(key[4:]).lower()
+    if not repo:
+        return False
+    off = set(cfg.get("disabled", []))
+    return any(r.lower() == repo and f"github:{r}" not in off for r in cfg.get("github", []))
+
+
 def build_sources(cfg: dict, channels: list[dict] | None = None) -> list[Source]:
-    """設定から取得するソースの一覧。止めているソース（disabled）は含めない。間隔はソースごとの値（intervals）。"""
+    """設定から取得するソースの一覧。止めているソース（disabled）と、Release の取得が同じ物を取っている Atom は含めない。間隔はソースごとの値（intervals）。"""
     from dataclasses import replace
 
     off, ivs = set(cfg.get("disabled", [])), cfg.get("intervals", {})
-    sources = [replace(s, interval=ivs.get(s.key, 0)) for s in _configured_sources(cfg) if s.key not in off]
+    sources = [replace(s, interval=ivs.get(s.key, 0)) for s in _configured_sources(cfg) if s.key not in off and not covered_by_release(cfg, s.key)]
     if channels:
         sources += search_sources(cfg, channels, reddit_key=False)      # Noesisは Reddit の鍵を持たない（net.reddit_oauth は常に未設定）
     return sources

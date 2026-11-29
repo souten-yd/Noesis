@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 
 from qnapnewshub import auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
@@ -25,6 +25,7 @@ logger = logging.getLogger("qnapnewshub.diagnostics")
 
 FAIL_STREAK = 3
 STALE_DAYS = 7
+MIN_WATCH_DAYS = 3      # 「新着なし」と言うには、少なくともこの日数は観測してから（追加した日・週末に空の取得先を、止まったと言わない）
 MIN_FREE_BYTES = 1 << 30
 RSS_TARGET = 1024 * 1024 * 1024   # 利用者の決定（2026-11-29）: 512MB から、まず 1GB に上げる
 _UTC = timezone.utc
@@ -82,11 +83,15 @@ def fetch_section(db) -> dict:
     since = datetime.now(_UTC) - timedelta(days=STALE_DAYS)
     since_n = since.replace(tzinfo=None)
     news = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.sum(NewsFetchLog.new)).where(NewsFetchLog.at >= since_n).group_by(NewsFetchLog.source_key))}
-    runs = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.count(NewsFetchLog.id)).where(NewsFetchLog.at >= since_n).group_by(NewsFetchLog.source_key))}
+    # 実際に取りに行った回（見送りを除く）・予算で見送った回・最初に記録のある時刻（観測の長さ）。「新着なし」は、十分に観測してから言う
+    taken = and_(NewsFetchLog.skipped == "")
+    runs = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.count(NewsFetchLog.id)).where(NewsFetchLog.at >= since_n, taken).group_by(NewsFetchLog.source_key))}
+    budget_skips = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.count(NewsFetchLog.id)).where(NewsFetchLog.at >= since_n, NewsFetchLog.skipped.like("%予算%")).group_by(NewsFetchLog.source_key))}
+    first_at = {k: t for k, t in db.execute(select(NewsFetchLog.source_key, func.min(NewsFetchLog.at)).where(NewsFetchLog.at >= since_n).group_by(NewsFetchLog.source_key))}
     streaks = _streaks(db)
-    rows, stalled, hits, conds = [], 0, 0, 0
+    rows, stalled, blocked, hits, conds = [], 0, 0, 0, 0
     for e in sourcemgr.entries(cfg):
-        if not e["enabled"]:
+        if not e["enabled"] or sources.covered_by_release(cfg, e["key"]):      # 取っていないもの（止め・Release の取得と同じ物の Atom）は数えない
             continue
         st, live = stats.get(e["key"]) or {}, mem.get(e["key"]) or {}
         snap = polling.snapshot(e["key"], float(e["interval"] or default_min), e["fixed"])
@@ -95,27 +100,35 @@ def fetch_section(db) -> dict:
         conds += snap["conditional"]
         last_ok = st.get("last_ok_at") or live.get("ok_at") or ""
         error = st.get("last_error") or live.get("error") or ""
-        problems = []
+        problems, budget_problems = [], []
         streak = streaks.get(e["key"], 0)
+        skipped_by_budget = budget_skips.get(e["key"], 0)
         if streak >= FAIL_STREAK:
             problems.append(f"失敗が {streak} 回続いています")
-        if runs.get(e["key"], 0) >= 3 and news.get(e["key"], 0) == 0 and not streak:
-            problems.append(f"{STALE_DAYS} 日新着がありません")
+        first = first_at.get(e["key"])
+        watched_days = ((datetime.now(_UTC).replace(tzinfo=None) - first).total_seconds() / 86400) if first else 0
+        if news.get(e["key"], 0) == 0 and not streak:
+            if skipped_by_budget:      # 予算で見送った回がある: 新着が無いのは、取りに行けなかったから（取得先の不具合ではない）
+                budget_problems.append(f"予算の上限で {skipped_by_budget} 回見送ったため、{STALE_DAYS} 日新着が取れていません（予算を上げるか、取得先を減らしてください）")
+            elif runs.get(e["key"], 0) >= 3 and watched_days >= MIN_WATCH_DAYS:      # 観測し始めたばかり（追加した日）は、新着が無くても止まったとは言わない
+                problems.append(f"{STALE_DAYS} 日新着がありません")
         if last_ok:
             try:
                 age = (datetime.now(_UTC) - datetime.strptime(last_ok, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=_UTC)).total_seconds()
                 if age > max(every * 6, 6 * 3600):
-                    problems.append("最後に成功してからだいぶ経っています")
+                    (budget_problems if skipped_by_budget else problems).append("最後に成功してからだいぶ経っています" + ("（予算で見送ったため）" if skipped_by_budget else ""))
             except ValueError:
                 pass
         stalled += bool(problems)
+        blocked += bool(budget_problems) and not problems
         rows.append({"key": redact_key(e["key"]), "name": e["name"], "kind": e["kind"], "ok": st.get("last_ok", live.get("ok")), "reason": reason_of(error),
                      "error": logbuf.redact(error)[:160], "last_ok_at": last_ok, "last_at": st.get("last_at") or live.get("at", ""), "interval_min": snap["interval"], "interval_auto": snap["auto"], "backoff": snap["backoff"], "hit_rate": snap["hit_rate"], "hits_304": snap["hits"],
                      "conditional": snap["conditional"],
                      "new_7d": news.get(e["key"], 0), "fail_streak": streak, "stalled": bool(problems), "problems": problems,
-                     "fix": "取得先の管理で URL を確かめるか、無効にしてください" if problems else ""})
-    rows.sort(key=lambda r: (not r["stalled"], r["name"]))
-    return {"total": len(rows), "stalled": stalled, "hit_rate": round(hits * 100 / conds) if conds else None, "hits_304": hits, "conditional": conds,
+                     "budget_blocked": bool(budget_problems) and not problems, "budget_problems": budget_problems, "budget_skips_7d": skipped_by_budget,
+                     "fix": "取得先の管理で URL を確かめるか、無効にしてください" if problems else ("設定の connector で 1 日の予算を上げてください" if budget_problems else "")})
+    rows.sort(key=lambda r: (not r["stalled"], not r["budget_blocked"], r["name"]))
+    return {"total": len(rows), "stalled": stalled, "budget_blocked": blocked, "hit_rate": round(hits * 100 / conds) if conds else None, "hits_304": hits, "conditional": conds,
             "backoff": sum(1 for r in rows if r["backoff"]), "sources": rows[:300]}
 
 
@@ -235,6 +248,8 @@ def problems(section: dict) -> list[dict]:
     f, l, s, m = section["fetch"], section["llm"], section["storage"], section["machine"]
     if f["stalled"]:
         out.append({"area": "fetch", "level": "warn", "text": f"取得が止まった可能性のある取得先が {f['stalled']} 件あります"})
+    if f.get("budget_blocked"):
+        out.append({"area": "fetch", "level": "warn", "text": f"1 日の予算の上限で見送ったため、新着が取れていない取得先が {f['budget_blocked']} 件あります（取得先の不具合ではありません。設定の connector で予算を上げてください）"})
     if l["prep_enabled"] and not l["key_set"] and not l["gateway"]["enabled"] and l["unprocessed"]:
         out.append({"area": "llm", "level": "warn", "text": "OpenRouter の鍵が未設定のため、下ごしらえが進みません"})
     if l["gateway"]["enabled"] and l["chain"].get("gateway_down_in_seconds") is not None:

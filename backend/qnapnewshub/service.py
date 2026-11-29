@@ -56,7 +56,7 @@ async def _fetch_one(source: sources.Source, gate: asyncio.Semaphore) -> tuple[s
                 raise sources.SkippedSource(why)
             box = connectors.begin_count()
             items = await asyncio.wait_for(source.fetch(), SOURCE_TIMEOUT_SECONDS)
-            connectors.note_usage(cid, items=len(items), nbytes=box[0], requests=1)
+            connectors.note_usage(cid, nbytes=box[0], requests=1)      # 件数は保存のあとで、新しく保存した記事だけを数える（_count_new）
             return source, items, {"label": source.label, "kind": source.kind, "ok": True, "skipped": "", "error": "", "count": len(items), "at": at, "ms": ms(),
                                    "status": 304 if meta.not_modified else 200, "not_modified": meta.not_modified, "conditional": meta.conditional,
                                    "etag": meta.new_etag, "last_modified": meta.new_last_modified}
@@ -78,6 +78,20 @@ def _save(items: list[dict]) -> dict:
     result["pruned"] = 0
     result["dedup"] = result_dedup
     return result
+
+
+def _count_new(results: list, new_urls: list[str]) -> None:
+    """1 日の件数の予算には、読んだ項目の数ではなく、**新しく保存した記事の数**を数える（フィードは毎回同じ項目を載せ直すので、読んだ数は予算の意味を持たない）。
+    arXiv は論文の文書の数を別に数える（stage_arxiv_papers）ので、ここでは数えない。"""
+    fresh = set(new_urls)
+    per: dict[str, int] = {}
+    for source, got, _ in results:
+        cid = connectors.for_source(source.key)
+        if cid != "arxiv":
+            per[cid] = per.get(cid, 0) + sum(1 for i in got if i["url"] in fresh)
+    for cid, n in per.items():
+        if n:
+            connectors.note_usage(cid, items=n)
 
 
 def _log_results(results: list, new_urls: list[str]) -> None:
@@ -177,6 +191,7 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
             except Exception:  # noqa: BLE001 - 論文の文書を作れなくても記事の取得は成功
                 logger.exception("arXiv の論文の文書を作れませんでした")
         saved = await asyncio.to_thread(_save, items)
+        _count_new(results, saved.get("new_urls", []))
         resting = rest.blocks_analysis()      # お休み中は、画像・一言要約・下ごしらえをしない（書き込みも通信も増やさない）
         try:     # 画像の無い新着へ、記事のページの og:image を付ける（失敗しても取得は成功）
             saved["images"] = {"tried": 0, "found": 0, "logos": 0} if resting else await images.fill(saved.get("new_ids", []))

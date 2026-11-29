@@ -41,7 +41,7 @@ DEFAULTS: dict = {
     # 保存とログ（Write Coordinator・writer.py）。log_file・access_log は再起動で効く
     "storage": {"flush_minutes": 30, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048},
     # 本文の取り出し（bodies.py）: 重要度の高い記事から、1 日 per_day 件・1 分 per_minute 件まで
-    "body": {"enabled": True, "per_day": 200, "per_minute": 6},
+    "body": {"enabled": True, "per_day": 600, "per_minute": 6},
     # 軽い翻訳（translate.py）。engine は quickmt（英→日・CTranslate2・int8）か off。モデルは利用者の操作で取得する（設定の「翻訳」の節）。
     # body_per_day は空いている時間にまとめて訳す本文の 1 日の件数の上限（残りは記事を開いたときに要求する）。glossary は対訳表（英語→日本語）、keep は訳さずそのまま残す語
     "translate": {"engine": "quickmt", "threads": 2, "batch": 32, "beam": 2, "cpu_isa": "", "body_enabled": True, "body_per_day": 100, "body_max_chars": 20000,
@@ -303,7 +303,7 @@ def normalize(raw: object) -> dict:
                       "compress_years": _int(st.get("compress_years", 1), "古い記事の抜粋を圧縮する年数（0 は圧縮しない）", 0, 30),
                       "import_max_mb": _int(st.get("import_max_mb", 2048), "データの取り込みの大きさの上限（MB）", 16, 1048576)}
     body = _table(raw, "body")
-    out["body"] = {"enabled": _bool(body, "enabled", True), "per_day": _int(body.get("per_day", 200), "本文の取り出しの 1 日の件数", 0, 5000),
+    out["body"] = {"enabled": _bool(body, "enabled", True), "per_day": _int(body.get("per_day", 600), "本文の取り出しの 1 日の件数", 0, 5000),
                    "per_minute": _int(body.get("per_minute", 6), "本文の取り出しの 1 分の件数", 1, 60)}
     out["translate"] = _translate(_table(raw, "translate"))
     mp = _table(raw, "map")

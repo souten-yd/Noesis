@@ -60,7 +60,7 @@ class Spec:
 
 SPECS: dict[str, Spec] = {s.id: s for s in [
     Spec("feed", "feed", "RSS・一覧・Steam・フォーラムなど", "既存の取得（RSS/Atom・一覧の巡回・Steam・Discourse・Codeberg・検索の RSS）。取得先ごとの間隔は取得先の管理で。", adapted=True, daily_items=20000, daily_mb=500),
-    Spec("github", "feed", "GitHub の Release", "監視のリポジトリの Release の差分（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=50, has_key=True),
+    Spec("github", "feed", "GitHub の Release", "監視のリポジトリの Release の差分（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=200, has_key=True),
     Spec("huggingface", "feed", "Hugging Face の話題の GGUF", "話題の GGUF のモデル（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=50, has_key=True),
     Spec("arxiv", "feed", "arXiv", "arXiv の RSS（既存）。論文の文書（L1・arXiv ID で同定）も作る。", adapted=True, daily_items=3000, daily_mb=50),
     Spec("hn", "feed", "Hacker News", "トップページとチャンネルの語の検索（既存の取得を載せ替え）。", adapted=True, daily_items=3000, daily_mb=50),

@@ -504,6 +504,15 @@ RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出�
 - **API**: `/connectors`（管理者）・`PUT /connectors/{id}`・`/connectors/{id}/key`・`/connectors/{id}/run`・`/connectors/promotion`・`/connectors/hn_search/query`、`/documents`（検索・一覧）・`/documents/{id}`・`POST /documents/{id}/promote`（管理者）・`/documents/metrics/series`。
 - **Crossref の polite プール・OpenAlex の mailto はメールアドレスが要る**ため使わない（公開のリポジトリ・利用者の情報を送らない）。Public プールのレートで 1 件ずつ。
 
+### 10 章の続き: 取得の予算の数え方と既定値（2026-11-29・fix/fetch-budget）
+2026-11-29 の本番の診断で、feed の「1 日の件数 20,000」と GitHub の「通信量 50MB」が尽き、取得先 34 件が「7 日新着なし」と出ていた。実測と決めたこと:
+- **実測**（本番の診断・DB）: feed は 1 日 1,058 回の取得で、読んだ項目 19,956 件・受信 87MB。新しく保存した記事は 10,237 件（同じ日に 537 件の CSV を足した初回分を含む）。平常時の新着は 1 日 約 830 件（11/24〜28）。GitHub は 267 回で 53MB（Release の本文を含む API と Atom は 1 回 約 200KB）。**11/25 から毎日 50MB で止まり**、`github:` の Release の取得が 330・236・116・61・44 回見送られ、Release の新着は 1 日 15〜29 件に落ちていた。
+- **件数の数え方**: 件数の予算は**新しく保存した記事の数**（`service._count_new`。保存のあと `new_urls` で数える）。フィードが毎回載せ直す同じ項目は数えない。通信量・回数は取得のたびに、304 を除いた実際の受信量で数える。arXiv は論文の文書の数（`stage_arxiv_papers`）。
+- **既定値**: feed は件数 20,000（新着の約 24 日分。数え方を直したので暴走の歯止めとしてだけ働く）・通信量 500MB（実測の約 6 倍）のまま。**github は通信量 50→200MB**（初回の一括取得で 1 日 約 50MB・平常は条件付き取得で小さい。約 4 倍の余裕）・件数 2,000。本文の取り出しは **1 日 200→600 件**（新着の約 7 割。重要な記事から先に・1 分 6 件・同じサイトへは 3 秒あけるので、サイトへの礼儀は変わらない）。既に設定を保存している環境では、保存済みの値が優先される（設定の「本文の取り出し」の「詳細（エキスパート）」と、connector の詳細の「予算」から変える）。
+- **GitHub の通信量そのものを減らす**: ① Release の API は ETag の条件付きで取る（変わっていなければ 304＝本文なし・API の上限にも数えられない）。② `github:owner/name`（入）が取っている Release と同じ `releases.atom`（監視の 21 件分が目録にも入っていた）は取らない（通信量が倍になり新着は 0 件のままだった。`sources.covered_by_release`）。
+- **診断の「止まった」**: 「予算で見送ったため新着が取れていない」（`budget_blocked`・直し方は予算）と「本当に止まった」（`stalled`）を分けた。「7 日新着なし」は 3 日以上観測してから言う（追加した日・週末に空の arXiv の RSS を止まったと言わない。arXiv は 11/29 に追加したばかりの日曜で、論文はまだ 0 件）。
+- 試験: `tests/test_fetch_budget.py`。
+
 ### 10 章の続き: v0.8 の収集の connector（日銀・e-Stat・国会会議録・e-Gov 法令・EDINET・DefiLlama・CoinGecko・GDELT・PyPI・npm・OSV・2026-11-25・feat/connectors-v08）
 `conn_v08.py`（取得と整形。枠組みは `connectors.py` のまま）。ControlDeck の PLAN-integrated-knowledge 8.2 の「採用（中）・（低）」のうち v0.8 の行。**既存の枠組み（Spec・予算・利用条件・鍵・まとめ書き・docstore）をそのまま使い、足したのは次だけ。**
 - **鍵が要る connector**（`Spec.key_required`）: e-Stat（appId）・EDINET（Subscription-Key）・CoinGecko（Demo の鍵）。**鍵が無いと入にできず（API は 422・「鍵が要ります」）、設定を直接書いて入にしても `gate` が止める**。既定は切。鍵は query（e-Stat・EDINET）かヘッダー（CoinGecko）で送り、応答・診断・エラーに出さない。

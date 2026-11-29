@@ -20,6 +20,8 @@ for (const vp of VIEWPORTS) {
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-top-${vp.name}-${scheme}`);
         await page.locator("#news-body").scrollIntoViewIfNeeded();
+        await expect(page.getByTestId("body-limits-now")).toContainText("1 日 200 件");
+        await page.getByTestId("body-limits-expert").locator("summary").click();
         await expect(page.getByTestId("body-per-day")).toHaveValue("200");
         await expect(page.getByTestId("compress-years")).toHaveValue("1");
         await shot(page, `settings-body-${vp.name}-${scheme}`);

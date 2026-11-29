@@ -18,6 +18,8 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("diag-page")).toBeVisible();
         await expect(page.getByTestId("diag-problems")).toContainText("取得が止まった可能性");
         await expect(page.getByTestId("fetch-stalled")).toContainText("1 件");
+        await expect(page.getByTestId("fetch-budget-blocked")).toContainText("1 件");
+        await expect(page.getByTestId("budget-problem")).toContainText("予算の上限で");
         await expect(page.getByTestId("llm-total")).toContainText("14 / 800");
         await expect(page.getByTestId("unsaved")).toContainText("記事 12 件");
         await expect(page.getByTestId("io-write")).toContainText("1.0 MB");
