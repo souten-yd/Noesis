@@ -3,6 +3,7 @@
 import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
+import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
 import type { EventDetail, EventRow } from "../src/api/events";
 import type { WatchChanges, WatchRow } from "../src/api/watch";
@@ -193,6 +194,15 @@ const EVENT_DETAIL: EventDetail = { ...EVENTS[0], hours_since_first: 4, origins:
     { id: 14, title: "Qwen 3.5 の量子化を試した", url: null, source: "見本のフォーラム", source_key: "f1", kind: "forum", origin: "community", origin_label: "コミュニティ", published_at: ago(1), summary: "", is_rep: false, is_dup: false },
   ] };
 
+/** 知識の分野の見本（ControlDeck の連携の鍵が無い画面の確認用）。守る資料は 3 つ。 */
+const SH = (id: string, label: string, over: Partial<Shard> = {}): Shard => ({ id, label, vault: false, state: "index_only", needs_policy: false, builtin: true, docs: 0, body_chars: 0, latest_seq: 0, ...over });
+export const SHARDS_BASE: ShardList = {
+  shards: [SH("general", "一般", { state: "resident", docs: 293, body_chars: 2_400_000, latest_seq: 293 }), SH("papers", "論文", { docs: 1200, body_chars: 18_000_000 }), SH("patents_public", "特許（公報）", { docs: 5400 }),
+    SH("software", "ソフトウェア"), SH("law", "法令"), SH("economy", "経済", { state: "dormant", docs: null, body_chars: null, latest_seq: null }),
+    SH("standards", "規格", { vault: true, needs_policy: true, docs: 12 }), SH("patents_vault", "特許（案件）", { vault: true, docs: 40 }), SH("ideas_vault", "アイデア", { vault: true, docs: 7 })],
+  options: { max_open_bodies: 3, idle_seconds: 120 }, states: ["resident", "index_only", "dormant"], vault_permitted: true,
+};
+
 export const LINK_BASE: LinkStatus = {
   fingerprint: "1a2b-3c4d-5e6f-7a8b-9c0d", peers: [], secrets: [], pairing: null, allowed_secrets: ["openrouter"],
   jobs: { queued: 0, leased: 0, expired: 0, dead: 0, done_24h: 0, queued_by_kind: {} },
@@ -292,6 +302,7 @@ export interface MockState {
   migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
   link: LinkStatus;
+  shards: ShardList;
   connectors: typeof CONNECTORS;
   /** 知識カードの利用者のメモ（PUT で更新される） */
   kgNote?: string;
@@ -306,7 +317,7 @@ export interface MockState {
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -602,6 +613,13 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       { domain: "a.example.test", url: "https://a.example.test/", sources: 2, has_feed: true, added: false },
       { domain: "b.example.test", url: "https://b.example.test/", sources: 1, has_feed: false, added: false }] });
     if (is("POST", "/connectors/sitemap/probe")) return json(route, (body as { url: string }).url.includes("b.example") ? { host: "b.example.test", roots: [{ url: "https://b.example.test/news-sitemap.xml", kind: "urlset", urls: 48, newest: "2026-11-29", news: true }], notes: [] } : { host: "a.example.test", roots: [], notes: ["a.example.test: sitemap が取れません（HTTP 403）"] });
+    if (is("GET", "/knowledge/shards")) {
+      const detail = url.searchParams.get("detail") === "true";
+      return json(route, { ...state.shards, shards: state.shards.shards.map((x) => (detail ? { ...x, index_bytes: x.docs ? 40_000 + x.docs * 900 : 0, body_bytes: x.docs ? x.docs * 20_000 : 0, index_open: x.state !== "dormant", body_open: x.state === "resident", vectors: (x.docs ?? 0) * 6, kinds: { note: x.docs ?? 0 } } : x)) });
+    }
+    if (is("PUT", /^\/knowledge\/shards\/[a-z_0-9]+\/state$/)) { const row = state.shards.shards.find((x) => x.id === path.split("/")[3]); if (row) { row.state = (body as { state: Shard["state"] }).state; if (row.state === "dormant") row.docs = null; else if (row.docs == null) row.docs = 0; } return json(route, row); }
+    if (is("PUT", "/knowledge/options")) { Object.assign(state.shards.options, Object.fromEntries(Object.entries(body as object).filter(([, v]) => v != null))); return json(route, state.shards.options); }
+    if (is("POST", "/knowledge/shards")) { const b = body as { id: string; label: string; vault: boolean }; const row = SH(b.id, b.label, { vault: b.vault || b.id.endsWith("_vault"), builtin: false }); state.shards.shards.push(row); return json(route, row); }
     if (is("GET", "/link")) return json(route, state.link);
     if (is("POST", "/link/pairing")) {
       const expires_at = new Date(Date.now() + 600_000).toISOString();

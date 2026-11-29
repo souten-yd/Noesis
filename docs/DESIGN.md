@@ -671,3 +671,8 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 
 **確かめたこと**: `frontend/e2e/look.spec.ts`（13 件。9 ページ × 320・390・1280 × ライト／ダークで題が 1 つ・押せる所が 44px 以上・はみ出さない、読み込み中の骨組み → 失敗 → 「もう一度試す」で戻る、空の状態の案内と「条件をすべて外す」、種類の色が地図と同じ、状態ごとの数で絞る、変化の矢印、ふつうは `nh-rise`・動きを減らす設定では `nh-fade` と点の明滅が残る）。**確かめていないこと**: 実機の iPhone・Safari・Firefox（Chromium だけ）、実データ（数百件の Things・長い名前の多い一覧）での見え方、動きの体感（撮影は静止画）。知識の地図（重力・銀河）の中の操作盤とニュースの 5 デザインの作りは変えていない（押せる高さと現れる動きだけ）。
 
+## 30. 知識の分野（N2・2026-11-30・feat/n2-knowledge-shards）の画面と API
+設計の正は ARCHITECTURE 14.6。ここは画面と API の形。
+- **設定の「知識の分野」**（`KnowledgeCard.tsx`・ControlDeck とつなぐ の上）: 1 分野 1 行（名前・件数・守る資料の印）＋ 常駐／索引のみ／休止の 3 択（`Segmented`・押せる高さ 44px）。休止は件数の代わりに「休止中」。**細かい数は普段は出さない**（利用者の決まり「UI は普段使うものだけ・詳細はエキスパート」）。「詳細（エキスパート）」を開くと、分野ごとの索引・本体の大きさと開閉・本文の文字数・埋め込みの数、同時に開く本体の数の上限・閉じるまでの秒数、分野を足す欄が出る（開いたときだけ `detail=true` で読む）。金庫の印は琥珀色の「守る資料」。画面は本人のログインなので金庫の分野も `include_vault=true` で読む。
+- **API の一覧**（DESIGN 2.5 に追加）: `GET /knowledge/shards`・`POST /knowledge/search`・`GET /knowledge/documents/{分野}/{id}`（読み取り。session か read／link の鍵。範囲は既定で公開だけ）・`POST /knowledge/documents`・`DELETE /knowledge/documents/{分野}/{id}`（書き込み。session か link の鍵。入口 intake だけを通る）・`POST /knowledge/shards`・`PUT /knowledge/shards/{id}/state`・`PUT /knowledge/options`（管理者のみ）・`GET /changes?shard=<分野>`。link の鍵が書ける API は、仕事・生成物・調査の記録・鍵の受け渡しに加えて知識の書き込み 2 本（`tests/test_link.py` の許可の表に追加。金庫・規格の分は入口が検査）。
+- **確かめたこと**: E2E `knowledge-shards.spec.ts`（320・1280 × ライト・ダーク。一覧は件数と状態だけ・エキスパートを開くと大きさ・状態の切り替えと分野の追加が API へ正しく送られる）。写しは `~/ControlDeck-評価/Noesis-N2/`。**確かめていないこと**: 本物の分野の件数が数十万件のときの一覧の読み込み時間。

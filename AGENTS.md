@@ -14,6 +14,7 @@ ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで�
 6. `async def` の中で同期的に待つ処理（同期の DB・同期の HTTP・大きな読み書き・`time.sleep`）を呼ばない。`asyncio.to_thread` へ。
 7. 外の取得は安全に: 私的な IP へ行かない、大きさと時間の上限、リダイレクトの各段を検査、robots.txt を守る、ロボット確認はすり抜けない。有料のソースは入れない。
 8. エラーを握りつぶさない。利用者へのメッセージと内部のログを分ける。取得の失敗でアプリ全体を落とさない。
+9. **知識（ニュース以外の資料）への書き込みは `knowledge/intake.py` の 1 つの入口だけ**。守る資料（金庫の分野）は Noesis の LLM に渡さない（`llm.py` の入口の検査・LLM を呼ぶモジュールが `knowledge.access` などを import しない。`tests/test_knowledge_shards.py` が検査する）。規格のライセンスの判定は ControlDeck 側で、Noesis では判定しない。
 
 ## 機能を取り込む条件: 効果と処理時間を測る（必須・2026-11-26 利用者）
 

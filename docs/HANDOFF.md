@@ -4,7 +4,7 @@
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-11-29（画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-11-30（知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
@@ -64,6 +64,7 @@
 | 情報収集の強化 S1・S2（2026-11-30・feat/collect-s1s2） | **漏斗の計測**（`funnel.py`・診断の「収集の漏斗」。取得先・connector・日ごとに 発見→落とした→保存→本文→要約→抽出）・**Sitemap の自動発見と差分**（`sitemap_discover.py`・画面から候補→調べる→追加）・**礼儀の自動調整**（`politeness.py`・AutoThrottle の式・Retry-After・Crawl-delay）・GDELT の問いを関心から（公開の物だけ）・OpenAlex の鍵を必須に。ARCHITECTURE 10 章「情報収集の強化」。落とし穴: 漏斗は日ごとの流量（コホートではない）・politeness は net.get の 1 か所で全取得に効く（試験は conftest が待ちを無効化）・sitemap 状態は connector-state.json の sitemap.sites.<host>・Protego は venv に無く robotparser で動く |
 | 地図の上限（2026-11-29・feat/map-limits） | 利用者「地図の点数制限をもっと緩和・後からベンチマークして決定」。**点・線・孤立・まとまりの上限を設定 `map.limits` に**（既定 10,000 / 30,000 / 500 / 2,000 / 10,000・天井 100,000 / 300,000 …。API が使った値を `limits` で返し、画面は固定の数を持たない。設定の「知識の地図」の節・数はエキスパート）。点の番号の `IN (?,…)` を `json_each(?)` へ（40,000 点の試験）。画面は点 4,000 超で動かす間は線・名前を省く等。**`./hub.sh map-bench`** で点の数ごとのサーバー・描画・操作を測って既定を決める（結果と決め方は ARCHITECTURE 6 章「地図の上限」）。落とし穴: 点の大きさの自動調整の格子が 40px 固定で 2 万点が 8.9 秒（直した）・`Math.max(...配列)` は約 10 万点で落ちる・`./hub.sh map-bench` の測定用サーバーは SIGTERM で止まらないことがある（`ss -ltnp | grep 18799` で確かめる） |
 | 画面の共通の形（2026-11-29・feat/ui-refresh） | 利用者「使いやすい UI/UX・見てて楽しくなるデザイン」。`components/ui.tsx` に共通の部品（`PageHeader`・`Segmented`・`ChipLink`・`TypeBadge`・`Delta`・`Meter`・`LoadingRows`・`ErrorNote`・`EmptyState`）を置き、分析・イベント・Things・ウォッチ・主題の入口・取得先・診断・設定・知識の地図・ログインをそれに寄せた（ページごとに書いていた選ぶボタン 3 か所・札 8 か所・種類の札 3 か所・読み込み中と空の表示をまとめた）。Things とイベントの一覧はカード（種類の色＝地図と同じ・数を大きく・新しい動きに点）、分析の札に変化の矢印、取得先は状態ごとの数で絞れる、メニューは「読む・調べる・整える」。押せる所は 44px。動きは `index.css` の `nh-*`（動きを減らす設定でもフェードと点の明滅は残す）。API・backend は変えていない。決まりは DESIGN.md 29 章。E2E `look.spec.ts` 13 件 |
+| 知識の分野 N2（2026-11-30・feat/n2-knowledge-shards） | **知識の正本の器と口**（`knowledge/`・`knowledge_router.py`）: 分野ごとの DB（索引と本体の 2 ファイル・状態 常駐／索引のみ／休止・本体は LRU で閉じる）・**公開と金庫を別のフォルダ・別の接続に**（金庫は連携の鍵 `vault` と本人のログインだけ・Noesis の LLM に入らない〔構造・印・汚染・試験の 4 重〕）・**入口 intake 1 つ**（policy を一度だけ決める。規格は ControlDeck の判定済み policy に従う）・スコープつきの検索・読み出し・書き込み・`GET /changes?shard=`・設定の「知識の分野」。PC のデータはまだ移していない（N4〜）。ARCHITECTURE 14.6・DESIGN 30 |
 
 - 試験（2026-11-29・画面の共通の形）: E2E **286 件合格**（それまでの 273 件は 1 件も書き換えずに通過＋ `look.spec.ts` 13 件）・build 合格・backend は変更なし。
 - 試験: backend 376 件（v0.7 前半の時点）・E2E 223 件（v0.5 で 211 件・v0.7 前半で `connectors.spec.ts` 12 件を足した）。QPKG は `packaging/qpkg/test/run-sim.sh` で合格。
@@ -74,6 +75,8 @@
 - 既知の小さなずれ: 古い設定ファイルに保存済みの 1 日 300 回は、そのまま残る（既定の 800 回は新しい設定だけ）。まとめ・一言要約はモデルの順番に乗っていない（固定のモデル）。試験で StarletteDeprecationWarning が 1 件出る（動作に影響なし）。
 
 ## 4. 次にやること（順番）
+**知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。
+
 **情報収集の強化の続き（2026-11-30）**: S1・S2 は実装済み（本番へ入れたあと **1 週間測る**: ①診断の「収集の漏斗」の connector ごとの 保存/発見（新規率）と、新規 0 の案内が出た connector は切る ②sitemap の新しい URL の件数・robots.txt で除いた数・Retry-After で退いた回数（`politeness.snapshot`） ③本文の成否の理由 ④GDELT の関心の問いの新規率）。次は S3 以降（調査 4 章）。利用者の操作: OpenAlex の鍵を作って入れる・sitemap の候補を画面で調べて追加。
 
 **利用者の決定（2026-11-24）: QNAP の QPKG への変換は、計画したもの（v1.0 まで）をすべて Linux で完成させてから。それまで Linux（この PC の systemd のユーザーのサービス）で評価する。**

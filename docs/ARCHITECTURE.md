@@ -622,6 +622,19 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 
 **デスクトップ → QNAP の手順**: ① デスクトップの画面で「書き出す」（鍵を含める）→ ファイルを QNAP の PC へ。② QNAP の画面で（管理者を作ってログイン）「ファイルを選ぶ」→ 中身（記事・Things・イベント・取得先の数）を確かめて「取り込みを予約する」。③ App Center でアプリを停止 → 開始。④ 設定の「データの移行」に結果が出る。退避した `restore-backup-<時刻>/` は、確かめたあと手で消してよい。⑤ 翻訳モデルは設定の「翻訳」で取得し直す。CLI では `./hub.sh backup-export --out FILE [--no-secrets]`・`backup-inspect FILE`・`backup-import FILE [--apply-now]`・`backup-verify FILE --data-dir DIR`。
 
+### 14.6 知識の分野（N2・2026-11-30・feat/n2-knowledge-shards。計画 `PLAN-integrated-knowledge.md` 1.6〜1.6.2）
+ニュース以外の資料（論文・特許・規格・自分のアイデアなど）の**正本の器と口**。ニュースの表・Things・辺は今の DB のまま（動きは変えない）。PC のデータの移行は N4〜N6（まだ入れない）。コードは `backend/qnapnewshub/knowledge/` と `knowledge_router.py`。
+- **分野**（`registry.py`・設定は `data/knowledge/shards.json`・0600）: general・papers・patents_public・software・law・economy（公開）／standards・patents_vault・ideas_vault（**金庫**＝守る資料）。名前は ControlDeck の分野（general・patents・standards）に合わせ、特許は公報（公開）と案件・アイデア（金庫）に分けた。分野は API・設定の画面で足せる。**金庫かどうかは作るときに決まり、後から公開へは変えられない**（名前が `_vault` で終わる・`standards` は常に金庫。fail-closed）。
+- **3 層**（調査 3 章）: 分野ごとに `data/knowledge/<分野>/index.sqlite3`（**索引**。題・識別子・区分・policy・要旨・全文検索〔trigram〕・チャンクごとの埋め込み INT8・分野ごとの変更の記録 change_log）と `body.sqlite3`（**本体**。本文・チャンク・チャンクの全文検索）。共通の物（Things）と辺は今の DB。
+- **状態と開閉**（`pool.py`）: 常駐（索引も本体も開いたまま）・索引のみ（索引は開いたまま。本体は要るときだけ開き、LRU で閉じる＝同時に開く数の上限 `max_open_bodies`（既定 3）と使われない秒数 `idle_seconds`（既定 120））・休止（何も開かない。読み書きは 409。中身は残る）。分野の DB を開く道は `pool.acquire` だけ。
+- **公開と金庫の分離**: 別のフォルダ・別の接続。金庫は `Scope.vault`（本人のログイン〔session〕か、連携の鍵のスコープ `vault`）が無いと 403。連携の鍵の `vault` は、つなぐときの設定 `link.allow_vault`（既定 false）で決まり、read のトークンは持てない。既定の検索・一覧は公開だけ（金庫は黙って除く）。金庫を名指ししてスコープが無ければ 403（黙って公開だけにしない）。
+- **金庫は Noesis の LLM に入らない（4 重）**: ①構造: LLM を呼ぶモジュールは知識の読み出し（access・pool・shardstore・intake）を import しない（試験がコードで検査）。LLM へ渡す文書は `access.llm_text` だけ（金庫・ai_use が allowed でないものは断る）。②印: 金庫から読んだ文字列は `VaultText`。LLM の入口 3 つ（`llm.complete`・`_post`・`_post_gateway`）が印のあるメッセージを断る。③汚染: 金庫を読んだ要求の中（contextvar）では LLM を呼べない（連結して印が消えても止まる）。④試験。Noesis の画面で本人が読むのはよい。
+- **入口**（`intake.py`・ControlDeck の intake と同じ形）: 書き込みは `intake.admit` → `write` の 1 つだけ。policy（金庫か・sensitivity・ai_use・store_fulltext・根拠・誰が決めたか）を入口で一度だけ決めて付ける。公開の分野へ confidential を言い張る入力は断る。金庫は常に confidential・ai_use は local_only 以上。**規格（`needs_policy`）は ControlDeck の判定済み policy（store_fulltext・ai_use・basis）を連携の鍵で受け取り、その値に従う（Noesis では判定しない。無い・手書きは断る）**。保存が許されない文書は本文を書かず、題名などの断片（`locator.kind=metadata`）だけ。同じ内容の再送は何もしない（sha）・更新は版を積み増す・削除は墓標。`shardstore.write_document`・`remove_document` を呼べるのは intake だけ（試験がコードで検査）。
+- **API**（`/api/v1/knowledge`）: `GET /shards`（`include_vault`・`detail`）・`POST /search`（読むだけの POST。q・shards・deep〔本体のチャンクも〕・vector〔INT8 の総当たり〕・include_vault）・`GET /documents/{分野}/{id}`・`POST /documents`・`DELETE /documents/{分野}/{id}`（本人のログインか連携の鍵）・`POST /shards`・`PUT /shards/{id}/state`・`PUT /options`（管理者のみ）。**`GET /changes?shard=<分野>`**: 既存の `/changes` と同じ形（cursor・latest・has_more・reset・changes。cursor は分野ごと）で分野の変更を配る。`kind` は `docs`、本体つき、削除は墓標。金庫の分野は include_vault か vault の鍵が要る。
+- **N3（PC の写しの ON/OFF と分野の選択）へ渡す口**: ①`GET /knowledge/shards`（分野の一覧・件数・`latest_seq`）で写す分野を選ぶ ②`GET /changes?shard=<分野>&cursor=`（分野ごとに追いつく。`reset` なら全件を取り直す）③書き込みは `POST /knowledge/documents`（同じ内容の再送は `unchanged`。送り待ちの再送に使える）④金庫の分野の写しは連携の鍵に `vault` が要る（`link.allow_vault`）。
+- **画面**: 設定の「知識の分野」（`KnowledgeCard.tsx`）。普段は分野の名前・件数・状態の切り替え・守る資料の印だけ。大きさ・開閉・埋め込みの数・開く数の上限・分野の追加は「詳細（エキスパート）」。
+- **確かめたこと**: 試験 `tests/test_knowledge_shards.py`（18 件）・E2E `knowledge-shards.spec.ts`・backend 全体 888 件合格。**確かめていないこと**: 大量（数百万件）の性能・QNAP 実機・ControlDeck 側の読み書き（N7）・分野ごとの埋め込みの検索の速さ（総当たりは INT8 を戻して比べるので、数十万チャンクで秒の単位になる見込み。測っていない）。
+
 ## 15. 性能の目標（受け入れの基準。今は目標で、実測ではない）
 | 項目 | 目標 |
 |---|---|

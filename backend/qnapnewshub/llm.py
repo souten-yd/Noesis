@@ -27,6 +27,7 @@ from collections import deque
 from datetime import datetime
 
 from qnapnewshub import egress, net, secretbox
+from qnapnewshub.knowledge import guard as vault_guard
 from qnapnewshub.config import data_dir
 
 logger = logging.getLogger("qnapnewshub.llm")
@@ -321,10 +322,19 @@ def _cfg() -> dict:
     return {"daily": cfg["daily_limit"], "per_minute": cfg["minute_limit"], "quota": cfg["quota"], "night_from": cfg["night_from"], "gateway": cfg["gateway"]}
 
 
+def _refuse_vault(payload) -> None:
+    """守る資料（金庫）を読んだ処理・金庫の印のある文字列は LLM へ送らない（knowledge/guard.py。LLM の呼び出しの入口はここだけ）。"""
+    try:
+        vault_guard.check_llm_payload(payload)
+    except vault_guard.VaultRefused as exc:
+        raise LlmNotAllowed(str(exc)) from None
+
+
 async def complete(model: str, messages: list[dict], *, max_tokens: int = 2048, temperature: float = 0.3, purpose: str = "prep", abandon=None, response_format: dict | None = None) -> str:
     """1 回の生成。混み合いなら RETRY_DELAYS の間隔で待ってやり直す（最大 3 回）。鍵が無ければ LlmNotAllowed、1 日の上限なら LlmDailyLimit、それ以外の失敗は LlmUnavailable。"""
     if purpose not in PURPOSES:
         raise ValueError("purpose が違います")
+    _refuse_vault(messages)
     cfg = await asyncio.to_thread(_cfg)
     for delay in (*RETRY_DELAYS, None):
         try:
@@ -350,6 +360,7 @@ def _chain_fail(model: str, reason: str) -> None:
 
 async def _post(body: dict, key: str) -> tuple[int, str]:
     """OpenRouter へ 1 回 POST（試験が差し替える）。(HTTP の状態, 本文)。鍵はここだけで使う。"""
+    _refuse_vault(body)
     import httpx
 
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": net.UA,
@@ -482,6 +493,7 @@ async def _post_gateway(base_url: str, body: dict, key: str, timeout: float) -> 
     """ゲートウェイへ 1 回 POST（試験が差し替える）。URL は設定の値だけ（LAN の私的な IP も許す。リダイレクトは追わない）。"""
     import httpx
 
+    _refuse_vault(body)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0), follow_redirects=False) as client:
             resp = await client.post(base_url.rstrip("/") + "/chat/completions", json=body, headers=_gw_headers(key))

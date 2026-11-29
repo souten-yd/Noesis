@@ -48,7 +48,7 @@ DEFAULTS: dict = {
                   "ondemand": True, "hq_jobs": True, "llm_wait_hours": 6, "glossary": {}, "keep": [], "max_en_ratio": 0.5},
     # ControlDeck とのつなぎ（link.py）。allow_confidential は **つなぐとき** に読む: true でつなぐと、そのトークンは機密（confidential）の区分も読める
     # （要求のたびに confidential=true を付けたときだけ）。既定は false＝公開（public）だけ。つないだあとに変えても、つないだ相手は変わらない（つなぎ直す）
-    "link": {"allow_confidential": False},
+    "link": {"allow_confidential": False, "allow_vault": False},
     # 知識の地図の「重力」（mapgrav.py）。点の大きさ＝重要度の混ぜ方（検索で当たった回数・カードを開いた回数・直近の記事での出現・関係の中心性）と、数える日数
     # limits は全体の地図・まとまりの地図の点・線の数の上限（things.map_limits。天井は MAP_LIMIT_CEIL。既定の決め方は docs/ARCHITECTURE.md「地図の上限」と ./hub.sh map-bench）
     "map": {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}, "limits": dict(MAP_LIMIT_DEFAULT)},
@@ -313,7 +313,7 @@ def normalize(raw: object) -> dict:
                   "weights": {k: _float01(mw.get(k, d), f"地図の重み（{k}）") for k, d in DEFAULTS["map"]["weights"].items()},
                   "limits": {k: _int(ml.get(k, d), f"{MAP_LIMIT_LABEL[k]}の上限", MAP_LIMIT_FLOOR[k], MAP_LIMIT_CEIL[k]) for k, d in MAP_LIMIT_DEFAULT.items()}}
     lk = _table(raw, "link")
-    out["link"] = {"allow_confidential": _bool(lk, "allow_confidential", False)}
+    out["link"] = {"allow_confidential": _bool(lk, "allow_confidential", False), "allow_vault": _bool(lk, "allow_vault", False)}
     llm = _table(raw, "llm")
     out["llm"] = {"digest_model": _model(llm.get("digest_model", DEFAULT_MODEL), "まとめ"), "gist_enabled": _bool(llm, "gist_enabled", False),
                   "gist_model": _model(llm.get("gist_model", DEFAULT_MODEL), "一言要約"), "digest_focus": _focus(llm.get("digest_focus", "")),

@@ -154,7 +154,9 @@ def pair(code: str, name: str, public_key: str, ip: str) -> dict:
         user_id = cur["user_id"]
     from qnapnewshub import settings
 
-    sens = "public,confidential" if settings.load()["link"]["allow_confidential"] else "public"      # つないだときの設定で、読める区分の範囲が決まる（既定 public だけ）
+    lk = settings.load()["link"]
+    # つないだときの設定で、読める区分の範囲が決まる（既定 public だけ）。vault は守る資料（金庫の分野）の読み書き。つないだあとに変えても、つないだ相手は変わらない
+    sens = ",".join(["public", *(["confidential"] if lk["allow_confidential"] else []), *(["vault"] if lk.get("allow_vault") else [])])
     token = auth.create_token(user_id, f"ControlDeck: {name}", scope="link", sens=sens)
     fp = fingerprint(pub)
 
