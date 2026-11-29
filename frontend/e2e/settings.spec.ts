@@ -77,6 +77,21 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     await expect(page.getByTestId("llm-stats")).toContainText("/ 120");
   });
 
+  test("知識の地図の上限: 普段は今の値だけ・数の欄は詳細（エキスパート）の中で、保存できる", async ({ page }) => {
+    // 目的: 地図の点・線の上限が設定にあり（2026-11-29 利用者「点数制限を緩和・後から決める」）、普段は隠れ、エキスパートで開いて変えられる
+    const state = newState();
+    await mockApi(page, state);
+    await page.goto("/settings");
+    await expect(page.getByTestId("map-limits-now")).toContainText("点 10,000・線 30,000");
+    await expect(page.getByTestId("map-limit-nodes")).toBeHidden();
+    await page.getByTestId("map-limits-expert").locator("summary").click();
+    await page.getByTestId("map-limit-nodes").fill("20000");
+    await page.locator("#news-map").locator("xpath=..").getByRole("button", { name: "保存" }).click();
+    await expect(page.getByText("保存しました").first()).toBeVisible();
+    const put = state.calls.find((c) => c.method === "PUT" && c.path === "/news/settings")!.body as { map: { limits: Record<string, number> } };
+    expect(put.map.limits).toMatchObject({ nodes: 20000, edges: 30000 });
+  });
+
   test("表示のデザインを選ぶと保存され、ニュースの画面が変わる", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);

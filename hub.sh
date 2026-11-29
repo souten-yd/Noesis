@@ -25,6 +25,8 @@
 #   ./hub.sh eval-measure <sample|draft|verify-sheet|check-gold|score> ...
 #                           抽出の独立した物差し（MEASUREMENT 5.1・5.2）。正解データの下書き・検証表・gold の検査・取り出しの採点。draft だけ環境変数 EVAL_MEASURE_LLM_URL・_MODEL・_KEY の LLM を呼ぶ。出力は評価の置き場へ（リポジトリに入れない）
 #   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NEWSHUB_DATA の DB に書く）
+#   ./hub.sh map-bench [--sizes 1500,3000,...] [--no-browser] [--browser chromium|firefox|webkit] [--real 実データの写し] [--out 置き場]
+#                           地図の点・線の上限の実測（サーバーの時間・応答の大きさ・メモリ・画面の描画と操作のフレーム）。結果は JSON と Markdown。本物のデータには触れない
 #   ./hub.sh <cli のコマンド>  python -m qnapnewshub.cli へそのまま渡す
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -147,6 +149,11 @@ case "$cmd" in
     need_venv
     cd "$ROOT/backend"
     exec "$PY" -W ignore -m tools.eval_retrieval "$@"
+    ;;
+  map-bench)
+    need_venv
+    cd "$ROOT/backend"
+    exec "$PY" -W ignore -m tools.map_bench "$@"
     ;;
   eval-measure)
     need_venv

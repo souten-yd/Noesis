@@ -192,18 +192,26 @@ def edge_rows(db: Session, owners: list[int], *, scopes: list[str], types: list[
     return found
 
 
+def id_list(ids) -> str:
+    """点の番号を SQL へ渡す形（JSON の配列）。`IN (SELECT value FROM json_each(?))` に 1 つの引数で渡せる＝点が何万あっても SQLite の引数の上限（既定 32,766）に当たらない。"""
+    return json.dumps([int(i) for i in ids], separators=(",", ":"))
+
+
+IDS_IN = "(SELECT value FROM json_each(?))"
+
+
 def degrees(db: Session, ids: list[int], scopes: list[str]) -> dict[int, tuple[int, str]]:
-    """{物の id: (次数＝区分の範囲の中の辺の数, 最後の辺の日時)}。辺の無い物は (0, "")。索引（subject_id・sensitivity・last_at）だけで数える。"""
+    """{物の id: (次数＝区分の範囲の中の辺の数, 最後の辺の日時)}。辺の無い物は (0, "")。索引（subject_id・sensitivity・last_at）だけで数える。
+    点の番号は json_each で 1 回の SQL に渡す（以前は 400 件ずつ分けていた＝点の数に比例して SQL が増えた）。"""
     out: dict[int, tuple[int, str]] = {int(i): (0, "") for i in ids}
+    if not out:
+        return out
     conn_sql = ",".join("?" * len(scopes))
-    ids = list(out)
-    for i in range(0, len(ids), 400):
-        chunk = ids[i:i + 400]
-        marks = ",".join("?" * len(chunk))
-        sql = (f"SELECT owner, count(*), max(last_at) FROM (SELECT subject_id AS owner, last_at FROM relationships WHERE subject_id IN ({marks}) AND sensitivity IN ({conn_sql}) "
-               f"UNION ALL SELECT object_id, last_at FROM relationships WHERE object_id IN ({marks}) AND sensitivity IN ({conn_sql})) GROUP BY owner")
-        for owner, n, last in db.connection().exec_driver_sql(sql, tuple([*chunk, *scopes, *chunk, *scopes])):
-            out[int(owner)] = (int(n), _iso_str(last))
+    js = id_list(out)
+    sql = (f"SELECT owner, count(*), max(last_at) FROM (SELECT subject_id AS owner, last_at FROM relationships WHERE subject_id IN {IDS_IN} AND sensitivity IN ({conn_sql}) "
+           f"UNION ALL SELECT object_id, last_at FROM relationships WHERE object_id IN {IDS_IN} AND sensitivity IN ({conn_sql})) GROUP BY owner")
+    for owner, n, last in db.connection().exec_driver_sql(sql, (js, *scopes, js, *scopes)):
+        out[int(owner)] = (int(n), _iso_str(last))
     return out
 
 

@@ -19,13 +19,14 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, insert, or_, select, text
 from sqlalchemy.orm import Session
 
-from qnapnewshub import kg, searchindex
+from qnapnewshub import kg, kg_view, searchindex, settings
 from qnapnewshub.db import (ArticleEntity, Claim, Community, Document, Entity, EntityAlias, EntityCard, EntityCommunity, Event, EventArticle, Evidence, MapLayout, MentionCandidate, MetricPoint,
                             NewsDocument, NewsItem, NewsMeta, Relationship)
 from qnapnewshub.extract import normalize_key
@@ -38,9 +39,11 @@ GROUP_LABEL = dict(GROUPS)
 GROUP_PER = 30      # 1 つの節に出す関係の上限（残りは more の数だけ）
 MIN_COMMUNITY = 3
 MAX_COMMUNITIES = 300
-OVERVIEW_LIMIT_DEFAULT, OVERVIEW_LIMIT_MAX = 1500, 3000
-OVERVIEW_EDGES_MAX = 3500
-OVERVIEW_ISOLATED = 200
+# 地図の点・線の数の上限は設定（settings.map.limits。既定と天井は settings.MAP_LIMIT_*）。API は設定の値を返し、画面は固定の数を持たない
+OVERVIEW_LIMIT_DEFAULT = settings.MAP_LIMIT_DEFAULT["nodes"]
+OVERVIEW_LIMIT_MAX = settings.MAP_LIMIT_CEIL["nodes"]
+OVERVIEW_ISOLATED = settings.MAP_LIMIT_DEFAULT["isolated"]
+OVERVIEW_ISOLATED_MAX = settings.MAP_LIMIT_CEIL["isolated"]
 RECENT_DAYS = 30
 MENTION_ENTITIES = 1500      # 夜に探す物の数（記事の多い順）
 MENTION_PER_ENTITY = 20
@@ -605,17 +608,34 @@ def confirm_mention(db: Session, entity_id: int, article_id: int, *, accept: boo
 
 # ---- 全体の地図 ----
 
+def map_limits() -> dict:
+    """いまの地図の上限（設定の map.limits）。{nodes, edges, isolated, community_nodes, community_edges}。"""
+    return dict(settings.load()["map"]["limits"])
+
+
 def _sql_dt(value: datetime) -> str:
     return kg._sql_dt(value)  # noqa: SLF001
 
 
-def overview(db: Session, scopes: list[str], *, limit: int = OVERVIEW_LIMIT_DEFAULT, isolated: int = OVERVIEW_ISOLATED) -> dict:
-    """最初に出す全体の地図。次数＋最近（RECENT_DAYS 日）の線 2 倍の重みの上位 limit 点・その間の線（確かさの順に OVERVIEW_EDGES_MAX 本まで）・まとまり・孤立した点。
-    1 回の集計 SQL で次数を数える（物ごとに問い合わせない）。"""
-    limit = max(10, min(int(limit), OVERVIEW_LIMIT_MAX))
+def overview(db: Session, scopes: list[str], *, limit: int | None = None, isolated: int | None = None, edges_max: int | None = None, timing: dict | None = None) -> dict:
+    """最初に出す全体の地図。次数＋最近（RECENT_DAYS 日）の線 2 倍の重みの上位 limit 点・その間の線（確かさの順に edges_max 本まで）・まとまり・孤立した点。
+    上限は設定（map.limits）。引数で渡せば（天井まで）それを使う。timing に辞書を渡すと段ごとの秒（rank 集計・nodes 点の読み出し・edges 線・isolated・layout）を入れる（map-bench 用）。1 回の集計 SQL で次数を数える。点の番号は json_each で 1 つの引数にして渡す（点が何万でも SQL の引数の上限に当たらない）。"""
+    cfg = map_limits()
+    ceil = settings.MAP_LIMIT_CEIL
+    limit = max(10, min(int(limit if limit is not None else cfg["nodes"]), ceil["nodes"]))
+    isolated = max(0, min(int(isolated if isolated is not None else cfg["isolated"]), ceil["isolated"]))
+    edges_max = max(10, min(int(edges_max if edges_max is not None else cfg["edges"]), ceil["edges"]))
     conn = db.connection()
     marks = ",".join("?" * len(scopes))
     recent = _sql_dt(_now() - timedelta(days=RECENT_DAYS))
+    t = [time.perf_counter()]
+
+    def lap(name: str) -> None:
+        now = time.perf_counter()
+        if timing is not None:
+            timing[name] = timing.get(name, 0.0) + (now - t[0])
+        t[0] = now
+
     ranked = conn.exec_driver_sql(
         f"SELECT o.owner, o.deg, o.rec FROM (SELECT owner, count(*) AS deg, sum(CASE WHEN last_at >= ? THEN 1 ELSE 0 END) AS rec FROM "
         f"(SELECT subject_id AS owner, last_at FROM relationships WHERE sensitivity IN ({marks}) UNION ALL SELECT object_id, last_at FROM relationships WHERE sensitivity IN ({marks})) "
@@ -624,32 +644,35 @@ def overview(db: Session, scopes: list[str], *, limit: int = OVERVIEW_LIMIT_DEFA
     total_with = int(conn.exec_driver_sql(f"SELECT count(*) FROM (SELECT subject_id AS o FROM relationships WHERE sensitivity IN ({marks}) UNION SELECT object_id FROM relationships WHERE sensitivity IN ({marks}))",
                                           (*scopes, *scopes)).scalar() or 0)
     total_edges = int(conn.exec_driver_sql(f"SELECT count(*) FROM relationships WHERE sensitivity IN ({marks})", tuple(scopes)).scalar() or 0)
+    lap("rank")
     deg = {int(o): (int(d), int(r or 0)) for o, d, r in ranked}
     ids = list(deg)
-    ents = {e.id: e for e in db.scalars(select(Entity).where(Entity.id.in_(ids)))} if ids else {}
+    ents = _entity_rows(db, ids)
     comm = _community_of(db, ids)
+    lap("nodes")
     edges: list[dict] = []
+    truncated_edges = False
     if ids:
-        id_marks = ",".join("?" * len(ids))
+        js = kg_view.id_list(ids)
         rows = conn.exec_driver_sql(
-            f"SELECT {_REL} FROM relationships r WHERE r.sensitivity IN ({marks}) AND r.subject_id IN ({id_marks}) AND r.object_id IN ({id_marks}) "
-            f"ORDER BY r.confidence DESC, r.evidence_count DESC, r.id LIMIT ?", (*scopes, *ids, *ids, OVERVIEW_EDGES_MAX + 1)).fetchall()
-        truncated_edges = len(rows) > OVERVIEW_EDGES_MAX
-        edges = [_edge(r) for r in rows[:OVERVIEW_EDGES_MAX]]
-    else:
-        truncated_edges = False
+            f"SELECT {_REL} FROM relationships r WHERE r.sensitivity IN ({marks}) AND r.subject_id IN {kg_view.IDS_IN} AND r.object_id IN {kg_view.IDS_IN} "
+            f"ORDER BY r.confidence DESC, r.evidence_count DESC, r.id LIMIT ?", (*scopes, js, js, edges_max + 1)).fetchall()
+        truncated_edges = len(rows) > edges_max
+        edges = [_edge(r) for r in rows[:edges_max]]
+    lap("edges")
     nodes = [_node(ents[i], deg[i], comm.get(i, 0)) for i in ids if i in ents]
     iso: list[dict] = []
     if isolated:
         rows = db.scalars(select(Entity).where(Entity.sensitivity.in_(scopes), ~select(Relationship.id).where(or_(Relationship.subject_id == Entity.id, Relationship.object_id == Entity.id)).exists())
-                          .order_by(Entity.article_count.desc(), Entity.id).limit(max(0, min(int(isolated), 500))))
+                          .order_by(Entity.article_count.desc(), Entity.id).limit(isolated))
         iso = [_node(e, (0, 0), 0) for e in rows]
+    lap("isolated")
     shown = {n["id"] for n in nodes}
     comms = []
     for c in db.scalars(select(Community).order_by(Community.size.desc(), Community.id).limit(60)):
         top = _loads_ids(c.top_ids)
         comms.append({"id": c.id, "name": c.name, "size": c.size, "rep_id": c.rep_id, "top": top[:5]})
-    names = {e.id: e.name for e in db.scalars(select(Entity).where(Entity.id.in_({i for c in comms for i in c["top"]})))} if comms else {}
+    names = {r.id: r.name for r in _entity_rows(db, list({i for c in comms for i in c["top"]})).values()} if comms else {}
     members_shown: dict[int, int] = {}
     for n in nodes:
         if n["community"]:
@@ -657,10 +680,28 @@ def overview(db: Session, scopes: list[str], *, limit: int = OVERVIEW_LIMIT_DEFA
     for c in comms:
         c["top"] = [{"id": i, "name": names[i]} for i in c["top"] if i in names and (i in shown or True)]
         c["shown"] = members_shown.get(c["id"], 0)
+    lap("communities")
     layout = attach_layout(db, nodes)
+    lap("layout")
     return {"nodes": nodes, "edges": edges, "isolated": iso, "communities": comms, "layout": layout,
             "totals": {"with_relations": total_with, "edges": total_edges, "shown_nodes": len(nodes), "shown_edges": len(edges)},
-            "truncated": total_with > len(nodes) or truncated_edges, "limit": limit}
+            "truncated": total_with > len(nodes) or truncated_edges, "limit": limit,
+            "limits": {"nodes": limit, "edges": edges_max, "isolated": isolated, "ceiling": dict(ceil)}}
+
+
+def _entity_rows(db: Session, ids: list[int]) -> dict:
+    """{id: 行（id・name・type・article_count）}。点の番号は json_each で 1 つの引数にして渡す。"""
+    if not ids:
+        return {}
+    rows = db.connection().exec_driver_sql(f"SELECT id, name, type, article_count FROM entities WHERE id IN {kg_view.IDS_IN}", (kg_view.id_list(ids),))
+    return {int(r[0]): _Row(*r) for r in rows}
+
+
+class _Row:
+    __slots__ = ("id", "name", "type", "article_count")
+
+    def __init__(self, id, name, type, article_count):      # noqa: A002
+        self.id, self.name, self.type, self.article_count = id, name, type, article_count
 
 
 _REL = "r.id, r.subject_id, r.object_id, r.type, r.directed, r.confidence, r.status, r.evidence_count, r.last_at"
@@ -677,10 +718,9 @@ def _node(e: Entity, d: tuple[int, int], community: int) -> dict:
 
 def attach_layout(db: Session, nodes: list[dict]) -> dict | None:
     """保存した座標（夜に ForceAtlas2 で計算）と重要度を、点に x・y・importance として付ける。保存が無い点には付けない（画面が近くから置く）。版（map_layout_ver）と計算した時刻を返す。"""
-    ids = [n["id"] for n in nodes]
     got: dict[int, tuple[float, float, float]] = {}
-    for i in range(0, len(ids), 800):
-        for e, x, y, imp in db.execute(select(MapLayout.entity_id, MapLayout.x, MapLayout.y, MapLayout.importance).where(MapLayout.entity_id.in_(ids[i:i + 800]))):
+    if nodes:
+        for e, x, y, imp in db.connection().exec_driver_sql(f"SELECT entity_id, x, y, importance FROM map_layout WHERE entity_id IN {kg_view.IDS_IN}", (kg_view.id_list(n["id"] for n in nodes),)):
             got[int(e)] = (float(x), float(y), float(imp))
     for n in nodes:
         if n["id"] in got:
@@ -699,33 +739,33 @@ def _loads_ids(raw: str) -> list[int]:
 
 
 def _community_of(db: Session, ids: list[int]) -> dict[int, int]:
-    out: dict[int, int] = {}
-    for i in range(0, len(ids), 800):
-        out.update({int(e): int(c) for e, c in db.execute(select(EntityCommunity.entity_id, EntityCommunity.community_id).where(EntityCommunity.entity_id.in_(ids[i:i + 800])))})
-    return out
+    if not ids:
+        return {}
+    return {int(e): int(c) for e, c in db.connection().exec_driver_sql(f"SELECT entity_id, community_id FROM entity_communities WHERE entity_id IN {kg_view.IDS_IN}", (kg_view.id_list(ids),))}
 
 
-def community_members(db: Session, community_id: int, scopes: list[str], *, limit: int = 300) -> dict | None:
-    """まとまりの中の点（次数の多い順 limit 点）と、その間の線。"""
+def community_members(db: Session, community_id: int, scopes: list[str], *, limit: int | None = None, edges_max: int | None = None) -> dict | None:
+    """まとまりの中の点（次数の多い順 limit 点）と、その間の線（edges_max 本まで）。上限は設定（map.limits の community_nodes・community_edges）。"""
     c = db.get(Community, community_id)
     if c is None:
         return None
-    members = [i for (i,) in db.execute(select(EntityCommunity.entity_id).where(EntityCommunity.community_id == community_id))]
-    ents = {e.id: e for e in db.scalars(select(Entity).where(Entity.id.in_(members), Entity.sensitivity.in_(scopes)))} if members else {}
-    from qnapnewshub import kg_view
-
+    cfg, ceil = map_limits(), settings.MAP_LIMIT_CEIL
+    limit = max(1, min(int(limit if limit is not None else cfg["community_nodes"]), ceil["community_nodes"]))
+    edges_max = max(1, min(int(edges_max if edges_max is not None else cfg["community_edges"]), ceil["community_edges"]))
+    sm = ",".join("?" * len(scopes))
+    ents = {int(r[0]): _Row(*r) for r in db.connection().exec_driver_sql(
+        f"SELECT e.id, e.name, e.type, e.article_count FROM entities e JOIN entity_communities ec ON ec.entity_id = e.id WHERE ec.community_id = ? AND e.sensitivity IN ({sm})", (community_id, *scopes))}
     deg = kg_view.degrees(db, list(ents), scopes)
-    top = sorted(ents, key=lambda i: (-deg[i][0], i))[:max(1, min(limit, 1000))]
+    top = sorted(ents, key=lambda i: (-deg[i][0], i))[:limit]
     edges: list[dict] = []
     if top:
-        marks = ",".join("?" * len(top))
-        sm = ",".join("?" * len(scopes))
-        rows = db.connection().exec_driver_sql(f"SELECT {_REL} FROM relationships r WHERE r.sensitivity IN ({sm}) AND r.subject_id IN ({marks}) AND r.object_id IN ({marks}) "
-                                               f"ORDER BY r.confidence DESC, r.id LIMIT 3000", (*scopes, *top, *top)).fetchall()
+        js = kg_view.id_list(top)
+        rows = db.connection().exec_driver_sql(f"SELECT {_REL} FROM relationships r WHERE r.sensitivity IN ({sm}) AND r.subject_id IN {kg_view.IDS_IN} AND r.object_id IN {kg_view.IDS_IN} "
+                                               f"ORDER BY r.confidence DESC, r.id LIMIT ?", (*scopes, js, js, edges_max)).fetchall()
         edges = [_edge(r) for r in rows]
     nodes = [_node(ents[i], (deg[i][0], 0), c.id) for i in top]
     attach_layout(db, nodes)
-    return {"id": c.id, "name": c.name, "size": c.size, "nodes": nodes, "edges": edges}
+    return {"id": c.id, "name": c.name, "size": c.size, "nodes": nodes, "edges": edges, "limits": {"nodes": limit, "edges": edges_max}}
 
 
 # ---- 主題の入口（MOC） ----

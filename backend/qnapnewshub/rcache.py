@@ -136,7 +136,7 @@ def fit(payload: dict, lists: list[tuple[dict, str]], max_bytes: int = MAX_RESPO
 
 # ---- キャッシュつきの実行 ----
 
-def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict]) -> Response:
+def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict], *, max_bytes: int = MAX_RESPONSE_BYTES) -> Response:
     """compute() の結果（JSON にできる辞書）を、(道具・区分・本文・DB の版) をキーにキャッシュして JSON で返す。
     応答のヘッダ: X-Cache（hit・miss）・X-Data-Version。本文の meta は計算したときのもの（elapsed_ms は計算にかかった時間）。"""
     version = data_version()
@@ -153,7 +153,7 @@ def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict]
     with _lock:
         stats["miss"] += 1
         # 計算のあいだに DB が変わっていたら（版が違う）入れない＝古い応答を新しい版の名前で持たない
-        cacheable = len(data) <= MAX_RESPONSE_BYTES and not payload.get("no_cache")
+        cacheable = len(data) <= max_bytes and not payload.get("no_cache")
     if cacheable and data_version() == version:
         with _lock:
             old = _store.pop(key, None)

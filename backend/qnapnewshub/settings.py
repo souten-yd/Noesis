@@ -26,6 +26,11 @@ WEEKDAYS = ("月", "火", "水", "木", "金", "土", "日")     # 0 = 月曜（
 FEED_MIN, FEED_MAX = 1, 240
 ON_PRUNE = ("keep", "delete")
 FOCUS_MAX = 1000       # まとめの重点（自由記述）の上限の文字数
+# 地図の上限の既定と天井。既定は ./hub.sh map-bench の実測（サーバー 1 秒・描画 2 秒・操作 30fps に収まる最大）から決めた。天井は SQLite・応答の大きさの実測の限界の少し手前
+MAP_LIMIT_DEFAULT = {"nodes": 10_000, "edges": 30_000, "isolated": 500, "community_nodes": 2000, "community_edges": 10_000}
+MAP_LIMIT_CEIL = {"nodes": 100_000, "edges": 300_000, "isolated": 20_000, "community_nodes": 100_000, "community_edges": 300_000}
+MAP_LIMIT_FLOOR = {"nodes": 10, "edges": 10, "isolated": 0, "community_nodes": 1, "community_edges": 1}
+MAP_LIMIT_LABEL = {"nodes": "全体の地図の点", "edges": "全体の地図の線", "isolated": "全体の地図の孤立した点", "community_nodes": "まとまりの中の点", "community_edges": "まとまりの中の線"}
 DEFAULTS: dict = {
     "feed_refresh_minutes": 15,
     "digest_daily": {"enabled": True, "time": "06:30"},
@@ -45,7 +50,8 @@ DEFAULTS: dict = {
     # （要求のたびに confidential=true を付けたときだけ）。既定は false＝公開（public）だけ。つないだあとに変えても、つないだ相手は変わらない（つなぎ直す）
     "link": {"allow_confidential": False},
     # 知識の地図の「重力」（mapgrav.py）。点の大きさ＝重要度の混ぜ方（検索で当たった回数・カードを開いた回数・直近の記事での出現・関係の中心性）と、数える日数
-    "map": {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}},
+    # limits は全体の地図・まとまりの地図の点・線の数の上限（things.map_limits。天井は MAP_LIMIT_CEIL。既定の決め方は docs/ARCHITECTURE.md「地図の上限」と ./hub.sh map-bench）
+    "map": {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}, "limits": dict(MAP_LIMIT_DEFAULT)},
     # モデルは OpenRouter のモデル名（無料は :free で終わる）。下ごしらえは 20 件ずつ・1 日 daily_limit 回・1 分 minute_limit 回まで（llm.py）
     "llm": {"digest_model": DEFAULT_MODEL, "gist_enabled": False, "gist_model": DEFAULT_MODEL, "digest_focus": "", "prep_enabled": True,
             "prep_model": DEFAULT_MODEL, "prep_max_per_run": 100, "daily_limit": DEFAULT_DAILY_LIMIT, "minute_limit": DEFAULT_MINUTE_LIMIT,
@@ -302,8 +308,10 @@ def normalize(raw: object) -> dict:
     out["translate"] = _translate(_table(raw, "translate"))
     mp = _table(raw, "map")
     mw = _table(mp, "weights")
+    ml = _table(mp, "limits")
     out["map"] = {"window_days": _int(mp.get("window_days", 30), "地図の重要度を数える日数", 1, 365),
-                  "weights": {k: _float01(mw.get(k, d), f"地図の重み（{k}）") for k, d in DEFAULTS["map"]["weights"].items()}}
+                  "weights": {k: _float01(mw.get(k, d), f"地図の重み（{k}）") for k, d in DEFAULTS["map"]["weights"].items()},
+                  "limits": {k: _int(ml.get(k, d), f"{MAP_LIMIT_LABEL[k]}の上限", MAP_LIMIT_FLOOR[k], MAP_LIMIT_CEIL[k]) for k, d in MAP_LIMIT_DEFAULT.items()}}
     lk = _table(raw, "link")
     out["link"] = {"allow_confidential": _bool(lk, "allow_confidential", False)}
     llm = _table(raw, "llm")

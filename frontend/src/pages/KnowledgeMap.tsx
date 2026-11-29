@@ -9,7 +9,7 @@ import { communityMembers, useOverview, type OverviewNode } from "../api/things"
 import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, sizeCap, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
 
-/** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な 1,500 点と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
+/** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な点＝上限は設定 map.limits・既定は docs/ARCHITECTURE.md「地図の上限」と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
  *  - 配置は重力のように: 夜にサーバーが ForceAtlas2 で計算して保存した座標（x・y）で出す（毎回形が変わらない）。大きな点は離れ、小さな点は重い点の周りに集まる。
  *    保存が無い（まだ夜の計算が済んでいない）ときは、まとまりごとの塊（mapLayout.layoutOverview）で出す。あとから足す点は、つながる点の近くへ置く。
  *  - 銀河の見た目（2026-11-25）: 点の半径は 2〜9（重要度を平方根で縮め上位 5% で頭打ち）。色＝既定はまとまりごと（Nebula のパレット）・設定で種類ごと。背景はダークが深い紺・ライトが白に近い灰。
@@ -25,6 +25,13 @@ const NODE_COLOR = ENTITY_TYPE_COLOR, NODE_COLOR_DARK = ENTITY_TYPE_COLOR_DARK; 
 const LOCAL_LIMIT = [200, 400, 700, 900, 1000];      // ローカルの深さ 1〜5 ごとの辺の上限（サーバーの上限は 1000。点の数は辺の数を超えない）
 const LOCAL_HUB_K = 20;      // 深さ 3 以上は、点 1 つにつき読む辺をこの数までに絞る（ハブで広がりすぎない）
 const LOCAL_FADE = [1, 1, 0.82, 0.64, 0.46, 0.35];      // 深さ（始めの点 0・1 段目 1…）ごとの濃さ。深いほど薄く
+/** 点がこの数を超えたら重い所を省く（点が数万でも固まらないように。ARCHITECTURE「地図の上限」）: 動かしている間は線と名前を描かない・触れた点の強調は選んだときだけ・
+ *  名前のしきい値を上げる・力による再配置はしない。線は強い順に EDGE_DRAW_MAX 本まで（静止したときだけ）。 */
+const BIG_N = 4000;
+const EDGE_DRAW_MAX = 60000;
+const MOVE_IDLE_MS = 140;
+const maxOf = (a: number[], init = -Infinity) => a.reduce((m, v) => (v > m ? v : m), init);      // Math.max(...a) は点が十万近いと引数の上限で落ちる
+const minOf = (a: number[], init = Infinity) => a.reduce((m, v) => (v < m ? v : m), init);
 const BIG_LABELS = 16;      // 名前をいつも出す点の上限（「名前の量」で増減）
 const SELECT_COLOR = "#f59e0b";
 
@@ -116,6 +123,9 @@ export default function KnowledgeMapPage() {
   const glowKeys = useRef<string[]>([]);
   const glowCanvas = useRef<HTMLCanvasElement | null>(null);
   const fitPending = useRef(false);
+  const drawnPending = useRef(false);
+  const moving = useRef(false);
+  const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const perf = useRef({ frame: 0, glow: 0, frameMax: 0, glowMax: 0, n: 0, edges: 0 });
   const relayoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const theme = useRef(themeOf(dark));
@@ -232,13 +242,16 @@ export default function KnowledgeMapPage() {
     const at = (k: string): [number, number] => { let v = vp.get(k); if (!v) { const na = g.getNodeAttributes(k); const p = sg.graphToViewport({ x: na.x as number, y: na.y as number }); v = [p.x, p.y]; vp.set(k, v); } return v; };
     const norm = new Path2D(), faint = new Path2D();
     let drawn = 0;
+    const heavy = g.order > BIG_N;
+    const skipEdges = heavy && moving.current;      // 動かしている間は線を描かない（止まったら描く）
     g.forEachEdge((key, a, s, t) => {
-      if (a.local) return;
+      if (a.local || skipEdges || drawn >= EDGE_DRAW_MAX) return;
       const f = edgeFlags.current.get(key);
       if (f?.off || nodeFlags.current.get(s)?.off || nodeFlags.current.get(t)?.off) return;
       if (fo.key && fo.edges.has(key)) return;
       const path = fo.key || f?.dim ? faint : norm;
       const [x1, y1] = at(s), [x2, y2] = at(t);
+      if (heavy && ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > w && x2 > w) || (y1 > h && y2 > h))) return;      // 画面の外の線は描かない
       path.moveTo(x1, y1);
       path.lineTo(x2, y2);
       drawn += 1;
@@ -286,12 +299,14 @@ export default function KnowledgeMapPage() {
       const size = atM === null ? (a.size as number) : radiusOf(a.imp as number, sizing.current.cap) * atM;
       pts.push({ x: p.x, y: p.y, r: sg.scaleSize(size * c.nodeScale * sizeMul) });
     });
-    const cell = 40, grid = new Map<string, number[]>();
-    pts.forEach((p, i) => { const key = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`; (grid.get(key) ?? grid.set(key, []).get(key)!).push(i); });
+    // 近い点の組だけを比べる格子。1 マスは丸の直径の最大（これより遠い組は重ならない）。点が数万でも 1 点あたり数点の比較で済む（マスを 40px 固定にすると数万点で 1 回数秒かかった）
+    const cell = Math.max(4, 2 * maxOf(pts.map((p) => p.r), 0)), grid = new Map<number, number[]>();
+    const keyOf = (cx: number, cy: number) => cx * 100003 + cy;
+    pts.forEach((p, i) => { const key = keyOf(Math.floor(p.x / cell), Math.floor(p.y / cell)); (grid.get(key) ?? grid.set(key, []).get(key)!).push(i); });
     const hit = new Set<number>();
     pts.forEach((p, i) => {
       const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
-      for (let dx = -1; dx <= 1; dx += 1) for (let dy = -1; dy <= 1; dy += 1) for (const j of grid.get(`${cx + dx},${cy + dy}`) ?? []) {
+      for (let dx = -1; dx <= 1; dx += 1) for (let dy = -1; dy <= 1; dy += 1) for (const j of grid.get(keyOf(cx + dx, cy + dy)) ?? []) {
         if (j <= i) continue;
         const q = pts[j];
         if (Math.hypot(p.x - q.x, p.y - q.y) < p.r + q.r) { hit.add(i); hit.add(j); }
@@ -315,6 +330,7 @@ export default function KnowledgeMapPage() {
   const relayout = useCallback(async () => {
     const g = graphRef.current, sg = sigmaRef.current;
     if (!g || !sg || g.order < 2) return;
+    if (g.order > BIG_N) { setMsg(`点が ${BIG_N} を超えているので、画面での再配置はしません（夜に計算した配置を使います）。`); return; }
     const { default: fa2 } = await import("graphology-layout-forceatlas2");
     const c = cfgRef.current;
     fa2.assign(g, { iterations: g.order > 600 ? 40 : 70, settings: { ...fa2.inferSettings(g), linLogMode: false, outboundAttractionDistribution: true, gravity: c.center, scalingRatio: c.repel, edgeWeightInfluence: 1 / c.linkDist, slowDown: 2, barnesHutOptimize: g.order > 200 }, getEdgeWeight: "weight" });
@@ -336,7 +352,7 @@ export default function KnowledgeMapPage() {
     if (!g || !sg) return;
     nodes.current = new Map(ns.map((n) => [n.id, n]));
     edges.current = new Set();
-    const maxDeg = Math.max(0, ...ns.map((n) => n.degree));
+    const maxDeg = maxOf(ns.map((n) => n.degree), 0);
     sizing.current = { world, m: 0.6, cap: sizeCap(ns.filter((n) => !n.isolated).map((n) => n.importance ?? fallbackImportance(n.degree, maxDeg))), edgeK: 1 };
     g.clear();
     focusCache.current = { key: "#", nodes: new Set(), edges: new Set(), lab: new Set() };
@@ -373,6 +389,10 @@ export default function KnowledgeMapPage() {
     g.forEachNode((k, a) => g.setNodeAttribute(k, "size", nodeSize(a.imp as number)));
     baseMeta.current = { pos: new Map(g.mapNodes((k, a) => [k, { x: a.x as number, y: a.y as number }] as [string, Pos])) };
     markBig(local);
+    const heavy = g.order > BIG_N, lb = cfgRef.current.labels;      // 点が多いときは名前を絞る（cfg の効果と同じ式）
+    sg.setSetting("labelRenderedSizeThreshold", 9 - 7 * lb + (heavy ? 3 : 0));
+    sg.setSetting("labelDensity", (0.4 + 0.6 * lb) * (heavy ? 0.5 : 1));
+    sg.setSetting("hideLabelsOnMove", heavy);
     // 最初に見える範囲: 中心から 97% の点が入る範囲（遠くに散らばった少数の点で、全体が小さくならない。外側へは動かして見に行ける）
     const live = g.filterNodes((_k, a) => !a.iso);
     const rs = live.map((k) => Math.hypot(g.getNodeAttribute(k, "x") as number, g.getNodeAttribute(k, "y") as number)).sort((a, b) => a - b);
@@ -381,7 +401,7 @@ export default function KnowledgeMapPage() {
     if (world && inner.length > 30) {
       const ix = inner.map((k) => g.getNodeAttribute(k, "x") as number), iy = inner.map((k) => g.getNodeAttribute(k, "y") as number);
       const pad = 20;
-      sg.setCustomBBox({ x: [Math.min(...ix) - pad, Math.max(...ix) + pad], y: [Math.min(...iy) - pad, Math.max(...iy) + pad] });
+      sg.setCustomBBox({ x: [minOf(ix) - pad, maxOf(ix) + pad], y: [minOf(iy) - pad, maxOf(iy) + pad] });
     } else sg.setCustomBBox(null);
     apply();
     sg.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
@@ -396,7 +416,7 @@ export default function KnowledgeMapPage() {
       const g = new gm.default({ multi: true, type: "mixed" });
       graphRef.current = g;
       sg = new sm.default(g, box.current, {
-        renderEdgeLabels: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
+        renderEdgeLabels: false, hideLabelsOnMove: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
         zIndex: true, minCameraRatio: 0.02, maxCameraRatio: 3, itemSizesReference: "screen", zoomToSizeRatioFunction: Math.sqrt, defaultEdgeType: "line", enableEdgeEvents: false,
         nodeReducer: (key, a) => {
           const f = nodeFlags.current.get(key);
@@ -462,8 +482,10 @@ export default function KnowledgeMapPage() {
       let tFrame = 0;
       sg.on("beforeRender", () => { tFrame = performance.now(); });
       sg.on("afterRender", () => {
-        if (fitPending.current) { fitPending.current = false; autoFit(); return; }
+        const markDrawn = () => { if (drawnPending.current && box.current) { drawnPending.current = false; box.current.setAttribute("data-drawn", String(Math.round(performance.now()))); } };      // 描き終わり（map-bench が待つ）
+        if (fitPending.current) { fitPending.current = false; autoFit(); drawnPending.current = true; setTimeout(markDrawn, 400); return; }      // 次の描画が来ない（タブが隠れている等）ときの保険の 400ms
         drawGlow();
+        markDrawn();
         const dt = performance.now() - tFrame;
         perf.current.frame = dt;
         perf.current.frameMax = Math.max(perf.current.frameMax, dt);
@@ -472,8 +494,14 @@ export default function KnowledgeMapPage() {
       (el as { __perf?: () => Record<string, number> }).__perf = () => ({ ...perf.current });
       sg.on("clickNode", ({ node }) => pick(node));
       sg.on("clickStage", () => pick(null));
-      sg.on("enterNode", ({ node }) => { if (box.current) box.current.style.cursor = "pointer"; hover.current = node; sg!.refresh(); });
-      sg.on("leaveNode", () => { if (box.current) box.current.style.cursor = ""; hover.current = null; sg!.refresh(); });
+      sg.on("enterNode", ({ node }) => { if (box.current) box.current.style.cursor = "pointer"; if (g.order > BIG_N) return; hover.current = node; sg!.refresh(); });      // 点が多いときは触れただけでは全点を計算し直さない（押したときだけ）
+      sg.on("leaveNode", () => { if (box.current) box.current.style.cursor = ""; if (hover.current === null) return; hover.current = null; sg!.refresh(); });
+      sg.getCamera().on("updated", () => {      // 動かしている間（拡大・ドラッグ）と止まったとき: 点が多いときだけ、線を止まってから描く
+        if (g.order <= BIG_N) return;
+        moving.current = true;
+        if (moveTimer.current) clearTimeout(moveTimer.current);
+        moveTimer.current = setTimeout(() => { moving.current = false; sg!.scheduleRender(); }, MOVE_IDLE_MS);
+      });
       box.current.setAttribute("data-ready", "true");
       setReady(true);
     });
@@ -490,8 +518,10 @@ export default function KnowledgeMapPage() {
     saveJson(LS_CFG, cfg);
     const sg = sigmaRef.current;
     if (!sg) return;
-    sg.setSetting("labelRenderedSizeThreshold", 9 - 7 * cfg.labels);
-    sg.setSetting("labelDensity", 0.4 + 0.6 * cfg.labels);
+    const heavy = (graphRef.current?.order ?? 0) > BIG_N;
+    sg.setSetting("labelRenderedSizeThreshold", 9 - 7 * cfg.labels + (heavy ? 3 : 0));      // 点が多いときは小さな点の名前を出さない（拡大すると出る）
+    sg.setSetting("labelDensity", (0.4 + 0.6 * cfg.labels) * (heavy ? 0.5 : 1));
+    sg.setSetting("hideLabelsOnMove", heavy);
     markBig(marks.current.view === "local");
     sg.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -515,13 +545,13 @@ export default function KnowledgeMapPage() {
       const adj = new Map<number, number[]>();
       for (const e of o.edges) { (adj.get(e.source) ?? adj.set(e.source, []).get(e.source)!).push(e.target); (adj.get(e.target) ?? adj.set(e.target, []).get(e.target)!).push(e.source); }
       for (const n of ns) if (!all.has(n.id)) all.set(n.id, placeNear(n.id, adj.get(n.id) ?? [], all));      // 夜のあとに増えた点は、つながる点の近くから
-      const reach = Math.max(200, ...[...all.values()].map((p) => Math.hypot(p.x, p.y)));
+      const reach = maxOf([...all.values()].map((p) => Math.hypot(p.x, p.y)), 200);
       for (const [id, p] of scatterOutside(iso.map((n) => n.id), reach)) all.set(id, p);
     } else {
       const lay = layoutOverview(ns);
       centers.current = lay.centers;
       for (const [id, p] of lay.pos) all.set(id, p);
-      for (const [id, p] of scatterOutside(iso.map((n) => n.id), Math.max(...[...lay.centers.values()].map((c) => Math.hypot(c.x, c.y) + c.r), 200))) all.set(id, p);
+      for (const [id, p] of scatterOutside(iso.map((n) => n.id), maxOf([...lay.centers.values()].map((c) => Math.hypot(c.x, c.y) + c.r), 200))) all.set(id, p);
     }
     pos.current = all;
     home.current = { nodes: [...ns, ...iso], edges: o.edges, pos: all, world: saved.length > 0 };
@@ -541,7 +571,7 @@ export default function KnowledgeMapPage() {
     const adj = new Map<number, number[]>();
     for (const e of es) { (adj.get(e.source) ?? adj.set(e.source, []).get(e.source)!).push(e.target); (adj.get(e.target) ?? adj.set(e.target, []).get(e.target)!).push(e.source); }
     const fresh = ns.filter((n) => !nodes.current.has(n.id));
-    const maxDeg = Math.max(0, ...[...nodes.current.values()].map((n) => n.degree), ...ns.map((n) => n.degree));
+    const maxDeg = maxOf([...[...nodes.current.values()].map((n) => n.degree), ...ns.map((n) => n.degree)], 0);
     for (const n of fresh) {
       nodes.current.set(n.id, n);
       const c = n.community ? centers.current.get(n.community) : undefined;
@@ -572,8 +602,8 @@ export default function KnowledgeMapPage() {
     }
     if (pts.length === 0) return;
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-    const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
-    void sg.getCamera().animate({ x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2, ratio: Math.min(1, Math.max(0.06, Math.max(w, h) * 1.35 + 0.04)) }, { duration: 250 });
+    const w = maxOf(xs) - minOf(xs), h = maxOf(ys) - minOf(ys);
+    void sg.getCamera().animate({ x: (maxOf(xs) + minOf(xs)) / 2, y: (maxOf(ys) + minOf(ys)) / 2, ratio: Math.min(1, Math.max(0.06, Math.max(w, h) * 1.35 + 0.04)) }, { duration: 250 });
   };
 
   const fromNeighbors = (res: Awaited<ReturnType<typeof neighbors>>): { ns: NodeRec[]; es: GraphEdge[] } => ({
