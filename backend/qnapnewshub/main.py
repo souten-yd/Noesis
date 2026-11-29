@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from qnapnewshub import __version__, maintenance, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from qnapnewshub import __version__, maintenance, migration, migration_router, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("qnapnewshub.main")
 
@@ -53,6 +53,9 @@ async def _tiers_ready() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    applied = await asyncio.to_thread(migration.apply_pending)      # 取り込みの予約があれば、DB を開く前に適用する（ARCHITECTURE 14.5）
+    if applied is not None:
+        logger.warning("データの取り込み: %s", {k: applied.get(k) for k in ("ok", "backup", "error")})
     logbuf.install(file_log=bool(settings.load()["storage"]["log_file"]))
     metrics.sample()
     token = await asyncio.to_thread(auth.ensure_setup_token)
@@ -138,6 +141,7 @@ def create_app() -> FastAPI:
     api.include_router(watch_router.router)
     api.include_router(watch_router.metrics_router)
     api.include_router(translate_router.router)
+    api.include_router(migration_router.router)
     app.include_router(api)
     root = web_dir()
     if root is not None:

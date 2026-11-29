@@ -127,7 +127,7 @@ export interface NewsRuntimeSettings {
   digest_weekly: { enabled: boolean; weekday: number; time: string };
   quiet: { enabled: boolean; start: string; end: string };
   rest: { enabled: boolean; start: string; end: string; mode: "keep_memory" | "stop_all" | "flush_at_limit" };
-  storage: { flush_minutes: number; max_items: number; max_mb: number; log_file: boolean; access_log: boolean; compress_years: number };
+  storage: { flush_minutes: number; max_items: number; max_mb: number; log_file: boolean; access_log: boolean; compress_years: number; import_max_mb: number };
   body: { enabled: boolean; per_day: number; per_minute: number };
   translate: TranslateSettings;
   llm: { digest_model: string; gist_enabled: boolean; gist_model: string; digest_focus: string; prep_enabled: boolean; prep_model: string; prep_max_per_run: number; daily_limit: number; minute_limit: number;

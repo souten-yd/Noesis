@@ -96,7 +96,7 @@ export const PREFS: NewsPrefs = {
 export const SETTINGS: NewsRuntimeSettings = {
   feed_refresh_minutes: 15,
   digest_daily: { enabled: true, time: "06:30" }, digest_weekly: { enabled: true, weekday: 0, time: "07:00" }, quiet: { enabled: false, start: "01:00", end: "05:00" },
-  rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 30, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1 },
+  rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 30, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1, import_max_mb: 2048 },
   body: { enabled: true, per_day: 200, per_minute: 6 },
   translate: { engine: "quickmt", threads: 2, batch: 32, beam: 2, cpu_isa: "", body_enabled: true, body_per_day: 100, body_max_chars: 20000, ondemand: true, hq_jobs: true, llm_wait_hours: 6,
     glossary: { prefill: "プリフィル" }, keep: [], max_en_ratio: 0.5 },
@@ -286,6 +286,8 @@ export interface MockState {
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
   restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; gatewayKeySet: boolean; gatewayDown: boolean;
+  /** データの移行（取り込みの予約） */
+  migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
   link: LinkStatus;
   connectors: typeof CONNECTORS;
@@ -315,6 +317,8 @@ const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ gene
     events: [{ id: 1, title: "Qwen 3.5 が公開", n_articles: 6, n_sources: 5, has_primary: true, last_at: "2026-11-25" }],
     change_points: [{ kind: "mentions", direction: "up", line: "言及が急に増えた: 直近 3 日で 12 件（1 日 4 件。前の 4 週は 1 日 0.5 件）" }] }) });
 
+export const MIG_INSPECT = { ok: true, format: 1, app_version: "0.1.1", created_at: "2026-11-29T03:43:54Z", includes_secrets: true, files: 11, bytes: 51_460_364, tables: {}, skipped: [], excluded: ["sessions（ログインの状態）"],
+  has_settings: true, highlights: [{ key: "articles", label: "記事", count: 5538 }, { key: "entities", label: "Things", count: 8049 }, { key: "events", label: "イベント", count: 331 }, { key: "sources", label: "取得先", count: 84 }, { key: "users", label: "利用者", count: 1 }] };
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 // 1x1 の PNG（画像のある記事の見本）
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -543,6 +547,12 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("POST", "/news/refresh")) return json(route, { started: true, reason: "", new: 2, failed: 0 });
     if (is("PUT", "/news/channels")) return json(route, body);
 
+    if (is("GET", "/migration")) return json(route, { pending: state.migPending ? { staged_at: ago(0), result: MIG_INSPECT } : null, last: null, max_upload_bytes: 2147483648, format: 1, restart_hint: "QNAP は App Center でこのアプリを停止してから開始してください（再起動で適用されます）" });
+    if (is("POST", "/migration/export")) return json(route, { id: "0".repeat(32), size: 21_000_000, files: 11, includes_secrets: (body as { include_secrets: boolean }).include_secrets, name: "newshub-backup-2026-11-29.tar.gz" });
+    if (is("GET", /^\/migration\/export\/[0-9a-f]{32}$/)) return route.fulfill({ status: 200, contentType: "application/gzip", body: "x" });
+    if (is("POST", "/migration/upload")) return json(route, { id: "1".repeat(32), size: 100, inspect: MIG_INSPECT });
+    if (is("POST", "/migration/stage")) { state.migPending = true; return json(route, { pending: { staged_at: ago(0), result: MIG_INSPECT } }); }
+    if (is("DELETE", "/migration/pending")) { state.migPending = false; return json(route, { cancelled: true }); }
     if (is("GET", "/update")) return json(route, state.update);
     if (is("GET", "/update/notice")) return json(route, state.update.update_available && state.update.latest ? { available: true, version: state.update.latest.version, message: `新しい版 ${state.update.latest.version} があります（いまは ${state.update.version}）` } : { available: false, version: "", message: null });
     if (is("POST", "/update/check")) { state.update.checked_at = new Date().toISOString(); return json(route, state.update); }

@@ -34,7 +34,7 @@ DEFAULTS: dict = {
     # お休みモード（rest.py）。既定は切。休止中の動き: keep_memory / stop_all / flush_at_limit
     "rest": {"enabled": False, "start": "01:00", "end": "06:00", "mode": "keep_memory"},
     # 保存とログ（Write Coordinator・writer.py）。log_file・access_log は再起動で効く
-    "storage": {"flush_minutes": 30, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1},
+    "storage": {"flush_minutes": 30, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048},
     # 本文の取り出し（bodies.py）: 重要度の高い記事から、1 日 per_day 件・1 分 per_minute 件まで
     "body": {"enabled": True, "per_day": 200, "per_minute": 6},
     # 軽い翻訳（translate.py）。engine は quickmt（英→日・CTranslate2・int8）か off。モデルは利用者の操作で取得する（設定の「翻訳」の節）。
@@ -294,7 +294,8 @@ def normalize(raw: object) -> dict:
                       "max_items": _int(st.get("max_items", 1000), "まとめ書きの件数の上限", 10, 100000),
                       "max_mb": _int(st.get("max_mb", 128), "まとめ書きの容量の上限（MB）", 1, 2048),
                       "log_file": _bool(st, "log_file", False), "access_log": _bool(st, "access_log", False),
-                      "compress_years": _int(st.get("compress_years", 1), "古い記事の抜粋を圧縮する年数（0 は圧縮しない）", 0, 30)}
+                      "compress_years": _int(st.get("compress_years", 1), "古い記事の抜粋を圧縮する年数（0 は圧縮しない）", 0, 30),
+                      "import_max_mb": _int(st.get("import_max_mb", 2048), "データの取り込みの大きさの上限（MB）", 16, 1048576)}
     body = _table(raw, "body")
     out["body"] = {"enabled": _bool(body, "enabled", True), "per_day": _int(body.get("per_day", 200), "本文の取り出しの 1 日の件数", 0, 5000),
                    "per_minute": _int(body.get("per_minute", 6), "本文の取り出しの 1 分の件数", 1, 60)}
