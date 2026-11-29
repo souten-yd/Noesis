@@ -54,6 +54,69 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100; -web
 .num { font-variant-numeric: tabular-nums; }
 
 * { scrollbar-width: thin; scrollbar-color: rgb(113 113 122 / 0.4) transparent; }
+
+/* ---- 殻と各ページの共通の見た目（components/ui.tsx の部品が使う）。動きは transform と opacity だけ（軽い）。 ---- */
+:root { --nh-ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+/* ページを開いたとき: 中身が下から少し上がって現れる（上から順に少しずつ遅らせる） */
+@keyframes nh-rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: none; } }
+@keyframes nh-fade { from { opacity: 0; } to { opacity: 1; } }
+.nh-page > *, .nh-stagger > * { animation: nh-rise 0.36s var(--nh-ease) both; }
+.nh-page > :nth-child(2), .nh-stagger > :nth-child(2) { animation-delay: 40ms; }
+.nh-page > :nth-child(3), .nh-stagger > :nth-child(3) { animation-delay: 80ms; }
+.nh-page > :nth-child(4), .nh-stagger > :nth-child(4) { animation-delay: 120ms; }
+.nh-page > :nth-child(5), .nh-stagger > :nth-child(5) { animation-delay: 160ms; }
+.nh-page > :nth-child(6), .nh-stagger > :nth-child(6) { animation-delay: 200ms; }
+.nh-page > :nth-child(n+7), .nh-stagger > :nth-child(n+7) { animation-delay: 240ms; }
+
+/* 1 行のまま横へ送る段（選ぶボタンの並び）。スクロールバーは出さない */
+.nh-rail { scrollbar-width: none; overscroll-behavior-x: contain; }
+.nh-rail::-webkit-scrollbar { display: none; }
+
+/* 押せるカード: 触れると少し浮き、押すと少し沈む */
+.nh-lift { transition: transform 0.18s var(--nh-ease), box-shadow 0.18s var(--nh-ease), border-color 0.18s ease; }
+@media (hover: hover) { .nh-lift:hover { transform: translate3d(0, -2px, 0); box-shadow: 0 8px 24px -12px rgb(24 24 27 / 0.28); } }
+.nh-lift:active, .nh-press:active { transform: scale(0.985); }
+.nh-press { transition: transform 0.12s var(--nh-ease); }
+
+/* 状態の点（新しい動きがある）。輪が広がって消える */
+.nh-live { position: relative; display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 9999px; background: currentColor; }
+.nh-live::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; animation: nh-ping 1.8s var(--nh-ease) infinite; }
+@keyframes nh-ping { from { opacity: 0.55; transform: scale(1); } to { opacity: 0; transform: scale(2.8); } }
+@keyframes nh-blink { 50% { opacity: 0.35; } }
+
+/* 読み込み中の骨組み: 光が左から右へ流れる */
+.nh-skel { position: relative; overflow: hidden; border-radius: 0.75rem; background: rgb(113 113 122 / 0.14); }
+.nh-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); animation: nh-shimmer 1.4s ease-in-out infinite;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent); }
+.dark .nh-skel::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent); }
+@keyframes nh-shimmer { to { transform: translateX(100%); } }
+
+/* 小さなグラフ: 線は左から描かれ、棒は下から伸びる */
+.nh-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: nh-draw 0.9s var(--nh-ease) 0.15s forwards; }
+@keyframes nh-draw { to { stroke-dashoffset: 0; } }
+.nh-grow { transform-origin: left center; animation: nh-grow 0.6s var(--nh-ease) 0.1s both; }
+@keyframes nh-grow { from { transform: scaleX(0); } }
+
+/* 空の状態の絵: 星がゆっくりまたたく */
+.nh-twinkle { animation: nh-blink 3.2s ease-in-out infinite; }
+.nh-twinkle:nth-of-type(2n) { animation-delay: 0.8s; } .nh-twinkle:nth-of-type(3n) { animation-delay: 1.7s; }
+
+/* ページの見出しの後ろの、ごく薄い光 */
+.nh-glow { background-image: radial-gradient(60% 120% at 0% 0%, rgb(59 130 246 / 0.10), transparent 70%), radial-gradient(40% 100% at 100% 0%, rgb(245 197 24 / 0.08), transparent 70%); }
+
+/* 動きを減らす設定: 大きな動き（移動・拡大・流れる光）はやめ、意味のある小さな動き（フェード・状態の点の明滅）だけ残す。
+ * 全部止めると「何も動かない」画面になる（iPhone は省電力などでこの設定になりやすい）。 */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .nh-page > *, .nh-stagger > * { animation: nh-fade 0.2s ease-out both !important; animation-delay: 0ms !important; }
+  .nh-lift, .nh-press { transition: border-color 0.15s ease !important; }
+  .nh-lift:hover, .nh-lift:active, .nh-press:active { transform: none; }
+  .nh-live::after { animation: none !important; opacity: 0; }
+  .nh-live { animation: nh-blink 2s ease-in-out infinite !important; }
+  .nh-skel::after { animation: none !important; opacity: 0; }
+  .nh-skel { animation: nh-blink 1.6s ease-in-out infinite !important; }
+  .nh-draw { animation: none !important; stroke-dashoffset: 0; }
+  .nh-grow { animation: nh-fade 0.2s ease-out both !important; }
+  .nh-twinkle { animation: none !important; }
 }

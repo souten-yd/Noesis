@@ -426,6 +426,13 @@ export type EntityType = "model" | "software" | "org" | "person" | "tech" | "pro
 export const ENTITY_TYPE_LABEL: Record<EntityType, string> = {
   model: "モデル", software: "ソフト", org: "組織", person: "人", tech: "技術", product: "製品", game: "ゲーム", policy: "制度", place: "場所", other: "その他",
 };
+/** 種類ごとの色（知識の地図の点・Things の札で同じ色）。落ち着いた色合い。ダークは明るめ・ライトは少し濃く。 */
+export const ENTITY_TYPE_COLOR_DARK: Record<EntityType, string> = {
+  model: "#7aa2f7", software: "#4fd1c5", org: "#e0a458", person: "#f28fb8", tech: "#b79cff", product: "#5ec8e0", game: "#a3d977", policy: "#f08080", place: "#9ca3af", other: "#8b93a7",
+};
+export const ENTITY_TYPE_COLOR: Record<EntityType, string> = {
+  model: "#3b64d9", software: "#0f8f84", org: "#b0741f", person: "#c2477f", tech: "#6d4fd1", product: "#0c8aa6", game: "#5a9a1f", policy: "#cc4a4a", place: "#5b6170", other: "#6b7285",
+};
 export interface EntityRow { id: number; name: string; type: EntityType; first_seen: string; last_seen: string; article_count: number; period_count: number }
 export interface EntityList { items: EntityRow[]; total: number; types: EntityType[] }
 export interface EntityFact {
