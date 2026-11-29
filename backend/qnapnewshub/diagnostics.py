@@ -26,7 +26,7 @@ logger = logging.getLogger("qnapnewshub.diagnostics")
 FAIL_STREAK = 3
 STALE_DAYS = 7
 MIN_FREE_BYTES = 1 << 30
-RSS_TARGET = 512 * 1024 * 1024
+RSS_TARGET = 1024 * 1024 * 1024   # 利用者の決定（2026-11-29）: 512MB から、まず 1GB に上げる
 _UTC = timezone.utc
 _REASONS = (("robots", re.compile(r"robots", re.I)), ("timeout", re.compile(r"時間|timeout|timed out", re.I)), ("http", re.compile(r"HTTP|40\d|50\d|429", re.I)),
             ("xml", re.compile(r"xml|parse|解析|形", re.I)))
@@ -285,7 +285,7 @@ def problems(section: dict) -> list[dict]:
     for unc in cn.get("unconfirmed_on", []):
         out.append({"area": "connectors", "level": "warn", "text": f"{unc['label']} は利用条件が未確認のまま入になっています"})
     if m["rss"] > RSS_TARGET:
-        out.append({"area": "machine", "level": "warn", "text": "常駐のメモリが目標の 512MB を超えています"})
+        out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
     return out
 
 
