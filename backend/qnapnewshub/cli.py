@@ -1,4 +1,4 @@
-"""コマンド: ./hub.sh create-admin（最初の管理者）・./hub.sh run（待ち受けの設定を読んで起動）・./hub.sh set-openrouter-key・./hub.sh llm-try（取り出しを 1 回だけ流す）・./hub.sh measure-migrate（claims.cond を測定へ移す）・./hub.sh measure-extract（1 記事から規則で測定を取り出す）。"""
+"""コマンド: ./hub.sh create-admin（最初の管理者）・./hub.sh run（待ち受けの設定を読んで起動）・./hub.sh set-openrouter-key・./hub.sh llm-try（取り出しを 1 回だけ流す）・./hub.sh measure-migrate（claims.cond を測定へ移す）・./hub.sh measure-extract（1 記事から規則で測定を取り出す）・./hub.sh backup-export／backup-inspect／backup-import／backup-verify（全データの移行）。"""
 from __future__ import annotations
 
 import argparse
@@ -129,6 +129,97 @@ def _measure_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _use_data_dir(args: argparse.Namespace) -> None:
+    import os
+
+    if getattr(args, "data_dir", None):
+        os.environ["NEWSHUB_DATA"] = args.data_dir
+
+
+def _hub_running() -> bool:
+    """この機械のハブが待ち受けているか（health が返るか）。"""
+    import urllib.request
+
+    from qnapnewshub import config
+
+    host, port = config.listen()
+    host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/health", timeout=1.5) as res:      # noqa: S310 - この機械のハブだけ
+            return res.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _print_inspect(info: dict) -> None:
+    print(f"形式 {info['format']}・アプリ {info['app_version']}・作成 {info['created_at']}・鍵{'を含む' if info['includes_secrets'] else 'は含まない'}・{info['files']} ファイル・{info['bytes']:,} バイト")
+    print("  " + " / ".join(f"{h['label']} {h['count']:,}" for h in info["highlights"]) + ("・設定あり" if info["has_settings"] else "・設定なし"))
+    for item in info["excluded"]:
+        print(f"  含まない: {item}")
+
+
+def _backup_export(args: argparse.Namespace) -> int:
+    from qnapnewshub import migration
+
+    _use_data_dir(args)
+    try:
+        manifest = migration.export_archive(args.out, include_secrets=not args.no_secrets, flush=False, workdir=args.work_dir)
+    except migration.MigrationError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(f"書き出しました: {args.out}（{len(manifest['files'])} ファイル・鍵{'を含む' if manifest['includes_secrets'] else 'は含まない'}）")
+    print("注意: 動いているハブのメモリにだけある記事（最大でまとめ書きの間隔）は入りません。確実に写すなら画面の「書き出し」を使うか、ハブを止めてから実行してください")
+    return 0
+
+
+def _backup_inspect(args: argparse.Namespace) -> int:
+    from qnapnewshub import migration
+
+    _use_data_dir(args)
+    try:
+        _print_inspect(migration.inspect(args.file, workdir=args.work_dir))
+    except migration.MigrationError as exc:
+        print(f"断ります: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _backup_import(args: argparse.Namespace) -> int:
+    from qnapnewshub import migration
+
+    _use_data_dir(args)
+    try:
+        info = migration.stage(args.file)
+    except migration.MigrationError as exc:
+        print(f"断ります: {exc}", file=sys.stderr)
+        return 1
+    _print_inspect(info)
+    if not args.apply_now:
+        print("取り込みを予約しました。ハブを再起動すると適用されます（今のデータは restore-backup-<時刻>/ へ退避）")
+        return 0
+    if _hub_running():
+        print("ハブが動いているので今は適用しません。止めてから再度 --apply-now を付けるか、再起動で適用してください", file=sys.stderr)
+        return 1
+    result = migration.apply_pending()
+    if not result or not result["ok"]:
+        print(f"適用に失敗しました（元へ戻しました）: {(result or {}).get('error', '')}", file=sys.stderr)
+        return 1
+    print(f"適用しました。前のデータは {result['backup']}/ に退避しています")
+    return 0
+
+
+def _backup_verify(args: argparse.Namespace) -> int:
+    from qnapnewshub import migration
+
+    try:
+        report = migration.verify(args.file, args.data_dir)
+    except migration.MigrationError as exc:
+        print(f"照合できません: {exc}", file=sys.stderr)
+        return 1
+    print(migration.format_verify(report))
+    return 0 if report["ok"] else 1
+
+
 def _run(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -175,6 +266,26 @@ def main(argv: list[str] | None = None) -> int:
     me.add_argument("--limit", type=int, default=0,
                     help="表示・保存する測定の上限（0 は記事の全件。既定 0）")
     me.set_defaults(func=_measure_extract)
+    be = sub.add_parser("backup-export", help="全データを 1 つのファイル（tar.gz）へ書き出す（読むだけ。NEWSHUB_DATA か --data-dir の置き場）")
+    be.add_argument("--out", required=True)
+    be.add_argument("--no-secrets", action="store_true", help="暗号化の鍵・秘密・API トークンを含めない")
+    be.add_argument("--data-dir")
+    be.add_argument("--work-dir", help="作業の一時の置き場（既定は置き場の restore-work/。本物の置き場に何も作りたくないときに指定）")
+    be.set_defaults(func=_backup_export)
+    bi = sub.add_parser("backup-inspect", help="書き出したファイルの中身を検査する（何も書かない）")
+    bi.add_argument("file")
+    bi.add_argument("--data-dir")
+    bi.add_argument("--work-dir")
+    bi.set_defaults(func=_backup_inspect)
+    bm = sub.add_parser("backup-import", help="書き出したファイルの取り込みを予約する（次の起動で適用。止まっていれば --apply-now で今すぐ）")
+    bm.add_argument("file")
+    bm.add_argument("--apply-now", action="store_true")
+    bm.add_argument("--data-dir")
+    bm.set_defaults(func=_backup_import)
+    bv = sub.add_parser("backup-verify", help="書き出したファイルと、取り込んだ先の置き場を、全表の行数・中身のハッシュ・ファイルの sha256 で比べる")
+    bv.add_argument("file")
+    bv.add_argument("--data-dir", required=True)
+    bv.set_defaults(func=_backup_verify)
     sub.add_parser("run", help="起動する").set_defaults(func=_run)
     args = parser.parse_args(argv)
     return args.func(args)

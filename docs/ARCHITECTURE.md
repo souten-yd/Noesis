@@ -552,6 +552,35 @@ RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出�
 ## 14. アプリ
 QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPad の PWA・夜の表示・自動起動・データを残す更新・App Center での停止と再開・LAN・HTTPS（Tailscale などと）・アイコンは QNAP・PWA・iOS で共通（案「Knowledge Hub」: 点と線のつながりの図）。用意するもの: SVG の元・favicon・apple-touch-icon（180）・PWA（192・512）・maskable・QPKG（QDK の決まりの通常・無効・80px）。
 
+### 14.5 データの移行（デスクトップ → QNAP・全データごと。feat/data-migration・2026-11-29）
+管理者が画面（設定 →「データの移行」）か CLI で 1 つのファイル（tar.gz）に書き出し、移す先で取り込む。実装は `migration.py`（API は `migration_router.py`・CLI は `cli.py` の backup-*）。
+- **形**: `manifest.json`（形式の版・アプリの版・作成日時・各ファイルの sha256 と大きさ・DB の表ごとの行数と中身のハッシュ・schema の印・移さなかったもの）が先頭、続けて `data/<相対パス>`。
+- **DB はファイル丸ごと**（表を選ばない）: `data_dir` の `*.sqlite3` を sqlite3 の backup API（WAL でも一貫した写し）で写す。表を足しても書き出しは漏れない。写す前に Write Coordinator を保存する（利用者の操作＝お休みモード中も書く）。auth の `sessions` は写しから消す。
+- **鍵を含めない**を選べる: secret.key・secrets.json を外し、api_tokens・link_peers・link_secrets を空にする（manifest の `includes_secrets=false`）。取り込み先の鍵と秘密は残す。
+- **検査（何も data_dir へ書かない）**: tar の各要素が通常のファイル（リンク・デバイス・ディレクトリは断る）・名前が `data/` の下で `..`・絶対パス・バックスラッシュが無い・移す名前だけ（hub.json などを上書きさせない）・manifest にある名前と一致・sha256 と大きさの一致・ファイル数／1 ファイル／展開後の合計の上限（実際に読んだ分で数える＝申告を偽っても止まる）・空き容量・形式の版・新しすぎるアプリの版は断る・SQLite の `PRAGMA integrity_check` と行数。
+- **手順**: ① 検査 → ② `restore-pending/` へ予約（stage）→ ③ **アプリの起動の最初（DB を開く前。`main.lifespan`）** に `apply_pending()`: sha256 を再確認 → 今のデータを `restore-backup-<時刻>/` へ移す → 写しを置く（hub.json は残す）→ 失敗したら元へ戻し、予約は `restore-failed-<時刻>/` へ、結果は `restore-last.json`。取り込んだ DB が古い版でも、通常の起動の移行（`db._open` の列の追加・索引・全文検索の作り直し）がそのまま効く。QPKG には自動の再起動が無いので、画面は「App Center でこのアプリを停止してから開始」と案内する。
+- **照合**: `backup-verify FILE --data-dir DIR` は、書き出しの manifest と取り込み先を、全表の行数と中身のハッシュ（行の順によらない）・JSON と画像の sha256 で比べ、不一致を表で出す。取り込み先は開かずに読む（起動して取得が進むと記事の表などは違って当然。起動の前に比べる）。
+- **アップロードの上限**: 設定 `storage.import_max_mb`（既定 2048・設定の「保存」の欄）。ディスクへ流し込み、メモリに全部は載せない。
+- **使い回したもの**: `config.data_dir`・`auth.require_admin`（CSRF の Origin 検査）・`writer.flush`・`db._open` の起動の移行・`settings` の検査・`sources.MAX_PER_LIST`（500 → 1000。利用者の 537 件の一覧が入るように。上限は設定の件数の検査だけ）・画面の `Card`・`api()`。
+
+**data_dir の下を列挙した、移すもの・移さないもの**（試験 `test_migration.py` が、コードが使う名前の全部がこの表（`migration.TOP`）にあること・この表が文書にあることを確かめる）:
+| 名前 | 移す | 理由 |
+|---|---|---|
+| `auth.sqlite3`（`-wal`・`-shm`） | 移す | 利用者・API トークン・つないだ ControlDeck の記録。sessions は消す。「鍵を含めない」では api_tokens・link_peers・link_secrets を空に |
+| `secret.key` | 移す（鍵を含めるとき） | 暗号化の鍵。無いと secrets.json を読めない |
+| `secrets.json` | 移す（鍵を含めるとき） | 暗号化した秘密（OpenRouter の鍵など） |
+| `update-settings.json` | 移す | 更新の確認の設定 |
+| `news/`（`news.sqlite3` と JSON 全部: settings・sources・connectors・channels・prefs・muted・connector-state・fetch-state・diag-daily・llm-calls・llm-models-daily） | 移す | 記事・Things・イベント・地図（map_layout）・分析（ana_*）・測定・知識（documents・claims…）・翻訳・ジョブ・設定・取得先。`*.tmp` と `-wal`・`-shm` は除く |
+| `artifacts/`（`images/`） | 移す | ControlDeck から受け取った画像 |
+| `hub.json`（`hub.json.bak-*`） | 移さない | 待ち受けの host・port は機械ごと |
+| `setup-token.txt` | 移さない | 最初の管理者を作る一回限りの番号（その機械だけ） |
+| `updates/` | 移さない | 更新の作業の置き場（この機械の版のもの） |
+| `logs/` | 移さない | この機械のログ |
+| `models/` | 移さない | 翻訳モデル。大きく、取得し直せる（移した先の設定の「翻訳」で取得） |
+| `restore-pending/`・`restore-work/`・`restore-last.json`・`restore.lock`・`restore-backup-*`・`restore-failed-*` | 移さない | 移行の作業用・退避 |
+
+**デスクトップ → QNAP の手順**: ① デスクトップの画面で「書き出す」（鍵を含める）→ ファイルを QNAP の PC へ。② QNAP の画面で（管理者を作ってログイン）「ファイルを選ぶ」→ 中身（記事・Things・イベント・取得先の数）を確かめて「取り込みを予約する」。③ App Center でアプリを停止 → 開始。④ 設定の「データの移行」に結果が出る。退避した `restore-backup-<時刻>/` は、確かめたあと手で消してよい。⑤ 翻訳モデルは設定の「翻訳」で取得し直す。CLI では `./hub.sh backup-export --out FILE [--no-secrets]`・`backup-inspect FILE`・`backup-import FILE [--apply-now]`・`backup-verify FILE --data-dir DIR`。
+
 ## 15. 性能の目標（受け入れの基準。今は目標で、実測ではない）
 | 項目 | 目標 |
 |---|---|

@@ -31,7 +31,7 @@ logger = logging.getLogger("qnapnewshub.news.sources")
 
 KINDS = ("release", "news", "model", "forum", "reddit", "event")
 KIND_LABELS = {"release": "更新", "news": "ニュース", "model": "モデル", "forum": "フォーラム", "reddit": "Reddit", "event": "出来事"}
-MAX_PER_LIST = 500      # 目録（プリセット 300 件前後）を足しても入る数
+MAX_PER_LIST = 1000      # 目録（プリセット 300 件前後）と利用者の大きな一覧（537 件など）を足しても入る数
 MAX_PER_SOURCE = 30
 MAX_PAGES = 30           # 一覧のページを巡回するソースの数（1 つあたり 1 時間に 1 回・30 件まで）
 SUMMARY_CHARS = 300

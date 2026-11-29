@@ -7,6 +7,7 @@ import { NewsSourcesSettings } from "./NewsSourcesSettings";
 import { LinkCard } from "./LinkCard";
 import { TranslateCard } from "./TranslateCard";
 import { UpdateCard } from "./UpdateCard";
+import { MigrationCard } from "./MigrationCard";
 import { NewsRuntimeCards } from "./NewsRuntimeSettings";
 import { Card, field, ghost, primary } from "./settingsUi";
 
@@ -278,6 +279,7 @@ export function NewsSettings() {
       <HubCard />
       <LinkCard />
       <UpdateCard />
+      <MigrationCard />
     </>
   );
 }

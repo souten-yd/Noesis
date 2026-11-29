@@ -158,6 +158,9 @@ export function NewsRuntimeCards() {
         <label className={label}>古い記事の抜粋を圧縮する年数（0 は圧縮しない。圧縮した記事は検索の対象が題・概要・Thingsだけになります）
           <input type="number" min={0} max={30} aria-label="圧縮する年数" data-testid="compress-years" value={draft.storage.compress_years} disabled={dis}
             onChange={(e) => set({ storage: { ...draft.storage, compress_years: num(e.target.value, 0, 30, 1) } })} className={`${field} mt-1 w-full sm:w-1/2`} /></label>
+        <label className={label}>データの取り込みの大きさの上限（MB。16〜1048576。「データの移行」の取り込みで使う）
+          <input type="number" min={16} max={1048576} aria-label="取り込みの大きさの上限" data-testid="import-max-mb" value={draft.storage.import_max_mb} disabled={dis}
+            onChange={(e) => set({ storage: { ...draft.storage, import_max_mb: num(e.target.value, 16, 1048576, 2048) } })} className={`${field} mt-1 w-full sm:w-1/2`} /></label>
         <Toggle label="ログをファイルにも書く（再起動で効く）" hint="既定は切（ログはメモリだけ）。書くと書き込みが増えます" value={draft.storage.log_file} disabled={dis} onChange={(on) => set({ storage: { ...draft.storage, log_file: on } })} />
         <Toggle label="アクセスのログを出す（再起動で効く）" hint="既定は切" value={draft.storage.access_log} disabled={dis} onChange={(on) => set({ storage: { ...draft.storage, access_log: on } })} />
         {saveButton}
