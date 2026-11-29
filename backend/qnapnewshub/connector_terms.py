@@ -2,7 +2,7 @@
 
 - status: confirmed（公式の資料で確かめた）／partial（一部だけ確かめた・条件つき）／per_site（取得先のサイトごとに違う。robots.txt を守る）／unconfirmed（公式の資料を読めなかった・分からない）。
 - **unconfirmed の connector は既定で切**。入れるには利用者が「利用条件が未確認だと分かって入れる」と明示する（connectors の terms_ack）。
-- redistribution: allowed／conditional／forbidden／unknown。ここでの「再配布」は、ニュースハブから外（ControlDeck 以外）へ出すこと。ニュースハブは書誌（メタデータ）だけ保存し、論文・コードの本体は保存しない。
+- redistribution: allowed／conditional／forbidden／unknown。ここでの「再配布」は、Noesisから外（ControlDeck 以外）へ出すこと。Noesisは書誌（メタデータ）だけ保存し、論文・コードの本体は保存しない。
 - ai_use: その connector が入れる文書の ai_use（allowed なら LLM に渡してよい）。条件が分からないものは local_only。
 - 値は公式の資料に書いてあったことだけ。読めなかったものは「未確認」と書く（推測しない）。レートは記載の数字（2026-11-25 時点。変わりうる）。
 """
@@ -70,7 +70,7 @@ TERMS: dict[str, dict] = {
         "status": "confirmed", "license": "日本銀行の「API 機能利用時の留意点」に従う（データそのものの二次利用の条項は、この留意点では読めていない）",
         "storage": "指定した系列の数値（系列コード・日付・値・単位）だけ保存", "redistribution": "conditional",
         "rate": "数値の上限は明記なし。短時間の高頻度のアクセスは禁止（遮断・停止される）。1 回の問いは 250 系列まで。gzip 対応", "tos_url": "https://www.stat-search.boj.or.jp/info/api_notice.pdf",
-        "notes": "サービスを公開するときは「このサービスは、日本銀行時系列統計データ検索サイトの API 機能を使用しています。サービスの内容は日本銀行によって保証されたものではありません。」を表示し、調査統計局へ知らせる（留意点 1・2）。予告なく停止・制限されうる。ニュースハブは個人用で公開しない。", "ai_use": "allowed"},
+        "notes": "サービスを公開するときは「このサービスは、日本銀行時系列統計データ検索サイトの API 機能を使用しています。サービスの内容は日本銀行によって保証されたものではありません。」を表示し、調査統計局へ知らせる（留意点 1・2）。予告なく停止・制限されうる。Noesisは個人用で公開しない。", "ai_use": "allowed"},
     "kokkai": {
         "status": "partial", "license": "データベースの著作権は国立国会図書館。国会議員など発言者の発言は各発言者の著作物（転載には原則として許可が要る）", "storage": "発言の冒頭（要旨）・話者・院・会議・日付・URL だけ保存。全文は保存しない",
         "redistribution": "conditional", "rate": "登録不要・無料。数秒あけて直列に取る（並列は不可。多用するとブロックされうる）。1 回 1〜100 件・検索条件は 2,000 バイトまで", "tos_url": "https://kokkai.ndl.go.jp/api.html",

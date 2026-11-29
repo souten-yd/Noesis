@@ -1,4 +1,4 @@
-/** まとめの本文から概要の行を取り出す（ControlDeck の NewsHomeCard.tsx から移した部分。ホームのカードはニュースハブに無い）。 */
+/** まとめの本文から概要の行を取り出す（ControlDeck の NewsHomeCard.tsx から移した部分。ホームのカードはNoesisに無い）。 */
 
 const clean = (line: string) => line.replace(/^[-・*]\s*/, "").replace(/\s*\[\d{1,3}\]/g, "").trim();
 const TOP3 = /^#{1,4}\s*今日の\s*3\s*行/;

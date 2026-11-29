@@ -1,5 +1,5 @@
 """目的: ニュースの核（ソースの整形・保存・取得の実行・好み・API）の試験。HTTP は全部モック（外へ通信しない）。
-ControlDeck の backend/tests/test_news.py から移した（出来事 event・チャットの題・ControlDeck の通知・権限の分は、ニュースハブに無いので外した）。
+ControlDeck の backend/tests/test_news.py から移した（出来事 event・チャットの題・ControlDeck の通知・権限の分は、Noesisに無いので外した）。
 
 根拠: 2026-11-23 利用者「ニュース機能もつけて…私専門のニュースチャンネルを開設して。よく開くニュースとか傾向を把握してカスタマイズして」
 「過去のニュースはアーカイブにして、いつでも閲覧できるようにすること」。
@@ -272,7 +272,7 @@ def test_interest_weights_from_actions():
     t, s = found["topics"], found["sources"]
     assert t["Qwen"] == pytest.approx(3.0) and t["Ollama"] == pytest.approx(1.0) and t["Spam"] == pytest.approx(-3.0) and t["Ads"] == pytest.approx(-2.0)
     assert s["rss:a"] > s["rss:b"] > 0 > s["rss:c"]                    # like > open、dislike は負
-    assert found["chat_terms"] == 0                                    # ニュースハブにはチャットが無い（ControlDeck の会話の題は使わない）
+    assert found["chat_terms"] == 0                                    # Noesisにはチャットが無い（ControlDeck の会話の題は使わない）
     old = datetime(2026, 11, 23, tzinfo=timezone.utc) + timedelta(days=30)
     with news_db.session() as db:
         assert profile.interests(db, me, old)["topics"]["Qwen"] == pytest.approx(1.5, abs=0.02)   # 30 日で半減

@@ -17,7 +17,7 @@ function useRemaining(expiresAt: string | undefined): number {
   return expiresAt ? Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000)) : 0;
 }
 
-/** 設定 → ControlDeck とつなぐ。6 桁の番号（10 分）とニュースハブの公開鍵の指紋を出し、つないだ相手の一覧（最後に来た時刻・取り消し）・受け取った鍵の名前・仕事の数を見せる。
+/** 設定 → ControlDeck とつなぐ。6 桁の番号（10 分）とNoesisの公開鍵の指紋を出し、つないだ相手の一覧（最後に来た時刻・取り消し）・受け取った鍵の名前・仕事の数を見せる。
  *  番号と指紋は ControlDeck の画面と見比べる。鍵の値は画面に出さない。 */
 export function LinkCard() {
   const toast = useToasts((s) => s.show);
@@ -33,12 +33,12 @@ export function LinkCard() {
   const active = s?.peers.filter((p) => !p.revoked) ?? [];
   const mmss = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
   return (
-    <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします。つないだ相手は読み取りと仕事の受け渡しだけで、ニュースハブの設定は変えられません。">
+    <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
       {!s && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {s && (
         <>
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-            <p className="text-xs text-zinc-500">ニュースハブの公開鍵の指紋（ControlDeck の画面に出る指紋と同じか、目で確かめてください）</p>
+            <p className="text-xs text-zinc-500">Noesisの公開鍵の指紋（ControlDeck の画面に出る指紋と同じか、目で確かめてください）</p>
             <p data-testid="link-fingerprint" className="num mt-1 break-all font-mono text-base font-semibold tracking-wide">{s.fingerprint}</p>
           </div>
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700" data-testid="link-lan">
@@ -52,7 +52,7 @@ export function LinkCard() {
           </div>
           {waiting && started ? (
             <div data-testid="link-pairing" className="rounded-xl border border-accent-500/50 bg-accent-500/5 p-3" role="status">
-              <p className="text-xs text-zinc-600 dark:text-zinc-300">ControlDeck の「ニュースハブとつなぐ」に、この番号とニュースハブの URL を入れてください。</p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300">ControlDeck の「Noesisとつなぐ」に、この番号とNoesisの URL を入れてください。</p>
               <p data-testid="link-code" className="num mt-2 text-center font-mono text-3xl font-bold tracking-[0.3em] md:text-4xl" aria-label={`つなぐ番号 ${started.code.split("").join(" ")}`}>{started.code}</p>
               <p data-testid="link-remaining" className="num mt-1 text-center text-xs text-zinc-500">あと {mmss}（1 回だけ使えます）</p>
               <button type="button" className={`${ghost} mt-2`} disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setStarted(null), onError: fail })}>番号をやめる</button>

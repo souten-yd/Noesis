@@ -111,7 +111,7 @@ async def get_json(url: str, **kwargs):
 
 
 async def reddit_oauth(path: str, params: dict):
-    """Reddit の API（鍵が要る）。ニュースハブは Reddit の鍵を持たないので、常に「未設定」（None）。ソース側が取得しない注記を出す。"""
+    """Reddit の API（鍵が要る）。Noesisは Reddit の鍵を持たないので、常に「未設定」（None）。ソース側が取得しない注記を出す。"""
     return None
 
 

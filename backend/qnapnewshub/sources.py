@@ -663,7 +663,7 @@ def build_sources(cfg: dict, channels: list[dict] | None = None) -> list[Source]
     off, ivs = set(cfg.get("disabled", [])), cfg.get("intervals", {})
     sources = [replace(s, interval=ivs.get(s.key, 0)) for s in _configured_sources(cfg) if s.key not in off]
     if channels:
-        sources += search_sources(cfg, channels, reddit_key=False)      # ニュースハブは Reddit の鍵を持たない（net.reddit_oauth は常に未設定）
+        sources += search_sources(cfg, channels, reddit_key=False)      # Noesisは Reddit の鍵を持たない（net.reddit_oauth は常に未設定）
     return sources
 
 

@@ -1,4 +1,4 @@
-"""ニュースハブ本体の設定（data_dir/hub.json。待ち受けの host・port、cookie の secure）。変えたら再起動で効く。
+"""Noesis本体の設定（data_dir/hub.json。待ち受けの host・port、cookie の secure）。変えたら再起動で効く。
 
 既定は 127.0.0.1（この PC だけ）。LAN に出すときだけ利用者が 0.0.0.0 にする。discovery_port は LAN の発見の応答（UDP。0 で切。discovery.py）（外へ出すなら QNAP の逆プロキシと TLS を使う。設計 2.3）。
 """

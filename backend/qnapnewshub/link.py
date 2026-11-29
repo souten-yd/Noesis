@@ -3,9 +3,9 @@
 - **つなぐ**: 管理者が画面で番号（6 桁・10 分で失効・1 回だけ）を出す → ControlDeck が POST /link/pair で番号・名前・自分の公開鍵（X25519）を送る →
   scope=link のトークン（読み取り＋仕事を返す＋生成物を送る。管理はできない）を受け取る。番号は **メモリだけ**に持つ（再起動で消える）。
   総当たりの対策: 同じ番号への間違いが 5 回で番号を無効にする・同じ IP は 10 分に 8 回間違えると 429。
-- **ニュースハブの鍵**: X25519（secretbox に暗号化して保存。最初に要るとき作る）。指紋は公開鍵の SHA-256 の先頭 80 ビットを 4 文字ごとに区切ったもの。
+- **Noesisの鍵**: X25519（secretbox に暗号化して保存。最初に要るとき作る）。指紋は公開鍵の SHA-256 の先頭 80 ビットを 4 文字ごとに区切ったもの。
   利用者が両方の画面で見比べる（途中のなりすましの確認）。
-- **封じた鍵**（ECIES）: ControlDeck が使い捨ての X25519 鍵 e を作り、ECDH(e, ニュースハブの公開鍵) → HKDF-SHA256（salt = e の公開鍵 ‖ ニュースハブの公開鍵、info = "qnapnewshub-link-v1"）
+- **封じた鍵**（ECIES）: ControlDeck が使い捨ての X25519 鍵 e を作り、ECDH(e, Noesisの公開鍵) → HKDF-SHA256（salt = e の公開鍵 ‖ Noesisの公開鍵、info = "qnapnewshub-link-v1"）
   → AES-256-GCM（nonce 12 バイト、追加データ = "qnapnewshub-link-v1|<名前>"）。送る形: {"v":1, "epk": base64(e の公開鍵 32 バイト), "n": base64(nonce), "c": base64(暗号文 + タグ)}。
   受け取れる名前は ALLOWED_SECRETS だけ（いまは openrouter）。開けたら secretbox に保存（平文はログ・応答・画面に出さない）。名前と時刻と相手だけを残す。
 - 読み書きは auth.py と同じ作り（auth.sqlite3・書き込みは Write Coordinator）。同期の関数なので async からは asyncio.to_thread で呼ぶ。
@@ -59,7 +59,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# ---- ニュースハブの鍵 ----
+# ---- Noesisの鍵 ----
 
 def _private() -> X25519PrivateKey:
     with _lock:
@@ -149,7 +149,7 @@ def pair(code: str, name: str, public_key: str, ip: str) -> dict:
                 cur["wrong"] += 1
         if not ok:
             _ip_wrong.setdefault(ip, []).append(time.monotonic())
-            raise LinkError(403, "番号が違うか、期限が切れています。ニュースハブの画面で新しい番号を出してください")
+            raise LinkError(403, "番号が違うか、期限が切れています。Noesisの画面で新しい番号を出してください")
         _pairing = None      # 1 回だけ使える
         user_id = cur["user_id"]
     from qnapnewshub import settings

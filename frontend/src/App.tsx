@@ -38,7 +38,7 @@ export default function App() {
   let body;
   if (status.isLoading) body = <div className="grid h-full place-items-center text-sm text-zinc-500" role="status"><span className="inline-flex items-center gap-2"><span className="nh-live text-accent-500" />読み込み中…</span></div>;
   else if (status.isError || !status.data) body = (
-    <div className="mx-auto max-w-md p-6"><ErrorNote onRetry={() => void status.refetch()}>ニュースハブにつながりません。</ErrorNote></div>
+    <div className="mx-auto max-w-md p-6"><ErrorNote onRetry={() => void status.refetch()}>Noesisにつながりません。</ErrorNote></div>
   );
   else if (status.data.setup_needed) body = <SetupPage />;
   else if (!status.data.authenticated) body = <LoginPage />;

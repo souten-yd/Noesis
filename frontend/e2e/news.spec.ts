@@ -87,7 +87,7 @@ test.describe("画像の無い記事は画像の部分を出さない", () => {
 test.describe("記事は元のページを開く", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("新しいタブ・noopener noreferrer。ニュースハブの中にリーダーの道は無い", async ({ page, context }) => {
+  test("新しいタブ・noopener noreferrer。Noesisの中にリーダーの道は無い", async ({ page, context }) => {
     await context.route("https://news.example.test/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>元のページ</title><h1>元の記事</h1>" }));
     const state = await open(page);
     const link = page.getByTestId("onair-title").getByRole("link");

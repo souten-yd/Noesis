@@ -6,7 +6,7 @@ function Shell({ title, hint, children }: { title: string; hint: string; childre
   return (
     <main className="nh-glow safe-top safe-bottom mx-auto flex min-h-full max-w-sm flex-col justify-center p-6">
       <div className="nh-page">
-        <p className="text-center text-3xl font-bold tracking-tight" data-testid="brand">ニュースハブ</p>
+        <p className="text-center text-3xl font-bold tracking-tight" data-testid="brand">Noesis</p>
         <p className="mt-1 text-center text-xs text-zinc-500">集める・ためる・読む</p>
         <div className="mt-6 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
           <h1 className="text-lg font-semibold">{title}</h1>
@@ -24,7 +24,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const submit = (e: FormEvent) => { e.preventDefault(); login.mutate({ username, password }); };
   return (
-    <Shell title="ログイン" hint="ニュースハブの管理者のアカウントでログインします。">
+    <Shell title="ログイン" hint="Noesisの管理者のアカウントでログインします。">
       <form onSubmit={submit} className="mt-4 space-y-3">
         <label className="block text-xs text-zinc-500">利用者名
           <input aria-label="利用者名" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={`${field} mt-1 w-full`} /></label>

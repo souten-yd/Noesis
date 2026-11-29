@@ -109,7 +109,7 @@ def interests(db: Session, user_id: int, now: datetime | None = None) -> dict:
             pass
         sources[source_key] += weights[1] * scale
         names[source_key] = source
-    chats = 0      # ControlDeck のチャットの題は使わない（ニュースハブには会話が無い）。画面の形を保つため 0 を返す
+    chats = 0      # ControlDeck のチャットの題は使わない（Noesisには会話が無い）。画面の形を保つため 0 を返す
     for word in muted_topics(user_id):
         topics.pop(word, None)
     return {"topics": dict(topics), "sources": dict(sources), "source_names": names, "chat_terms": chats}

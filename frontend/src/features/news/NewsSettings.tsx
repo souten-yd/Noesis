@@ -84,7 +84,7 @@ function ChannelsCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
   const toast = useToasts((s) => s.show);
-  const canEdit = true;      // ニュースハブの利用者はすべて管理者
+  const canEdit = true;      // Noesisの利用者はすべて管理者
   const [draft, setDraft] = useState<ChannelsConfig | null>(null);
   useEffect(() => { if (data) setDraft({ channels: data.channels, archive_keep: data.archive_keep, interval_minutes: data.interval_minutes }); }, [data]);
   if (!data || !draft) return null;
@@ -214,7 +214,7 @@ function ArchiveCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
   const toast = useToasts((s) => s.show);
-  const canEdit = true;      // ニュースハブの利用者はすべて管理者
+  const canEdit = true;      // Noesisの利用者はすべて管理者
   const [keep, setKeep] = useState("");
   useEffect(() => { if (data) setKeep(String(data.archive_keep)); }, [data]);
   if (!data) return null;
@@ -251,7 +251,7 @@ function HubCard() {
     onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error"),
   });
   return (
-    <Card id="news-listen" title="待ち受け" hint="ニュースハブがつなぎを受ける場所です。変えたあとは再起動で効きます。外のネットワークへ出すときは、逆プロキシと TLS（https）を通してください。">
+    <Card id="news-listen" title="待ち受け" hint="Noesisがつなぎを受ける場所です。変えたあとは再起動で効きます。外のネットワークへ出すときは、逆プロキシと TLS（https）を通してください。">
       <div className="grid gap-3 sm:grid-cols-2">
         {SELECT("待ち受けるアドレス", draft.host, [["127.0.0.1", "この機器だけ（127.0.0.1）"], ["0.0.0.0", "同じネットワークの機器から（0.0.0.0）"]], (v) => setDraft({ ...draft, host: v }))}
         <label className="block text-xs text-zinc-500">ポート（1024〜65535）

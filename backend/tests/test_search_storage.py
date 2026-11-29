@@ -149,7 +149,7 @@ def test_old_articles_are_compressed_and_dropped_from_the_excerpt_index(admin_cl
 
 # ---- 本文の取り出し ----
 
-PARA = "この記事は本文の取り出しの試験のために書かれた、十分に長い段落です。ニュースハブは重要度の高い記事の本文を、上限の中で取り出します。"
+PARA = "この記事は本文の取り出しの試験のために書かれた、十分に長い段落です。Noesisは重要度の高い記事の本文を、上限の中で取り出します。"
 PAGE = ("<html><head><title>記事</title></head><body><nav>メニュー</nav><article><h1>見出し</h1>"
         + "".join(f"<p>{PARA}{n}番目の段落。</p>" for n in range(8)) + "</article><footer>フッター</footer></body></html>").encode()
 

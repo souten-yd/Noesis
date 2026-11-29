@@ -251,7 +251,7 @@ def export_csv(cfg: dict) -> str:
     return "﻿" + buf.getvalue()      # Excel が UTF-8 と分かるよう BOM を付ける
 
 
-def export_opml(cfg: dict, title: str = "QNAP News Hub") -> str:
+def export_opml(cfg: dict, title: str = "Noesis") -> str:
     folders: dict[str, list[dict]] = {}
     for r in export_rows(cfg):
         folders.setdefault(r["category"], []).append(r)

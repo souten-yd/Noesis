@@ -12,7 +12,7 @@ export function NewsSourcesSettings() {
   const manage = useManageList();
   const save = useSaveNewsSources();
   const toast = useToasts((s) => s.show);
-  const canEdit = true;      // ニュースハブの利用者はすべて管理者
+  const canEdit = true;      // Noesisの利用者はすべて管理者
   if (!data) return null;
   const config = data.config;
   const persist = (next: typeof config) => save.mutate(next, { onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });

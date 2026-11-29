@@ -209,7 +209,7 @@ def test_upsert_reports_new_ids():
 
 
 # ---- 自分のリポジトリを出さない ----
-# ニュースハブの既定は空（公開のリポジトリに利用者名を書かない）。仕組みは ControlDeck と同じなので、架空の持ち主で確かめる。
+# Noesisの既定は空（公開のリポジトリに利用者名を書かない）。仕組みは ControlDeck と同じなので、架空の持ち主で確かめる。
 
 @pytest.fixture(autouse=False)
 def own_owner(monkeypatch):

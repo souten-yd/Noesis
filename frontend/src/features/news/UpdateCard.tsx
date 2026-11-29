@@ -88,7 +88,7 @@ export function UpdateCard() {
             <h3 id="update-confirm-title" className="text-sm font-semibold">{confirm === "rollback" ? `前の版 ${target} に戻しますか` : `${target} に更新しますか`}</h3>
             <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed">
               <li>署名を確かめてから入れます。合わなければ入れません。</li>
-              <li>メモリにある記事は先に保存します。数十秒、ニュースハブにつながらなくなります。</li>
+              <li>メモリにある記事は先に保存します。数十秒、Noesisにつながらなくなります。</li>
               <li>記事・設定などのデータは残ります。{confirm === "update" ? "うまくいかないときは「前の版に戻す」で戻せます（取得した版が残っているとき）。" : ""}</li>
             </ul>
             <div className="flex justify-end gap-2">

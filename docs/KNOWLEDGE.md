@@ -25,16 +25,16 @@
 - 分野ごと・チャンネルごとのホットトピックも同じ表から出す。画面の一番上とホームのカードに。1 時間に 1 回計算してメモリに置く。
 
 ## 5. 調査と組み合わせる（ControlDeck の AI アシスタント）
-- ControlDeck の Web 調査（Deep Research を含む）の道具に「ニュースハブの知識」を足す: 問いの語に合う物のノート・ホットトピック・関係する記事（全文検索と、ControlDeck の RAG）を、Web の結果と並べて根拠として渡す。出典はニュースハブの記事の元の URL。
-- ニュースハブは公開の情報だけ。秘密の会話・特許の流れからの問いは渡さない（ControlDeck の守りの規則のまま）。
+- ControlDeck の Web 調査（Deep Research を含む）の道具に「Noesisの知識」を足す: 問いの語に合う物のノート・ホットトピック・関係する記事（全文検索と、ControlDeck の RAG）を、Web の結果と並べて根拠として渡す。出典はNoesisの記事の元の URL。
+- Noesisは公開の情報だけ。秘密の会話・特許の流れからの問いは渡さない（ControlDeck の守りの規則のまま）。
 
 ## 6. 分析の画面（ダッシュボード）
 - 話題の推移（日ごとの線・積み上げ）、物の地図、ホットトピックの表、取得先ごとの量と質（記事の数・下ごしらえの成功・画像の有無）、分野ごとの勢い、期間の比較（今週と先週）。
 - グラフは軽い部品（uPlot か ECharts のどちらか、build の大きさで選ぶ）を遅延読み込み。地図は sigma.js（WebGL・数千の点）か cytoscape.js。集計の表だけを読むので、記事が数百万件でも画面は速い。
 
 ## 7. データの本体は QNAP
-- ControlDeck は記事・ノート・ホットトピックを基本的にニュースハブから受け取る（同期の API・前回からの分だけ・必要な分野だけ）。
-- **ControlDeck で生成した画像はニュースハブへ送る**: 同期のトークンに「画像を送る」権限だけを足し、`PUT /api/v1/sync/items/{id}/image`（webp・上限 512KB・画像の形を検査）。ニュースハブは画像を置き場に保存し、記事の image_url をニュースハブの URL に（「AI 生成のイメージ」の印つき）。ControlDeck のリーダーの要約・訳も同じように送れる（ニュースハブの画面で読める）。
+- ControlDeck は記事・ノート・ホットトピックを基本的にNoesisから受け取る（同期の API・前回からの分だけ・必要な分野だけ）。
+- **ControlDeck で生成した画像はNoesisへ送る**: 同期のトークンに「画像を送る」権限だけを足し、`PUT /api/v1/sync/items/{id}/image`（webp・上限 512KB・画像の形を検査）。Noesisは画像を置き場に保存し、記事の image_url をNoesisの URL に（「AI 生成のイメージ」の印つき）。ControlDeck のリーダーの要約・訳も同じように送れる（Noesisの画面で読める）。
 
 ## 8. 大きなデータを非力な CPU で速く
 - **SQLite（WAL）のまま**、索引をきちんと: 記事（取得先・日時・正規化の URL の一意）、物（正規化のキーの一意）、記事と物の結び付き（物→日時の索引）。
@@ -49,8 +49,8 @@
 - お休み中は下ごしらえ・まとめ・集計・ノートの書き直しも止める（朝にまとめて）。
 
 ## 10. アプリとアイコン
-- ニュースハブのアイコン（SVG を元に、16・32・180〔apple-touch-icon〕・192・512 の PNG、マスク可能な版）。色は放送局のデザイン（暗い地・黄）。
-- PWA: `manifest.webmanifest`（name「ニュースハブ」・short_name・display standalone・theme_color・icons）、`apple-touch-icon`、`apple-mobile-web-app-capable`・status bar・Safe Area。iPhone のホーム画面に追加すると全画面のアプリとして開く。
+- Noesisのアイコン（SVG を元に、16・32・180〔apple-touch-icon〕・192・512 の PNG、マスク可能な版）。色は放送局のデザイン（暗い地・黄）。
+- PWA: `manifest.webmanifest`（name「Noesis」・short_name・display standalone・theme_color・icons）、`apple-touch-icon`、`apple-mobile-web-app-capable`・status bar・Safe Area。iPhone のホーム画面に追加すると全画面のアプリとして開く。
 - QPKG のアイコン（QNAP の App Center 用の 64・80 の PNG と灰色の版）も同じ元から作る。
 
 ## 11. 段（PLAN.md に足す）
@@ -61,4 +61,4 @@
 | 8 | 分析の画面（推移・地図・ホットトピック・取得先・期間の比較） |
 | 9 | 大きなデータ（索引・集計・キャッシュ・圧縮）・書き込みのまとめ・お休みモード。100 万件の模擬のデータで速さを測る |
 | 10 | アプリ（PWA・アイコン・iOS のホーム画面・QPKG のアイコン） |
-| 4 に足す | 画像・リーダーの要約と訳を ControlDeck からニュースハブへ送る。ControlDeck の調査の道具に「ニュースハブの知識」 |
+| 4 に足す | 画像・リーダーの要約と訳を ControlDeck からNoesisへ送る。ControlDeck の調査の道具に「Noesisの知識」 |

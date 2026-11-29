@@ -1,4 +1,4 @@
-# QNAP ニュースハブ（QnapNewsHub）
+# Noesis（ノエシス。旧 QNAP ニュースハブ。リポジトリ名・QPKG 名は QnapNewsHub のまま）
 
 ずっと電源の入っている QNAP（または Linux の PC）で、ニュースを集める・ためる・読むための小さなサーバーです。
 

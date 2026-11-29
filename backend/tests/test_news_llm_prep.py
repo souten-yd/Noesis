@@ -178,7 +178,7 @@ def test_prep_leaves_tries_untouched_when_the_llm_is_unavailable(monkeypatch, ke
 
 def test_prep_without_key_does_nothing_and_does_not_call(monkeypatch):
     """目的: 鍵が未設定なら何もせず理由を返す（HTTP を呼ばない）。
-    根拠: 設計 2.4。ニュースハブは鍵が無くても動く（下ごしらえが止まるのが正しい）。"""
+    根拠: 設計 2.4。Noesisは鍵が無くても動く（下ごしらえが止まるのが正しい）。"""
     _, rows = rows_of(2)
     posts = []
 

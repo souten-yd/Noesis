@@ -458,7 +458,7 @@ def _sources_for_pair(db: Session, a: int, b: int, n: int = 3) -> list[tuple[str
 
 README_VAULT = """# このフォルダについて（vault の使い方）
 
-QNAP ニュースハブの Things（知識の単位）を、Obsidian で開ける Markdown にしたものです。LLM に読ませるときは、まずこのファイルを読ませてください。
+Noesisの Things（知識の単位）を、Obsidian で開ける Markdown にしたものです。LLM に読ませるときは、まずこのファイルを読ませてください。
 
 ## 規約
 - 1 つの Things が 1 ファイル（`種類/名前.md`）。先頭の `---` で囲んだ部分（frontmatter）に、type（種類）・status（状態: official 正式公開・experimental 実験的・deprecated 廃止・unknown 不明）・aliases（別名）・confidence（確かさ 0〜1。根拠の文書の数だけで決めた値）・updated（最新の根拠の日）・sources（根拠の URL）があります。
