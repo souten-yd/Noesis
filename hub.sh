@@ -22,6 +22,8 @@
 #                           数値パス（numeric.py）を流して、候補の文のある記事・LLM が返した数値・検査を通った数値・条件の欄ごとの埋まり方を表示する（何も書かない。鍵は NEWSHUB_LLM_TRY_KEY か置き場の secretbox）
 #   ./hub.sh eval-retrieval --data <評価用 DB の置き場（コピー）> --questions <json> --out <md> [--build]
 #                           検索の評価の物差し（問いの集め・5 つの道・Recall/MRR/nDCG/文脈の密度/時間）。外へ通信しない・LLM は呼ばない。結果は公開しない（docs/DESIGN.md）
+#   ./hub.sh eval-measure <sample|draft|verify-sheet|check-gold|score> ...
+#                           抽出の独立した物差し（MEASUREMENT 5.1・5.2）。正解データの下書き・検証表・gold の検査・取り出しの採点。draft だけ環境変数 EVAL_MEASURE_LLM_URL・_MODEL・_KEY の LLM を呼ぶ。出力は評価の置き場へ（リポジトリに入れない）
 #   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NEWSHUB_DATA の DB に書く）
 #   ./hub.sh <cli のコマンド>  python -m qnapnewshub.cli へそのまま渡す
 set -euo pipefail
@@ -145,6 +147,11 @@ case "$cmd" in
     need_venv
     cd "$ROOT/backend"
     exec "$PY" -W ignore -m tools.eval_retrieval "$@"
+    ;;
+  eval-measure)
+    need_venv
+    cd "$ROOT/backend"
+    exec "$PY" -W ignore -m tools.eval_measure "$@"
     ;;
   run)
     need_venv

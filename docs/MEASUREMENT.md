@@ -224,6 +224,18 @@ measure_domains            分野の定義（コードの中の辞書でもよ�
 - **検索の問い**: 200〜300 問。正解は上の正解データから作る。種類を必ず含める: GPU 名の類似（4070 と 4070 Ti）・量子化の違い（Q4_K_M と Q4_K_S）・同じ値の別測定・複数 GPU・prefill と decode・並列・表・脚注の共通の設定・単位の違い・価格・推定値と実測値・複数モデル・**条件が書かれていない（不明が正解）**。
 - 置き場は評価の置き場（リポジトリに入れない）。作り方の道具（`tools/eval_measure`）はリポジトリに入れる。
 
+**道具の使い方（`./hub.sh eval-measure <sub>`。出力は評価の置き場へ。リポジトリに入れない）**
+
+| 段 | コマンド | 内容 |
+|---|---|---|
+| 1 | `sample --out sample.jsonl [--data <置き場>] [--n 120] [--ratio bench=3,price=1,spec=1] [--seed 1]` | 常駐の DB（`NEWSHUB_DATA`）を**読み取り専用**で開き、本文のある記事から速度・価格・仕様の記事を層別に選ぶ。記事 id・題・本文の全文・本文の hash を書く。同じ種で同じ選び方 |
+| 2 | `draft --sample sample.jsonl --out draft.jsonl [--limit N]` | OpenAI 互換の LLM に、記事ごとに §2 の形で測定を全部書かせる。接続は環境変数 `EVAL_MEASURE_LLM_URL`（`…/v1`）・`EVAL_MEASURE_LLM_MODEL`・`EVAL_MEASURE_LLM_KEY`（任意。出力に出さない）。LLM には原文の引用を書かせ、位置は道具が原文で照合する。合わない項目・条件は `span_ok: false`。取り出し（`measure_extract`）の出力は使わない。途中から再開できる |
+| 3 | `verify-sheet --sample … --draft … --out <dir>` | `sheet.md`（項目ごとに原文の前後・下書きの各欄・位置が合わない印・取りこぼしの手がかりの数）と `gold.todo.jsonl`（gold の形の雛形。review は `unchecked`）を作る |
+| 3' | `check-gold --sample … --gold gold.jsonl` | 形・必須の欄・条件の key が語彙にあること・span が原文と合うこと・全記事が確認済み（`reviewed: true`・各項目の `review` が `ok`/`fixed`/`added`）を検査。合格で終了コード 0 |
+| 4 | `score --sample … --gold … --out <接頭辞>` | gold と今の `measure_extract.analyze` を同じ本文に流して §5.2 の指標を出す（`<接頭辞>.json`・`.md`）。合わせ方は `tools/eval_measure/score.py` の docstring |
+
+gold.jsonl の形（1 行 = 1 記事）: `article_id`・`body_hash`・`reviewed`（true）・`removed`（消した数）・`measurements`（`id`・`metric_id`・`value`・`value_text`・`unit`・`span_start`・`span_end`・`stat`・`method`・`scenario`・`conds`〔`key`・`value_text`・`span_start`・`span_end`〕・`review`）。測定が無い記事は `measurements` を空にして `reviewed` を true にする（「何も無い」も正解）。形の詳細は `tools/eval_measure/sheet.py` の docstring。
+
 ### 5.2 指標と目標（暫定。達成済みではない）
 
 | 項目 | 目標 |
