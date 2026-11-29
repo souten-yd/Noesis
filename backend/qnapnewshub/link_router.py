@@ -97,9 +97,20 @@ _LIST = re.compile(r"^[\w\-,.]{0,400}$")
 
 
 @router.get("/changes")
-def get_changes(cursor: int = 0, limit: int = 500, kinds: str = "", channels: str = "", categories: str = "", user: AuthUser = Depends(get_current_user),
-                db: Session = Depends(get_news_db)):
-    """保存済みの変更だけ（cursor より後）を cursor の順に。cursor は返った値を次に渡す。"""
+def get_changes(cursor: int = 0, limit: int = 500, kinds: str = "", channels: str = "", categories: str = "", shard: str = "", include_vault: bool = False,
+                user: AuthUser = Depends(get_current_user), db: Session = Depends(get_news_db)):
+    """保存済みの変更だけ（cursor より後）を cursor の順に。cursor は返った値を次に渡す。
+    shard=<分野> を付けると、その知識の分野（knowledge）の変更を同じ形で返す（cursor は分野ごと。金庫の分野は include_vault と、本人のログインか連携の鍵 vault が要る）。"""
+    if shard:
+        from qnapnewshub.knowledge import access, guard
+        from qnapnewshub.knowledge.registry import ShardError, is_vault_id as registry_is_vault
+        try:
+            scope = access.scope_of(user, include_vault or registry_is_vault(shard))
+            if scope.vault:
+                guard.mark_read()
+            return access.feed(scope, shard, cursor=cursor, limit=limit)
+        except ShardError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.message) from None
     for value in (kinds, channels, categories):
         if not _LIST.match(value):
             raise HTTPException(status_code=422, detail="絞り込みの書き方が正しくありません（カンマ区切り）")

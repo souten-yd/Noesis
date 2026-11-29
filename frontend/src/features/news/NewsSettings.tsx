@@ -4,6 +4,7 @@ import { useHubSettings, useSaveHubSettings, type HubSettings } from "../../api/
 import { DEFAULT_PREFS, LEGACY_DESIGNS, useNewsChannels, useNewsPrefs, useSaveChannels, useSavePrefs, type ChannelsConfig, type NewsChannel, type NewsDesign, type NewsDisplay, type NewsPrefs, type NewsTaste } from "../../api/news";
 import { useToasts } from "../../stores";
 import { NewsSourcesSettings } from "./NewsSourcesSettings";
+import { KnowledgeCard } from "./KnowledgeCard";
 import { LinkCard } from "./LinkCard";
 import { TranslateCard } from "./TranslateCard";
 import { UpdateCard } from "./UpdateCard";
@@ -277,6 +278,7 @@ export function NewsSettings() {
       <PrefsCards />
       <ArchiveCard />
       <HubCard />
+      <KnowledgeCard />
       <LinkCard />
       <UpdateCard />
       <MigrationCard />

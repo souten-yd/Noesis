@@ -247,7 +247,8 @@ def test_link_token_cannot_call_any_management_api(client, cd):
     """目的: つないだトークン（scope=link）は、管理者の API（require_admin）にも、link_user の付いていない書き込みにも入れない。機械的に全ルートで確かめる。
     根拠: 2026-11-24 利用者の構想「管理はできない」。新しい管理の API を足して依存を付け忘れたら、この試験が落ちる。"""
     allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
-                      ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair")}
+                      ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair"),
+                      ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}")}      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
     checked = 0
     for route in api_routes(client.app):
         calls = _calls(route.dependant)
@@ -266,7 +267,9 @@ def test_link_token_cannot_call_any_management_api(client, cd):
             checked += 1
     assert checked >= 25      # 管理系・書き込み系を実際に何本も確かめた
     # link_user の付いた書き込みは、その API だけ（session・読み取りトークンは入れない）
-    link_routes = {(m, r.path) for r in api_routes(client.app) if auth.link_user in _calls(r.dependant) for m in r.methods}
+    from qnapnewshub import knowledge_router
+
+    link_routes = {(m, r.path) for r in api_routes(client.app) if (auth.link_user in _calls(r.dependant) or knowledge_router.knowledge_writer in _calls(r.dependant)) for m in r.methods}
     assert link_routes == allowed_writes - {("POST", "/api/v1/link/pair")}
     read_token = auth.create_token(1, "read", scope="read")["token"]
     assert cd.http.post("/api/v1/jobs/claim", headers={"Authorization": f"Bearer {read_token}"}, json={}).status_code == 403

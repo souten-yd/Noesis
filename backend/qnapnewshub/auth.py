@@ -266,7 +266,9 @@ def create_token(user_id: int, name: str, scope: str = "read", sens: str = "publ
     sens は許す機密の区分（public・public,confidential）。read のトークンは常に public だけ（confidential を許せるのは、つないだ link だけ）。"""
     if scope not in SCOPES:
         raise ValueError("トークンの権限が正しくありません")
-    sens = "public,confidential" if scope == "link" and sens == "public,confidential" else "public"
+    # link だけが機密・金庫の範囲を持てる（read は常に public）。vault は守る資料（knowledge の金庫の分野）の読み書きのスコープ
+    parts = [x for x in ("public", "confidential", "vault") if x in sens.split(",")] if scope == "link" else []
+    sens = ",".join(dict.fromkeys(["public", *parts]))
     name = " ".join(str(name or "").split())[:60]
     if not name:
         raise ValueError("トークンの名前を入れてください")
