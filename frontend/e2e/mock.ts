@@ -8,6 +8,7 @@ import type { BenchRun, QnapStatus, QnapUpdateInfo } from "../src/api/qnap";
 import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
 import type { EventDetail, EventRow } from "../src/api/events";
+import type { Station } from "../src/api/station";
 import type { WatchChanges, WatchRow } from "../src/api/watch";
 import type { Digest, EntityDetail, EntityRow, NewsHome, NewsItem, NewsPrefs, NewsRuntimeSettings } from "../src/api/news";
 
@@ -24,6 +25,19 @@ const mk = (id: number, over: Partial<NewsItem>): NewsItem => ({
   id, kind: "news", source: "見本ニュース", source_key: "sample", title: `記事 ${id}`, url: `https://news.example.test/a/${id}`, summary: "記事の概要です。",
   image_url: null, published_at: ago(id), topics: ["llama.cpp"], state: { ...noState }, channel: "ai", ...over,
 });
+
+const stCard = (n: number, over: Partial<Station["fields"][0]["cards"][0]> = {}) => ({
+  key: `e${n}`, headline: `見本の見出し ${n}`, summary: "見本の要約です。何が起きたかを 2〜3 文で書きます。長い文でも 320px で折り返して収まること。", ai: true, first_at: ago(100 - n * 10), last_at: ago(90 - n * 10),
+  date: `11/${20 + n}`, n_sources: 3 + n, n_articles: 4, event_id: n, has_primary: n === 1, watched: false, url: `https://news.example.test/a/${n}`, source: "見本ニュース", title: `記事 ${n}`,
+  article_ids: [n], things: [{ id: 2, name: "Qwen 3.5", type: "model" as const }], ...over,
+});
+export const STATION: Station = {
+  week: "2026-11-23", weeks: ["2026-11-23", "2026-11-16"], enabled: true, time: "05:30", running: false,
+  fields: [
+    { id: "ai", name: "AI", color: "#7c3aed", flow: "今週は月曜に新しいモデルが公開され、各社の対応が相次いだ。".repeat(8), cards: [stCard(1), stCard(2), stCard(3)], model: "example/free-model:free", fallback: false, error: "", day: "2026-11-30", window_from: "2026-11-23", window_to: "2026-11-30", generated_at: ago(2) },
+    { id: "crypto", name: "暗号資産", color: "#f59e0b", flow: "ビットコインは週の前半に動いた。".repeat(10), cards: [stCard(1, { headline: "暗号資産の見出し" })], model: "", fallback: true, error: "", day: "2026-11-30", window_from: "2026-11-23", window_to: "2026-11-30", generated_at: ago(2) },
+  ],
+};
 
 export const ENTITIES: EntityRow[] = [
   { id: 1, name: "llama.cpp", type: "software", first_seen: ago(900), last_seen: ago(1), article_count: 42, period_count: 9 },
@@ -486,6 +500,8 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (is("GET", "/analytics/filters")) return json(route, ANA_FILTERS);
     if (is("GET", "/analytics/trend")) return json(route, state.analyticsEmpty ? { ...TREND, note: null, new_entities: [], surging_entities: [], channels: [] } : TREND);
+    if (is("GET", "/station")) return json(route, url.searchParams.get("week") === "2026-11-16" ? { ...STATION, week: "2026-11-16", fields: [STATION.fields[1]] } : STATION);
+    if (is("POST", "/station/rebuild")) return json(route, { started: true });
     if (is("GET", "/events")) {
       const primary = url.searchParams.get("primary") === "true";
       const items = EVENTS.filter((e) => !primary || e.has_primary);

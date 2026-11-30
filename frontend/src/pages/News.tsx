@@ -11,6 +11,7 @@ import { BroadcastHome } from "../features/news/BroadcastHome";
 import { NewsCard } from "../features/news/NewsCard";
 import { ArchiveDays } from "../features/news/NewsArchive";
 import { DigestArchive, DigestCards } from "../features/news/DigestCards";
+import { NewsStation } from "../features/news/NewsStation";
 import { chNo, newsRootProps } from "../features/news/newsTheme";
 import "../styles/news.css";
 
@@ -130,6 +131,7 @@ export default function NewsPage() {
             </ul>
           </details>
         )}
+        {showHome && <NewsStation />}
         {showHome && <HotMini />}
         {showHome && <DigestCards onTopic={pickTopic} channels={chList} onChannel={pickChannel} />}
         {showHome ? (

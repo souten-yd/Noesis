@@ -53,6 +53,7 @@ class _Buf:
         self.extractions: dict[int, dict] = {}         # 記事の id -> 要素の取り出し（物・fact。entities.apply_extractions が書く）
         self.event_summaries: dict[int, dict] = {}     # イベントの id -> 要約（events.apply_summaries が書く）。{"tries": 1} は失敗の記録
         self.trend_notes: list[dict] = []              # 「今日の傾向」の解説（trend.save_note が書く）
+        self.station_weeks: list[dict] = []            # ニュースステーションの週ごと・分野ごとのまとめ（station.save_weeks が書く）
         self.bodies: dict[int, dict] = {}              # 記事の id -> 本文の取り出しの結果（bodies.apply が書く。state 1 は圧縮した本文・2 は取れない理由）
         self.connectors: list[dict] = []               # connector の結果（文書・辺・Metric。docstore.apply が書く）
         self.translations: dict[int, dict] = {}        # 記事の id -> 機械翻訳（題・概要・本文。translate.apply が書く）
@@ -61,10 +62,10 @@ class _Buf:
         self.bytes = 0
 
     def empty(self) -> bool:
-        return not (self.new or self.updates or self.patches or self.fetchlog or self.states or self.token_used or self.extractions or self.event_summaries or self.trend_notes or self.bodies or self.connectors or self.translations or self.trcache or self.usage)
+        return not (self.new or self.updates or self.patches or self.fetchlog or self.states or self.token_used or self.extractions or self.event_summaries or self.trend_notes or self.station_weeks or self.bodies or self.connectors or self.translations or self.trcache or self.usage)
 
     def count(self) -> int:
-        return len(self.new) + len(self.updates) + len(self.patches) + len(self.fetchlog) + len(self.states) + len(self.token_used) + len(self.extractions) + len(self.event_summaries) + len(self.trend_notes or self.bodies) + len(self.connectors) + len(self.translations) + len(self.trcache) + len(self.usage)
+        return len(self.new) + len(self.updates) + len(self.patches) + len(self.fetchlog) + len(self.states) + len(self.token_used) + len(self.extractions) + len(self.event_summaries) + len(self.trend_notes or self.bodies) + len(self.station_weeks) + len(self.connectors) + len(self.translations) + len(self.trcache) + len(self.usage)
 
 
 def merge_patch(old: dict | None, new: dict) -> dict:
@@ -315,6 +316,17 @@ class Coordinator:
         with self.lock:
             return [*self.inflight.trend_notes, *self.buf.trend_notes]
 
+    def stage_station_week(self, row: dict) -> None:
+        """ニュースステーションの 1 分野・1 週のまとめを積む（同じ（week, field_id）は後の分が勝つ）。"""
+        with self.lock:
+            self.buf.station_weeks = [r for r in self.buf.station_weeks if (r["week"], r["field_id"]) != (row["week"], row["field_id"])] + [row]
+        self._touch(800 + len(str(row)))
+
+    def pending_station_weeks(self) -> list[dict]:
+        with self.lock:
+            merged = {(r["week"], r["field_id"]): r for r in [*self.inflight.station_weeks, *self.buf.station_weeks]}
+            return list(merged.values())
+
     def stage_body(self, item_id: int, rec: dict) -> None:
         """本文の取り出しの結果を積む（{"state": 1|2, "body": 圧縮した本文, "raw_len", "reason", "at"}）。記事の body_state の印も一緒に積む。"""
         with self.lock:
@@ -549,6 +561,10 @@ class Coordinator:
                         from qnapnewshub import trend
 
                         trend.save_notes(db, snap.trend_notes)
+                    if snap.station_weeks:
+                        from qnapnewshub import station
+
+                        station.save_weeks(db, snap.station_weeks)
                     if snap.new or gained or snap.fetchlog:      # 分析の集計の表へ、増えた分だけを同じトランザクションで足す
                         from qnapnewshub import analytics
 
@@ -624,6 +640,7 @@ class Coordinator:
         for k, v in older.event_summaries.items():
             into.event_summaries.setdefault(k, v)
         into.trend_notes[:0] = older.trend_notes
+        into.station_weeks[:0] = [r for r in older.station_weeks if (r["week"], r["field_id"]) not in {(x["week"], x["field_id"]) for x in into.station_weeks}]
         into.connectors[:0] = older.connectors
         for k, v in older.bodies.items():
             into.bodies.setdefault(k, v)

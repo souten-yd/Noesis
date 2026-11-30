@@ -699,3 +699,10 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 - ID で 1 件: URL が分野をまたいで同じ（版なし）なので、記事は既存の URL の同定で足りる。論文の文書は識別子（arxiv:ID）。足りない replace だけ新しく決めた（既存の更新だけ）。
 - 補い（B）は「空き 30 時間以上の分野だけ」。毎日取れていれば API は 1 回も呼ばない。言及（C）は「記事が取り上げた論文」だけで、全論文を取らない（価値が高く・容量を節約）。
 - 見積りの根拠と未確認は PR の本文。実際の 1 日の件数は本番で funnel を見て確かめる（このブランチでは実際の arXiv へ取りに行っていない）。
+
+## 34. ニュースステーション（2026-11-30・feat/news-station）の画面と API
+- 画面: トップ（放送）の最上部に `NewsStation`（`features/news/NewsStation.tsx`）。分野のタブ（横スクロール）→ カードの帯。1 枚目は分野の「今週の流れ」、続いてトップニュースカード（日付・出どころの数・見出し・要約・元の記事・同じ出来事・関係する物）が時系列。
+  めくり方は `useSwipe` の track（指に付いて動く・手本は Claude アプリ）・PC は左右の矢印と ←→ キー（カードの窓にフォーカス）・点でも移れる。見えていないカードは `inert`。週の切り替えは週が 2 つ以上あるときだけ。作り直しと作成の情報は「詳細（エキスパート）」の中。
+  既存の部品（`.nw-btn`・`.nw-badge`・`.nw-kicker`・色の変数）を使い、分野の色は上の線とタブ。E2E は 375・1280px のライト・ダークと指のずらし（`e2e/station.spec.ts`）。
+- API の型: `GET /station` → `{week, weeks, fields:[{id,name,color,flow,cards:[{headline,summary,ai,date,n_sources,n_articles,event_id,url,things,article_ids,...}],model,fallback,day,window_from,window_to}], running}`。
+- 呼び出し回数・順位・分野の決め方は ARCHITECTURE の「ニュースステーション」。
