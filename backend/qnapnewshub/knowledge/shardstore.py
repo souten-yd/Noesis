@@ -1,21 +1,33 @@
 """分野 1 つの DB の形と SQL。索引（index.sqlite3）と本体（body.sqlite3）を別のファイルにする。
 
-- **索引**（小さい・常に開ける）: docs（題・識別子・区分・policy・要旨）・docs_fts（題と要旨の全文検索。trigram＝日本語・部分一致）・docs_fts_word（同じ列の英語の語の索引。porter。ニュースの searchindex と同じ作り）・vecs（チャンクごとの埋め込みの INT8）・change_log（/changes の分野ごとの配り）。
-- **本体**（大きい・要るときだけ開く）: bodies（本文）・chunks（チャンク）・chunks_fts（チャンクの全文検索。trigram）・chunks_fts_word（同じ英語の語の索引）。
+- **索引**（小さい・常に開ける）: docs（題・識別子・区分・policy・要旨）・docs_bi（題と要旨の全文検索。**2 文字ずつ（bigram）の 1 つの索引**＝日本語は 2 文字以上の部分一致・英数字は語〔porter〕。中身を持たない FTS5）・vecs（チャンクごとの埋め込みの INT8）・change_log（/changes の分野ごとの配り）。
+- **本体**（大きい・要るときだけ開く）: bodies（本文）・chunks（チャンク）・chunks_bi（チャンクの全文検索。同じ bigram の 1 つの索引。rowid = doc_id * 2^24 + ord）。
 - **書く関数（write_document・remove_document）は knowledge/intake.py だけが呼ぶ**（tests/test_knowledge_shards.py が入口の外からの呼び出しと、docs などへの書き込みの SQL をコードで検出する）。
 - 同じ内容を 2 回書いても結果は同じ（sha が同じなら何もしない。PC の送り待ちの再送のため）。
+- 古い DB（trigram の docs_fts・chunks_fts と `*_fts_word`）は、開くとき 1 回だけ正本（docs・chunks の行）から bigram の索引を作り直して古い表を捨てる（1 つの取引＝途中で落ちたら元のまま・次に開くとき再開。meta の fts が印）。
 - 文書は版で積み増す: 同じ識別子への書き込みは上書きし、version と updated_at を更新する。消すときは墓標（change_log の op=delete）。
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timezone
 
 import numpy as np
 
 from qnapnewshub import searchindex
+
+# 日本語の全文検索は bigram（CJK の連なりを Python で 2 文字ずつに切り、空白で区切って unicode61 に入れる）。実測（ニュースの写し 13,302 件・2026-11-30）で trigram より
+# 2 字の語が引ける（Recall@10 0.00→0.99）・索引が約 3 分の 1・p50 約 1 ms。英数字の語はそのまま語（porter の語幹）として入る。
+TOKENIZE = "porter unicode61 remove_diacritics 2"
+FTS_VERSION = "bi1"
+CHUNK_SPAN = 1 << 24        # チャンクの索引の rowid = doc_id * CHUNK_SPAN + ord（中身を持たない表なので、消すときに rowid が要る）
+_CJK = "぀-ヿ㐀-鿿ｦ-ﾟ々ー"
+_RUN = re.compile(f"[{_CJK}]+")
+_TOKEN = re.compile(r"\w")
 
 INDEX_FILE, BODY_FILE = "index.sqlite3", "body.sqlite3"
 CHANGE_LIMIT_DEFAULT, CHANGE_LIMIT_MAX = 200, 1000
@@ -32,17 +44,16 @@ CREATE TABLE IF NOT EXISTS docs (
   sha TEXT NOT NULL DEFAULT '', n_chunks INTEGER NOT NULL DEFAULT 0, body_chars INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT ({_NOW}), updated_at TEXT NOT NULL DEFAULT ({_NOW}));
 CREATE INDEX IF NOT EXISTS ix_docs_kind ON docs(kind);
-CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(title, abstract, tokenize='trigram');
-CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts_word USING fts5(title, abstract, tokenize='porter unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_bi USING fts5(title, abstract, content='', contentless_delete=1, tokenize='{TOKENIZE}');
 CREATE TABLE IF NOT EXISTS vecs (doc_id INTEGER NOT NULL, ord INTEGER NOT NULL, dim INTEGER NOT NULL, scale REAL NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (doc_id, ord)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS change_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, doc_id INTEGER NOT NULL UNIQUE, op TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-BODY_SCHEMA = """
+BODY_SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS bodies (doc_id INTEGER PRIMARY KEY, text TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS chunks (doc_id INTEGER NOT NULL, ord INTEGER NOT NULL, text TEXT NOT NULL, locator TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (doc_id, ord)) WITHOUT ROWID;
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, doc_id UNINDEXED, ord UNINDEXED, tokenize='trigram');
-CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts_word USING fts5(text, doc_id UNINDEXED, ord UNINDEXED, tokenize='porter unicode61 remove_diacritics 2');
+CREATE TABLE IF NOT EXISTS chunks (doc_id INTEGER NOT NULL, ord INTEGER NOT NULL, text TEXT NOT NULL, locator TEXT NOT NULL DEFAULT '{{}}', PRIMARY KEY (doc_id, ord)) WITHOUT ROWID;
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_bi USING fts5(text, content='', contentless_delete=1, tokenize='{TOKENIZE}');
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -51,27 +62,59 @@ def _now() -> str:
 
 
 def connect(path, schema: str) -> sqlite3.Connection:
-    """DB を開く（無ければ作る・形を整える）。スレッドをまたいで使うので、呼ぶ側（pool）が分野ごとの鍵で直列にする。"""
+    """DB を開く（無ければ作る・形を整える）。スレッドをまたいで使うので、呼ぶ側（pool）が分野ごとの鍵で直列にする。古い DB（trigram の索引）は 1 回だけ bigram へ作り直す。"""
     conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(schema)
-    _backfill_word(conn)
+    _migrate_bigram(conn)
     return conn
 
 
-# 英語の語の索引を足す前の DB（trigram だけ）を開いたとき、既存の行を 1 回だけ語の索引へ写す（trigram の表が正本。空のときだけ・以後は書き込みが両方へ入れる）
-_WORD_PAIRS = (("docs_fts", "docs_fts_word", "title, abstract"), ("chunks_fts", "chunks_fts_word", "text, doc_id, ord"))
+def norm(text: str) -> str:
+    return unicodedata.normalize("NFKC", text or "").lower()
 
 
-def _backfill_word(conn: sqlite3.Connection) -> None:
+def bigrams(text: str) -> str:
+    """索引・問いに入れる形。CJK の連なりは 2 文字ずつ（1 文字の連なりはそのまま）、ほかはそのまま（unicode61 が語に切る）。NFKC・小文字にそろえる。"""
+    text = norm(text)
+    out, pos = [], 0
+    for m in _RUN.finditer(text):
+        out.append(text[pos:m.start()])
+        s = m.group()
+        out.append(" ".join(s[i:i + 2] for i in range(len(s) - 1)) if len(s) > 1 else s)
+        pos = m.end()
+    out.append(text[pos:])
+    return " ".join(out)
+
+
+# 古い DB（trigram の docs_fts・chunks_fts と *_fts_word）を開いたとき、正本（docs・chunks の行）から bigram の索引を 1 回だけ作り直して古い表を捨てる。
+# 1 つの取引（落ちたら元のまま・次に開くとき最初から。新しい索引は印が付くまで空として扱うので、半端な索引で引かない）。印は meta の fts。
+_LEGACY = {"docs_fts", "docs_fts_word", "chunks_fts", "chunks_fts_word"}
+
+
+def _migrate_bigram(conn: sqlite3.Connection) -> None:
+    if (conn.execute("SELECT value FROM meta WHERE key = 'fts'").fetchone() or [None])[0] == FTS_VERSION:
+        return
     have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    for tri, word, cols in _WORD_PAIRS:
-        if word in have and conn.execute(f"SELECT 1 FROM {word} LIMIT 1").fetchone() is None and conn.execute(f"SELECT 1 FROM {tri} LIMIT 1").fetchone() is not None:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.execute(f"INSERT INTO {word} (rowid, {cols}) SELECT rowid, {cols} FROM {tri}")
-            conn.execute("COMMIT")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if "docs" in have:
+            conn.execute("DELETE FROM docs_bi")
+            conn.executemany("INSERT INTO docs_bi (rowid, title, abstract) VALUES (?, ?, ?)",
+                             ((r[0], bigrams(r[1]), bigrams(r[2])) for r in conn.execute("SELECT id, title, abstract FROM docs")))
+        if "chunks" in have:
+            conn.execute("DELETE FROM chunks_bi")
+            conn.executemany("INSERT INTO chunks_bi (rowid, text) VALUES (?, ?)",
+                             ((r[0] * CHUNK_SPAN + r[1], bigrams(r[2])) for r in conn.execute("SELECT doc_id, ord, text FROM chunks")))
+        for t in sorted(_LEGACY & have):
+            conn.execute(f"DROP TABLE {t}")
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('fts', ?)", (FTS_VERSION,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
 
 # ---- 埋め込み（INT8） ----
@@ -148,15 +191,13 @@ def write_document(idx: sqlite3.Connection, body: sqlite3.Connection | None, rec
             doc_id, created = row["id"], False
             idx.execute(f"UPDATE docs SET {', '.join(c + ' = ?' for c in cols)}, sha = ?, n_chunks = ?, body_chars = ?, updated_at = {_NOW} WHERE id = ?",
                         (*vals, sha, len(chunks), n_chars, doc_id))
-            idx.execute("DELETE FROM docs_fts WHERE rowid = ?", (doc_id,))
-            idx.execute("DELETE FROM docs_fts_word WHERE rowid = ?", (doc_id,))
+            idx.execute("DELETE FROM docs_bi WHERE rowid = ?", (doc_id,))
             idx.execute("DELETE FROM vecs WHERE doc_id = ?", (doc_id,))
         else:
             cur = idx.execute(f"INSERT INTO docs (ident, {', '.join(cols)}, sha, n_chunks, body_chars) VALUES (?, {', '.join('?' * len(cols))}, ?, ?, ?)",
                               (rec["ident"], *vals, sha, len(chunks), n_chars))
             doc_id, created = int(cur.lastrowid), True
-        for t in ("docs_fts", "docs_fts_word"):
-            idx.execute(f"INSERT INTO {t} (rowid, title, abstract) VALUES (?, ?, ?)", (doc_id, rec.get("title") or "", rec.get("abstract") or ""))
+        idx.execute("INSERT INTO docs_bi (rowid, title, abstract) VALUES (?, ?, ?)", (doc_id, bigrams(rec.get("title") or ""), bigrams(rec.get("abstract") or "")))
         idx.executemany("INSERT INTO vecs (doc_id, ord, dim, scale, vec) VALUES (?, ?, ?, ?, ?)", [(doc_id, o, d, s, b) for o, d, s, b in packed])
         idx.execute("INSERT OR REPLACE INTO change_log (doc_id, op, at) VALUES (?, 'upsert', ?)", (doc_id, _now()))
         if body is not None:
@@ -176,8 +217,7 @@ def _write_body(body: sqlite3.Connection, doc_id: int, text_body: str | None, ch
             body.execute("INSERT INTO bodies (doc_id, text) VALUES (?, ?)", (doc_id, text_body))
         for i, c in enumerate(chunks):
             body.execute("INSERT INTO chunks (doc_id, ord, text, locator) VALUES (?, ?, ?, ?)", (doc_id, i, c["text"], json.dumps(c.get("locator") or {}, ensure_ascii=False, sort_keys=True)))
-            rid = body.execute("INSERT INTO chunks_fts (text, doc_id, ord) VALUES (?, ?, ?)", (c["text"], doc_id, i)).lastrowid
-            body.execute("INSERT INTO chunks_fts_word (rowid, text, doc_id, ord) VALUES (?, ?, ?, ?)", (rid, c["text"], doc_id, i))      # 同じ rowid（2 つの索引の点数を足すため）
+            body.execute("INSERT INTO chunks_bi (rowid, text) VALUES (?, ?)", (doc_id * CHUNK_SPAN + i, bigrams(c["text"])))
         body.execute("COMMIT")
     except Exception:
         body.execute("ROLLBACK")
@@ -185,10 +225,9 @@ def _write_body(body: sqlite3.Connection, doc_id: int, text_body: str | None, ch
 
 
 def _drop_body(body: sqlite3.Connection, doc_id: int) -> None:
+    body.executemany("DELETE FROM chunks_bi WHERE rowid = ?", [(doc_id * CHUNK_SPAN + r[0],) for r in body.execute("SELECT ord FROM chunks WHERE doc_id = ?", (doc_id,))])      # 索引は中身を持たない＝行から rowid を作って消す
     body.execute("DELETE FROM bodies WHERE doc_id = ?", (doc_id,))
     body.execute("DELETE FROM chunks WHERE doc_id = ?", (doc_id,))
-    body.execute("DELETE FROM chunks_fts WHERE doc_id = ?", (doc_id,))
-    body.execute("DELETE FROM chunks_fts_word WHERE doc_id = ?", (doc_id,))
 
 
 def remove_document(idx: sqlite3.Connection, body: sqlite3.Connection | None, doc_id: int) -> bool:
@@ -198,8 +237,7 @@ def remove_document(idx: sqlite3.Connection, body: sqlite3.Connection | None, do
     idx.execute("BEGIN IMMEDIATE")
     try:
         idx.execute("DELETE FROM docs WHERE id = ?", (doc_id,))
-        idx.execute("DELETE FROM docs_fts WHERE rowid = ?", (doc_id,))
-        idx.execute("DELETE FROM docs_fts_word WHERE rowid = ?", (doc_id,))
+        idx.execute("DELETE FROM docs_bi WHERE rowid = ?", (doc_id,))
         idx.execute("DELETE FROM vecs WHERE doc_id = ?", (doc_id,))
         idx.execute("INSERT OR REPLACE INTO change_log (doc_id, op, at) VALUES (?, 'delete', ?)", (doc_id, _now()))
         if body is not None:
@@ -241,77 +279,177 @@ def _like(q: str) -> str:
 
 
 DOC_WEIGHTS, CHUNK_WEIGHTS = "4.0, 1.0", "1.0"      # bm25 の列の重み（題 > 要旨。チャンクは本文 1 列）
-CANDIDATES_MIN = 50
+TERMS_MAX = 8           # 1 つの問いで使う語の数
+PER_TERM = 2000         # 語ごとに集める候補の上限（BM25 の良い順。ありふれた語で候補が膨らまない上限）
 DOC_BOOST = 0.2         # 題・要旨の一致の重み（本文のチャンクを 1 とする。要旨は本文の抜き書きのことが多く、同じ語を二重に数えると雑音が上がる＝実測で 0.1〜0.2 が最良）
 PHRASE_BOOST = 2.0      # 問い全体の句の一致の加点（語がばらばらに当たった文書より、句がそのまま当たった文書を上に）
+SHORT_BOOST = 0.3       # 1 字の語が候補に含まれるときの小さな加点（含む語の数には数える）
+LIKE_ROWS = 2000        # 語が全部 1 字のときに LIKE で見る行の上限（新しい順）
 
 
 def _query(q: str) -> str:
     return " ".join(str(q or "").split())[:200]
 
 
-def _scores(conn: sqlite3.Connection, tri_t: str, word_t: str, q: str, groups: dict, weights: str, limit: int, *, phrase: bool = True) -> dict[int, float]:
-    """rowid → 点（大きいほど合う）。問いを語に分けた OR の BM25（最良を 1 に正規化）＋問い全体の句の一致の加点（PHRASE_BOOST）。
-    日本語の語（3 文字以上）は trigram・英語の語は porter の語の索引。ニュースの searchindex と同じ分け方・同じ順位づけ（rank_any）を使い回す。
-    3 文字未満の語は索引で引けないので、ほかに語があれば使わない（語が全部短いときは呼ぶ側が LIKE）。"""
-    lim = max(limit * 5, CANDIDATES_MIN)
-    rows = searchindex.rank_any(None, tri_t, word_t, groups["tri"], groups["word"], [], lim, weights=weights, execute=conn.execute)
-    out = {rid: sc / rows[0][1] for rid, sc in rows if rows[0][1] > 0}
-    if phrase and len(q) >= 3 and not (len(groups["tri"]) == 1 and not groups["word"] and not groups["short"]):      # 日本語の語 1 つだけなら OR がそのまま句。それ以外は句の一致を別に引く（英語の語の途中や記号まじり〔URL など〕は語の索引で引けないので、部分一致のこちらが拾う）
-        ph = [(r[0], -float(r[1])) for r in conn.execute(f"SELECT rowid, bm25({tri_t}, {weights}) FROM {tri_t} WHERE {tri_t} MATCH ? ORDER BY 2 LIMIT ?", (searchindex.phrase(q), lim))]
-        for rid, sc in ph:
-            out[rid] = out.get(rid, 0.0) + PHRASE_BOOST * sc / ph[0][1] if ph[0][1] > 0 else out.get(rid, 0.0)
+def _phrase(term: str) -> str:
+    """FTS5 の句。ニュースの searchindex と同じ作り（searchindex.phrase）。"""
+    return searchindex.phrase(term)
+
+
+def _split(q: str) -> tuple[list[str], list[str]]:
+    """問いを語に分ける（NFKC・小文字・空白で区切る・重複なし・最大 TERMS_MAX）。(索引で引く語, 1 字の語)。
+    索引で引く語は bigram の並び（CJK は 2 文字ずつの句・英数字は語）に直した文字列。1 字の語・記号だけの語は索引で引かない（本文・題・要旨に含まれるかを後で見る）。"""
+    seen: list[str] = []
+    for t in norm(q).split():
+        if t not in seen:
+            seen.append(t)
+    keyed, short = [], []
+    for t in seen[:TERMS_MAX]:
+        b = bigrams(t)
+        (keyed if len(t) >= 2 and _TOKEN.search(b) else short).append(t)
+    return keyed, short
+
+
+def _per_term(conn: sqlite3.Connection, table: str, terms: list[str], weights: str) -> dict[str, dict[int, float]]:
+    """語ごとの {rowid: 点}（その語の最良を 1 に正規化。大きいほど合う）。"""
+    out: dict[str, dict[int, float]] = {}
+    for t in terms:
+        rows = conn.execute(f"SELECT rowid, -bm25({table}, {weights}) FROM {table} WHERE {table} MATCH ? ORDER BY 2 DESC LIMIT ?", (_phrase(bigrams(t)), PER_TERM)).fetchall()
+        top = rows[0][1] if rows else 0.0
+        out[t] = {r[0]: (r[1] / top if top > 0 else 0.0) for r in rows}
     return out
+
+
+def _combine(per: dict[str, dict[int, float]]) -> tuple[dict[int, float], dict[int, set[str]]]:
+    """語ごとの点を足した点と、合った語の集まり（rowid ごと）。"""
+    score: dict[int, float] = {}
+    hit: dict[int, set[str]] = {}
+    for t, m in per.items():
+        for rid, v in m.items():
+            score[rid] = score.get(rid, 0.0) + v
+            hit.setdefault(rid, set()).add(t)
+    return score, hit
+
+
+def _phrase_boost(conn: sqlite3.Connection, table: str, keyed: list[str], weights: str, score: dict[int, float]) -> None:
+    """語が 2 つ以上のとき、問い全体が空白どおりの並びで当たる行に PHRASE_BOOST を足す（語が 1 つなら句はもう語そのもの）。"""
+    if len(keyed) < 2:
+        return
+    rows = conn.execute(f"SELECT rowid, -bm25({table}, {weights}) FROM {table} WHERE {table} MATCH ? ORDER BY 2 DESC LIMIT ?", (_phrase(bigrams(" ".join(keyed))), PER_TERM)).fetchall()
+    if rows and rows[0][1] > 0:
+        for rid, v in rows:
+            score[rid] = score.get(rid, 0.0) + PHRASE_BOOST * v / rows[0][1]
 
 
 def _snippet(text: str, terms: list[str], before: int = 30, after: int = 70) -> str:
     """当たった語の最初の位置の前後を抜く（FTS の snippet() は行ごとに MATCH をやり直して遅いので、取り出した本文から切る）。"""
     low = text.lower()
     pos = [p for p in (low.find(t) for t in terms) if p >= 0]
+    if not pos and terms:        # 全角・半角などの違いで見つからないとき（索引は NFKC）は、そろえた本文で
+        text = low = norm(text)
+        pos = [p for p in (low.find(t) for t in terms) if p >= 0]
     start = max(0, min(pos) - before) if pos else 0
     cut = text[start:start + before + after].replace("\n", " ")
     return ("…" if start else "") + cut + ("…" if start + before + after < len(text) else "")
 
 
+def _rows_by_id(conn: sqlite3.Connection, sql: str, ids: list[int]) -> list[sqlite3.Row]:
+    out: list[sqlite3.Row] = []
+    for i in range(0, len(ids), 400):
+        part = ids[i:i + 400]
+        out += conn.execute(sql.format(",".join("?" * len(part))), part).fetchall()
+    return out
+
+
+def _short_in(text: str, short: list[str]) -> set[str]:
+    low = norm(text)
+    return {t for t in short if t in low}
+
+
 def search_text(idx: sqlite3.Connection, body: sqlite3.Connection | None, q: str, limit: int = 30) -> tuple[list[int], dict[int, str]]:
-    """題・要旨（と、body を渡したときは本文のチャンク）を、語に分けた OR＋BM25（日本語は trigram・英語は語）で探し、句の一致を加点して並べる。
-    戻り値 (doc id の良い順, {doc id: 当たったチャンクの抜粋})。語が全部 3 文字未満（「認証」だけ）のときは LIKE。"""
+    """題・要旨（と、body を渡したときは本文のチャンク）を、bigram の 1 つの索引で探して並べる。戻り値 (doc id の良い順, {doc id: 当たったチャンクの抜粋})。
+    問いは空白で語に分ける。語ごとに BM25（最良を 1 に正規化）を足した点で、**合う語の数が多い順 → 点の順**に並べる（全部の語を含む文書が無くても 0 件にしない）。
+    問い全体の句の一致は加点（PHRASE_BOOST）・題要旨は本文の補助（DOC_BOOST）。1 字の語は索引で引かず、候補に含まれるかで数える（全部が 1 字なら LIKE）。"""
     q = _query(q)
-    if not q:
+    keyed, short = _split(q)
+    if not (keyed or short):
         return [], {}
-    groups = searchindex.classify(q)
     snips: dict[int, str] = {}
-    if not (groups["tri"] or groups["word"]):
-        like = _like(q)
-        ids = [r[0] for r in idx.execute("SELECT id FROM docs WHERE title LIKE ? ESCAPE '\\' OR abstract LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?", (like, like, limit))]
-        if body is not None:
-            for r in body.execute("SELECT doc_id, substr(text, 1, 120) AS snip FROM chunks WHERE text LIKE ? ESCAPE '\\' LIMIT ?", (like, limit)):
-                snips.setdefault(r["doc_id"], r["snip"])
-                if r["doc_id"] not in ids:
-                    ids.append(r["doc_id"])
-        return ids[:limit], snips
-    # 句の一致（trigram で句を引く＝遅い）は、本文を探すときは本文だけで引く（題・要旨は本文の抜き書きで、句が当たるなら本文にも当たる）。索引だけのときは題・要旨で引く
-    score = {d: DOC_BOOST * v for d, v in _scores(idx, "docs_fts", "docs_fts_word", q, groups, DOC_WEIGHTS, limit, phrase=body is None).items()}
+    terms = keyed + short
+    if not keyed:
+        return _like_search(idx, body, short, limit)
+    dscore, dhit = _combine(_per_term(idx, "docs_bi", keyed, DOC_WEIGHTS))
+    if body is None:      # 句の一致は、本文を探すときは本文だけで引く（題・要旨は本文の抜き書きで、句が当たるなら本文にも当たる）。索引だけのときは題・要旨で引く
+        _phrase_boost(idx, "docs_bi", keyed, DOC_WEIGHTS, dscore)
+    score = {d: DOC_BOOST * v for d, v in dscore.items()}
+    hit: dict[int, set[str]] = {d: set(h) for d, h in dhit.items()}
     best: dict[int, int] = {}      # 文書ごとの最良のチャンクの rowid
     if body is not None:
-        chunks = _scores(body, "chunks_fts", "chunks_fts_word", q, groups, CHUNK_WEIGHTS, limit)
-        info = {r["rowid"]: r["doc_id"] for r in body.execute(f"SELECT rowid, doc_id FROM chunks_fts WHERE rowid IN ({','.join('?' * len(chunks))})", list(chunks))} if chunks else {}
+        cscore, chit = _combine(_per_term(body, "chunks_bi", keyed, CHUNK_WEIGHTS))
+        _phrase_boost(body, "chunks_bi", keyed, CHUNK_WEIGHTS, cscore)
         top: dict[int, float] = {}
-        for rid, v in chunks.items():
-            d = info.get(rid)
-            if d is not None and v > top.get(d, -1.0):
+        for rid, v in cscore.items():
+            d = rid // CHUNK_SPAN
+            hit.setdefault(d, set()).update(chit.get(rid, ()))
+            if v > top.get(d, -1.0):
                 top[d], best[d] = v, rid
         for d, v in top.items():
             score[d] = score.get(d, 0.0) + v
-    ids = sorted(score, key=lambda k: (-score[k], k))[:limit]
-    if best:
-        want = [best[d] for d in ids if d in best]
-        texts = {r[0]: r[1] for r in body.execute(f"SELECT rowid, text FROM chunks_fts WHERE rowid IN ({','.join('?' * len(want))})", want)}
-        terms = [t.lower() for t in groups["tri"] + groups["word"]]
-        for d in ids:
-            if d in best and best[d] in texts:
-                snips[d] = _snippet(texts[best[d]], terms)
+    texts: dict[int, str] = {}      # 最良のチャンクの本文（rowid → 本文）
+    if short and score:
+        for r in _rows_by_id(idx, "SELECT id, title || ' ' || abstract AS t FROM docs WHERE id IN ({})", list(score)):
+            m = _short_in(r["t"], short) - hit.get(r["id"], set())
+            if m:
+                hit.setdefault(r["id"], set()).update(m)
+                score[r["id"]] += SHORT_BOOST * len(m)
+        if best:
+            for rid, text in _chunk_texts(body, list(best.values())).items():
+                texts[rid] = text
+                d = rid // CHUNK_SPAN
+                m = _short_in(text, short) - hit.get(d, set())
+                if m:
+                    hit.setdefault(d, set()).update(m)
+                    score[d] += SHORT_BOOST * len(m)
+    ids = sorted(score, key=lambda k: (-len(hit.get(k, ())), -score[k], k))[:limit]
+    want = [best[d] for d in ids if d in best and best[d] not in texts]
+    if want:
+        texts.update(_chunk_texts(body, want))
+    for d in ids:
+        if d in best and best[d] in texts:
+            snips[d] = _snippet(texts[best[d]], terms)
     return ids, snips
+
+
+def _chunk_texts(body: sqlite3.Connection, rowids: list[int]) -> dict[int, str]:
+    """チャンクの本文（索引は中身を持たないので chunks の行から取る）。"""
+    out: dict[int, str] = {}
+    for rid in rowids:
+        r = body.execute("SELECT text FROM chunks WHERE doc_id = ? AND ord = ?", (rid // CHUNK_SPAN, rid % CHUNK_SPAN)).fetchone()
+        if r:
+            out[rid] = r[0]
+    return out
+
+
+def _like_search(idx: sqlite3.Connection, body: sqlite3.Connection | None, short: list[str], limit: int) -> tuple[list[int], dict[int, str]]:
+    """語が全部 1 字（索引で引けない）のとき: どれかを含む文書を LIKE で探し、含む語の数の多い順（同数なら新しい順）に並べる。"""
+    cond = " OR ".join("title LIKE ? ESCAPE '\\' OR abstract LIKE ? ESCAPE '\\'" for _ in short)
+    args = [x for t in short for x in (_like(t), _like(t))]
+    hit: dict[int, set[str]] = {}
+    for r in idx.execute(f"SELECT id, title, abstract FROM docs WHERE {cond} ORDER BY id DESC LIMIT ?", (*args, LIKE_ROWS)):
+        hit[r["id"]] = _short_in(r["title"] + " " + r["abstract"], short)
+    titled = set(hit)
+    snips: dict[int, str] = {}
+    if body is not None:
+        cc = " OR ".join("text LIKE ? ESCAPE '\\'" for _ in short)
+        for r in body.execute(f"SELECT doc_id, text FROM chunks WHERE {cc} LIMIT ?", ([_like(t) for t in short] + [LIKE_ROWS])):
+            m = _short_in(r["text"], short)
+            hit.setdefault(r["doc_id"], set()).update(m)
+            if r["doc_id"] not in snips:
+                snips[r["doc_id"]] = _snippet(r["text"], short)
+        for r in _rows_by_id(idx, "SELECT id, title, abstract FROM docs WHERE id IN ({})", [d for d in hit if d not in titled]):      # 本文だけで当たった文書も、題・要旨に含まれる語を数える
+            hit[r["id"]] |= _short_in(r["title"] + " " + r["abstract"], short)
+    ids = sorted(hit, key=lambda d: (-len(hit[d]), -d))[:limit]
+    return ids, {d: snips[d] for d in ids if d in snips}
 
 
 def read_body(body: sqlite3.Connection, doc_id: int) -> dict:
