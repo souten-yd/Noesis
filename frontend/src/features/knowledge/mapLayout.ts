@@ -84,3 +84,60 @@ export const fallbackImportance = (degree: number, maxDegree: number) => (maxDeg
 export const CLUSTER_DARK = ["#6ea8ff", "#a78bfa", "#f472b6", "#fbbf24", "#22d3ee", "#fb7185", "#34d399", "#c4b5fd"];
 export const CLUSTER_LIGHT = ["#2563eb", "#7c3aed", "#db2777", "#d97706", "#0891b2", "#e11d48", "#059669", "#6d28d9"];
 export const NO_CLUSTER = { dark: "#8a8fb0", light: "#7c819b" };
+
+/** 丸の縁の最小の間隔（世界の単位）。backend/qnapnewshub/mapgrav.py の OVERLAP_GAP と同じ値（試験が文字列で確かめる）。 */
+export const OVERLAP_GAP = 3;
+export interface Disc { x: number; y: number; r: number }
+
+/** 近すぎる丸の組の数（縁の間が gap 未満）。格子（1 マス＝最大の丸の直径＋gap）で近い組だけ見る。 */
+export function countOverlaps(discs: Disc[], gap = 0): number {
+  if (discs.length < 2) return 0;
+  const cell = 2 * discs.reduce((m, d) => (d.r > m ? d.r : m), 0) + gap + 1e-6, grid = new Map<string, number[]>();
+  discs.forEach((d, i) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+  let n = 0;
+  discs.forEach((d, i) => {
+    const cx = Math.floor(d.x / cell), cy = Math.floor(d.y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const j of grid.get(`${gx},${gy}`) ?? []) if (j > i && Math.hypot(d.x - discs[j].x, d.y - discs[j].y) < d.r + discs[j].r + gap) n += 1;
+  });
+  return n;
+}
+
+/** 丸が重ならないことの保証（backend の mapgrav.separate と同じ考え）。近すぎる組を離し（大きい丸ほど動かさない・40 回）、重なりが残れば全体を重心から 8% 広げてまた離す（最大 40 回）。
+ *  画面で点を足した・再配置した・ローカルの絵を作ったあとに通す。discs の x・y を書き換える。返すのは広げた回数。 */
+export function separateCircles(discs: Disc[], gap = OVERLAP_GAP, passes = 40, rounds = 40): number {
+  const n = discs.length;
+  if (n < 2) return 0;
+  const cell = 2 * discs.reduce((m, d) => (d.r > m ? d.r : m), 0) + gap + 1e-6;
+  const relax = (pn: number) => {
+    for (let pass = 0; pass < pn; pass += 1) {
+      const grid = new Map<string, number[]>();
+      discs.forEach((d, i) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+      let moved = 0;
+      for (let i = 0; i < n; i += 1) {
+        const a = discs[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
+        for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const j of grid.get(`${gx},${gy}`) ?? []) {
+          if (j <= i) continue;
+          const b = discs[j];
+          let dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+          const need = a.r + b.r + gap;
+          if (d >= need) continue;
+          if (d < 1e-6) { const ang = ((i * 2654435761 + j) % 3600) / 3600 * 2 * Math.PI; dx = Math.cos(ang); dy = Math.sin(ang); d = 1; }
+          const wa = b.r * b.r, wb = a.r * a.r, mv = ((need - d) * 1.02) / (wa + wb);
+          a.x += (dx / d) * mv * wa; a.y += (dy / d) * mv * wa;
+          b.x -= (dx / d) * mv * wb; b.y -= (dy / d) * mv * wb;
+          moved += 1;
+        }
+      }
+      if (!moved) break;
+    }
+  };
+  let grown = 0;
+  for (let r = 0; r <= rounds; r += 1) {
+    relax(r === 0 ? passes : 20);
+    if (countOverlaps(discs, gap * 0.5) === 0) return grown;
+    const mx = discs.reduce((s, d) => s + d.x, 0) / n, my = discs.reduce((s, d) => s + d.y, 0) / n;
+    for (const d of discs) { d.x = mx + (d.x - mx) * 1.08; d.y = my + (d.y - my) * 1.08; }
+    grown += 1;
+  }
+  return grown;
+}

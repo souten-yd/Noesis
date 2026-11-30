@@ -126,16 +126,19 @@ for (const vp of SIZES) {
         await page.getByTestId("map-color-kind").click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-color-cluster").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveText(["型を選ぶ…", "銀河", "関係を読む"]);
+        await expect(page.getByTestId("map-preset").locator("option")).toHaveText(["型を選ぶ…", "銀河", "関係を読む", "流星"]);
         await page.getByTestId("map-preset-name").fill("試しの型");
         await page.getByTestId("map-preset-save").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(4);
+        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(5);
+        await page.getByTestId("map-preset").selectOption("流星");      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
+        await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
+        await expect(page.getByTestId("map-howto-meteor")).toContainText("流星");
         await page.getByTestId("map-preset").selectOption("関係を読む");
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-preset").selectOption("銀河");
         await expect(page.getByTestId("map-color-cluster")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-preset-delete").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(3);
+        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(4);
         // 検索: 強調（一致は明るく・ほかは薄く）
         await page.getByTestId("map-search").fill("qwen");
         await expect(page.getByTestId("map-hits")).toContainText("一致 1 件・一致を強調");
@@ -339,8 +342,8 @@ test.describe(`全体の地図の重さ（${N.toLocaleString()} 点）`, () => {
 });
 }
 
-/** 丸の重なり（2026-11-25）。目的: 丸の大きさは画面のピクセル基準で、拡大しても画面の大きさはほぼ同じ（間隔だけが広がる）。全体を出したとき、近い点との画面上の距離から大きさの倍率が自動で決まり、
- *  重なる点の割合が 1% 未満（スマホ 390px でも）。2 倍・4 倍・8 倍に拡大すると 0%。拡大で丸が画面を覆わない（半径 px の最大が拡大 8 倍でも 40px 以下）。撮影は overlap を名前に含める。
+/** 丸の重なり（2026-11-25・2026-11-30 に倍率を計算で決める方式へ）。目的: 丸の大きさは画面のピクセル基準で、拡大しても画面の大きさはほぼ同じ（間隔だけが広がる）。全体を出したとき、画面の 1 世界単位の px から大きさの倍率が計算で決まり、
+ *  重なる点の割合が 0（スマホ 390px でも。試験の基準は 1% 未満のまま緩く見る）。2 倍・4 倍・8 倍に拡大すると 0%。拡大で丸が画面を覆わない（半径 px の最大が拡大 8 倍でも 40px 以下）。撮影は overlap を名前に含める。
  *  根拠: 利用者の iPhone の撮影（2026-11-25「丸同士がかぶっている」・拡大すると丸が巨大になって画面を覆う）・Obsidian は拡大しても丸の画面の大きさがほぼ同じ。
  *  配置は、夜の配置が守る性質（丸の縁の最小の間隔）をそのまま持つ合成のひまわり配置（実データの撮影は評価で別に行う）。 */
 for (const vp of [{ name: "390", width: 390, height: 844 }, { name: "1280", width: 1280, height: 900 }] as const) {

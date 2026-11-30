@@ -7,6 +7,8 @@
 - **配置**: ForceAtlas2（Jacomy ら 2014）を依存なしの Python で書く。反発は点の重さ（（次数＋1）×（0.5＋重要度））の積に比例、引力は線の重み（根拠の数×確かさ）の LinLog、
   重力で中心へ（全点同じ強さ。重さに比例させると重い点が中心に固まって離れない）、outbound attraction distribution（点ごとの引力を（重さ／平均）^0.5 で割る＝大きな点どうしは離れ、小さな点は重い点の周りに集まる）。反発は Barnes-Hut（四分木の葉ごとに遠い塊を 1 点に畳む）。
 - **銀河の形（2026-11-25）**: 重力は弱く・反発は強く・引力は線形（LinLog は切る）。中心に点が詰まるので、中心からの距離を円盤（どこでも同じ密度）へ寄せる（flatten_density）。次数 1 の葉は親の周りに放射状に並べ直す（radial_leaves）。
+- **丸は必ず重ならない（2026-11-30）**: どの型の配置も最後に `separate`（近すぎる組を離し、重なりの組を数えて 0 でなければ全体を広げて繰り返す。画面は mapLayout.ts の separateCircles）。
+- **流星（2026-11-30）**: もう 1 つの型。丸の大きさは次数が主・大きい点ほど中心・大きい点どうしは離れ・小さい点は親（最も強く結び付く大きい点）の周り。決まった置き方（`meteor_layout`）。座標は別の表 map_layout_meteor（銀河の map_layout は触らない）。
 - **丸の大きさ**: 半径は 2〜9（radius。重要度を上位 5% の値で割って平方根・頭打ち。画面の radiusOf と同じ式）。ForceAtlas2 と葉の並べ直しのあと、重なっている組を離す（大きな点ほど動かさない）。
 - **版**: 配置の値・式を変えたら LAYOUT_ALGO を上げる（news_meta の map_layout_algo と違えば、前回の座標を使わず作り直す）。
 - **形を毎回変えない**: 前回の座標から始めて（新しい点は、つながる最も重い点の近くから）、短く整えるだけ。座標の表（map_layout）と版（news_meta の map_layout_ver）に保存する。
@@ -25,7 +27,7 @@ from sqlalchemy import delete, func, insert, select
 
 from qnapnewshub import db as news_db
 from qnapnewshub import settings, writer
-from qnapnewshub.db import ArticleEntity, Entity, EntityUsage, MapLayout, NewsItem, NewsMeta, Relationship
+from qnapnewshub.db import ArticleEntity, Entity, EntityUsage, MapLayout, MapLayoutMeteor, NewsItem, NewsMeta, Relationship
 
 logger = logging.getLogger("qnapnewshub.mapgrav")
 _UTC = timezone.utc
@@ -38,7 +40,7 @@ THETA = 1.2                  # Barnes-Hut の「遠い」の判定（葉の大�
 LEAF = 6
 GRAVITY, SCALING, OUTBOUND, GMASS = 0.3, 4.0, 0.5, 0.0      # 銀河: 重力は弱く・反発は強く（Obsidian の「中心の力 弱・反発 強」に寄せる。2026-11-25）
 LINLOG = 0.0                 # 引力の LinLog の割合（0＝線形＝ばねのように長さに比例。1＝LinLog）。LinLog は点を 1 つの球に詰めるので切る
-LAYOUT_ALGO = 4              # 配置の値・式の版。変えたら上げる（前回の座標を使わず、最初から作り直す）
+LAYOUT_ALGO = 5              # 配置の値・式の版。変えたら上げる（前回の座標を使わず、最初から作り直す）
 DEFAULT_MAP = {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}}
 
 
@@ -395,59 +397,193 @@ def radial_leaves(adj: dict[int, dict[int, float]], pos: dict[int, tuple[float, 
     return out
 
 
-def remove_overlap(ids: list[int], pos: dict[int, tuple[float, float]], rad: dict[int, float], passes: int = 40, gap: float = OVERLAP_GAP) -> dict[int, tuple[float, float]]:
-    """丸どうしが重ならないように、重なっている組を離す（面積の大きい点ほど動かさない）。格子で近い組だけ見る（大きな点は別に全体と見る）。決まった順で乱数なし。"""
-    if not ids:
-        return {}
-    big_cut = 9.0
-    cell = 2 * big_cut + gap
+def _grid(ids: list[int], x: dict[int, float], y: dict[int, float], cell: float) -> dict[tuple[int, int], list[int]]:
+    grid: dict[tuple[int, int], list[int]] = {}
+    for i in ids:
+        grid.setdefault((int(x[i] // cell), int(y[i] // cell)), []).append(i)
+    return grid
+
+
+def count_overlaps(ids: list[int], pos: dict[int, tuple[float, float]], rad: dict[int, float], gap: float = 0.0) -> int:
+    """丸の縁の間が gap 未満の組の数（格子で近い組だけ見る。gap 0 なら「重なっている組」）。"""
+    if len(ids) < 2:
+        return 0
+    cell = 2 * max(rad[i] for i in ids) + gap + 1e-6
     x = {i: pos[i][0] for i in ids}
     y = {i: pos[i][1] for i in ids}
-    bigs = [i for i in ids if rad[i] > big_cut]
-    small = [i for i in ids if rad[i] <= big_cut]
+    grid = _grid(ids, x, y, cell)
+    n = 0
+    for i in ids:
+        cx, cy = int(x[i] // cell), int(y[i] // cell)
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for j in grid.get((gx, gy), ()):
+                    if j > i and math.hypot(x[i] - x[j], y[i] - y[j]) < rad[i] + rad[j] + gap:
+                        n += 1
+    return n
 
-    def push(a: int, b: int) -> int:
-        dx, dy = x[a] - x[b], y[a] - y[b]
-        d = math.hypot(dx, dy)
-        need = rad[a] + rad[b] + gap
-        if d >= need:
-            return 0
-        if d < 1e-6:      # 同じ場所なら、決まった向きへ
-            ang = ((a * 2654435761 + b) % 3600) / 3600 * 2 * math.pi
-            dx, dy, d = math.cos(ang), math.sin(ang), 1.0
-        wa, wb = rad[b] ** 2, rad[a] ** 2
-        move = (need - d) * 1.02
-        x[a] += dx / d * move * wa / (wa + wb)
-        y[a] += dy / d * move * wa / (wa + wb)
-        x[b] -= dx / d * move * wb / (wa + wb)
-        y[b] -= dy / d * move * wb / (wa + wb)
-        return 1
 
+def remove_overlap(ids: list[int], pos: dict[int, tuple[float, float]], rad: dict[int, float], passes: int = 40, gap: float = OVERLAP_GAP) -> dict[int, tuple[float, float]]:
+    """丸どうしが重ならないように、近すぎる組を離す（面積の大きい点ほど動かさない）。1 つの格子（1 マス＝最大の丸の直径＋gap）で隣のマスまで見る。決まった順で乱数なし。
+    passes 回で収まらないことがある（密な所）ので、収まりの保証は separate が持つ。"""
+    if not ids:
+        return {}
+    cell = 2 * max(rad[i] for i in ids) + gap + 1e-6
+    x = {i: pos[i][0] for i in ids}
+    y = {i: pos[i][1] for i in ids}
+    area = {i: rad[i] ** 2 for i in ids}
     for _ in range(passes):
+        grid = _grid(ids, x, y, cell)
         moved = 0
-        grid: dict[tuple[int, int], list[int]] = {}
-        for i in small:
-            grid.setdefault((int(x[i] // cell), int(y[i] // cell)), []).append(i)
-        for i in small:      # 小さな点どうし: 隣の格子まで
+        for i in ids:
             cx, cy = int(x[i] // cell), int(y[i] // cell)
             for gx in (cx - 1, cx, cx + 1):
                 for gy in (cy - 1, cy, cy + 1):
                     for j in grid.get((gx, gy), ()):
-                        if j > i:
-                            moved += push(i, j)
-        reach = {b: int(math.ceil((rad[b] + big_cut + gap) / cell)) for b in bigs}
-        for b in bigs:      # 大きな点: 近くの小さな点と、ほかの大きな点
-            cx, cy, w = int(x[b] // cell), int(y[b] // cell), reach[b]
-            for gx in range(cx - w, cx + w + 1):
-                for gy in range(cy - w, cy + w + 1):
-                    for j in grid.get((gx, gy), ()):
-                        moved += push(b, j)
-            for o in bigs:
-                if o > b:
-                    moved += push(b, o)
+                        if j <= i:
+                            continue
+                        dx, dy = x[i] - x[j], y[i] - y[j]
+                        d = math.hypot(dx, dy)
+                        need = rad[i] + rad[j] + gap
+                        if d >= need:
+                            continue
+                        if d < 1e-6:      # 同じ場所なら、決まった向きへ
+                            ang = ((i * 2654435761 + j) % 3600) / 3600 * 2 * math.pi
+                            dx, dy, d = math.cos(ang), math.sin(ang), 1.0
+                        wi, wj = area[j], area[i]      # 重い（大きい）方ほど動かさない
+                        mv = (need - d) * 1.02 / (wi + wj)
+                        x[i] += dx / d * mv * wi
+                        y[i] += dy / d * mv * wi
+                        x[j] -= dx / d * mv * wj
+                        y[j] -= dy / d * mv * wj
+                        moved += 1
         if not moved:
             break
     return {i: (round(x[i], 2), round(y[i], 2)) for i in ids}
+
+
+SEPARATE_ROUNDS = 40      # 収まらないときに全体を広げる回数の上限（1 回 8% ずつ。実際は数回で収まる）
+
+
+def separate(ids: list[int], pos: dict[int, tuple[float, float]], rad: dict[int, float], gap: float = OVERLAP_GAP) -> dict[int, tuple[float, float]]:
+    """丸が重ならないことの保証（どの型の配置も最後にこれを通す）。近すぎる組を離し（remove_overlap）、重なりの組を数えて 0 でなければ、全体を重心から 8% 広げてまた離す。
+    広げると丸の大きさは変わらず間隔だけが増えるので、回を重ねれば必ず 0 になる（SEPARATE_ROUNDS で打ち切り。検査は gap の半分を割る組＝座標を小数 2 桁に丸めても重ならない余裕）。
+    画面（frontend の separate）も同じ考え。"""
+    if len(ids) < 2:
+        return dict(pos)
+    cur = {i: pos[i] for i in ids}
+    for r in range(SEPARATE_ROUNDS + 1):
+        cur = remove_overlap(ids, cur, rad, passes=40 if r == 0 else 20, gap=gap)
+        if count_overlaps(ids, cur, rad, gap * 0.5) == 0:
+            return cur
+        cx = sum(p[0] for p in cur.values()) / len(cur)
+        cy = sum(p[1] for p in cur.values()) / len(cur)
+        cur = {i: (round(cx + (p[0] - cx) * 1.08, 2), round(cy + (p[1] - cy) * 1.08, 2)) for i, p in cur.items()}
+    left = count_overlaps(ids, cur, rad, 0.0)
+    if left:
+        logger.warning("丸の重なりが %d 組残りました（広げる回数の上限）", left)
+    return cur
+
+
+# ---- 流星（もう 1 つの型。次数が主） ----
+
+HUB_FRAC, HUB_MIN_DEG = 0.04, 3      # 大きい点（ハブ）＝次数の上位 4%（次数 3 以上）
+HUB_SPACE = 1.8              # 大きい点の取り分（面積）の倍率＝大きい点どうしの間を広げる（反発）
+PACK = 3.0                   # 取り分の見込み（丸の面積を、輪に詰めたときの余白込みで何倍にするか）
+
+
+def meteor_score(adj: dict[int, dict[int, float]], imp: dict[int, float]) -> dict[int, float]:
+    """流星の丸の大きさの元（0〜1）。関係の数（次数）が主（0.8）、既存の重要度が従（0.2）。次数は log で縮めて最大で割る。半径は radius()（銀河と同じ式）で決める。"""
+    top = max((len(nb) for nb in adj.values()), default=0)
+    d = math.log1p(top) or 1.0
+    return {i: 0.8 * math.log1p(len(nb)) / d + 0.2 * imp.get(i, 0.0) for i, nb in adj.items()}
+
+
+def meteor_roles(adj: dict[int, dict[int, float]], score: dict[int, float]) -> tuple[set[int], dict[int, int]]:
+    """大きい点（次数の上位 HUB_FRAC）と、点ごとの親。大きい点は根（親なし）。
+    大きくない点の親＝つながる大きい点のうち線の重みが最大のもの（同点は番号の小さい方）。大きい点につながらなければ、自分より大きい（score が上）点のうち線の重みが最大のもの。
+    どちらも無い点（局所の頂点）も根。親をたどると必ず根に着く（score の大きい方へしか進まない）。"""
+    k = max(1, int(len(adj) * HUB_FRAC))
+    hubs = {i for i in sorted(adj, key=lambda i: (-len(adj[i]), i))[:k] if len(adj[i]) >= HUB_MIN_DEG}
+    parent: dict[int, int] = {}
+    for i, nb in adj.items():
+        if i in hubs:      # 大きい点は根（中心の候補）。親を持たない
+            continue
+        bigger = [(w, -j) for j, w in nb.items() if (score[j], -j) > (score[i], -i)]
+        cands = [c for c in bigger if -c[1] in hubs] or bigger      # 大きい点につながるなら、その中で最も強い点。なければ自分より大きい点の中で最も強い点
+        if cands:
+            parent[i] = -max(cands)[1]
+    return hubs, parent
+
+
+def meteor_layout(ids: list[int], adj: dict[int, dict[int, float]], score: dict[int, float]) -> dict[int, tuple[float, float]]:
+    """流星の配置（決まった式・乱数なし。同じ入力は同じ形）。規則の優先度は (1) 丸が重ならない（最後に separate）(2) 関係の多い点は大きく中心に近い
+    (3) 大きい点どうしは反発し合う (4) 大きくない点は親の周りに集まる。
+    - 根（親のいない点）を score の大きい順に、中心から黄金角のひまわりで置く。1 つの根が取る面積は、その根につながる点すべての丸の面積の合計（大きい点は HUB_SPACE 倍）。
+      大きい根ほど中心（2）、大きい点の取り分が広いので大きい点どうしは離れる（3＝反発の代わり）。
+    - 根につながる点（子・孫…）は、根の周りの輪に深さの順に並べる（4）。同じ深さでは親の向きの順＝線が根から外へ向かって短く伸びる。
+    ForceAtlas2 の形の力（重さに比例する重力・大きい点の反発・親への引力）で整える案は、5,000 点の実データで測ると中心の順位相関・親の近さが落ちた
+    （始めの並びを崩す）ので採らなかった。数字は docs/ARCHITECTURE の「流星」に残す。"""
+    if not ids:
+        return {}
+    cap = size_cap(score.values())
+    rad = {i: radius(score[i], cap) for i in ids}
+    hubs, parent = meteor_roles(adj, score)
+    depth: dict[int, int] = {}
+
+    def dep(i: int) -> int:
+        chain = []
+        while i not in depth and i in parent:
+            chain.append(i)
+            i = parent[i]
+        base = depth.setdefault(i, 0)
+        for k, c in enumerate(reversed(chain)):
+            depth[c] = base + k + 1
+        return depth[chain[0]] if chain else base
+
+    for i in ids:
+        dep(i)
+    root_of: dict[int, int] = {}
+    for i in sorted(ids, key=lambda i: depth[i]):      # 浅い方から: 親の根を引き継ぐ
+        root_of[i] = root_of[parent[i]] if i in parent else i
+    members: dict[int, list[int]] = {}
+    for i in ids:
+        members.setdefault(root_of[i], []).append(i)
+    ga = 2.399963229728653
+    out: dict[int, tuple[float, float]] = {}
+    roots = sorted(members, key=lambda r: (-score[r], r))
+    acc = 0.0
+    for k, r in enumerate(roots):
+        area = PACK * sum((rad[i] + OVERLAP_GAP) ** 2 * (HUB_SPACE if i in hubs else 1.0) for i in members[r])
+        d = math.sqrt((acc + area / 2) / math.pi)
+        rx, ry = d * math.cos(k * ga), d * math.sin(k * ga)
+        out[r] = (rx, ry)
+        acc += area
+        ang = {r: math.atan2(ry, rx) if (rx or ry) else 0.0}      # 各点の、根から見た向き（子は親の向きの順に並べる）
+        levels: dict[int, list[int]] = {}
+        for i in members[r]:
+            if i != r:
+                levels.setdefault(depth[i], []).append(i)
+        cur = rad[r] + OVERLAP_GAP      # 次の輪の内側の半径
+        for lv in sorted(levels):
+            row = sorted(levels[lv], key=lambda i: (ang[parent[i]], -score[i], i))
+            at = 0
+            while at < len(row):
+                rl = rad[row[at]]
+                dd = cur + rl
+                circ = 2 * math.pi * dd
+                take, used = [], 0.0
+                while at < len(row) and (not take or used + 2 * rad[row[at]] + OVERLAP_GAP <= circ):
+                    take.append(row[at])
+                    used += 2 * rad[row[at]] + OVERLAP_GAP
+                    at += 1
+                step = 2 * math.pi / len(take)
+                a0 = ang[parent[take[0]]]
+                for q, i in enumerate(take):
+                    ang[i] = a0 + q * step
+                    out[i] = (rx + dd * math.cos(ang[i]), ry + dd * math.sin(ang[i]))
+                cur = dd + max(rad[i] for i in take) + OVERLAP_GAP
+    return separate(ids, {i: (round(x, 2), round(y, 2)) for i, (x, y) in out.items()}, rad)
 
 
 # ---- 夜の計算 ----
@@ -504,8 +640,9 @@ def compute(inputs: dict, *, iterations: int | None = None) -> dict:
     pos = normalize_extent(pos)
     pos = flatten_density(pos)      # 中心に詰まらないよう円盤状に広げる
     pos = radial_leaves(adj, pos, rad)      # 葉は親の周りに放射状に
-    pos = remove_overlap(ids, pos, rad)      # 丸が重ならない（大きな点の中に小さな点が入らない）
-    return {"pos": pos, "importance": imp, "mass": mass}
+    pos = separate(ids, pos, rad)      # 丸が重ならない保証（0 になるまで離し、収まらなければ広げる）
+    score = meteor_score(adj, imp)
+    return {"pos": pos, "importance": imp, "mass": mass, "meteor": {"pos": meteor_layout(ids, adj, score), "score": score}}      # 流星は前回の座標を使わず、決まった式で毎回作る（銀河の座標は触らない）
 
 
 def save(result: dict, ver: int, seconds: float) -> None:
@@ -514,6 +651,10 @@ def save(result: dict, ver: int, seconds: float) -> None:
     def do() -> None:
         with news_db.session() as db:
             db.execute(delete(MapLayout))
+            db.execute(delete(MapLayoutMeteor))
+            met = result.get("meteor") or {"pos": {}, "score": {}}
+            if met["pos"]:
+                db.execute(insert(MapLayoutMeteor), [{"entity_id": i, "x": x, "y": y, "importance": round(met["score"].get(i, 0.0), 4)} for i, (x, y) in met["pos"].items()])
             if pos:
                 db.execute(insert(MapLayout), [{"entity_id": i, "x": x, "y": y, "importance": round(imp.get(i, 0.0), 4)} for i, (x, y) in pos.items()])
             for key, value in (("map_layout_ver", str(ver)), ("map_layout_algo", str(LAYOUT_ALGO)), ("map_layout_at", datetime.now(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ")),

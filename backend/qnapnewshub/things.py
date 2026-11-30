@@ -722,9 +722,15 @@ def attach_layout(db: Session, nodes: list[dict]) -> dict | None:
     if nodes:
         for e, x, y, imp in db.connection().exec_driver_sql(f"SELECT entity_id, x, y, importance FROM map_layout WHERE entity_id IN {kg_view.IDS_IN}", (kg_view.id_list(n["id"] for n in nodes),)):
             got[int(e)] = (float(x), float(y), float(imp))
+    met: dict[int, tuple[float, float, float]] = {}
+    if nodes:
+        for e, x, y, imp in db.connection().exec_driver_sql(f"SELECT entity_id, x, y, importance FROM map_layout_meteor WHERE entity_id IN {kg_view.IDS_IN}", (kg_view.id_list(n["id"] for n in nodes),)):
+            met[int(e)] = (float(x), float(y), float(imp))
     for n in nodes:
         if n["id"] in got:
             n["x"], n["y"], n["importance"] = got[n["id"]]
+        if n["id"] in met:      # 流星（別の型の座標）
+            n["mx"], n["my"], n["mimportance"] = met[n["id"]]
     ver, at = db.get(NewsMeta, "map_layout_ver"), db.get(NewsMeta, "map_layout_at")
     if ver is None or not ver.value:
         return None
