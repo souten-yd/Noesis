@@ -1,7 +1,7 @@
 """分析用の取り出し（2026-11-30 利用者）: 取り出しが済んでいない記事の物・関係を、推論 PC のモデル（Radiance など）へ、空いているときにまとめて流す。
 
 実測（~/ControlDeck-評価/ の「Radiance の並列数と 1 回の記事数」「関係の取り出しのモデル比較」）の採用値:
-**取り出しだけ（prep.build_prompt(..., extract_only=True)）・思考オフ・1 回 2 記事・8 並列**。いまの全部入り（訳・話題・取り出しを 1 回）より関係の P 28→66%・R 10→25%・108 記事/分。
+**取り出しだけ（prep.build_prompt(..., extract_only=True)）・思考オフ・1 回 2 記事・9 並列**（並列は 12-01 の再測定で 8→9）。いまの全部入り（訳・話題・取り出しを 1 回）より関係の P 28→66%・R 10→25%・108 記事/分。
 
 - **いつ走るか**（run・5 分ごとに loop が呼ぶ。ControlDeck のチャット・開発を邪魔しない）: ControlDeck の `GET {ゲートウェイ}/status` を見て、
   active_requests==0 かつ last_foreground_at から idle_minutes 以上たっている（null＝前景がまだ無いのも空き）ときだけ: (a) モデルが loaded にあれば走る。(b) 無ければ swap_when_idle が真のとき

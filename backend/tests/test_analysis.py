@@ -100,7 +100,7 @@ def test_settings_defaults_validation_and_roundtrip(admin_client):
     """目的: llm.analysis の既定は採用値（入・qwen3.8-27b-radiance・2 記事・8 並列・思考オフ・10 分・載せ替え可・1 回 2000 件）。範囲外・形の違いは断る。ゲートウェイの thinking の既定は真（モデルの既定のまま。Strata の Inkling は Qwen 用の思考オフの引数で動かない）。
     根拠: 実測の採用値。設定の画面（エキスパート）で変えられるが、壊れた値で保存できてはいけない。"""
     cfg = settings.load()["llm"]
-    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
+    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 9, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
                                "relation_pass": False, "verify": True, "verify_add": True}      # ②は重い（58 記事 123 秒）ので既定は切・③（判定＋足す）が既定の入
     assert cfg["gateway"]["thinking"] is True
     for bad in ({"batch": 0}, {"batch": 11}, {"parallel": 0}, {"parallel": 33}, {"idle_minutes": 0}, {"max_per_run": 0}, {"model": "bad model!"}):

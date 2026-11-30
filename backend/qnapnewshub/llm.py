@@ -47,8 +47,8 @@ GATEWAY_KEY_NAME = "gateway_key"
 GATEWAY_PREFIX = "gateway:"
 DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": True}      # thinking: True＝モデルの既定のまま（思考オフの引数を送らない。Strata の Inkling は Qwen 用の引数で動かない）。Radiance をふだんの下ごしらえに使うときは偽に
 # relation_pass＝②関係を重く見た追加の取り出し（重い。58 記事 123 秒）・verify＝③全文での一括の判定・verify_add＝③で候補に無い関係も足させる（②の代わり。58 記事 59 秒）
-# 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事・8 並列
-DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
+# 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事。並列は 12-01 の再測定（max_num_seqs を替えて再起動）で 9（8: 65・9: 81・20: 80 記事/分）
+DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 9, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
                     "relation_pass": False, "verify": True, "verify_add": True}      # lead_chars: 本文を送る文字数（D1 の実測: 1500→7000 で物 R 63→71%・P 同じ）
 PRIORITY_HEADER = "X-LLM-Priority"      # ControlDeck のゲートウェイが、前景（チャット・開発）と数えない要求の印
 THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}, "reasoning": {"enabled": False}, "reasoning_effort": "none"}      # 思考するモデル（Radiance など）の思考を切る本文（足さないと思考が出力枠を使い切って本文が空になる）

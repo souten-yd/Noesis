@@ -192,7 +192,7 @@ def _gateway(value: object) -> dict:
 
 
 def _analysis(value: object) -> dict:
-    """分析用の取り出し（analysis.py）の設定。ゲートウェイのモデルへ、取り出しだけを 2 記事・思考オフ・8 並列で流す（実測の採用値）。"""
+    """分析用の取り出し（analysis.py）の設定。ゲートウェイのモデルへ、取り出しだけを 2 記事・思考オフ・9 並列で流す（実測の採用値）。"""
     if value is None:
         return dict(DEFAULT_ANALYSIS)
     if not isinstance(value, dict):

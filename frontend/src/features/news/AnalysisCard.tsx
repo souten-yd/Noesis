@@ -32,7 +32,7 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
           <label className={label}>1 回の記事数（1〜10）
             <input type="number" min={1} max={10} aria-label="分析の 1 回の記事数" value={value.batch} disabled={disabled} onChange={(e) => set({ batch: num(e.target.value, 1, 10, 2) })} className={`${field} mt-1 w-full`} /></label>
           <label className={label}>同時に流す本数（1〜32）
-            <input type="number" min={1} max={32} aria-label="分析の同時数" value={value.parallel} disabled={disabled} onChange={(e) => set({ parallel: num(e.target.value, 1, 32, 8) })} className={`${field} mt-1 w-full`} /></label>
+            <input type="number" min={1} max={32} aria-label="分析の同時数" value={value.parallel} disabled={disabled} onChange={(e) => set({ parallel: num(e.target.value, 1, 32, 9) })} className={`${field} mt-1 w-full`} /></label>
           <label className={label}>1 回の最大の記事数（1〜20000）
             <input type="number" min={1} max={20000} aria-label="分析の 1 回の最大の記事数" value={value.max_per_run} disabled={disabled} onChange={(e) => set({ max_per_run: num(e.target.value, 1, 20000, 2000) })} className={`${field} mt-1 w-full`} /></label>
           <label className={label}>送る本文の文字数（400〜20000）
