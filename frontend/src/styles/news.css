@@ -507,8 +507,8 @@
 /* ニュースステーション（トップ画面の最上部）。分野のタブ・横にめくるカード（useSwipe の track）・点・矢印。 */
 .nw-st { margin-top: 0 !important; margin-bottom: var(--nw-gap); border: 1px solid var(--nw-line); border-top: 4px solid var(--ch, var(--nw-accent)); border-radius: calc(var(--nw-radius) + 6px); background: var(--nw-surface); padding: 12px; min-width: 0; box-shadow: var(--nw-shadow); }
 .nw-st-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.nw-st-title { font-size: 1.05rem; margin: 0; white-space: nowrap; }
-.nw-st-week { height: 40px; max-width: 50%; border-radius: 999px; border: 1px solid var(--nw-line); background: var(--nw-bg); color: inherit; padding: 0 10px; font-size: .8rem; }
+.nw-st .nw-st-title { font-size: 1.05rem; line-height: 1.3; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }      /* .nw-head の大きな字より強く（スマホで「ステーシ／ョン」と折れた） */
+.nw-st-week { flex: 0 0 auto; height: 32px; max-width: 45%; border-radius: 999px; border: 1px solid var(--nw-line); background: var(--nw-bg); color: inherit; padding: 0 10px; font-size: .8rem; }
 .nw-st-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
 .nw-st-tabs .nw-btn { flex: 0 0 auto; white-space: nowrap; }
 .nw-st-tabs .nw-btn[aria-selected="true"] { background: var(--ch, var(--nw-accent)); color: #111; border-color: transparent; }

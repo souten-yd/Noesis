@@ -14,7 +14,7 @@ function FlowCard({ field, off }: { field: StationField; off: boolean }) {
     <article className="nw-st-card" aria-hidden={off} {...inert(off)} data-testid="station-flow">
       <p className="nw-kicker">今週の流れ · {field.window_from.slice(5).replace("-", "/")} 〜 {field.window_to.slice(5).replace("-", "/")}</p>
       <p className="nw-st-flow">{field.flow}</p>
-      <p className="nw-muted nw-st-hint">{field.cards.length} 件のトップニュース。横にめくると時系列で見られます{field.fallback ? "（AI を使えなかったため、記事の文で作っています）" : ""}</p>
+      <p className="nw-muted nw-st-hint">トップニュース {field.cards.length} 件 →{field.fallback ? "（AI なし・記事の文から）" : ""}</p>
     </article>
   );
 }
