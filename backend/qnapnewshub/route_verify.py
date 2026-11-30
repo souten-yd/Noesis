@@ -61,8 +61,8 @@ ALLOWED_EGRESS: dict[str, str] = {}
 
 # LLM の入口
 LLM_FILE = "backend/qnapnewshub/llm.py"
-LLM_PRIVATE = {"_post", "_post_gateway", "_complete_once", "_complete_gateway"}
-LLM_CALLS = {"llm.complete", "llm_task.ask", "llm.trial_complete", "llm_task.complete"}
+LLM_PRIVATE = {"_post", "_post_gateway", "_complete_once", "_complete_gateway", "_request_gateway"}
+LLM_CALLS = {"llm.complete", "llm.analysis_complete", "llm_task.ask", "llm.trial_complete", "llm_task.complete"}
 
 # 外部プロセス
 SUBPROCESS_ALLOWED = {"backend/qnapnewshub/proc.py"}

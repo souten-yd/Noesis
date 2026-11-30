@@ -134,10 +134,12 @@ export interface NewsRuntimeSettings {
   map?: { window_days: number; weights: Record<string, number>; limits: MapLimits };
   translate: TranslateSettings;
   llm: { digest_model: string; gist_enabled: boolean; gist_model: string; digest_focus: string; prep_enabled: boolean; prep_model: string; prep_max_per_run: number; daily_limit: number; minute_limit: number;
-    extract_enabled: boolean; fallback_models: string[]; quota: Record<string, number>; night_from: number; backfill_enabled: boolean; gateway: GatewaySettings };
+    extract_enabled: boolean; fallback_models: string[]; quota: Record<string, number>; night_from: number; backfill_enabled: boolean; gateway: GatewaySettings; analysis: AnalysisSettings };
 }
 /** ControlDeck のゲートウェイ（OpenAI 互換）。鍵は別（暗号化して保存。画面・応答に出ない） */
-export interface GatewaySettings { enabled: boolean; base_url: string; model: string; first: boolean; batch: number; timeout_seconds: number; minute_limit: number; cooldown_minutes: number }
+export interface GatewaySettings { enabled: boolean; base_url: string; model: string; first: boolean; batch: number; timeout_seconds: number; minute_limit: number; cooldown_minutes: number; thinking: boolean }
+/** 分析用の取り出し（backend/qnapnewshub/analysis.py）。ゲートウェイのモデルが空いたとき、取り出しだけをまとめて流す */
+export interface AnalysisSettings { enabled: boolean; model: string; batch: number; parallel: number; thinking: boolean; idle_minutes: number; swap_when_idle: boolean; max_per_run: number; lead_chars: number }
 /** 今日の LLM の呼び出し（backend の llm.stats）。鍵の本文は含まない（key_set は入っているかだけ）。 */
 export interface LlmStats {
   day: string; calls: Record<string, number>; total: number; daily_limit: number; minute_limit: number; failed: number; last_error: string; key_set: boolean;

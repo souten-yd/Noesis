@@ -59,7 +59,7 @@ FEATURES: tuple[Feature, ...] = (
     # ---------------------------------------------------------------- 読む
     _f("news", "ニュース", "read", "ニュースを読む画面（放送局風のホーム・アーカイブ・チャンネル・日刊/週刊のまとめ・好み・下ごしらえ・要約）",
        api=["/news"],
-       code=[_B + n for n in ("router.py", "store.py", "home.py", "digest.py", "gist.py", "prep.py", "dedup.py", "topics.py", "channels.py", "presets.py",
+       code=[_B + n for n in ("router.py", "store.py", "home.py", "digest.py", "gist.py", "prep.py", "analysis.py", "dedup.py", "topics.py", "channels.py", "presets.py",
                               "prefs.py", "profile.py", "catalog.json")]
              + [_F + "pages/News.tsx", _F + "api/news.ts", _F + "styles/news.css"]
              + [_N + n for n in ("ArticleLink.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
@@ -96,7 +96,7 @@ FEATURES: tuple[Feature, ...] = (
              + [_F + "pages/NewsSources.tsx", _F + "api/connectors.ts"]
              + [_N + n for n in ("ConnectorsPanel.tsx", "FeedMaker.tsx", "NewsSourceTools.tsx", "NewsSourcesSettings.tsx", "SourceImport.tsx", "sourceUtil.ts")]),
     _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・評価の CLI", api=["/news/gateway"],
-       code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py")] + [_N + "GatewayCard.tsx"]),
+       code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py")] + [_N + "GatewayCard.tsx", _N + "AnalysisCard.tsx"]),
     _f("settings", "設定", "manage", "設定の画面・設定の保存（更新・LLM・RAG・お休み）", api=["/news/settings"],
        code=[_B + "settings.py", _F + "pages/Settings.tsx", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
     _f("diagnostics", "診断", "manage", "診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面", api=["/diagnostics"],

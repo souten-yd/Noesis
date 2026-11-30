@@ -59,6 +59,14 @@ def utc_n(value: datetime) -> datetime:
     return (value.astimezone(timezone.utc) if value.tzinfo else value).replace(tzinfo=None)
 
 
+def analysis_active(cfg: dict) -> bool:
+    """分析用の取り出し（analysis.py）が働く設定か: 設定が入で、ゲートウェイの URL がある（gateway.enabled は問わない）。
+    働くときは、ふだんの下ごしらえ（run）・夜の取り出し直し（run_backfill）は要素の取り出しをしない（分析の仕事に任せる。二重に取り出さない）。
+    ゲートウェイの無い環境（QNAP の既定など）では偽のまま＝今までどおり。"""
+    gw = cfg["gateway"]
+    return bool(cfg["extract_enabled"] and cfg["analysis"]["enabled"] and gw["base_url"])      # gateway.enabled は見ない（それはふだんの下ごしらえの順番にゲートウェイを入れるかの設定。訳は OpenRouter のまま、分析だけ推論 PC へ）
+
+
 def calls_today() -> int:
     """今日の下ごしらえの呼び出し回数（日付が変われば 0。llm.py の数え方）。"""
     return llm.calls_today("prep")
@@ -76,7 +84,7 @@ LEAD_CHARS = 1500      # 本文（bodies.py）があるとき、抜粋の代わ�
 
 def _excerpt(item: dict) -> str:
     """送る抜粋: 本文を取り出してある記事は本文の頭（LEAD_CHARS 文字）、無ければ抜粋（400 文字）。"""
-    return _line(item["lead"], LEAD_CHARS) if item.get("lead") else _line(item.get("summary") or "", 400)
+    return _line(item["lead"], item.get("lead_chars", LEAD_CHARS)) if item.get("lead") else _line(item.get("summary") or "", 400)
 
 
 def source_text(item: dict) -> str:
@@ -84,14 +92,15 @@ def source_text(item: dict) -> str:
     return f"{_line(item['title'], 400)} {_excerpt(item)}"
 
 
-async def attach_leads(items: list[dict]) -> None:
-    """本文のある記事に lead（本文の頭）を付ける（送る文だけが変わる。DB は変えない）。"""
+async def attach_leads(items: list[dict], chars: int = LEAD_CHARS) -> None:
+    """本文のある記事に lead（本文の頭 chars 文字）を付ける（送る文だけが変わる。DB は変えない）。分析の取り出しは全文に近い長さ（llm.analysis.lead_chars）を渡す。"""
     from qnapnewshub import bodies
 
-    found = await asyncio.to_thread(bodies.leads, [i["id"] for i in items if i.get("id") is not None], LEAD_CHARS)
+    found = await asyncio.to_thread(bodies.leads, [i["id"] for i in items if i.get("id") is not None], chars)
     for item in items:
         if item.get("id") in found:
             item["lead"] = found[item["id"]]
+            item["lead_chars"] = chars
 
 
 def _extract_rules() -> list[str]:
@@ -252,7 +261,7 @@ async def _ask(cfg: dict, part: list[dict], *, strict: bool = False, extract_onl
     """1 回の呼び出し。JSON が壊れていれば空（呼び出し側が送り直す）。LLM が使えなければ llm の例外。
     モデルは設定の並びの現在のもの。使えなかったとき、待っている間に次のモデルへ切り替わっていれば、そのモデルで 1 回やり直す。
     結果（検査を通ったか）はモデルの切り替えの判断（llm_models）と診断（llm.note_quality）へ。"""
-    prompt = build_prompt(part, strict=strict, extract_only=extract_only, with_extract=cfg["extract_enabled"])
+    prompt = build_prompt(part, strict=strict, extract_only=extract_only, with_extract=cfg["extract_enabled"] and not analysis_active(cfg))
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
     tried: list[str] = []
     while True:
@@ -372,7 +381,7 @@ async def run_backfill() -> dict:
     """夜（設定の night_from 時以降）に、使い残した枠の分だけ、取り出し済みでない記事の要素を取り出す（概要は作り直さない）。
     {"done", "calls", "error"}。昼・設定が切・枠が無いなら何もしない（呼び出しも 0 回）。"""
     cfg = settings.load()["llm"]
-    if not (cfg["prep_enabled"] and cfg["extract_enabled"] and cfg["backfill_enabled"]) or rest.blocks_analysis():
+    if not (cfg["prep_enabled"] and cfg["extract_enabled"] and cfg["backfill_enabled"]) or rest.blocks_analysis() or analysis_active(cfg):      # 分析が入なら、取り出しは分析の仕事（analysis.py）に任せる
         return {"done": 0, "calls": 0, "error": ""}
     st = llm.stats()
     if datetime.now().hour < cfg["night_from"] or st["calls"]["backfill"] >= st["leftover"] or not st["key_set"]:
