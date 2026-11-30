@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from qnapnewshub import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, store, trend, writer
+from qnapnewshub import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, station, store, trend, writer
 from qnapnewshub import db as news_db
 from qnapnewshub import net
 from qnapnewshub.db import NewsItem
@@ -324,6 +324,12 @@ async def news_loop() -> None:
                         logger.info("connector を実行しました: %s", cid)
             except Exception:  # noqa: BLE001
                 logger.exception("connector の実行に失敗しました")
+            try:      # ニュースステーション（分野ごとの今週の流れ・トップニュースカード）。1 日 1 回
+                info = await station.run_due()
+                if info["made"]:
+                    logger.info("ニュースステーションを作りました: %s 分野・LLM %s 回・記事の文だけ %s 分野", info["made"], info["calls"], info["fallback"])
+            except Exception:  # noqa: BLE001
+                logger.exception("ニュースステーションを作れませんでした")
             try:
                 for row in ([] if rest.blocks_analysis() else await digest.run_due()):
                     logger.info("ニュースのまとめを作りました: %s %s", row.get("period"), row.get("day"))
