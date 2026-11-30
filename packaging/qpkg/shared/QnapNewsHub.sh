@@ -23,6 +23,21 @@ running() {
     [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
 
+port_busy() {
+    # サーバーと同じ形（待ち受けの番地・SO_REUSEADDR）で試しに bind して、取れなければふさがっている。
+    # 別のアプリが同じ番号を使っていると、サーバーは起きてすぐ終わる（2026-12-01 の実機: 127.0.0.1:8788 を別の node が使っていた）
+    "$QPKG_ROOT/python/bin/python3" -I -c 'import socket,sys
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try: s.bind((sys.argv[1], int(sys.argv[2])))
+except OSError: sys.exit(0)
+sys.exit(1)' "${QNH_HOST:-0.0.0.0}" "$PORT" 2>/dev/null
+}
+
+warn_log() {
+    echo "$1"
+    [ -x "$LOG_TOOL" ] && "$LOG_TOOL" -t 2 -a "$1"
+}
+
 note_setup_token() {
     # 管理者がまだいなければ、一回限りの番号を QTS のシステムのログ（管理者だけが見られる）に出す。1 つの番号につき 1 回だけ
     i=0
@@ -52,19 +67,28 @@ case "$1" in
         exit 0
     fi
     mkdir -p "$DATA" && chmod 700 "$DATA"
+    if port_busy; then
+        warn_log "[QnapNewsHub] ポート $PORT を別のプログラムが使っているため起動できません。空いている番号に変えてください（例: setcfg QnapNewsHub Web_Port 8790 -f /etc/config/qpkg.conf と Service_Port も同じ番号に）"
+        exit 1
+    fi
     RUN_ROOT="$QPKG_ROOT"; RUN_TMP=""
     type ram_stage >/dev/null 2>&1 && ram_stage "$QPKG_ROOT" "$($GETCFG $QPKG_NAME Version -d 0 -f "$CONF")"
     PY="$RUN_ROOT/python/bin/python3"
     # 待ち受けは LAN（0.0.0.0）。最初の管理者は一回限りの番号を知っている人だけが作れる（NEWSHUB_SETUP_TOKEN=1）
     # .pyc は build のときに作ってある。動いている間に QPKG の置き場へ書かない（PYTHONDONTWRITEBYTECODE）
-    env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$DATA" LANG=C.UTF-8 TZ="${TZ:-}" \
+    # サーバーの出力は、終わったときの最後の 32KB だけを $DATA/last-start.log に書く（tail は終わるまで溜めるので、動いている間は書かない）
+    rm -f "$PIDFILE"
+    { env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$DATA" LANG=C.UTF-8 TZ="${TZ:-}" \
         NEWSHUB_DATA="$DATA" NEWSHUB_HOST="${QNH_HOST:-0.0.0.0}" NEWSHUB_PORT="$PORT" NEWSHUB_WEB="$RUN_ROOT/web" \
         NEWSHUB_SETUP_TOKEN=1 PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 ${RUN_TMP:+TMPDIR="$RUN_TMP" SQLITE_TMPDIR="$RUN_TMP"} \
         SSL_CERT_FILE="$RUN_ROOT/site/certifi/cacert.pem" \
         NEWSHUB_INSTALL="${QNH_INSTALL:-qpkg}" NEWSHUB_QPKG_ROOT="$QPKG_ROOT" \
         NEWSHUB_UPDATE_TEST_FEED="${QNH_UPDATE_TEST_FEED:-}" NEWSHUB_UPDATE_TEST_PUBKEY="${QNH_UPDATE_TEST_PUBKEY:-}" \
-        "$PY" -m qnapnewshub.cli run >/dev/null 2>&1 &
-    echo $! > "$PIDFILE"
+        "$PY" -m qnapnewshub.cli run 2>&1 &
+      echo $! > "$PIDFILE"; wait; } | tail -c 32768 > "$DATA/last-start.log" &
+    i=0; while [ ! -s "$PIDFILE" ] && [ $i -lt 50 ]; do sleep 0.1 2>/dev/null || sleep 1; i=$((i + 1)); done
+    # 起きてすぐ終わったら（番号の取り合い・データの作り替えの失敗など）、システムのログに知らせる
+    ( sleep 15; running || [ ! -f "$PIDFILE" ] || warn_log "[QnapNewsHub] サーバーが起動の直後に終わりました。詳しくは $DATA/last-start.log を見てください" ) &
     note_setup_token &
     ;;
 

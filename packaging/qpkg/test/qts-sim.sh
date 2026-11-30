@@ -127,4 +127,15 @@ health; echo
 echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8788/api/v1/auth/login)"
 curl -fsS http://127.0.0.1:8788/api/v1/auth/status; echo
 "$ROOT/QnapNewsHub.sh" stop
+echo "last-start.log（止めたあとの最後の出力）: $(wc -c < "$DATA/last-start.log") バイト"
+
+step "5. 番号を別のプログラムが使っている（127.0.0.1:8788。2026-12-01 の実機と同じ）"
+"$ROOT/python/bin/python3" -I -c 'import socket,time
+s=socket.socket(); s.bind(("127.0.0.1",8788)); s.listen(1); time.sleep(30)' &
+BUSY=$!; sleep 1
+rc=0; "$ROOT/QnapNewsHub.sh" start || rc=$?
+echo "start の終了コード $rc（1 のはず）"
+grep "ポート 8788 を別のプログラム" /var/log/qts-system.log >/dev/null && echo "システムのログに知らせた" || { echo "NG: システムのログに無い"; exit 1; }
+[ $rc = 1 ] || { echo "NG: 起動を止めていない"; exit 1; }
+kill $BUSY
 echo; echo "=== すべて済み"
