@@ -75,7 +75,7 @@ FEATURES: tuple[Feature, ...] = (
     # ---------------------------------------------------------------- 調べる
     _f("things", "Things と知識グラフ", "think", "物（Things）の取り出し・名寄せ・関係・知識グラフ・知識カード・知識の地図・MOC",
        api=["/entities", "/things", "/kg", "/graph"],
-       code=[_B + n for n in ("entities.py", "entities_router.py", "entity_merge.py", "things.py", "things_router.py", "thing_filter.py", "auto_resolve.py",
+       code=[_B + n for n in ("entities.py", "entities_router.py", "entity_merge.py", "things.py", "things_router.py", "thing_filter.py", "thing_name.py", "rel_quality.py", "auto_resolve.py",
                               "wikidata.py", "kg.py", "kg_job.py", "kg_router.py", "kg_view.py", "mapgrav.py", "extract.py")]
              + [_F + "pages/Entities.tsx", _F + "pages/KnowledgeMap.tsx", _F + "pages/Moc.tsx", _F + "api/things.ts", _F + "api/kg.ts",
                 _F + "features/knowledge/**", _N + "KnowledgeCard.tsx"]),

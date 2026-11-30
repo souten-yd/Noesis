@@ -252,7 +252,7 @@ def neighbors(body: NeighborsIn, user: User = Depends(read_user), db: Session = 
         with rcache.hard_limit(db, budget):
             out = kg_view.neighbors(db, body.ids, types=body.types, depth=body.depth, limit=body.limit, scopes=scopes, min_confidence=body.min_confidence, kinds=body.kinds,
                                     since=body.since, until=body.until, direction=body.direction, type_directions=td, order=body.order, only_contradicts=body.only_contradicts,
-                                    hub_k=body.hub_k, deadline=budget.deadline)
+                                    hub_k=body.hub_k, deadline=budget.deadline, weak_ok=not body.seed_scores)      # 地図（種の点数なし）は確かさの低い辺も薄く出す。検索（種の点数つき）は出さない
         if body.seed_scores:
             from qnapnewshub import retrieval
 

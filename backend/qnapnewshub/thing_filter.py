@@ -81,6 +81,7 @@ _CJK = re.compile(r"[぀-ヿ一-鿿]")
 _TAIL = re.compile(r"\s*[-–—|:｜]\s*[^-–—|:｜]{1,60}$")
 
 
+_AUTHORITY = re.compile(r"(?:府|省|庁|委員会|機構|協会|銀行|取引所|大学|研究所)$|\b(?:inc|corp|ltd|llc|bank|agency|ministry|university|institute)\b", re.I)
 _MEDIA_WORD = re.compile(r"watch|news|blog|online|times|journal|today|magazine|review|report|forum|digest|tribune|post|media|network|press|room|\.(?:com|jp|net|org|io)\b|"
                          r"ニュース|ブログ|新聞|放送|通信|ウォッチ|オンライン|マガジン|フォーラム|情報|編集部|速報|テレビ", re.I)
 
@@ -195,7 +196,37 @@ def generic_phrase(name: str, kind: str = "other", *, title: str = "") -> str:
     return ""
 
 
-def reject(name: str, kind: str = "other", *, source: str = "", title: str = "", context: bool = True) -> str:
+_JA_DESC = re.compile(r"搭載|対応|向け|可能性|という|による|における|について|に伴う|に関する|のための")
+_JA_ROLE = re.compile(r"(?:少年|少女|男性|女性|社員|職員|容疑者|被告|関係者|担当者|研究者|学生|生徒|住民|市民|国民)$|^[一-鿿]{1,3}人$")
+_FUNC_WORDS = frozenset("the of for to a an in on and is are can you from with that how why what".split())
+_COLON_LOWER = re.compile(r":\s+[a-z]")
+_LOWER_WORD = re.compile(r"^[a-z]{3,}$")
+
+
+def shape_reason(name: str, kind: str = "other", article_count: int | None = None) -> str:
+    """名前の形から言える除外（文の断片・記事の題・日本語の説明句・人の呼び名・小文字の一般語）。理由 "phrase"・"title"・"role"・"generic"、固有名なら ""。
+    形と種類だけで決める（個別の辞書を作らない）。article_count は小文字 1 語の判定にだけ使う（夜の掃除）。"""
+    n = unicodedata.normalize("NFKC", str(name or "")).strip()
+    if not n:
+        return ""
+    if _CJK.search(n):
+        if kind in ("other", "tech", "product") and len(n) >= 6 and _JA_DESC.search(n):
+            return "phrase"      # E Inkスクリーン搭載レトロキーリング・原付二種向け音声ナビ（説明句）
+        if kind == "other" and not re.search(r"[A-Za-z]", n) and _JA_ROLE.search(n):
+            return "role"      # 日本人・高校2年生の少年
+        return ""
+    if kind in ("other", "tech"):
+        toks = n.split()
+        if len(n) >= 30 and _COLON_LOWER.search(n):
+            return "title"      # 9/UX: a Macintosh-inspired desktop for 9front（記事・投稿の題）
+        if len(toks) >= 7 and sum(1 for t in toks if t in _FUNC_WORDS) >= 2:
+            return "title"      # 小文字の機能語を含む長い文
+    if kind in ("other", "person", "place") and article_count is not None and article_count <= 2 and _LOWER_WORD.match(n):
+        return "generic"      # fund・history・judge（小文字 1 語・記事 1〜2 件の固有でない語）
+    return ""
+
+
+def reject(name: str, kind: str = "other", *, source: str = "", title: str = "", context: bool = True, article_count: int | None = None) -> str:
     """物にしない理由（"" は残す）。media・source・platform・generic。context=False は記事の文脈（出どころ・題）なしで言える分だけ（夜の掃除）。"""
     if is_media(name):
         return "media"
@@ -205,7 +236,7 @@ def reject(name: str, kind: str = "other", *, source: str = "", title: str = "",
         return "media"      # 媒体名の接尾辞違い（Ars Technica AI・WIRED Japan）。題に出るなら記事の主題として残す
     if is_generic(name, kind):
         return "generic"
-    phrase = generic_phrase(name, kind, title=title if context else "")
+    phrase = generic_phrase(name, kind, title=title if context else "") or shape_reason(name, kind, article_count)
     if phrase:
         return phrase
     if not context:
@@ -259,9 +290,9 @@ def _source_named(db: Session) -> dict[int, str]:
         return {}
     out: dict[int, str] = {}
     for ent in db.scalars(select(Entity).where(Entity.key.in_(list(cores)), Entity.sensitivity == "public", Entity.type.in_(("org", "other")))):      # 人・ソフト・モデルなどは、出どころと同名でも実在の物（自分のブログを持つ）
-        if not _MEDIA_WORD.search(unicodedata.normalize("NFKC", ent.name)) and ent.type == "org":
-            continue      # 媒体らしい語（Watch・News・Blog・新聞…）の無い組織は、自分の発表の出どころでも実在の物（発表する側の組織）。残す
         rows = db.execute(select(NewsItem.source, NewsItem.title).join(ArticleEntity, ArticleEntity.article_id == NewsItem.id).where(ArticleEntity.entity_id == ent.id)).all()
+        if not _MEDIA_WORD.search(unicodedata.normalize("NFKC", ent.name)) and ent.type == "org" and (len(rows) < 3 or len(rows) > 9 or _AUTHORITY.search(ent.name)):
+            continue      # 媒体らしい語の無い組織は、自分の発表の出どころ 1〜2 件・10 件以上・官公庁の語尾なら実在の物（発表する側）。3〜9 件すべて自分の出どころの記事で、題に名前が出ない物は取得元（CryptoSlate）として外す
         if rows and all(ent.key in source_cores(src or "") and not _in_title(ent.name, title or "") for src, title in rows):
             out[ent.id] = "source"
     return out
@@ -275,7 +306,7 @@ def retire_sweep(db: Session, limit: int = MAX_RETIRE_PER_RUN) -> dict:
     for ent in db.scalars(select(Entity).where(Entity.sensitivity == "public").order_by(Entity.article_count, Entity.id)):
         if done >= limit:
             break
-        why = reject(ent.name, ent.type, context=False) or sourced.get(ent.id, "")
+        why = reject(ent.name, ent.type, context=False, article_count=ent.article_count) or sourced.get(ent.id, "")
         if why and retire(db, ent, why):
             done += 1
             by[why] = by.get(why, 0) + 1

@@ -73,3 +73,18 @@ def load(gold_dir: Path | str) -> list[dict]:
     if not docs:
         raise GoldError(f"{d} に正解の JSON がありません")
     return docs
+
+
+SPLITS = ("all", "dev", "confirm")
+
+
+def split(docs: list[dict], which: str) -> list[dict]:
+    """過学習を防ぐ分割。status が ok の記事の id を昇順に並べ（0 始まり）、偶数番目を開発用（dev）・奇数番目を確認用（confirm）にする。hold は両方から外す。
+    規則は dev だけを見て作り、confirm は最後に 1 回だけ測る。all は分けない（従来どおり）。"""
+    if which not in SPLITS:
+        raise GoldError(f"--split は {', '.join(SPLITS)} のどれか")
+    if which == "all":
+        return docs
+    ok = sorted((d for d in docs if d["status"] == "ok"), key=lambda d: int(d["article_id"]))
+    keep = {d["article_id"] for i, d in enumerate(ok) if (i % 2 == 0) == (which == "dev")}
+    return [d for d in docs if d["status"] != "ok" or d["article_id"] in keep]

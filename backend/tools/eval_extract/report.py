@@ -64,7 +64,8 @@ def render(result: dict) -> str:
           f"- 実行: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
           f"- DB: `{meta['db']}`（読み取り専用）・正解: `{meta['gold']}`",
           f"- 対象: 正解 {meta['n_ok']} 記事（保留 {meta['n_hold']} 件は除外）。DB に物が 1 つも無い記事: {meta['no_extract']} 件（未処理の疑い）",
-          f"- 本文の hash が正解と違う記事: {meta['sha_mismatch']} 件", ""]
+          f"- 本文の hash が正解と違う記事: {meta['sha_mismatch']} 件",
+          f"- 分け方: {({'all': '全部', 'dev': '開発用（id 昇順の偶数番目）', 'confirm': '確認用（id 昇順の奇数番目）'}).get(meta.get('split', 'all'), meta.get('split'))}・関係の確かさの下限: {meta.get('min_conf', 0.0)}", ""]
     L += _core("全体", result["all"])
     for key, label in (("en", "英語"), ("ja", "日本語")):
         if key in result["by_lang"]:

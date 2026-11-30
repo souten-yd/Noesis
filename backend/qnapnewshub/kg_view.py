@@ -90,12 +90,15 @@ def _part(col: str, n: int, allowed: list[str], all_types: list[str], extra: str
     return f"{where} AND {extra}", args
 
 
-def _filters(scopes, types, direction, type_directions, min_confidence, since, until):
+def _filters(scopes, types, direction, type_directions, min_confidence, since, until, weak_ok: bool = False):
     """辺の絞り込み（型・向き・確かさ・期間・区分）の SQL の部品: (使う型, out 側で許す型, in 側で許す型, 共通の WHERE, その引数)。"""
     use = [t for t in (types or kg.REL_TYPES) if t in kg.REL_TYPES]
     out_ok, in_ok = direction_plan(use, direction, type_directions)
     extra = f"r.sensitivity IN ({','.join('?' * len(scopes))}) AND r.confidence >= ?"
     extra_args: list = [*scopes, float(min_confidence)]
+    if not weak_ok:      # 確かさの低い型つきの関係（rel_quality）は文脈・検索の周りへ出さない（co_occurs は対象外）。地図は weak_ok=True で薄く描く
+        extra += " AND (r.type = 'co_occurs' OR r.confidence >= ?)"
+        extra_args.append(kg.REL_SHOW_MIN)
     if set(use) != set(kg.REL_TYPES):
         extra += f" AND r.type IN ({','.join('?' * len(use))})"
         extra_args += use
@@ -109,10 +112,10 @@ def _filters(scopes, types, direction, type_directions, min_confidence, since, u
 
 
 def adjacency(db: Session, owners: list[int], *, scopes: list[str], k: int | None, types: list[str] | None = None, direction: str = "both",
-              type_directions: dict[str, str] | None = None, min_confidence: float = 0.0, since: datetime | None = None, until: datetime | None = None) -> dict[int, list[tuple[int, float]]]:
+              type_directions: dict[str, str] | None = None, min_confidence: float = 0.0, since: datetime | None = None, until: datetime | None = None, weak_ok: bool = False) -> dict[int, list[tuple[int, float]]]:
     """PPR 用の軽い隣接リスト {物: [(隣の物, 確かさ)]（確かさの高い順・k 本まで）}。必要な列だけ読む。
     次数が 2k 以下の物はまとめて 1 回の SQL で読んで Python で k 本に絞り、それより大きい物（ハブ）は物ごとに索引の順で k 本で止める（全部は読まない）。"""
-    use, out_ok, in_ok, extra, extra_args = _filters(scopes, types, direction, type_directions, min_confidence, since, until)
+    use, out_ok, in_ok, extra, extra_args = _filters(scopes, types, direction, type_directions, min_confidence, since, until, weak_ok)
     owners = list(dict.fromkeys(int(o) for o in owners))
     out: dict[int, list[tuple[int, float]]] = {o: [] for o in owners}
     if not use or not owners:
@@ -145,7 +148,7 @@ def adjacency(db: Session, owners: list[int], *, scopes: list[str], k: int | Non
 
 def edge_rows(db: Session, owners: list[int], *, scopes: list[str], types: list[str] | None = None, direction: str = "both", type_directions: dict[str, str] | None = None,
               min_confidence: float = 0.0, since: datetime | None = None, until: datetime | None = None, order: str = "weight", per_owner: int | None = None,
-              total: int = 1000) -> list[tuple[int, tuple]]:
+              total: int = 1000, weak_ok: bool = False) -> list[tuple[int, tuple]]:
     """物の一覧（owners）につく辺を [(owner, 行)] で返す。owner はその辺の「入り口の側の物」（辺 1 本が両端とも owners なら 2 回出る）。
     - 辺の型で絞る（types）・型ごとの向き（direction・type_directions）・確かさ・期間。区分（scopes）の外の辺は出ない。
     - per_owner（ハブの抑制）を渡すと、物ごとに order の良い順に per_owner 本までだけ読む（索引の順で止まる＝次数の大きい物でも全部は読まない）。
@@ -153,7 +156,7 @@ def edge_rows(db: Session, owners: list[int], *, scopes: list[str], types: list[
     読み出しの上限は呼ぶ側の total（per_owner のときは per_owner × 物の数）。"""
     if not owners:
         return []
-    use, out_ok, in_ok, extra, extra_args = _filters(scopes, types, direction, type_directions, min_confidence, since, until)
+    use, out_ok, in_ok, extra, extra_args = _filters(scopes, types, direction, type_directions, min_confidence, since, until, weak_ok)
     if not use:
         return []
     order_sql = ORDERS.get(order, ORDERS["weight"])
@@ -225,7 +228,7 @@ def node_with(e: Entity, deg: dict[int, tuple[int, str]]) -> dict:
 def neighbors(db: Session, ids: list[int], *, types: list[str] | None = None, depth: int = 1, limit: int = NEIGHBOR_LIMIT_DEFAULT, scopes: list[str] | None = None,
               min_confidence: float = 0.0, kinds: list[str] | None = None, since: datetime | None = None, until: datetime | None = None,
               direction: str = "both", type_directions: dict[str, str] | None = None, order: str = "weight", only_contradicts: bool = False,
-              hub_k: int | None = None, deadline: float | None = None) -> dict:
+              hub_k: int | None = None, deadline: float | None = None, weak_ok: bool = False) -> dict:
     """{"seeds": [物], "levels": [{"depth", "nodes": [新しい物], "edges": [辺]}], "truncated": 上限で切ったか, "suppressed": [ハブ], "stopped": 時間で止めた段}。
     見えない（区分の範囲外の）物・辺は出さない。物には degree（区分の範囲の辺の数）・last_edge_at（最後の辺の日時）が付く。
 
@@ -260,7 +263,7 @@ def neighbors(db: Session, ids: list[int], *, types: list[str] | None = None, de
         if d > 1 and deadline is not None and time.monotonic() > deadline:      # 1 段目は必ず返す（期限は次の段へ進むかの判断）
             stopped, truncated = d, True
             break
-        rows = edge_rows(db, frontier, scopes=scopes, types=types, direction=direction, type_directions=type_directions, min_confidence=min_confidence, since=since, until=until,
+        rows = edge_rows(db, frontier, scopes=scopes, types=types, direction=direction, type_directions=type_directions, min_confidence=min_confidence, since=since, until=until, weak_ok=weak_ok,
                          order=order, per_owner=hub, total=remaining * 3 + 50)
         if hub:
             suppressed += [{"id": f, "degree": deg[f][0], "kept": hub} for f in frontier if deg.get(f, (0, ""))[0] > hub]
@@ -363,8 +366,9 @@ def _claims_with_evidence(db: Session, entity_id: int, scopes: list[str], limit:
     return out
 
 
-def relations_of(db: Session, entity_id: int, scopes: list[str], limit: int = 60) -> list[dict]:
-    rows = db.scalars(select(Relationship).where(or_(Relationship.subject_id == entity_id, Relationship.object_id == entity_id), Relationship.sensitivity.in_(scopes))
+def relations_of(db: Session, entity_id: int, scopes: list[str], limit: int = 60, weak_ok: bool = False) -> list[dict]:
+    weak = [] if weak_ok else [or_(Relationship.type == "co_occurs", Relationship.confidence >= kg.REL_SHOW_MIN)]      # 確かさの低い型つきの関係は文脈へ出さない（カードは weak_ok で全部）
+    rows = db.scalars(select(Relationship).where(or_(Relationship.subject_id == entity_id, Relationship.object_id == entity_id), Relationship.sensitivity.in_(scopes), *weak)
                       .order_by(Relationship.confidence.desc(), Relationship.evidence_count.desc(), Relationship.id).limit(limit)).all()
     others = {r.object_id if r.subject_id == entity_id else r.subject_id for r in rows}
     ents = {e.id: e for e in db.scalars(select(Entity).where(Entity.id.in_(others), Entity.sensitivity.in_(scopes)))} if others else {}
@@ -388,7 +392,7 @@ def card(db: Session, entity_id: int, scopes: list[str] | None = None) -> dict |
     note = db.get(EntityNote, entity_id)
     from qnapnewshub import things
 
-    rels = relations_of(db, entity_id, scopes)
+    rels = relations_of(db, entity_id, scopes, weak_ok=True)      # カードは全部（確かさの数字つき）
     claims = _claims_with_evidence(db, entity_id, scopes)
     claims.sort(key=lambda c: evidence_rank(c["evidences"]))      # カードの「主張と根拠」は、強い根拠（原文に照合できたもの）が先
     return {"id": ent.id, "name": ent.name, "type": ent.type, "sensitivity": ent.sensitivity, "ai_use": ent.ai_use,

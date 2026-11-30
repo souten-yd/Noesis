@@ -129,6 +129,41 @@ def _measure_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def _post_extract(args: argparse.Namespace) -> int:
+    """物と関係の後処理を既存の全記事に当てる（冪等・カーソルつきで、止めても続きから。ハブが動いていると書き手が競合するので、止めてから使う）。"""
+    _use_data_dir(args)
+    from qnapnewshub import db as news_db, rel_quality, thing_filter, thing_name, writer
+
+    if _hub_running() and not args.force:
+        print("ハブが動いています。止めてから実行するか、--force を付けてください（夜の仕事が同じ処理を少しずつ進めます）", file=sys.stderr)
+        return 2
+    total: dict[str, int] = {}
+
+    def step(name: str, fn, *, until_empty: str = "") -> None:
+        while True:
+            def do():
+                with news_db.session() as db:
+                    r = fn(db)
+                    if not args.dry_run:
+                        db.commit()
+                    else:
+                        db.rollback()
+                    return r
+            r = writer.run(f"news.post_extract.{name}", do, user=False)
+            for k, v in r.items():
+                if isinstance(v, int) and not isinstance(v, bool):
+                    total[f"{name}.{k}"] = total.get(f"{name}.{k}", 0) + v
+            if r.get("done") or (until_empty and not r.get(until_empty)) or args.dry_run:
+                break
+
+    step("retire", lambda db: thing_filter.retire_sweep(db, limit=args.batch), until_empty="retired")
+    step("names", lambda db: thing_name.sweep(db, limit=args.batch))
+    step("relations", lambda db: rel_quality.sweep(db, limit=args.batch))
+    writer.shutdown()
+    print(("（試し: 1 回分だけ・書いていません）" if args.dry_run else "") + " ".join(f"{k}={v}" for k, v in sorted(total.items())))
+    return 0
+
+
 def _use_data_dir(args: argparse.Namespace) -> None:
     import os
 
@@ -251,6 +286,12 @@ def main(argv: list[str] | None = None) -> int:
     nt.add_argument("--items", type=int, default=30, help="読む記事の件数（新しい順。候補の文のある記事だけを送る）")
     nt.add_argument("--bench", action="store_true", help="本文にベンチマーク（tok/s など）が載る記事だけを選ぶ（条件の結び付けの確認用）")
     nt.set_defaults(func=_numeric_try)
+    pe = sub.add_parser("post-extract", help="物と関係の後処理（名前の整え・複合名の分割・除外・確かさの付け直し・述語の選び直し）を既存の全記事に当てる（冪等・再開できる）")
+    pe.add_argument("--batch", type=int, default=500)
+    pe.add_argument("--dry-run", action="store_true", help="1 回分だけ流して書かない")
+    pe.add_argument("--force", action="store_true", help="ハブが動いていても流す")
+    pe.add_argument("--data-dir", default="")
+    pe.set_defaults(func=_post_extract)
     sub.add_parser("map-layout", help="知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ）").set_defaults(func=_map_layout)
     mm = sub.add_parser("measure-migrate", help="既存の claims.cond を測定の表へ移す（冪等。dry-run と undo ができる）")
     mm.add_argument("--undo", action="store_true", help="legacy:claims の測定だけを消す（claims は触らない）")
