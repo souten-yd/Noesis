@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8788
+DEFAULT_PORT = 8790
 
 
 def data_dir() -> Path:
@@ -31,7 +31,7 @@ def inside(path: Path) -> Path:
 
 
 def listen() -> tuple[str, int]:
-    """待ち受けの host・port。環境変数 NEWSHUB_HOST・NEWSHUB_PORT、無ければ hub.json（設定の API で変える）、無ければ 127.0.0.1:8788。"""
+    """待ち受けの host・port。環境変数 NEWSHUB_HOST・NEWSHUB_PORT、無ければ hub.json（設定の API で変える）、無ければ 127.0.0.1:8790。"""
     from qnapnewshub import hubconf
 
     conf = hubconf.load()

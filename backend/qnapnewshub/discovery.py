@@ -2,7 +2,7 @@
 
 2026-11-25 利用者「公開されている場合自動でアドレスを検知できないか？」（ControlDeck の設定でハブの URL を間違えてつながらなかった）。
 
-- **答えるのは、LAN に出しているときだけ**: 待ち受けが 127.0.0.1 なら起こさない（LAN には何も出ない）。0.0.0.0 か 127.0.0.1 以外のアドレスなら、UDP の既定 8788 で待つ。
+- **答えるのは、LAN に出しているときだけ**: 待ち受けが 127.0.0.1 なら起こさない（LAN には何も出ない）。0.0.0.0 か 127.0.0.1 以外のアドレスなら、UDP の既定 8790 で待つ。
   ポートは hub.json の discovery_port か NEWSHUB_DISCOVERY_PORT で変える。0（か off）で切。
 - **問いの形**: UTF-8 の JSON `{"q": "qnapnewshub-discover", "v": 1}`（256 バイトまで。ほかの鍵は無視）。形が違えば**何も返さない**（ポートスキャンに「いる」と教えない）。
 - **答え**: `{"q":"qnapnewshub-here","v":1,"name","version","urls":[…],"fingerprint"}`。urls は自分の LAN のアドレス × 待ち受けのポート（0.0.0.0 なら各インターフェース。
@@ -26,7 +26,7 @@ from qnapnewshub import __version__, config
 
 logger = logging.getLogger("qnapnewshub.discovery")
 
-DEFAULT_PORT = 8788
+DEFAULT_PORT = 8790
 MAGIC_Q = "qnapnewshub-discover"
 MAGIC_A = "qnapnewshub-here"
 PROTOCOL = 1

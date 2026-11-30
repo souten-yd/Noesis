@@ -14,7 +14,7 @@ from qnapnewshub.sources import ConfigError
 
 HOSTS = ("127.0.0.1", "0.0.0.0")
 _lock = threading.Lock()
-DEFAULTS = {"host": DEFAULT_HOST, "port": DEFAULT_PORT, "cookie_secure": False, "discovery_port": 8788}
+DEFAULTS = {"host": DEFAULT_HOST, "port": DEFAULT_PORT, "cookie_secure": False, "discovery_port": 8790}
 
 
 def _path():
