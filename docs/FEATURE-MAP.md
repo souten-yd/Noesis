@@ -1,0 +1,271 @@
+# 機能の地図（機能マップ）
+
+**このファイルは `./hub.sh feature-map` が `backend/qnapnewshub/feature_map.py` とコードから作る。手で編集しない**（`./hub.sh feature-map --check` と `./hub.sh check` が古さを見る）。
+機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
+画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
+
+- 機能: 22 件、画面: 13 本、API: 173 本、ファイル: 197 件、資料: 11 件、ルートマップのルート: 30 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 0・E2E 0 は持ち主が決まらないだけで不合格にしない）
+
+## 読む
+
+| 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
+|---|---|---|---|---|---|---|---|
+| ニュース（`news`） | `/` | 23 | 27 | 13 | 13 | 2 | 3 |
+| 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
+| イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 2 | 2 | 0 | 2 |
+| ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 2 | 0 | 0 |
+
+## 調べる
+
+| 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
+|---|---|---|---|---|---|---|---|
+| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 22 | 13 | 3 | 0 | 3 |
+| 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
+| 検索・取得の道具（`retrieval`） | - | 7 | 8 | 11 | 0 | 0 | 2 |
+| 知識の分野（`knowledge-shards`） | - | 8 | 9 | 2 | 0 | 1 | 3 |
+| 翻訳（`translate`） | - | 6 | 5 | 1 | 0 | 0 | 2 |
+
+## 整える
+
+| 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
+|---|---|---|---|---|---|---|---|
+| 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 19 | 4 | 0 | 5 |
+| LLM の入口（`llm`） | - | 1 | 5 | 6 | 0 | 0 | 4 |
+| 設定（`settings`） | `/settings` | 2 | 5 | 9 | 10 | 0 | 0 |
+| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 8 | 0 | 1 |
+| 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
+| データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
+
+## つなぐ
+
+| 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
+|---|---|---|---|---|---|---|---|
+| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 6 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 2 | 0 | 0 | 4 |
+
+## 基盤
+
+| 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
+|---|---|---|---|---|---|---|---|
+| 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
+| 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
+| 土台（`platform`） | - | 1 | 8 | 3 | 0 | 3 | 6 |
+| 画面の土台（`shell`） | - | 0 | 11 | 0 | 0 | 0 | 0 |
+| ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
+
+## 機能ごと
+
+### ニュース（`news`）
+
+読む。ニュースを読む画面（放送局風のホーム・アーカイブ・チャンネル・日刊/週刊のまとめ・好み・下ごしらえ・要約）
+
+- 画面: `/`（`frontend/src/pages/News.tsx`）
+- API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
+- ファイル（27 件）: `backend/qnapnewshub/`（13）、`frontend/src/api/`（1）、`frontend/src/features/news/`（11）、`frontend/src/pages/`（1）、`frontend/src/styles/`（1）
+- 試験（backend 13 件）: `test_auth.py`、`test_events.py`、`test_link.py`、`test_loadlog.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
+- E2E（13 件）: `analytics.spec.ts`、`app.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
+- ルートマップ（3 本）: `ui-api-news`、`fetch-probe`、`llm-callers`
+
+### 分析（`analytics`）
+
+読む。ニュースの集計・話題の動き・変化点・比較
+
+- 画面: `/analytics`（`frontend/src/pages/Analytics.tsx`）
+- API（9 本）: `/analytics/compare`（1）、`/analytics/filters`（1）、`/analytics/hot-topics`（1）、`/analytics/overview`（1）、`/analytics/rebuild`（1）、`/analytics/series`（1）、`/analytics/sources`（1）、`/analytics/trend`（1）、`/metrics/compare`（1）
+- ファイル（12 件）: `backend/qnapnewshub/`（6）、`frontend/src/api/`（1）、`frontend/src/features/analytics/`（4）、`frontend/src/pages/`（1）
+- 試験（backend 5 件）: `test_analytics.py`、`test_events.py`、`test_measure_quantity.py`、`test_measure_vocab.py`、`test_watch_bench.py`
+- E2E（4 件）: `analytics.spec.ts`、`events.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`
+- ルートマップ（2 本）: `ui-api-news`、`llm-callers`
+
+### イベント（`events`）
+
+読む。出来事（複数の記事のまとまり）の一覧・詳細・要約
+
+- 画面: `/events`（`frontend/src/pages/Events.tsx`）、`/events/:id`（`frontend/src/pages/Events.tsx`）
+- API（3 本）: `/events`（1）、`/events/rebuild`（1）、`/events/{event_id}`（1）
+- ファイル（5 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
+- 試験（backend 2 件）: `test_events.py`、`test_link_precision.py`
+- E2E（2 件）: `events.spec.ts`、`look.spec.ts`
+- ルートマップ（2 本）: `ui-api-news`、`llm-callers`
+
+### ウォッチ（`watch`）
+
+読む。見張る語・物の登録と通知の元（読むだけの集計を含む）
+
+- 画面: `/watch`（`frontend/src/pages/Watch.tsx`）
+- API（5 本）: `/watch`（2）、`/watch/changes`（1）、`/watch/seen`（1）、`/watch/{entity_id}`（1）
+- ファイル（3 件）: `backend/qnapnewshub/`（1）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
+- E2E（2 件）: `look.spec.ts`、`watch.spec.ts`
+
+### Things と知識グラフ（`things`）
+
+調べる。物（Things）の取り出し・名寄せ・関係・知識グラフ・知識カード・知識の地図・MOC
+
+- 画面: `/entities`（`frontend/src/pages/Entities.tsx`）、`/entities/:id`（`frontend/src/pages/Entities.tsx`）、`/map`（`frontend/src/pages/KnowledgeMap.tsx`）、`/moc`（`frontend/src/pages/Moc.tsx`）、`/moc/:kind/:id`（`frontend/src/pages/Moc.tsx`）
+- API（32 本）: `/entities`（1）、`/entities/{entity_id}`（1）、`/graph/expand`（1）、`/graph/neighbors`（1）、`/graph/ppr`（1）、`/graph/seeds`（1）、`/kg/claims`（1）、`/kg/documents`（2）、`/kg/entities`（2）、`/kg/export`（1）、`/kg/rebuild`（1）、`/kg/relationships`（1）、`/kg/stats`（1）、`/things`（1）、`/things/context`（1）、`/things/lookup`（1）、`/things/map`（2）、`/things/merge-candidates`（3）、`/things/merges`（1）、`/things/moc`（3）、`/things/{entity_id}`（5）
+- ファイル（22 件）: `backend/qnapnewshub/`（14）、`frontend/src/api/`（2）、`frontend/src/features/knowledge/`（2）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（3）
+- 試験（backend 13 件）: `test_auto_resolve.py`、`test_depth_meet_cards.py`、`test_events.py`、`test_extract_quality.py`、`test_kg.py`、`test_link_precision.py`、`test_map_limits.py`、`test_mapgrav.py`、`test_measure_store.py`、`test_news_extract_budget.py`、`test_retrieval.py`、`test_search_storage.py`、`test_things.py`
+- E2E（3 件）: `entities.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`
+- ルートマップ（3 本）: `ui-api-news`、`fetch-wikidata`、`llm-callers`
+
+### 測定の取り出し（`measure`）
+
+調べる。条件つきの数値（ベンチマーク）の取り出しと測定の表（ブロック・候補・数値パス）
+
+- ファイル（7 件）: `backend/qnapnewshub/`（7）
+- 試験（backend 7 件）: `test_measure_binding.py`、`test_measure_blocks.py`、`test_measure_migrate.py`、`test_measure_quantity.py`、`test_measure_store.py`、`test_measure_vocab.py`、`test_numeric_pass.py`
+- 資料: `docs/MEASUREMENT.md`
+- ルートマップ（2 本）: `llm-callers`、`llm-trial`
+
+### 検索・取得の道具（`retrieval`）
+
+調べる。全文検索の索引・検索の道具（seeds・evidence・ppr）・キャッシュ・文書の段・生成物
+
+- API（7 本）: `/artifacts/images`（1）、`/artifacts/items`（1）、`/changes`（1）、`/research`（2）、`/retrieve/evidence`（1）、`/retrieve/seeds`（1）
+- ファイル（8 件）: `backend/qnapnewshub/`（8）
+- 試験（backend 11 件）: `test_depth_meet_cards.py`、`test_eval_measure.py`、`test_link.py`、`test_loadlog.py`、`test_measure_store.py`、`test_migration.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
+- ルートマップ（2 本）: `ui-api-retrieval`、`link-read`
+
+### 知識の分野（`knowledge-shards`）
+
+調べる。知識（ニュース以外の資料）の分野ごとの DB・金庫・入口 intake・スコープつき API
+
+- API（8 本）: `/knowledge/documents`（3）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
+- ファイル（9 件）: `backend/qnapnewshub/`（1）、`backend/qnapnewshub/knowledge/`（7）、`frontend/src/api/`（1）
+- 試験（backend 2 件）: `test_knowledge_shards.py`、`test_route_map.py`
+- 資料: `docs/KNOWLEDGE.md`
+- ルートマップ（3 本）: `ui-api-knowledge`、`link-write`、`store-knowledge`
+
+### 翻訳（`translate`）
+
+調べる。軽い翻訳（QuickMT）・訳の検査・キャッシュ
+
+- API（6 本）: `/translate/articles`（2）、`/translate/model`（2）、`/translate/status`（1）、`/translate/try`（1）
+- ファイル（5 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 1 件）: `test_translate.py`
+- ルートマップ（2 本）: `ui-api-news`、`fetch-translate-model`
+
+### 収集と取得先の管理（`collect`）
+
+整える。取得先（RSS・GitHub・Reddit ほか）・connector・礼儀・Sitemap・本文と画像の取得・収集の漏斗・取得の履歴
+
+- 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
+- API（25 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
+- ファイル（27 件）: `backend/qnapnewshub/`（19）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
+- 試験（backend 19 件）: `test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
+- E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
+- ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
+
+### LLM の入口（`llm`）
+
+整える。LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・評価の CLI
+
+- API（1 本）: `/news/gateway`（1）
+- ファイル（5 件）: `backend/qnapnewshub/`（4）、`frontend/src/features/news/`（1）
+- 試験（backend 6 件）: `test_events.py`、`test_news_extract_budget.py`、`test_news_llm_prep.py`、`test_numeric_pass.py`、`test_secrets.py`、`test_translate.py`
+- ルートマップ（4 本）: `llm-callers`、`llm-openrouter`、`llm-gateway`、`llm-trial`
+
+### 設定（`settings`）
+
+整える。設定の画面・設定の保存（更新・LLM・RAG・お休み）
+
+- 画面: `/settings`（`frontend/src/pages/Settings.tsx`）
+- API（2 本）: `/news/settings`（2）
+- ファイル（5 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/pages/`（1）
+- 試験（backend 9 件）: `test_events.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_translate.py`、`test_writer.py`
+- E2E（10 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+
+### 診断（`diagnostics`）
+
+整える。診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面
+
+- 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
+- API（7 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）
+- ファイル（11 件）: `backend/qnapnewshub/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
+- 試験（backend 5 件）: `test_auth.py`、`test_search_storage.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
+- E2E（8 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- ルートマップ（1 本）: `ui-api-admin`
+
+### 更新（`update`）
+
+整える。Release の確認・署名つきの取得・QPKG の入れ替え・戻し
+
+- API（6 本）: `/update`（1）、`/update/check`（1）、`/update/install`（1）、`/update/notice`（1）、`/update/rollback`（1）、`/update/settings`（1）
+- ファイル（6 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 1 件）: `test_updater.py`
+- 資料: `docs/QPKG.md`、`docs/UPDATE.md`
+- ルートマップ（3 本）: `ui-api-admin`、`update-check`、`update-install`
+
+### データの移行（`migration`）
+
+整える。データの書き出し・取り込み（別の機械へ）
+
+- API（7 本）: `/migration`（1）、`/migration/export`（2）、`/migration/pending`（1）、`/migration/stage`（1）、`/migration/upload`（2）
+- ファイル（5 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 1 件）: `test_migration.py`
+- ルートマップ（2 本）: `ui-api-admin`、`store-migration`
+
+### ControlDeck とのつなぎ（`link`）
+
+つなぐ。つなぐ番号・連携トークン・仕事の列・LAN の発見
+
+- API（8 本）: `/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
+- ファイル（6 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 3 件）: `test_discovery.py`、`test_link.py`、`test_translate.py`
+- ルートマップ（6 本）: `link-pair`、`link-read`、`link-write`、`link-secret`、`lan-discovery`、`peer-serve`
+
+### Noesis 同士のデータリンクと負荷の記録（`peer-link`）
+
+つなぐ。別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期
+
+- API（12 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/rows`（1）、`/peer/sync`（1）
+- ファイル（7 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
+- 試験（backend 2 件）: `test_loadlog.py`、`test_peer_link.py`
+- ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
+
+### 認証（`auth`）
+
+基盤。最初の管理者・ログイン・API トークン
+
+- API（9 本）: `/auth/hub`（2）、`/auth/login`（1）、`/auth/logout`（1）、`/auth/setup`（1）、`/auth/status`（1）、`/auth/tokens`（3）
+- ファイル（4 件）: `backend/qnapnewshub/`（2）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
+- ルートマップ（1 本）: `ui-auth`
+
+### 外への通信の関所（`web-egress`）
+
+基盤。外への HTTP の関所（egress・SSRF の守り）と subprocess の関所
+
+- ファイル（1 件）: `backend/qnapnewshub/`（1）
+
+### 土台（`platform`）
+
+基盤。アプリの起動・設定・DB・Write Coordinator・秘密の保存・CLI
+
+- API（1 本）: `/health`（1）
+- ファイル（8 件）: `backend/qnapnewshub/`（8）
+- 試験（backend 3 件）: `test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
+- 資料: `docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`docs/PLAN.md`
+- ルートマップ（6 本）: `ui-browser`、`link-secret`、`llm-trial`、`store-writer`、`store-secrets`、`lan-discovery`
+
+### 画面の土台（`shell`）
+
+基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
+
+- ファイル（11 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（4）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（1）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
+
+### ルートマップ・機能マップ（`maps`）
+
+基盤。情報の伝達ルートと機能の置き場の地図と、関所の検査
+
+- API（2 本）: `/feature-map`（1）、`/route-map`（1）
+- ファイル（3 件）: `backend/qnapnewshub/`（3）
+- 試験（backend 1 件）: `test_route_map.py`
+- 資料: `docs/FEATURE-MAP.md`、`docs/ROUTE-MAP.md`
+
+## 持ち主が決まらないもの（不合格にはしない）
+
+- 資料（0）: なし
+- backend の試験（`qnapnewshub` を import していない）（0）: なし
+- E2E（画面を開かず、名前でも決まらない）（0）: なし

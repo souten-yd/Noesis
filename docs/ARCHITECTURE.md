@@ -677,5 +677,8 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 | 重複した分析の結果 | 0 件 |
 10 万・100 万・300 万・500 万件で段階的に測り、冷えた状態と温まった状態を分けて報告する。
 
+## 15.5 道の関所とルートマップ（2026-11-30）
+情報の流れの地図（`route_map.py` → `docs/ROUTE-MAP.md`）と機能の置き場の地図（`feature_map.py` → `docs/FEATURE-MAP.md`）をコードで持ち、`route_verify.py` が地図とコードの一致を検査する（`./hub.sh check`）。関所は、外への通信 `egress.py`（`guarded_client`・`lan_client`・`local_status`）・LLM の入口 `llm.complete` と `llm.trial_complete`・外部プロセス `proc.py`・API の認証の依存・知識の入口 `knowledge/intake.py`。迂回（素の httpx・`llm._post` の直呼び・subprocess・認証の無い API）は検査が落とす。画面は診断の「ルートマップ」「機能マップ」。
+
 ## 16. マイルストーン（`PLAN.md`）
 v0.1 基盤（QPKG・画面・PWA・CSV/OPML・取得先の確かめ・重複の除去・Write Coordinator）→ v0.2 速いデータベースと検索（FTS5・trigram・圧縮・キャッシュ・100 万件の性能）→ v0.3 ControlDeck との連携と AI の分析（仕事の列・埋め込み・要約・分類・イベント・結果の保存）→ v0.4 トレンドと分析の画面 → v0.5 知識グラフ（物・主張・根拠・関係・履歴・カード・メモ）→ v0.6 ハイブリッド RAG と Web 検索の統合（調査の再利用）→ v0.7 数値・比較・高度な分析（ベンチマーク・トピックの分類・ウォッチリスト・変化点）→ v0.8 生成物と外部の互換（画像・報告・Markdown・Obsidian・OPML）→ v1.0 安定版（数百万件の試験・障害からの戻り・守りの検証・実機の I/O・正式リリース）。

@@ -28,12 +28,17 @@ class EgressRejected(Exception):
 @dataclass(frozen=True)
 class Policy:
     ports: frozenset[int] = ALLOWED_PORTS
+    # 設定した LAN の機器（ControlDeck のゲートウェイなど）へ行くための方針。任意のポートと、私的・ループバック・CGNAT のアドレスを許す。
+    # リンクローカル（クラウドのメタデータ 169.254.169.254 を含む）・マルチキャスト・予約・未指定は、この方針でも通さない。
+    private_ok: bool = False
     # 試験だけで使う: 名前 → 返すアドレス（実際の DNS を引かない）と、公開とみなす範囲（ローカルの試験サーバー）
     resolver_override: dict[str, list[str]] = field(default_factory=dict)
     allow_networks: tuple[str, ...] = ()
 
 
 DEFAULT_POLICY = Policy()
+# 設定した LAN のゲートウェイ専用（LLM の呼び出し）。宛先の URL は設定の値だけで、記事の中の URL からは決して呼ばない。
+PRIVATE_OK_POLICY = Policy(private_ok=True)
 
 
 def is_public(address: str) -> bool:
@@ -56,30 +61,77 @@ def is_public(address: str) -> bool:
     return True
 
 
-async def resolve_public(host: str, port: int, policy: Policy = DEFAULT_POLICY) -> list[str]:
-    """名前を解決し、**すべて**が公開のアドレスなら返す。1 つでも内部なら拒否（混ぜて返す DNS への備え）。"""
-    if port not in policy.ports:
-        raise EgressRejected(f"ポート {port} への接続は許可していません")
-    host = host.strip("[]")
+def is_lan_ok(address: str) -> bool:
+    """private_ok の方針で通すアドレスか。公開に加えて、私的・ループバック・CGNAT を通す。リンクローカル（メタデータ）・マルチキャスト・予約・未指定は通さない。"""
+    try:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        mapped = ip.ipv4_mapped or ip.sixtofour
+        if mapped is not None:
+            return is_lan_ok(str(mapped))
+        if ip.teredo:
+            return False
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified or (ip.is_reserved and not ip.is_private):
+        return False
+    return True
+
+
+def _literal_or_override(host: str, policy: Policy) -> list[str] | None:
     if host in policy.resolver_override:
-        addresses = list(policy.resolver_override[host])
-    else:
-        try:
-            ipaddress.ip_address(host)
-            addresses = [host]
-        except ValueError:
-            try:
-                infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-            except socket.gaierror as exc:
-                raise EgressRejected(f"名前を解決できません: {host}") from exc
-            addresses = list(dict.fromkeys(info[4][0] for info in infos))
+        return list(policy.resolver_override[host])
+    try:
+        ipaddress.ip_address(host)
+        return [host]
+    except ValueError:
+        return None
+
+
+def _check(host: str, port: int, policy: Policy, addresses: list[str]) -> list[str]:
+    """解決した全アドレスの検査（同期・非同期で共通）。1 つでも内部なら拒否。"""
     if not addresses:
         raise EgressRejected(f"名前を解決できません: {host}")
     allowed = [ipaddress.ip_network(n) for n in policy.allow_networks]
-    bad = [a for a in addresses if not is_public(a) and not any(ipaddress.ip_address(a) in n for n in allowed)]
+    ok = is_lan_ok if policy.private_ok else is_public
+    bad = [a for a in addresses if not ok(a) and not any(ipaddress.ip_address(a) in n for n in allowed)]
     if bad:
         raise EgressRejected(f"内部のアドレスへは接続しません（{host} → {bad[0]}）")
     return addresses
+
+
+def _port_ok(port: int, policy: Policy) -> None:
+    if not policy.private_ok and port not in policy.ports:
+        raise EgressRejected(f"ポート {port} への接続は許可していません")
+
+
+async def resolve_public(host: str, port: int, policy: Policy = DEFAULT_POLICY) -> list[str]:
+    """名前を解決し、**すべて**が公開のアドレスなら返す。1 つでも内部なら拒否（混ぜて返す DNS への備え）。
+    policy.private_ok のときは、私的・ループバックも通す（リンクローカル・メタデータは通さない）。"""
+    _port_ok(port, policy)
+    host = host.strip("[]")
+    addresses = _literal_or_override(host, policy)
+    if addresses is None:
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise EgressRejected(f"名前を解決できません: {host}") from exc
+        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+    return _check(host, port, policy, addresses)
+
+
+def resolve_public_sync(host: str, port: int, policy: Policy = DEFAULT_POLICY) -> list[str]:
+    """resolve_public の同期版（スレッドで動く処理用）。検査は同じ。"""
+    _port_ok(port, policy)
+    host = host.strip("[]")
+    addresses = _literal_or_override(host, policy)
+    if addresses is None:
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise EgressRejected(f"名前を解決できません: {host}") from exc
+        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+    return _check(host, port, policy, addresses)
 
 
 class GuardedBackend(httpcore.AsyncNetworkBackend):
@@ -107,6 +159,29 @@ class GuardedBackend(httpcore.AsyncNetworkBackend):
         await self._inner.sleep(seconds)
 
 
+class GuardedSyncBackend(httpcore.NetworkBackend):
+    """同期版: httpcore の接続を、検査済みの IP へ固定する（スレッドで動く処理用）。"""
+
+    def __init__(self, policy: Policy = DEFAULT_POLICY) -> None:
+        self._inner = httpcore.SyncBackend()
+        self._policy = policy
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        last: Exception | None = None
+        for address in resolve_public_sync(host, int(port), self._policy):
+            try:
+                return self._inner.connect_tcp(address, port, timeout=timeout, local_address=local_address, socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as exc:
+                last = exc
+        raise httpcore.ConnectError(str(last) if last else "接続できません")
+
+    def connect_unix_socket(self, *args, **kwargs):  # noqa: D401 - 使わせない
+        raise EgressRejected("UNIX ソケットへは接続しません")
+
+    def sleep(self, seconds: float) -> None:
+        self._inner.sleep(seconds)
+
+
 def guarded_transport(policy: Policy = DEFAULT_POLICY) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport(trust_env=False, retries=0)
     transport._pool = httpcore.AsyncConnectionPool(  # noqa: SLF001 - httpx は network_backend を受け取らない
@@ -115,7 +190,7 @@ def guarded_transport(policy: Policy = DEFAULT_POLICY) -> httpx.AsyncHTTPTranspo
     return transport
 
 
-def guarded_client(*, timeout: float = 30, policy: Policy = DEFAULT_POLICY, headers: dict | None = None) -> httpx.AsyncClient:
+def guarded_client(*, timeout: float | httpx.Timeout = 30, policy: Policy = DEFAULT_POLICY, headers: dict | None = None) -> httpx.AsyncClient:
     """外部の取得に使うクライアント。リダイレクトは自動で追わない（呼び出し側が各段の URL を検査して追う）。
     環境変数のプロキシは使わない（中継で検査を外されないため）。"""
     return httpx.AsyncClient(transport=guarded_transport(policy), timeout=timeout, follow_redirects=False,
@@ -132,3 +207,40 @@ async def open_guarded(host: str, port: int, policy: Policy = DEFAULT_POLICY, ti
         except (OSError, asyncio.TimeoutError) as exc:
             last = exc
     raise EgressRejected(f"接続できません: {host}:{port}（{last}）")
+
+
+def lan_client(*, timeout: float | httpx.Timeout = 30, headers: dict | None = None) -> httpx.AsyncClient:
+    """設定した LAN の機器（ControlDeck のゲートウェイ）へ行くクライアント。名前解決 → 検査 → 検査済みの IP へ接続は同じ。
+    私的・ループバックは通すが、メタデータ（リンクローカル）は通さない。URL は設定の値だけを渡す（記事の中の URL は使わない）。"""
+    return guarded_client(timeout=timeout, policy=PRIVATE_OK_POLICY, headers=headers)
+
+
+def local_status(url: str, *, timeout: float = 1.5) -> int:
+    """この機械（ループバック・自分の LAN のアドレス）の HTTP の状態だけを読む（CLI がハブの生き死にを見る）。公開のアドレス・名前は断る。"""
+    import http.client
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    host = (parts.hostname or "").strip("[]")
+    try:
+        ip = ipaddress.ip_address(host)
+        local = ip.is_loopback or (ip.is_private and is_lan_ok(host))
+    except ValueError:
+        local = host == "localhost"
+    if parts.scheme != "http" or not local:
+        raise EgressRejected("ループバック・私的なアドレス以外へは接続しません")
+    conn = http.client.HTTPConnection(host, parts.port or 80, timeout=timeout)
+    try:
+        conn.request("GET", parts.path or "/")
+        return conn.getresponse().status
+    finally:
+        conn.close()
+
+
+def lan_sync_client(*, timeout: float | httpx.Timeout = 30, headers: dict | None = None, base_url: str = "") -> httpx.Client:
+    """lan_client の同期版（Noesis 同士のデータリンクなど、スレッドで動く処理用）。設定した LAN の機器へ。検査・接続の固定・リダイレクトを追わない点は同じ。"""
+    transport = httpx.HTTPTransport(trust_env=False, retries=0)
+    transport._pool = httpcore.ConnectionPool(  # noqa: SLF001 - httpx は network_backend を受け取らない
+        ssl_context=httpx.create_ssl_context(trust_env=False), max_connections=10, http1=True, http2=False,
+        retries=0, network_backend=GuardedSyncBackend(PRIVATE_OK_POLICY))
+    return httpx.Client(transport=transport, timeout=timeout, follow_redirects=False, trust_env=False, headers=headers or {}, base_url=base_url)

@@ -22,7 +22,6 @@ import json
 import logging
 import os
 import re
-import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,7 +31,7 @@ import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from qnapnewshub import __version__, egress, release_key, writer
+from qnapnewshub import __version__, egress, proc, release_key, writer
 from qnapnewshub.config import data_dir
 
 logger = logging.getLogger("qnapnewshub.updater")
@@ -512,17 +511,12 @@ def _prune(keep: str) -> None:
 
 # ---- 入れる ----
 
-_CHILD = (
-    'sh "$1" >"$2" 2>&1; rc=$?; '
-    'printf \'{"kind":"%s","from":"%s","to":"%s","rc":%s,"at":"%s"}\\n\' "$4" "$5" "$6" "$rc" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$3.tmp" && mv "$3.tmp" "$3"; '
-    'if [ -n "$7" ] && [ -x "$7/QnapNewsHub.sh" ]; then "$7/QnapNewsHub.sh" status >/dev/null 2>&1 || "$7/QnapNewsHub.sh" start >/dev/null 2>&1; fi'
-)
+_CHILD = proc.INSTALLER_SCRIPT      # 台本は proc.py（subprocess を使う唯一の場所）
 
 
 def _spawn(cmd: list[str], env: dict, cwd: Path) -> None:
-    """インストーラーを、新しいセッションの子として流す（サーバーの停止で一緒に止まらない）。試験はここを差し替える。"""
-    subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,  # noqa: S603
-                     start_new_session=True, close_fds=True)
+    """インストーラーを、新しいセッションの子として流す（proc.spawn_detached。許した命令だけ）。試験はここを差し替える。"""
+    proc.spawn_detached(cmd, env, cwd)
 
 
 def _qpkg_root() -> str:

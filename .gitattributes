@@ -1,0 +1,5 @@
+# 生成物（./hub.sh route-map・feature-map）は rebase のたびにぶつかる（ControlDeck の 2026-11-29 の経験）。
+# merge driver `regen` が普通の 3 方向の合流を試し、ぶつかったら自分側（rebase では main 側）を取る。合流の後に
+# `./hub.sh check` が「生成物が古い」を見つけるので作り直す。driver の登録は版管理されないので `./hub.sh git-setup` で 1 回行う。
+docs/ROUTE-MAP.md merge=regen
+docs/FEATURE-MAP.md merge=regen

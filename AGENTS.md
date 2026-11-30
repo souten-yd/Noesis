@@ -36,6 +36,21 @@ ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで�
 - **不具合は外の事例で直す**: 開発中・評価中に出た不具合は PR の本文と `docs/HANDOFF.md` の「落とし穴」に抜き出す。直す前に、同じ症状の対策や似たプロジェクト（公式の資料・GitHub issue・OSS の実装）を調べて参考にし、出典を書く。同じ種類の再発を防ぐ形へ磨く。
 - **担い手のコードは必ず評価**: AI チーム・OpenCode・Sonnet・Fable などが書いたコードは、マージの前に Claude（Opus）が差分を全部読み、試験と、取り出し・移行などデータに効くものは常駐の DB の**写し**で確かめる（試験が全部通っても実データで外れることがある。2026-11-29 の C3 の例）。足りなければ戻すか直す。根本が悪ければ書き直す。
 
+## 道は関所に集める・ルートマップ/機能マップを必ず参照（必須・2026-11-30 利用者）
+
+利用者の決まり（2026-11-30）。ControlDeck の `AGENTS.md`「道は関所に集める」「ルートマップを必ず参照」と同じ趣旨を Noesis に入れる（QnapAssistant の統合の段 1）。
+
+- **機能を作る前に `docs/ROUTE-MAP.md`（情報の流れ）と `docs/FEATURE-MAP.md`（機能の置き場）を読む**。同じ仕事をするものが既にあれば、それを使い回す・広げる（別のルートを作らず統廃合する）。
+- **情報を渡す機能（外への通信・LLM の呼び出し・外部プロセス・新しい API）は、先に `backend/qnapnewshub/route_map.py` にルートを書く**。画面・API・ファイルを足したら `feature_map.py` の FEATURES に持ち主を書く。生成物は `./hub.sh route-map`・`./hub.sh feature-map` で作り直す（手で編集しない）。
+- **道は関所に集める**。関所は次の 5 つだけで、迂回する道を作らない:
+  1. 外への通信: `egress.py`（`guarded_client`＝公開のアドレスだけ・`lan_client`＝設定した LAN の機器だけ・`local_status`＝この機械だけ）。素の `httpx`・`urllib`・`requests` を呼ばない。取得は `net.get` に寄せる。
+  2. LLM の呼び出し: `llm.complete`（用途・回数の台帳・1 分の上限・金庫の検査）と、評価用の `llm.trial_complete` だけ。`llm._post`・`_post_gateway` を外から呼ばない。
+  3. 外部プロセス: `proc.py`（許した命令だけ。`shell=True` は使わない）。
+  4. 認証: API ごとに認証の依存（`current_user`・`read_user`・`link_user`・`require_admin`・`knowledge_writer`）。認証なしは `route_verify.PUBLIC_ROUTES` に理由つきで載せたものだけ。
+  5. 知識への書き込みと金庫: `knowledge/intake.py` と `knowledge/guard.py`。
+- **関門 `./hub.sh check`**（`route-verify` → `route-map --check` → `feature-map --check` → 試験）。新しい不合格 0 が条件。直せない例外は `route_verify.KNOWN_GAPS` に理由・危険度・担当つきで書く（直ったのに残れば不合格になる）。作成中の別ブランチの道は地図に `status="wip"` で載せ、マージしたら `active` にして検査を通す。
+- 生成物のぶつかりは `.gitattributes` の merge driver（`./hub.sh git-setup` で 1 回登録）。合流の後は作り直して `./hub.sh check` を通す。
+
 ## 試験（ローカルが先、CI は使わない）
 - まず開発の PC（Linux）で: 集中の試験 → 全体の試験 → 画面の build → E2E → 実機。`./hub.sh test`・`./hub.sh e2e`。
 - GitHub Actions は自動では動かさない。要るときだけ手で起動する。CI を実機の確かめの代わりにしない。

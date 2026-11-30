@@ -52,14 +52,10 @@ def _secret(provider: str) -> str:
         return ""
 
 
-async def _post(provider: str, base: str, model: str, key: str, messages: list[dict], with_schema: bool) -> tuple[int, str]:
-    body = {"model": model, "messages": messages, "max_tokens": numeric.max_tokens(numeric.NUMERIC_BATCH), "temperature": 0.2}
-    if with_schema:
-        body["response_format"] = numeric.response_format()
-    if provider == "gateway":
-        return await llm._post_gateway(base, body, key, 300)  # noqa: SLF001
-    body["reasoning"] = {"enabled": False}
-    return await llm._post(body, key)  # noqa: SLF001
+async def _post(provider: str, base: str, model: str, key: str, messages: list[dict], with_schema: bool) -> str:
+    """1 回呼んで生の応答を返す（入口は llm.trial_complete だけ。400 以上は llm.LlmHttpError）。"""
+    return await llm.trial_complete(provider, model, messages, key=key, base_url=base, max_tokens=numeric.max_tokens(numeric.NUMERIC_BATCH),
+                                    temperature=0.2, timeout=300, response_format=numeric.response_format() if with_schema else None)
 
 
 def _replay_path(part: list[dict]):
@@ -87,20 +83,20 @@ async def try_once(provider: str, base: str, model: str, key: str, arts: list[di
         replay = _replay_path(part)
         try:
             if replay and replay.exists():      # 保存した返事を再生（同じ返事で検査の版を比べる）
-                status, text = 200, replay.read_text(encoding="utf-8")
+                text = replay.read_text(encoding="utf-8")
                 out["mode"] = out["mode"] or "replay"
             else:
-                status, text = await _post(provider, base, model, key, messages, out["mode"] != "plain")
-            if status in (400, 422) and out["mode"] != "plain":
-                out["mode"] = "plain"      # 構造化出力を断られた → 普通の JSON で
-                status, text = await _post(provider, base, model, key, messages, False)
-            elif not out["mode"] and status < 400:
-                out["mode"] = "json_schema"
-            if status >= 400:
-                raise llm.LlmUnavailable(llm._error_message(status, text))  # noqa: SLF001
+                try:
+                    text = await _post(provider, base, model, key, messages, out["mode"] != "plain")
+                    out["mode"] = out["mode"] or "json_schema"
+                except llm.LlmHttpError as exc:
+                    if exc.status not in (400, 422) or out["mode"] == "plain":
+                        raise
+                    out["mode"] = "plain"      # 構造化出力を断られた → 普通の JSON で
+                    text = await _post(provider, base, model, key, messages, False)
             if replay and not replay.exists():
                 replay.write_text(text, encoding="utf-8")
-            content = llm._content_from(f"gateway:{model}" if provider == "gateway" else model, text)  # noqa: SLF001
+            content = llm.reply_text(provider, model, text)
         except Exception as exc:  # noqa: BLE001
             if numeric.is_truncated(exc) and len(part) > 1:      # 本番（numeric.ask）と同じく半分に分けて呼び直す
                 half = len(part) // 2
