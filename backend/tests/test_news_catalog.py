@@ -132,7 +132,10 @@ def test_fetchlog_keeps_200_per_source_and_summarizes():
         s = fetchlog.summary(db)
         assert s["hn"]["last_ok"] is True and s["rss:https://a.test/f"]["last_ok_at"]
         bars = fetchlog.week_bars(db)["rss:https://a.test/f"]
-        assert len(bars) == 7 and bars[-1] is not None and bars[-1] < 100
+        # 記録は直前の 5 時間に散らばる。日付の変わり目の直後（UTC の 0〜5 時）は今日の棒が空になりうるので、
+        # 値のある最後の棒で確かめる（2026-11-30: 日本時間の朝に流すと落ちる時計依存の試験だった）。
+        filled = [b for b in bars if b is not None]
+        assert len(bars) == 7 and filled and filled[-1] < 100
         fetchlog.forget(db, ["hn"])
         assert fetchlog.history(db, "hn") == []
     assert fetchlog.status_of("HTTP 403") == 403 and fetchlog.status_of("timeout") is None
