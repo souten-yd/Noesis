@@ -230,10 +230,10 @@ def doc_dict(d: Document) -> dict:
 # ---- 根拠・主張・関係を入れる ----
 
 def evidence_row(doc_id: int, *, claim_id: int | None = None, relationship_id: int | None = None, quote: str = "", start: int | None = None, end: int | None = None,
-                 page: int | None = None, grounded: bool = False, confidence: float = 0.0, tier: str = "") -> Evidence:
+                 page: int | None = None, grounded: bool = False, confidence: float = 0.0, tier: str = "", verdict: str = "") -> Evidence:
     quote = quote.strip()[:300]
     return Evidence(document_id=doc_id, claim_id=claim_id, relationship_id=relationship_id, start=start, end=end, page=page, quote=quote,
-                    quote_hash=hashlib.sha256(quote.encode()).hexdigest() if quote else "", grounded=grounded, confidence=confidence, tier=tier)
+                    quote_hash=hashlib.sha256(quote.encode()).hexdigest() if quote else "", grounded=grounded, confidence=confidence, tier=tier, verdict=verdict)
 
 
 def entity_for(db: Session, name: str, kind: str, when: datetime, sens: str, use: str) -> Entity | None:
@@ -279,7 +279,7 @@ def get_relationship(db: Session, subject_id: int, object_id: int, rel_type: str
 
 
 def add_relationship(db: Session, *, subject: Entity, object_: Entity, rel_type: str, document: Document, quote: str = "", start: int | None = None, end: int | None = None,
-                     page: int | None = None, grounded: bool = False, model: str = "", version: str = "", by: str = "", tier: str = "", conf: float | None = None) -> Relationship:
+                     page: int | None = None, grounded: bool = False, model: str = "", version: str = "", by: str = "", tier: str = "", conf: float | None = None, verdict: str = "") -> Relationship:
     """関係に根拠を 1 つ足す（同じ関係には根拠が複数付く）。確かさ・状態・区分は recompute_relationships が根拠から決める。"""
     if rel_type not in REL_TYPES or rel_type == "co_occurs":
         raise ValueError("関係の型が正しくありません（一緒に出る co_occurs は集計だけが作ります）")
@@ -292,7 +292,7 @@ def add_relationship(db: Session, *, subject: Entity, object_: Entity, rel_type:
     elif conf is None:
         conf = TIER_CONF[t]
     db.add(evidence_row(document.id, relationship_id=rel.id, quote=quote if (grounded or by) else "", start=start, end=end, page=page, grounded=grounded or bool(by and quote),
-                        confidence=conf, tier=t))
+                        confidence=conf, tier=t, verdict=verdict))
     rel.activity_model, rel.activity_version = model[:200] or rel.activity_model, version[:16] or rel.activity_version
     if by:
         rel.activity_by = by[:80]
@@ -306,10 +306,10 @@ def recompute_relationships(db: Session, rel_ids) -> None:
     for i in range(0, len(ids), 400):
         part = ids[i:i + 400]
         rows: dict[int, list] = {}
-        for rid, doc_id, grounded, conf, sens, use, pub in db.execute(
-                select(Evidence.relationship_id, Evidence.document_id, Evidence.grounded, Evidence.confidence, Document.sensitivity, Document.ai_use, Document.published_at)
+        for rid, doc_id, grounded, conf, sens, use, pub, verdict in db.execute(
+                select(Evidence.relationship_id, Evidence.document_id, Evidence.grounded, Evidence.confidence, Document.sensitivity, Document.ai_use, Document.published_at, Evidence.verdict)
                 .join(Document, Document.id == Evidence.document_id).where(Evidence.relationship_id.in_(part))):
-            rows.setdefault(rid, []).append((doc_id, grounded, conf, sens, use, pub))
+            rows.setdefault(rid, []).append((doc_id, grounded or verdict == "yes", conf, sens, use, pub))      # 全文の判定が yes の根拠は「原文が述べている」ので、引用が一字違わなくても extracted（推測の上限 INFERRED_CAP に落とさない）
         for rel in db.scalars(select(Relationship).where(Relationship.id.in_(part))):
             evs = rows.get(rel.id, [])
             if rel.type == "co_occurs":
@@ -346,9 +346,10 @@ def apply_article_relations(db: Session, work: list[tuple], docs: dict[int, tupl
         from qnapnewshub import rel_quality
 
         tier = str(rel.get("tier") or "")
-        conf = rel_quality.summary_for_new(rel["type"], rel_quality.End(subj.name, subj.type, (), int(subj.article_count or 0)), rel_quality.End(obj.name, obj.type, (), int(obj.article_count or 0)), rel.get("quote", ""), document.title, tier or ("exact" if rel.get("grounded") else "none"))
+        verdict = str(rel.get("verdict") or "")
+        conf = rel_quality.summary_for_new(rel["type"], rel_quality.End(subj.name, subj.type, (), int(subj.article_count or 0)), rel_quality.End(obj.name, obj.type, (), int(obj.article_count or 0)), rel.get("quote", ""), document.title, tier or ("exact" if rel.get("grounded") else "none"), verdict)
         r = add_relationship(db, subject=subj, object_=obj, rel_type=rel["type"], document=document, quote=rel.get("quote", ""), grounded=bool(rel.get("grounded")),
-                             model=model, version=version, tier=tier, conf=conf)
+                             model=model, version=version, tier=tier, conf=conf, verdict=verdict)
         touched.add(r.id)
     recompute_relationships(db, touched)
 

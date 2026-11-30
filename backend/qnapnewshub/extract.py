@@ -168,8 +168,9 @@ def relation_ok(rel_type: str, subject_type: str, object_type: str) -> bool:
     return True
 
 
-def clean_relations(rows: object, source_text: str) -> list[dict]:
-    """relations を 1 件ずつ検査して整える（最大 MAX_RELATIONS）。同じ（主語・型・目的語）は 1 つ。"""
+def clean_relations(rows: object, source_text: str, *, allow_other: bool = False, limit: int = MAX_RELATIONS) -> list[dict]:
+    """relations を 1 件ずつ検査して整える（最大 limit。既定 MAX_RELATIONS）。同じ（主語・型・目的語）は 1 つ。
+    型 other は既定では作らない。allow_other は分析の「関係を重く見た取り出し」（analysis.py の②）だけが立て、全文での判定（③）で yes になった other だけを残す。"""
     out: list[dict] = []
     seen: set[tuple] = set()
     for row in rows if isinstance(rows, list) else []:
@@ -182,16 +183,16 @@ def clean_relations(rows: object, source_text: str) -> list[dict]:
             continue
         seen.add((a, item["type"], b))
         tier = quote_tier(item["quote"], source_text)
-        if item["type"] == "other":
+        if item["type"] == "other" and not allow_other:
             continue      # 型 other は作らない（内容の空な関係。測定で「正しく具体的」は 0 件）。型に当てはまらない関係は書かせない
         grounded = tier == "exact"
         out.append({**item, "quote": item["quote"] if grounded else "", "grounded": grounded, "tier": tier})
-        if len(out) >= MAX_RELATIONS:
+        if len(out) >= limit:
             break
     return out
 
 
-def clean(raw: object, source_text: str) -> dict | None:
+def clean(raw: object, source_text: str, *, allow_other: bool = False, rel_limit: int = MAX_RELATIONS) -> dict | None:
     """記事 1 件の返事（dict）から {"entities": [...], "facts": [...]} を作る。entities も facts も無い（キー自体が無い・形が違う）なら None（取り出せなかった）。
     物は name・type が合う物だけ、同じ正規化のキーは 1 つにして、最大 8。fact は about・kind・text が合い、数字が原文にある物だけ、最大 5。"""
     if not isinstance(raw, dict):
@@ -231,4 +232,4 @@ def clean(raw: object, source_text: str) -> dict | None:
         facts.append({**item, "quote": item["quote"] if tier == "exact" else "", "tier": tier, **({"cond": cond} if cond else {})})
         if len(facts) >= MAX_FACTS:
             break
-    return {"entities": entities, "facts": facts, "relations": clean_relations(raw.get("relations"), source_text)}
+    return {"entities": entities, "facts": facts, "relations": clean_relations(raw.get("relations"), source_text, allow_other=allow_other, limit=rel_limit)}

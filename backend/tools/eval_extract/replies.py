@@ -58,11 +58,14 @@ def read_parts(raw: dict) -> dict:
             failed += 1
             continue
         try:
-            parsed = prep.parse(text, len(pids), srcs, extract_only=not full)
+            parsed = prep.parse(text, len(pids), srcs, extract_only=not full, relation_heavy=bool(raw.get("relation_heavy")))      # relation_heavy: 関係の判定を通した返事（other を許し・8 本まで）
         except ValueError:      # json.JSONDecodeError も含む
             broken += 1
             continue
         for n, item in parsed.items():
+            if raw.get("verified") and item.get("extract"):
+                for r in item["extract"]["relations"]:
+                    r["verdict"] = "yes"      # verified: 返事の関係はすべて全文の判定で yes（analysis.py の③。partial・no は返事から除いてある）
             got[pids[n - 1]] = item      # やり直しの塊は後に並ぶので、合格しなかった記事の答えを上書きする（本番の _run_batches と同じ）
     return {"got": got, "ids": ids, "failed": failed, "broken": broken, "sources": sources}
 
@@ -162,7 +165,7 @@ def apply_in_memory(data: dict, source: str, title: str, org_keys: frozenset, po
     for rel, s, o, raw_i, rewritten in work:
         tier = str(rel.get("tier") or "") or ("exact" if rel.get("grounded") else "none")
         if post:
-            conf = rel_quality.summary_for_new(rel["type"], rel_quality.End(s["name"], s["type"], (), 1), rel_quality.End(o["name"], o["type"], (), 1), rel.get("quote", ""), title, tier)
+            conf = rel_quality.summary_for_new(rel["type"], rel_quality.End(s["name"], s["type"], (), 1), rel_quality.End(o["name"], o["type"], (), 1), rel.get("quote", ""), title, tier, str(rel.get("verdict") or ""))
         else:
             conf = kg.TIER_CONF.get(tier, kg.TIER_CONF["none"])
         k = (s["key"], rel["type"], o["key"]) if rel["type"] not in SYMMETRIC or s["key"] <= o["key"] else (o["key"], rel["type"], s["key"])

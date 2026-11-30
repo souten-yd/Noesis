@@ -14,6 +14,7 @@
   人 made_by 組織（「X 社の創業者 Y」の向きの取り違え）は、肩書き・所属の手がかりがあれば part_of（所属）へ（型の規則は人の made_by を捨てるので、そのままでは正しい所属を失う）。
   人が組織へ所属する part_of（「X 社の創業者 Y」）は、手がかりの語（創業・率い・CEO・所属 など）があるときだけ許す（`relation_ok` の例外。`member_ok`）。
 - **冪等・止めても再開できる**: `sweep` は関係の id の昇順に `BATCH` 本ずつ・カーソルを news_meta に残して進める。同じ入力に同じ出力（確かさは根拠の tier・引用・題・端の名前だけから決まり、前の値を読まない）。
+  **全文の判定（evidences.verdict。analysis.py の③）は rq2 の関門より優先**する（`verdict_conf`）: yes は関門で落ちる関係も文脈に出し、partial・no は消さずに出さない側へ。判定が無い関係は今までどおり rq2 だけ。
   版（`VERSION`）を上げると全部やり直す。確定（人が確認・activity_by がある関係）は触らない。
 """
 from __future__ import annotations
@@ -36,6 +37,7 @@ _META_CURSOR, _META_VERSION = "rq_cursor", "rq_version"
 
 # 文脈に出す・出さない（kg.REL_SHOW_MIN）の境の素点。出す側は evidence_conf(PASS_SCORE) ≥ REL_SHOW_MIN、出さない側は evidence_conf(FAIL_SCORE) < REL_SHOW_MIN（試験が固定する）
 PASS_SCORE, FAIL_SCORE = 0.40, 0.30
+VERDICT_LOW = {"partial": 0.3, "no": 0.15}      # 全文の判定が partial・no の根拠の確かさ（どちらも kg.REL_SHOW_MIN 未満。試験が固定する）
 _WEAK = frozenset({"uses", "supports", "replaces", "competes", "cites", "implements"})      # 手がかりが無ければ適合率が低い型（uses 14〜30%・supports 33%）
 
 _AGENT = frozenset({"org", "person"})
@@ -252,9 +254,23 @@ def _rescore(db: Session, rel_ids: list[int], ends: dict[int, End]) -> None:
         if rel is None or s is None or o is None:
             continue
         tier = kg.tier_of(ev.grounded, ev.tier)
-        ev.confidence = evidence_conf(score(rel.type, s, o, ev.quote, title or "")) if tier == "exact" else kg.TIER_CONF[tier]
+        base = evidence_conf(score(rel.type, s, o, ev.quote, title or "")) if tier == "exact" else kg.TIER_CONF[tier]
+        ev.confidence = verdict_conf(ev.verdict or "", base)      # 全文の判定がある根拠は、規則で付け直しても判定の結果を失わない
 
 
-def summary_for_new(rtype: str, s: End, o: End, quote: str, title: str, tier: str) -> float:
-    """新しく取り出した関係の根拠の確かさ（kg.apply_article_relations が呼ぶ）。exact だけ付け直す。"""
-    return evidence_conf(score(rtype, s, o, quote, title)) if tier == "exact" else kg.TIER_CONF.get(tier, kg.TIER_CONF["none"])
+def verdict_conf(verdict: str, base: float) -> float:
+    """全文での一括の判定（analysis.py の③。evidences.verdict）を、根拠の確かさ base（規則 rq2 か段階から決めたもの）へ効かせる。**判定は rq2 の関門より優先する**。
+    yes＝記事の全文が述べていると確かめた関係。rq2 は引用の短い文と端の名前だけで決めた推定なので、関門で落ちる関係も文脈に出す側（evidence_conf(PASS_SCORE)）へ上げる（base がそれより高ければそのまま）。
+    partial・no＝消さずに文脈に出さない側（`VERDICT_LOW`。kg.REL_SHOW_MIN 未満）へ。地図には薄く出る。判定が無い（""）なら base のまま。
+    型の定義域・値域（extract.relation_ok）と rq2 の述語の選び直し（rewrite）は判定より前に効く（関係の向き・型を整えてから確かさを決める）。"""
+    if verdict == "yes":
+        return max(base, evidence_conf(PASS_SCORE))
+    if verdict in ("partial", "no"):
+        return min(base, VERDICT_LOW[verdict])
+    return base
+
+
+def summary_for_new(rtype: str, s: End, o: End, quote: str, title: str, tier: str, verdict: str = "") -> float:
+    """新しく取り出した関係の根拠の確かさ（kg.apply_article_relations が呼ぶ）。exact だけ付け直す。全文の判定があれば verdict_conf で効かせる。"""
+    base = evidence_conf(score(rtype, s, o, quote, title)) if tier == "exact" else kg.TIER_CONF.get(tier, kg.TIER_CONF["none"])
+    return verdict_conf(verdict, base)

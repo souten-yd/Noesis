@@ -144,7 +144,7 @@ ROUTES: tuple[Route, ...] = (
     # ------------------------------------------------------------ llm
     Route("llm-callers", "news", "llm_core", "llm", "下ごしらえ・要約・まとめ・ニュースステーション（分野ごとに 1 回・用途 digest）・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て）", ("budget", "vault"),
           _o("prep.py", "gist.py", "digest.py", "kg_job.py", "trend.py", "event_llm.py", "station.py", "auto_resolve.py", "numeric.py", "llm_task.py", "analysis.py", "llm.py"), "llm",
-          "LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。分析用の取り出し（analysis.py）はゲートウェイ専用の llm.analysis_complete（金庫の検査は通る。OpenRouter の台帳には数えず、自分の同時数 parallel で抑える）。呼ぶファイルはここに載せる（route_verify が見る）",
+          "LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。分析用の取り出し（analysis.py。①取り出し・②関係を重く見た取り出し・③全文での判定のすべて）はゲートウェイ専用の llm.analysis_complete（金庫の検査は通る。OpenRouter の台帳には数えず、自分の同時数 parallel で抑える）。呼ぶファイルはここに載せる（route_verify が見る）",
           purposes=("prep", "digest", "gist", "card", "trend", "event", "resolve", "backfill")),
     Route("llm-openrouter", "llm_core", "openrouter", "egress", "OpenRouter の chat completions（記事の題・抜粋・出どころだけ。公開情報）", ("ssrf_guard", "budget", "vault", "no_secrets"),
           _o("llm.py", "llm_models.py"), "llm", "出口は egress.guarded_client。鍵は secretbox から開いてここだけで使う（応答・ログ・例外に出さない）。1 日 800 回・用途ごとの割り当て・1 分 15 回"),
