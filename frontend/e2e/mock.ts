@@ -227,7 +227,7 @@ export const PEER_BASE: PeerStatus = {
   settings: { stop_own_fetch: true, interval_minutes: 15, sync_news: true, sync_things: true, sync_load: true, shards: [] },
 };
 export const PEER_PAIRED: PeerStatus = {
-  ...PEER_BASE, paired: true, enabled: true, url: "http://qnap.example.test:8787", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",
+  ...PEER_BASE, paired: true, enabled: true, url: "http://qnap.example.test:8788", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",
   sensitivities: ["public"], last_ok: "2026-11-30T01:20:00Z", last_attempt: "2026-11-30T01:20:00Z", last_seconds: 1.4, fetch_paused: true, lag: { news: 12 }, cursors: { news: 4210, load: 1795000000 },
   counts: { items: 4210, entities: 380, events: 41, rels: 920, docs: 64 }, load: { samples: 4300, latest: 1795000000 },
   history: [{ at: "2026-11-30T01:20:00Z", step: "news", ok: 1, detail: "取り込み 31 件・削除 0 件" }, { at: "2026-11-30T01:05:00Z", step: "shard:ideas_vault", ok: 0, detail: "相手が 403 を返しました：守る資料（金庫）を読む権限がありません" }],
@@ -264,7 +264,7 @@ export const LOAD_SUMMARY: LoadSummary = {
 export const LINK_BASE: LinkStatus = {
   fingerprint: "1a2b-3c4d-5e6f-7a8b-9c0d", peers: [], secrets: [], pairing: null, allowed_secrets: ["openrouter"],
   jobs: { queued: 0, leased: 0, expired: 0, dead: 0, done_24h: 0, queued_by_kind: {} },
-  lan: { lan: true, discovery_port: 8788, answering: true, urls: ["http://192.0.2.10:8787", "http://198.51.100.7:8787"] },      // 文書用のアドレス（TEST-NET）
+  lan: { lan: true, discovery_port: 8788, answering: true, urls: ["http://192.0.2.10:8788", "http://198.51.100.7:8788"] },      // 文書用のアドレス（TEST-NET）
 };
 export const LINK_PEERS: LinkStatus["peers"] = [
   { id: 2, name: "見本の ControlDeck（書斎の PC。とても長い名前でも折り返して 320px に収まること）", fingerprint: "aaaa-bbbb-cccc-dddd-eeee", created_at: ago(30), last_seen_at: ago(0.1), revoked: false },
@@ -482,7 +482,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     }
     if (is("POST", "/auth/logout")) { state.authenticated = false; return json(route, { ok: true }); }
     if (!state.authenticated) return json(route, { detail: "ログインしてください" }, 401);
-    if (is("GET", "/auth/hub")) return json(route, { host: "127.0.0.1", port: 8787, cookie_secure: false, discovery_port: 8788 });
+    if (is("GET", "/auth/hub")) return json(route, { host: "127.0.0.1", port: 8788, cookie_secure: false, discovery_port: 8788 });
     if (is("PUT", "/auth/hub")) return json(route, { ...(body as object), restart_needed: true });
 
     if (path.startsWith("/watch")) {

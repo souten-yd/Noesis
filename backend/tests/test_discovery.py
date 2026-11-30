@@ -24,7 +24,7 @@ class FakeTransport:
         self.sent.append((data, addr))
 
 
-def responder(host: str = "0.0.0.0", port: int = 8787, clock=None) -> tuple[discovery.Responder, FakeTransport]:  # noqa: ANN001
+def responder(host: str = "0.0.0.0", port: int = 8788, clock=None) -> tuple[discovery.Responder, FakeTransport]:  # noqa: ANN001
     r = discovery.Responder(host, port, lambda: "1a2b-3c4d-5e6f-7a8b-9c0d", clock or (lambda: 100.0))
     t = FakeTransport()
     r.connection_made(t)
@@ -38,7 +38,7 @@ def test_answers_a_correct_query_with_urls_and_fingerprint(monkeypatch):
     r.datagram_received(QUERY, ("198.51.100.99", 40000))
     body = json.loads(t.sent[0][0])
     assert body["q"] == discovery.MAGIC_A and body["v"] == 1 and body["name"] and body["version"]
-    assert body["urls"] == ["http://198.51.100.7:8787", "http://192.0.2.10:8787"]      # 送り元へ向かう道のアドレスが先頭
+    assert body["urls"] == ["http://198.51.100.7:8788", "http://192.0.2.10:8788"]      # 送り元へ向かう道のアドレスが先頭
     assert body["fingerprint"] == "1a2b-3c4d-5e6f-7a8b-9c0d"
     assert t.sent[0][1] == ("198.51.100.99", 40000)
 
@@ -68,7 +68,7 @@ def test_reply_never_contains_secrets(monkeypatch, tmp_path):
 
 
 def test_reply_size_is_capped():
-    urls = [f"http://192.0.2.{i}:8787" for i in range(1, 200)]
+    urls = [f"http://192.0.2.{i}:8788" for i in range(1, 200)]
     assert len(discovery.build_reply(urls, "1a2b-3c4d-5e6f-7a8b-9c0d")) <= discovery.MAX_REPLY
 
 
@@ -93,7 +93,7 @@ def test_loopback_listen_does_not_answer(monkeypatch):
     monkeypatch.setenv("NEWSHUB_DISCOVERY_PORT", "18788")
     assert asyncio.run(discovery.start()) is None
     assert discovery.status() == {"lan": False, "discovery_port": 18788, "answering": False, "urls": []}
-    assert discovery.candidate_urls("127.0.0.1", 8787) == []
+    assert discovery.candidate_urls("127.0.0.1", 8788) == []
 
 
 def test_discovery_can_be_turned_off(monkeypatch):
@@ -160,7 +160,7 @@ def test_link_screen_shows_lan_urls(admin_client, monkeypatch):
     admin = admin_client
     assert admin.get("/api/v1/link").json()["lan"]["urls"] == []
     monkeypatch.setenv("NEWSHUB_HOST", "0.0.0.0")
-    monkeypatch.setenv("NEWSHUB_PORT", "8787")
+    monkeypatch.setenv("NEWSHUB_PORT", "8788")
     monkeypatch.setattr(discovery, "interface_addresses", lambda: ["192.0.2.10"])
     lan = admin.get("/api/v1/link").json()["lan"]
-    assert lan["urls"] == ["http://192.0.2.10:8787"] and lan["answering"] is True and lan["discovery_port"] == 8788
+    assert lan["urls"] == ["http://192.0.2.10:8788"] and lan["answering"] is True and lan["discovery_port"] == 8788

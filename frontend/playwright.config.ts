@@ -11,7 +11,7 @@ export default defineConfig({
   // 失敗した試験の trace・画面写真は test-results/、一覧は playwright-report/ に残す
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: process.env.NEWSHUB_E2E_URL ?? "http://127.0.0.1:8787",
+    baseURL: process.env.NEWSHUB_E2E_URL ?? "http://127.0.0.1:8788",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     browserName: "chromium",

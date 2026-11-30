@@ -23,12 +23,12 @@ for (const vp of SIZES) {
         await expectNoHorizontalOverflow(page);
         await shot(page, `peer-form-${vp.name}-${scheme}`);
         await expect(card.getByRole("button", { name: "つなぐ", exact: true })).toBeDisabled();
-        await card.getByTestId("peer-url").fill("http://qnap.example.test:8787");
+        await card.getByTestId("peer-url").fill("http://qnap.example.test:8788");
         await card.getByTestId("peer-code").fill("482913");
         await card.getByRole("button", { name: "つなぐ", exact: true }).click();
         await expect(card.getByTestId("peer-state")).toContainText("つながっています");
         const call = state.calls.find((c) => c.method === "POST" && c.path === "/peer/pair");
-        expect(call?.body).toMatchObject({ url: "http://qnap.example.test:8787", code: "482913" });
+        expect(call?.body).toMatchObject({ url: "http://qnap.example.test:8788", code: "482913" });
         await expect(card.getByTestId("peer-fetch")).toContainText("自分の取得（ニュース・connector）は止めています");
         await expect(card.getByTestId("peer-last")).toContainText("遅れ 12 件");
         await expectNoHorizontalOverflow(page);

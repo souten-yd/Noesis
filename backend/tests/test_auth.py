@@ -124,8 +124,8 @@ def test_listens_on_localhost_by_default_and_can_be_widened_in_settings(client, 
     根拠: 設計 2.3（既定は LAN の中だけ。0.0.0.0 にするのは利用者の判断）。"""
     monkeypatch.delenv("NEWSHUB_HOST", raising=False)
     monkeypatch.delenv("NEWSHUB_PORT", raising=False)
-    assert config.listen() == ("127.0.0.1", 8787) and hubconf.load()["host"] == "127.0.0.1"
-    assert client.put("/api/v1/auth/hub", json={"host": "192.0.2.1", "port": 8787}).status_code == 422
+    assert config.listen() == ("127.0.0.1", 8788) and hubconf.load()["host"] == "127.0.0.1"
+    assert client.put("/api/v1/auth/hub", json={"host": "192.0.2.1", "port": 8788}).status_code == 422
     assert client.put("/api/v1/auth/hub", json={"host": "0.0.0.0", "port": 80}).status_code == 422          # 1024 未満は不可
     ok = client.put("/api/v1/auth/hub", json={"host": "0.0.0.0", "port": 8800})
     assert ok.status_code == 200 and ok.json()["restart_needed"] is True and config.listen() == ("0.0.0.0", 8800)

@@ -35,7 +35,7 @@ export function PeerCard() {
       {p && !p.paired && (
         <form className="space-y-2" data-testid="peer-pair-form" onSubmit={(e) => { e.preventDefault(); pair.mutate({ url: url.trim(), code: code.trim() }, { onSuccess: () => { setCode(""); toast("つなぎました。最初の同期を始めます", "success"); sync.mutate(undefined, { onError: fail }); }, onError: fail }); }}>
           <p className="text-xs text-zinc-500">相手（QNAP）の Noesis の「ControlDeck とつなぐ」で「つなぐ番号を出す」→ 相手の URL と 6 桁の番号を入れます。</p>
-          <label className="block text-xs font-medium">相手の URL<input className={`${field} mt-1 w-full`} inputMode="url" placeholder="http://相手のホスト:8787" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="peer-url" /></label>
+          <label className="block text-xs font-medium">相手の URL<input className={`${field} mt-1 w-full`} inputMode="url" placeholder="http://相手のホスト:8788" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="peer-url" /></label>
           <label className="block text-xs font-medium">つなぐ番号（6 桁）<input className={`${field} mt-1 w-full font-mono tracking-widest`} inputMode="numeric" maxLength={6} pattern="\d{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="peer-code" /></label>
           <button type="submit" className={primary} disabled={pair.isPending || !url.trim() || code.length !== 6}>{pair.isPending ? "つないでいます…" : "つなぐ"}</button>
         </form>

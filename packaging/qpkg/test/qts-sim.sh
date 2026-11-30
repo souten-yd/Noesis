@@ -21,13 +21,13 @@ printf '[SHARE_DEF]\ndefVolMP = /share/CACHEDEV1_DATA\n' > /etc/config/def_share
 ln -sfn /share/CACHEDEV1_DATA /share/MD0_DATA 2>/dev/null || true
 
 step() { echo; echo "=== $*"; }
-health() { i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:8787/api/v1/health 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
+health() { i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:8788/api/v1/health 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
 
 if [ "$1" = update ]; then
   # ---- 更新の試験（docs/UPDATE.md）: 古い版を入れ、模擬の Release から API 経由で新しい版へ ----
   OLD=$(ls /pkg/sim-old/QnapNewsHub_${OLD_VER}_x86_64.qpkg)
   export QNH_INSTALL=qpkg-sim QNH_UPDATE_TEST_PUBKEY="$SIM_PUBKEY"
-  API=http://127.0.0.1:8787/api/v1
+  API=http://127.0.0.1:8788/api/v1
   PYB() { "$ROOT/python/bin/python3" -I -c "$1"; }
   current() { curl -fsS $API/health | PYB 'import sys,json; print(json.load(sys.stdin)["version"])'; }
   fail() { echo "NG: $*"; exit 1; }
@@ -99,15 +99,15 @@ echo "Install_Path=$ROOT Data_Dir=$DATA Enable=$(/sbin/getcfg QnapNewsHub Enable
 
 step "2. 起きる（glibc $(ldd --version | head -n1 | awk '{print $NF}')）"
 health; echo
-curl -fsS -o /dev/null -w "画面 / → %{http_code}\n" http://127.0.0.1:8787/
-curl -fsS -o /dev/null -w "manifest → %{http_code}\n" http://127.0.0.1:8787/manifest.webmanifest
-curl -fsS http://127.0.0.1:8787/api/v1/auth/status; echo
+curl -fsS -o /dev/null -w "画面 / → %{http_code}\n" http://127.0.0.1:8788/
+curl -fsS -o /dev/null -w "manifest → %{http_code}\n" http://127.0.0.1:8788/manifest.webmanifest
+curl -fsS http://127.0.0.1:8788/api/v1/auth/status; echo
 sleep 3
 echo "システムのログ:"; cat /var/log/qts-system.log 2>/dev/null | grep QnapNewsHub || echo "（なし）"
 TOKEN=$(head -n1 "$DATA/setup-token.txt")
 stat -c "setup-token.txt の権限 %a" "$DATA/setup-token.txt"
-echo "番号なしの setup → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8787/api/v1/auth/setup)"
-echo "番号ありの setup → $(curl -s -c /tmp/cj -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"correct-horse-battery\",\"setup_token\":\"$TOKEN\"}" http://127.0.0.1:8787/api/v1/auth/setup)"
+echo "番号なしの setup → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8788/api/v1/auth/setup)"
+echo "番号ありの setup → $(curl -s -c /tmp/cj -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"correct-horse-battery\",\"setup_token\":\"$TOKEN\"}" http://127.0.0.1:8788/api/v1/auth/setup)"
 echo "番号のファイル: $([ -f "$DATA/setup-token.txt" ] && echo 残っている || echo 消えた)"
 echo "同梱の Python で HTTPS（証明書・TLS）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" SSL_CERT_FILE="$ROOT/site/certifi/cacert.pem" "$ROOT/python/bin/python3" -c 'import httpx; print(httpx.get("https://hnrss.org/newest?points=300", timeout=20).status_code)' 2>&1 | tail -n1)"
 echo "翻訳の部品（glibc 2.17 の wheel で読み込めるか・CPU 判定。AVX 無しでも動く GENERIC を強制）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" CT2_FORCE_CPU_ISA=GENERIC "$ROOT/python/bin/python3" -c 'import ctranslate2, sentencepiece, numpy, yaml; from qnapnewshub import translate; print("ctranslate2", ctranslate2.__version__, "sentencepiece", sentencepiece.__version__, "numpy", numpy.__version__, "protect:", translate.protect("see https://x.test/en/a", translate.Ctx([]))[0])' 2>&1 | tail -n1)"
@@ -124,7 +124,7 @@ rc=0; sh "$QPKG" > /tmp/install2.log 2>&1 || rc=$?
 [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install2.log; exit 1; }
 "$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
 health; echo
-echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8787/api/v1/auth/login)"
-curl -fsS http://127.0.0.1:8787/api/v1/auth/status; echo
+echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8788/api/v1/auth/login)"
+curl -fsS http://127.0.0.1:8788/api/v1/auth/status; echo
 "$ROOT/QnapNewsHub.sh" stop
 echo; echo "=== すべて済み"
