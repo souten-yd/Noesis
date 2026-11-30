@@ -138,4 +138,18 @@ echo "start の終了コード $rc（1 のはず）"
 grep "ポート 8788 を別のプログラム" /var/log/qts-system.log >/dev/null && echo "システムのログに知らせた" || { echo "NG: システムのログに無い"; exit 1; }
 [ $rc = 1 ] || { echo "NG: 起動を止めていない"; exit 1; }
 kill $BUSY
+
+step "6. 更新しても待ち受けの番号を変えない（QDK は更新のたびに qpkg.cfg の 8788 で上書きする。2026-12-01 の実機）"
+for keep in 8790 8787; do
+  /sbin/setcfg QnapNewsHub Web_Port $keep -f /etc/config/qpkg.conf; /sbin/setcfg QnapNewsHub Service_Port $keep -f /etc/config/qpkg.conf
+  rc=0; sh "$QPKG" > /tmp/install3.log 2>&1 || rc=$?
+  [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install3.log; exit 1; }
+  w=$(/sbin/getcfg QnapNewsHub Web_Port -f /etc/config/qpkg.conf); sv=$(/sbin/getcfg QnapNewsHub Service_Port -f /etc/config/qpkg.conf)
+  echo "更新の前 $keep → 後 Web_Port $w・Service_Port $sv"
+  [ "$w" = $keep ] && [ "$sv" = $keep ] || { echo "NG: 番号が変わった"; exit 1; }
+  "$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
+  i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:$keep/api/v1/health 2>/dev/null && break; sleep 1; i=$((i+1)); done; echo
+  [ $i -lt 60 ] || { echo "NG: $keep で起きない"; exit 1; }
+  "$ROOT/QnapNewsHub.sh" stop
+done
 echo; echo "=== すべて済み"

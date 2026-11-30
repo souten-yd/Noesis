@@ -72,6 +72,9 @@ test("QPKG（LAN に待ち受け）では、最初の管理者に一回限りの
   await page.goto("/");
   const submit = page.getByRole("button", { name: "管理者を作ってはじめる" });
   await expect(page.getByTestId("setup-token")).toBeVisible();
+  // 番号の見つけ方（QNAP の SSH で打つコマンド）が画面にあり、390px でも横にはみ出さない（2026-12-01 利用者の依頼）
+  await expect(page.getByTestId("setup-token-help")).toContainText('sudo cat "$D/setup-token.txt"');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await page.getByLabel("利用者名").fill("admin");
   await page.getByLabel("パスワード", { exact: true }).fill(PASSWORD);
   await page.getByLabel("パスワード（もう一度）").fill(PASSWORD);
