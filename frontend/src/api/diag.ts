@@ -5,7 +5,7 @@ import type { UpdateLast } from "./update";
 
 /** 診断（backend/qnapnewshub/diagnostics.py）。管理者だけ。鍵・URL の秘密は含まれない。 */
 export interface DiagSource { key: string; name: string; kind: string; ok: boolean | null; reason: string; error: string; last_ok_at: string; last_at: string; interval_min: number; interval_auto: boolean; backoff: boolean; hit_rate: number | null; hits_304: number; conditional: number; new_7d: number; fail_streak: number; stalled: boolean; problems: string[]; budget_blocked: boolean; budget_problems: string[]; budget_skips_7d: number; fix: string }
-export interface DiagModel { model: string; ok: number; fail: number; success_pct: number | null; rate_limited: number; avg_ms: number; ja_pct: number | null; quality_fail: number; paid: boolean; provider: "openrouter" | "gateway"; last_ok_at: string }
+export interface DiagModel { model: string; ok: number; fail: number; success_pct: number | null; rate_limited: number; avg_ms: number; ja_pct: number | null; quality_fail: number; truncated: number; paid: boolean; provider: "openrouter" | "gateway"; last_ok_at: string }
 export interface DiagPoint { t: string; write_bytes: number; read_bytes: number; wchar: number; cpu_pct: number; rss: number }
 export interface DiagFlush { at: string; reason: string; items: number; updates: number; patches: number; fetchlog: number; ok: boolean; error: string; ms: number; write_bytes: number }
 export interface Diagnostics {
