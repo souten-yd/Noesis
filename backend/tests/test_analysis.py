@@ -97,15 +97,15 @@ def extracted_ids(ids):
 # ---- 設定 ----
 
 def test_settings_defaults_validation_and_roundtrip(admin_client):
-    """目的: llm.analysis の既定は採用値（入・qwen3.8-27b-radiance・2 記事・8 並列・思考オフ・10 分・載せ替え可・1 回 2000 件）。範囲外・形の違いは断る。ゲートウェイの thinking の既定は偽。
+    """目的: llm.analysis の既定は採用値（入・qwen3.8-27b-radiance・2 記事・8 並列・思考オフ・10 分・載せ替え可・1 回 2000 件）。範囲外・形の違いは断る。ゲートウェイの thinking の既定は真（モデルの既定のまま。Strata の Inkling は Qwen 用の思考オフの引数で動かない）。
     根拠: 実測の採用値。設定の画面（エキスパート）で変えられるが、壊れた値で保存できてはいけない。"""
     cfg = settings.load()["llm"]
     assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000}
-    assert cfg["gateway"]["thinking"] is False
+    assert cfg["gateway"]["thinking"] is True
     for bad in ({"batch": 0}, {"batch": 11}, {"parallel": 0}, {"parallel": 33}, {"idle_minutes": 0}, {"max_per_run": 0}, {"model": "bad model!"}):
         assert admin_client.put("/api/v1/news/settings", json={"llm": {"analysis": bad}}).status_code == 422, bad
-    ok = admin_client.put("/api/v1/news/settings", json={"llm": {"analysis": {"parallel": 4, "thinking": True}, "gateway": {"thinking": True}}})
-    assert ok.status_code == 200 and ok.json()["settings"]["llm"]["analysis"]["parallel"] == 4 and ok.json()["settings"]["llm"]["gateway"]["thinking"] is True
+    ok = admin_client.put("/api/v1/news/settings", json={"llm": {"analysis": {"parallel": 4, "thinking": True}, "gateway": {"thinking": False}}})
+    assert ok.status_code == 200 and ok.json()["settings"]["llm"]["analysis"]["parallel"] == 4 and ok.json()["settings"]["llm"]["gateway"]["thinking"] is False
 
 
 # ---- 純粋な判定 ----
@@ -118,7 +118,8 @@ def test_decide_and_should_yield_tables():
     def st(active=0, loaded=(MODEL,), last=None, now=10_000.0):
         return {"active_requests": active, "loaded": list(loaded), "last_foreground_at": last, "now": now}
 
-    assert analysis.decide(a, st()) == "run" and analysis.decide(a, st(last=9_999.0)) == "run"      # 載っていれば、前景が直前でも active が 0 なら走る
+    assert analysis.decide(a, st()) == "run" and analysis.decide(a, st(last=10_000.0 - 601)) == "run"
+    assert analysis.decide(a, st(last=9_999.0)) == "skip"      # 載っていても、前景が idle_minutes 以内に動いていたら走らない（OpenCode の手順の合間は処理中 0 になる）
     assert analysis.decide(a, st(active=1)) == "skip" and analysis.decide(a, None) == "skip"
     assert analysis.decide(a, st(loaded=[], last=10_000.0 - 601)) == "load" and analysis.decide(a, st(loaded=[], last=None)) == "load"
     assert analysis.decide(a, st(loaded=[], last=10_000.0 - 599)) == "skip"
@@ -217,7 +218,7 @@ def test_yields_when_foreground_arrives(monkeypatch):
     out = run(analysis.run())
     assert out["state"] == "yielded" and len(gw.chats) == 2 and out["done"] == 4 and llm.extra_today("analysis_yield") == 1
     gw.on_chat = None
-    gw.state.update(now=gw.state["now"] + 100)      # 前景は収まった（次の回の走り始めの now は前景より新しい）
+    gw.state.update(now=gw.state["now"] + 5 + 601)      # 前景が収まって idle_minutes（10 分）たった
     out2 = run(analysis.run())
     assert out2["state"] == "done" and out2["done"] == 6 and len(extracted_ids(ids)) == 10
 
@@ -281,7 +282,7 @@ def test_off_and_no_gateway_do_nothing(monkeypatch):
     assert run(analysis.run())["state"] == "off"
     configure({"enabled": True}, gateway=False)
     cfg = settings.load()
-    cfg["llm"]["gateway"]["enabled"] = False
+    cfg["llm"]["gateway"] = {**cfg["llm"]["gateway"], "enabled": False, "base_url": ""}
     settings.save(cfg)
     assert run(analysis.run())["state"] == "off"
     configure(extract_enabled=False)
@@ -350,9 +351,9 @@ def test_gateway_requests_carry_priority_header_and_use_the_lan_gate(monkeypatch
     assert run(llm.gateway_status()) is None
 
 
-def test_prep_gateway_call_turns_thinking_off_by_default(monkeypatch):
-    """目的: ふだんの下ごしらえのゲートウェイ呼び出しにも、設定 gateway.thinking が偽（既定）なら思考オフの本文が入り、真なら入らない。
-    根拠: Radiance など思考するモデルは、足さないと思考が出力枠を使い切って本文が空になる。"""
+def test_prep_gateway_call_thinking_off_only_when_set(monkeypatch):
+    """目的: ふだんの下ごしらえのゲートウェイ呼び出しは、設定 gateway.thinking が真（既定）なら思考オフの本文を足さず、偽なら足す。
+    根拠: Radiance など思考するモデルは足さないと思考が出力枠を使い切るが、Strata の Inkling は Qwen 用の引数で動かないので既定は足さない。"""
     configure()
     bodies: list[dict] = []
 
@@ -362,12 +363,12 @@ def test_prep_gateway_call_turns_thinking_off_by_default(monkeypatch):
     monkeypatch.setattr(llm, "_post_gateway", post)
     ids, rows = rows_of(1)
     run(prep.run(rows))
-    assert bodies[0]["chat_template_kwargs"] == {"enable_thinking": False} and bodies[0]["reasoning_effort"] == "none"
+    assert "chat_template_kwargs" not in bodies[0]
     cfg = settings.load()
-    cfg["llm"]["gateway"]["thinking"] = True
+    cfg["llm"]["gateway"]["thinking"] = False
     settings.save(cfg)
     run(prep.run(rows_of(1, tag="t")[1]))
-    assert "chat_template_kwargs" not in bodies[1]
+    assert bodies[1]["chat_template_kwargs"] == {"enable_thinking": False} and bodies[1]["reasoning_effort"] == "none"
 
 
 # ---- 診断 ----
@@ -384,3 +385,17 @@ def test_diagnostics_show_analysis_counts(admin_client, monkeypatch):
     from qnapnewshub import loadlog
 
     assert "analysis" in loadlog._ops
+
+
+def test_analysis_works_without_gateway_in_the_prep_chain(monkeypatch):
+    """目的: gateway.enabled が偽（ふだんの下ごしらえは OpenRouter だけ）でも、URL があれば分析の取り出しは推論 PC へ流れる。
+    根拠: 訳は公開文書なので OpenRouter のまま、物と関係の取り出しだけ推論 PC の Radiance に任せる（2026-11-30 の採用）。gateway.enabled を入にすると訳まで推論 PC が先に担ってしまう。"""
+    gw = FakeGateway(monkeypatch)
+    ids, _ = rows_of(4)
+    configure()
+    cfg = settings.load()
+    cfg["llm"]["gateway"]["enabled"] = False
+    settings.save(cfg)
+    assert prep.analysis_active(settings.load()["llm"])
+    out = run(analysis.run())
+    assert out["state"] == "done" and len(gw.chats) == 2 and extracted_ids(ids) == set(ids)

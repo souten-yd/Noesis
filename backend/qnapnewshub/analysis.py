@@ -4,7 +4,7 @@
 **取り出しだけ（prep.build_prompt(..., extract_only=True)）・思考オフ・1 回 2 記事・8 並列**。いまの全部入り（訳・話題・取り出しを 1 回）より関係の P 28→66%・R 10→25%・108 記事/分。
 
 - **いつ走るか**（run・5 分ごとに loop が呼ぶ。ControlDeck のチャット・開発を邪魔しない）: ControlDeck の `GET {ゲートウェイ}/status` を見て、
-  (a) モデルが loaded にあり active_requests==0 → 走る。(b) active_requests==0 かつ last_foreground_at から idle_minutes 以上たち、swap_when_idle が真 →
+  active_requests==0 かつ last_foreground_at から idle_minutes 以上たっている（null＝前景がまだ無いのも空き）ときだけ: (a) モデルが loaded にあれば走る。(b) 無ければ swap_when_idle が真のとき
   `POST /models/{モデル}/load` で載せてから走る（last_foreground_at が null＝前景がまだ来ていないのも空き）。どちらでもなければ何もしない（次の回へ）。status が 404 など使えないときも走らない（安全側）。
 - **対象**: extract_v=0 の記事（下ごしらえ済みでも未済でもよい）を新しい順に max_per_run 件まで。2 記事ずつの塊を asyncio.Semaphore(parallel) で同時に流す。
   合格しない記事だけ strict で 1 回やり直し（prep._run_batches と同じ考え）。それでもだめな記事はこのプロセスの間は選ばない（毎回同じ記事を問わない。夜の仕事・ControlDeck の extract_retry は残る）。
@@ -42,12 +42,12 @@ def decide(a: dict, st: dict | None) -> str:
     """status から、この回の動き。"run"（載っていて空き）・"load"（空いて久しいので載せ替える）・"skip"（何もしない）。純粋な判定（試験が直接呼ぶ）。"""
     if st is None or st["active_requests"] != 0:
         return "skip"
+    last = st["last_foreground_at"]
+    if last is not None and st["now"] - last < a["idle_minutes"] * 60:      # 載っていても、前景が idle_minutes 以内に動いていたら走らない（OpenCode の手順の合間は処理中 0 になる。そこへ 8 本を流し込むと次の要求が待たされる）
+        return "skip"
     if a["model"] in st["loaded"]:
         return "run"
-    last = st["last_foreground_at"]
-    if a["swap_when_idle"] and (last is None or st["now"] - last >= a["idle_minutes"] * 60):
-        return "load"
-    return "skip"
+    return "load" if a["swap_when_idle"] else "skip"
 
 
 def should_yield(st: dict | None, started_now: float) -> bool:

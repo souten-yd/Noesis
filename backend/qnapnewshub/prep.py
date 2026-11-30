@@ -60,11 +60,11 @@ def utc_n(value: datetime) -> datetime:
 
 
 def analysis_active(cfg: dict) -> bool:
-    """分析用の取り出し（analysis.py）が働く設定か: 設定が入で、ゲートウェイが使える（有効・URL あり）。
+    """分析用の取り出し（analysis.py）が働く設定か: 設定が入で、ゲートウェイの URL がある（gateway.enabled は問わない）。
     働くときは、ふだんの下ごしらえ（run）・夜の取り出し直し（run_backfill）は要素の取り出しをしない（分析の仕事に任せる。二重に取り出さない）。
     ゲートウェイの無い環境（QNAP の既定など）では偽のまま＝今までどおり。"""
     gw = cfg["gateway"]
-    return bool(cfg["extract_enabled"] and cfg["analysis"]["enabled"] and gw["enabled"] and gw["base_url"])
+    return bool(cfg["extract_enabled"] and cfg["analysis"]["enabled"] and gw["base_url"])      # gateway.enabled は見ない（それはふだんの下ごしらえの順番にゲートウェイを入れるかの設定。訳は OpenRouter のまま、分析だけ推論 PC へ）
 
 
 def calls_today() -> int:

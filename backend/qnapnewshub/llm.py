@@ -45,7 +45,7 @@ QUOTA_LABELS = {"prep": "下ごしらえと取り出し", "gist": "要約", "dig
 DEFAULT_NIGHT_FROM = 21
 GATEWAY_KEY_NAME = "gateway_key"
 GATEWAY_PREFIX = "gateway:"
-DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": False}
+DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": True}      # thinking: True＝モデルの既定のまま（思考オフの引数を送らない。Strata の Inkling は Qwen 用の引数で動かない）。Radiance をふだんの下ごしらえに使うときは偽に
 # 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事・8 並列
 DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000}
 PRIORITY_HEADER = "X-LLM-Priority"      # ControlDeck のゲートウェイが、前景（チャット・開発）と数えない要求の印
@@ -589,8 +589,8 @@ async def get_gateway_models(base_url: str, key: str, timeout: float = 15.0) -> 
 
 
 async def _complete_gateway(model: str, messages: list[dict], *, max_tokens: int, temperature: float, gw: dict, response_format: dict | None = None) -> str:
-    if not gw["enabled"] or not gw["base_url"]:
-        raise LlmNotAllowed("ゲートウェイが設定されていません")
+    if not gw["base_url"]:      # 分析の経路は URL だけを要る（gateway.enabled はふだんの下ごしらえの順番の設定）
+        raise LlmNotAllowed("ゲートウェイの URL が設定されていません")
     try:
         key = await asyncio.to_thread(secretbox.get_secret, GATEWAY_KEY_NAME) or ""
     except secretbox.SecretError as exc:
@@ -651,8 +651,8 @@ async def _gateway_key() -> str:
 
 def _gateway_cfg() -> dict:
     gw = _cfg()["gateway"]
-    if not gw["enabled"] or not gw["base_url"]:
-        raise LlmNotAllowed("ゲートウェイが設定されていません")
+    if not gw["base_url"]:      # 分析の経路は URL だけを要る（gateway.enabled はふだんの下ごしらえの順番の設定）
+        raise LlmNotAllowed("ゲートウェイの URL が設定されていません")
     return gw
 
 
