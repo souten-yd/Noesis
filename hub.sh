@@ -24,8 +24,8 @@
 #                           検索の評価の物差し（問いの集め・5 つの道・Recall/MRR/nDCG/文脈の密度/時間）。外へ通信しない・LLM は呼ばない。結果は公開しない（docs/DESIGN.md）
 #   ./hub.sh eval-measure <sample|draft|verify-sheet|check-gold|score> ...
 #                           抽出の独立した物差し（MEASUREMENT 5.1・5.2）。正解データの下書き・検証表・gold の検査・取り出しの採点。draft だけ環境変数 EVAL_MEASURE_LLM_URL・_MODEL・_KEY の LLM を呼ぶ。出力は評価の置き場へ（リポジトリに入れない）
-#   ./hub.sh eval-extract --data <DB の置き場か news.sqlite3（読み取り専用で開く）> --gold <正解の置き場> --out <md> [--json <json>] [--check-gold]
-#                           物・関係・主張の抽出の質の物差し（正解データと突き合わせ。物・関係の P・R・F1・種類・誤りの分類・記事数別・確かさの閾値ごとの表）。LLM は呼ばない・外へ通信しない。結果は公開しない
+#   ./hub.sh eval-extract --data <DB の置き場か news.sqlite3（読み取り専用で開く）> --gold <正解の置き場> --out <md> [--json <json>] [--check-gold] [--replies <raw の json>...]
+#                           物・関係・主張の抽出の質の物差し（正解データと突き合わせ。物・関係の P・R・F1・種類・誤りの分類・記事数別・確かさの閾値ごとの表）。LLM は呼ばない・外へ通信しない。結果は公開しない。--replies は保存した LLM の返事（raw-*.json・full-*.json）を本番と同じ検査・後処理に通して採点する（前後・開発用/確認用）
 #   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NEWSHUB_DATA の DB に書く）
 #   ./hub.sh map-bench [--sizes 1500,3000,...] [--no-browser] [--browser chromium|firefox|webkit] [--real 実データの写し] [--out 置き場]
 #                           地図の点・線の上限の実測（サーバーの時間・応答の大きさ・メモリ・画面の描画と操作のフレーム）。結果は JSON と Markdown。本物のデータには触れない
