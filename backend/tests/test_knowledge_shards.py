@@ -246,7 +246,7 @@ def test_code_check_only_intake_writes_to_shards():
         if re.search(r"\b(write_document|remove_document)\(", text) and p.name != "shardstore.py":
             callers[p.name] = text
     assert set(callers) == {"intake.py"}
-    sql = re.compile(r"(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+(docs|docs_fts|vecs|bodies|chunks|chunks_fts)\b", re.I)      # change_log はニュースの DB（changes.py）にもある別の表
+    sql = re.compile(r"(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+(docs|docs_fts|docs_fts_word|vecs|bodies|chunks|chunks_fts|chunks_fts_word)\b", re.I)      # change_log はニュースの DB（changes.py）にもある別の表
     offenders = [p.name for p in PKG.rglob("*.py") if p.name != "shardstore.py" and sql.search(p.read_text("utf-8"))]
     assert offenders == [], offenders
     # 書き込みの API は intake を通る（knowledge_router は shardstore を import しない）
