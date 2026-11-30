@@ -37,6 +37,10 @@ export function LoginPage() {
   );
 }
 
+/** QNAP で一回限りの番号を見るコマンド（データの置き場は root だけが開ける。2026-12-01 利用者の依頼で画面に載せる） */
+const SETUP_TOKEN_COMMAND = `D=$(/sbin/getcfg QnapNewsHub Data_Dir -f /etc/config/qpkg.conf); echo "$D"
+sudo cat "$D/setup-token.txt"`;
+
 /** 利用者が 1 人もいないときだけ出る。ここで作ったアカウントが管理者になる。 */
 export function SetupPage() {
   const setup = useSetup();
@@ -54,6 +58,12 @@ export function SetupPage() {
           <label className="block text-xs text-zinc-500">一回限りの番号（QNAP の「通知センター」のシステムのログ、またはデータの置き場の setup-token.txt）
             <input aria-label="一回限りの番号" data-testid="setup-token" autoComplete="one-time-code" placeholder="XXXX-XXXX-XXXX" value={token}
               onChange={(e) => setToken(e.target.value.toUpperCase())} className={`${field} mt-1 w-full font-mono`} /></label>
+        )}
+        {needToken && (
+          <div data-testid="setup-token-help" className="text-xs text-zinc-500">
+            <p>QNAP に SSH で入り、次を打つと番号が出ます（管理者のパスワードを聞かれます）。</p>
+            <pre className="mt-1 select-all whitespace-pre-wrap break-all rounded bg-zinc-100 p-2 font-mono text-[11px] text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">{SETUP_TOKEN_COMMAND}</pre>
+          </div>
         )}
         <label className="block text-xs text-zinc-500">利用者名
           <input aria-label="利用者名" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} className={`${field} mt-1 w-full`} /></label>

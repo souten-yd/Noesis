@@ -6,6 +6,11 @@
 ######################################################################
 
 pkg_pre_install(){
+    # 更新のとき、いま使っている待ち受けの番号を覚えておく。QDK の register_qpkg は更新のたびに qpkg.conf の Web_Port・Service_Port を
+    # qpkg.cfg の既定（8788）で上書きするので、pkg_post_install で戻す（同じ shell で呼ばれるので変数が残る。起動はその後）。
+    # 2026-12-01 の実機: 0.1.1（8787）から 0.2.1 へ更新して 8788 になり、別のアプリが 8788 を使っていて起動しなかった
+    QNH_KEEP_WEB_PORT=$($CMD_GETCFG QnapNewsHub Web_Port -d "" -f /etc/config/qpkg.conf)
+    QNH_KEEP_SERVICE_PORT=$($CMD_GETCFG QnapNewsHub Service_Port -d "" -f /etc/config/qpkg.conf)
     # 古い版のプログラムを消してから入れる（消えたモジュールが残らないように）。データの置き場には触らない
     if [ -d "$SYS_QPKG_DIR" ]; then
         for d in python site app web; do
@@ -23,11 +28,8 @@ pkg_post_install(){
     $CMD_MKDIR -p "$DATA"
     $CMD_CHMOD 700 "$DATA"
     $CMD_CHMOD 755 "$SYS_QPKG_DIR/QnapNewsHub.sh"
-    # 0.1.x（既定 8787）から更新したとき、qpkg.conf の Web_Port・Service_Port が古い値のまま残ることがある。
-    # 値がちょうど 8787 のときだけ 8788 にする（利用者が自分で別の番号にしていたら触らない）
-    for key in Web_Port Service_Port; do
-        if [ "$($CMD_GETCFG QnapNewsHub $key -d "" -f /etc/config/qpkg.conf)" = "8787" ]; then
-            $CMD_SETCFG QnapNewsHub $key 8788 -f /etc/config/qpkg.conf
-        fi
-    done
+    # 更新の前の番号に戻す（新しく入れたときは qpkg.cfg の 8788 のまま。今まで使えていた番号を、更新で勝手に変えない）
+    [ -n "$QNH_KEEP_WEB_PORT" ] && $CMD_SETCFG QnapNewsHub Web_Port "$QNH_KEEP_WEB_PORT" -f /etc/config/qpkg.conf
+    [ -n "$QNH_KEEP_SERVICE_PORT" ] && $CMD_SETCFG QnapNewsHub Service_Port "$QNH_KEEP_SERVICE_PORT" -f /etc/config/qpkg.conf
+    return 0
 }

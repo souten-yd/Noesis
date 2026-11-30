@@ -86,7 +86,7 @@ QNAP で運用を始めたあとも、推論 PC の開発用 Noesis で QNAP の
 ## 止める・更新
 - 停止は SIGTERM。Write Coordinator がメモリに溜めた記事・負荷の点を書き切るまで最大 100 秒待ち、それでも止まらなければ強制終了（`qpkg.cfg` の QPKG_TIMEOUT は停止 120 秒）。
 - 待ち受けのポートは `qpkg.cfg` の 8788（`qpkg.conf` の `Web_Port` を変えると起動台本が従う）。待ち受けのアドレスは起動台本が 0.0.0.0 を渡す（設定の画面の「待ち受け」より環境変数が勝つ）。
-- 0.1.x（8787）からの更新: `package_routines` の更新後の処理が、`qpkg.conf` の `Web_Port`・`Service_Port` がちょうど 8787 のときだけ 8788 に直す（別の番号にしていたら触らない）。LAN の発見の UDP 8788 とは TCP と UDP で別なのでぶつからない。
+- **更新しても待ち受けの番号を変えない**: QDK の `register_qpkg` は、入れるたび（更新を含む）に `qpkg.conf` の `Web_Port`・`Service_Port` を `qpkg.cfg` の既定（8788）で上書きする。`package_routines` の `pkg_pre_install` がいまの番号を覚え、`pkg_post_install` で戻す（同じ shell で呼ばれ、起動はその後）。新しく入れたときだけ 8788。0.1.x（8787）の利用者も 8787 のまま（2026-12-01 の実機: 0.2.1 では 8787 を 8788 に移し、その QNAP では別のアプリ〔node〕が 8788 を使っていて起動しなかった）。模擬の試験は `qts-sim.sh` の段 6。LAN の発見の UDP 8788 とは TCP と UDP で別なのでぶつからない。
 
 ## 確かめ方（実機が無いとき）
 ```
