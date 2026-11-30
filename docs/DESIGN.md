@@ -673,6 +673,7 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 
 ## 30. 知識の分野（N2・2026-11-30・feat/n2-knowledge-shards）の画面と API
 設計の正は ARCHITECTURE 14.6。ここは画面と API の形。
+- **検索の索引（2026-11-30）**: 分野の全文検索は bigram の 1 つの索引（`docs_bi`・`chunks_bi`）。画面は変えない。順位は「合う語の数が先・語ごとの BM25 の和が次」。採用の根拠（実測）: 13,302 件の写しで 2 字の語だけの問い Recall@10 0.00→0.99・索引 49.5→15.0 MB・p50 約 1 ms（評価は ~/ControlDeck-評価/2026-11-30-日本語の全文検索の方式の比較.md）。
 - **設定の「知識の分野」**（`KnowledgeCard.tsx`・ControlDeck とつなぐ の上）: 1 分野 1 行（名前・件数・守る資料の印）＋ 常駐／索引のみ／休止の 3 択（`Segmented`・押せる高さ 44px）。休止は件数の代わりに「休止中」。**細かい数は普段は出さない**（利用者の決まり「UI は普段使うものだけ・詳細はエキスパート」）。「詳細（エキスパート）」を開くと、分野ごとの索引・本体の大きさと開閉・本文の文字数・埋め込みの数、同時に開く本体の数の上限・閉じるまでの秒数、分野を足す欄が出る（開いたときだけ `detail=true` で読む）。金庫の印は琥珀色の「守る資料」。画面は本人のログインなので金庫の分野も `include_vault=true` で読む。
 - **API の一覧**（DESIGN 2.5 に追加）: `GET /knowledge/shards`・`POST /knowledge/search`・`GET /knowledge/documents/{分野}/{id}`（読み取り。session か read／link の鍵。範囲は既定で公開だけ）・`POST /knowledge/documents`・`DELETE /knowledge/documents/{分野}/{id}`（書き込み。session か link の鍵。入口 intake だけを通る）・`POST /knowledge/shards`・`PUT /knowledge/shards/{id}/state`・`PUT /knowledge/options`（管理者のみ）・`GET /changes?shard=<分野>`。link の鍵が書ける API は、仕事・生成物・調査の記録・鍵の受け渡しに加えて知識の書き込み 2 本（`tests/test_link.py` の許可の表に追加。金庫・規格の分は入口が検査）。
 - **確かめたこと**: E2E `knowledge-shards.spec.ts`（320・1280 × ライト・ダーク。一覧は件数と状態だけ・エキスパートを開くと大きさ・状態の切り替えと分野の追加が API へ正しく送られる）。写しは `~/ControlDeck-評価/Noesis-N2/`。**確かめていないこと**: 本物の分野の件数が数十万件のときの一覧の読み込み時間。

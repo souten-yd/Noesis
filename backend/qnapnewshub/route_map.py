@@ -163,7 +163,7 @@ ROUTES: tuple[Route, ...] = (
     Route("store-secrets", "backend", "secret_store", "file", "鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し", ("no_secrets",),
           _o("secretbox.py"), "store", "AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ"),
     Route("store-knowledge", "frontend", "knowledge", "file", "知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB）", ("vault", "path_check"),
-          _o("knowledge/intake.py", "knowledge/shardstore.py", "knowledge/pool.py", "knowledge/registry.py"), "store", "金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）"),
+          _o("knowledge/intake.py", "knowledge/shardstore.py", "knowledge/pool.py", "knowledge/registry.py"), "store", "金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ）"),
     Route("store-migration", "frontend", "data_files", "file", "データの書き出し・取り込み（全データごと別の機械へ）", ("admin", "path_check", "no_secrets"),
           _o("migration.py", "migration_router.py", "portability.py"), "store", "鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る"),
     # ------------------------------------------------------------ lan

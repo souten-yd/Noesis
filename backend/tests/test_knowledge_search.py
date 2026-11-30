@@ -1,9 +1,11 @@
-"""知識の分野の全文検索（knowledge/shardstore.search_text）の試験: 語に分けた OR＋BM25・句の一致の加点・英語の語幹・区分の守り・古い DB の移行。
+"""知識の分野の全文検索（knowledge/shardstore.search_text）の試験: bigram の 1 つの索引・合う語の数が先の順位・句の一致の加点・英語の語幹・区分の守り・古い DB の作り直し。
 
 目的: (1) 離れた語（文章の質問）で文書が引ける（OR）。(2) 全部の語を含む文書が上・句がそのまま当たる文書がさらに上。(3) 英語は語幹で・日本語は部分一致（trigram）で引ける。
 (4) 金庫の区分（scopes）の守りは検索の作りを変えても同じ。(5) 語の索引を足す前の DB を開いたら 1 回だけ写して引ける・消した文書・更新前の語が残らない。
-根拠: 2026-11-30 N4 の写しでの評価（~/ControlDeck-評価/2026-11-30-N4の写しでの移行と影の読み.md）。Noesis の知識の検索は句の一致だけで、離れた語 3 つの問いの Recall@10 が 0.00
-（ControlDeck は 0.93）だった。N7（ControlDeck が Noesis から読む）の妨げ。順位づけは news の searchindex（rank_any）を使い回す（二重に作らない）。外への通信・LLM は使わない。
+根拠（bigram への置き換え・2026-11-30）: ニュースの写し 13,302 件の評価（~/ControlDeck-評価/2026-11-30-日本語の全文検索の方式の比較.md）で、trigram は 2 字の語だけの問い（「特許 電源 効率」）の Recall@10 が 0.00・
+bigram 1 つ＋「合う語の数が先」は 0.99・索引は 49.5→15.0 MB。2 字の語・1 字の語・全語を含む文書が無い問いを固定する。
+根拠（それ以前）: 2026-11-30 N4 の写しでの評価（~/ControlDeck-評価/2026-11-30-N4の写しでの移行と影の読み.md）。Noesis の知識の検索は句の一致だけで、離れた語 3 つの問いの Recall@10 が 0.00
+（ControlDeck は 0.93）だった。N7（ControlDeck が Noesis から読む）の妨げ。句は searchindex.phrase を使い回す。外への通信・LLM は使わない。
 """
 from __future__ import annotations
 
@@ -43,13 +45,13 @@ def test_separated_words_find_the_document_by_or_and_all_words_rank_first(client
 
 def test_phrase_match_ranks_above_scattered_words(client):
     """目的: 問いの句がそのまま当たる文書を、同じ語がばらばらに多く出る文書より上にする（句の加点）。根拠: 文の問いは句の一致が最も確か（N4 の評価で句は 1.00 だった）。"""
-    add(1, "alpha beta gamma. alpha beta gamma. alpha beta gamma. alpha beta gamma. beta alpha. gamma alpha beta again")      # 語は多いが句 'gamma beta alpha' は無い
+    add(1, "alpha beta gamma. alpha beta gamma. alpha beta gamma. gamma alpha beta. beta alpha gamma again")      # 語は多いが句 'gamma beta alpha' は無い（句読点は索引に入らないので並びで確かめる）
     add(2, "the exact order is gamma beta alpha here")
     assert idents("gamma beta alpha")[0] == "note:s-2"
 
 
-def test_english_by_stem_and_japanese_by_trigram_substring(client):
-    """目的: 英語は語幹（tests → test）・日本語は 3 文字以上の部分一致で引ける。根拠: ニュースの searchindex と同じ分け方（ASCII の語は porter・それ以外は trigram）。"""
+def test_english_by_stem_and_japanese_by_bigram_substring(client):
+    """目的: 英語は語幹（tests → test）・日本語は 2 文字以上の部分一致で引ける。根拠: ASCII の語は porter の語幹・CJK は 2 文字ずつの句。"""
     add(1, "unit test coverage for the parser")
     add(2, "深層学習による画像認識の研究")
     assert idents("tests") == ["note:s-1"]
@@ -57,14 +59,38 @@ def test_english_by_stem_and_japanese_by_trigram_substring(client):
     assert idents("認識の研") == ["note:s-2"]      # 語の途中から（部分一致）
 
 
-def test_short_only_query_falls_back_to_like_and_short_terms_do_not_block(client):
-    """目的: 3 文字未満の語だけの問いは LIKE で探す（今までの動き）。語が他にあるときは短い語で絞らない（OR の足を引っ張らない）。"""
-    add(1, "認証の設計")
-    add(2, "別の話題")
-    assert idents("認証") == ["note:s-1"]
-    assert idents("認証 話題") == []      # 短い語は索引で引けず、他に語が無い
-    add(3, "kubernetes と 認証")
-    assert idents("kubernetes 認証") == ["note:s-3"]
+def test_two_char_words_only_query_finds_documents_in_cover_order(client):
+    """目的: 2 字の語だけの問い（「特許 電源 効率」）が引ける。合う語の数が多い順に並ぶ。根拠: trigram は 2 字の語を引けず Recall@10 0.00 だった（13,302 件の評価）。"""
+    add(1, "特許出願の電源回路の効率改善について")
+    add(2, "電源回路の保護と特許の話")
+    add(3, "料理の話と旅行")
+    assert idents("特許 電源 効率") == ["note:s-1", "note:s-2"]
+
+
+def test_query_without_a_document_containing_every_word_still_returns_the_best(client):
+    """目的: 全部の語を含む文書が無くても 0 件にしない（やわらかい AND）。合う語の数が多い方が、点の高い方より先。根拠: 評価で「合う語の数が先・点が次」が 0.99、点だけの OR は 0.8 台だった。"""
+    add(1, "kubernetes " * 30 + "の解説")      # 語 1 つが何度も出て点は高いが、合う語は 1 つ
+    add(2, "kubernetes と 電源 の説明")      # 合う語は 2 つ
+    add(3, "無関係な文章")
+    assert idents("kubernetes 電源 画像") == ["note:s-2", "note:s-1"]
+
+
+def test_one_char_words_count_as_matches_but_are_not_searched_in_the_index(client):
+    """目的: 1 字の語は索引で引かず、候補に含まれるかで「合う語の数」に数える（加点は小さい）。全部が 1 字なら LIKE で含む語の数の多い順。根拠: bigram は 1 字を持たない・索引で引くと全文書に当たる。"""
+    add(1, "猫の電源回路")
+    add(2, "電源回路の説明")
+    add(3, "猫と犬の話")
+    assert idents("猫 電源") == ["note:s-1", "note:s-2"]      # 猫を含む方が上（候補は電源で集まり、猫は含むかで数える）
+    assert idents("猫 犬") == ["note:s-3", "note:s-1"]      # 全部 1 字: 含む語の数（2 と 1）で並ぶ
+    assert idents("猫", deep=False) == [] and idents("電", deep=False) == []      # 題・要旨に無ければ本体を見ない検索では出ない
+    add(4, "x", title="猫の本", abstract="犬も")
+    assert idents("猫 犬", deep=False) == ["note:s-4"]
+
+
+def test_query_is_normalized_like_the_index(client):
+    """目的: 全角・半角・大文字小文字の違いで外れない（索引と問いを同じ NFKC・小文字にする）。根拠: ニュースの検索と同じ。"""
+    add(1, "GPU の電源設計")
+    assert idents("ＧＰＵ") == ["note:s-1"] and idents("gpu 電源") == ["note:s-1"]
 
 
 def test_title_and_abstract_are_searched_without_body_and_phrase_helps(client):
@@ -98,17 +124,59 @@ def test_vault_scope_is_unchanged_by_the_new_search(client):
     assert hits[0]["doc"]["ident"] == "note:s-1" and isinstance(hits[0]["snippet"], guard.VaultText)
 
 
-def test_database_without_the_word_index_is_filled_once_when_opened(client):
-    """目的: 語の索引を足す前の DB（trigram だけ）を開いたら、既存の行を 1 回だけ写して引けるようになる。根拠: 稼働中の分野の DB は作り直さない（記憶域・書き込みを最小に）。"""
+def _legacy(d) -> None:
+    """古い DB のふり: bigram の索引を空にして印を消し、trigram の古い表（と語の表）を作る。"""
+    for name, pairs in ((shardstore.INDEX_FILE, (("docs_fts", "title, abstract"), ("docs_fts_word", "title, abstract"))), (shardstore.BODY_FILE, (("chunks_fts", "text, doc_id UNINDEXED, ord UNINDEXED"), ("chunks_fts_word", "text, doc_id UNINDEXED, ord UNINDEXED")))):
+        conn = shardstore.connect(d / name, shardstore.INDEX_SCHEMA if name == shardstore.INDEX_FILE else shardstore.BODY_SCHEMA)
+        conn.execute("DELETE FROM docs_bi" if name == shardstore.INDEX_FILE else "DELETE FROM chunks_bi")
+        conn.execute("DELETE FROM meta WHERE key = 'fts'")
+        for t, cols in pairs:
+            conn.execute(f"CREATE VIRTUAL TABLE {t} USING fts5({cols}, tokenize='trigram')")
+            conn.execute(f"INSERT INTO {t} (rowid, {cols.split(' UNINDEXED')[0].split(', ')[0]}) VALUES (1, 'legacy')")
+        conn.close()
+
+
+def _tables(conn) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def test_old_trigram_database_is_rebuilt_once_from_the_rows_when_opened(client):
+    """目的: 古い DB（trigram の docs_fts・chunks_fts）を開いたら、正本の行から bigram の索引を 1 回だけ作り直して古い表を捨てる。2 回目以降は何もしない。根拠: 稼働中の分野の DB は新しい索引へ移る必要があり、毎回作り直すと書き込みが増える。"""
     add(1, "walrus migration patterns", title="Arctic notes")
+    add(2, "電源回路の効率", title="特許")
     d = registry.shard_dir("general")
     pool.close_all()
-    for name, tables in ((shardstore.INDEX_FILE, ("docs_fts_word",)), (shardstore.BODY_FILE, ("chunks_fts_word",))):      # 古い DB のふりをする（語の索引を空にする）
-        conn = shardstore.connect(d / name, shardstore.INDEX_SCHEMA if name == shardstore.INDEX_FILE else shardstore.BODY_SCHEMA)
-        for t in tables:
-            conn.execute(f"DELETE FROM {t}")
-            assert conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0
-        conn.close()
-    assert idents("migrations") == ["note:s-1"] and idents("arctic", deep=False) == ["note:s-1"]
+    _legacy(d)
+    assert idents("migrations") == ["note:s-1"] and idents("電源 効率") == ["note:s-2"] and idents("特許", deep=False) == ["note:s-2"]
     with pool.acquire("general", PUB, body=True) as (idx, body):
-        assert idx.execute("SELECT COUNT(*) FROM docs_fts_word").fetchone()[0] == 1 and body.execute("SELECT COUNT(*) FROM chunks_fts_word").fetchone()[0] == 1
+        assert not ({"docs_fts", "docs_fts_word", "chunks_fts", "chunks_fts_word"} & (_tables(idx) | _tables(body)))
+        assert idx.execute("SELECT value FROM meta WHERE key = 'fts'").fetchone()[0] == shardstore.FTS_VERSION
+        idx.execute("DELETE FROM docs_bi WHERE rowid = 1")      # 印があれば、開き直しても作り直さない（消した行は戻らない）
+    pool.close_all()
+    with pool.acquire("general", PUB, body=True) as (idx, body):
+        assert idx.execute("SELECT COUNT(*) FROM docs_bi").fetchone()[0] == 1 and body.execute("SELECT COUNT(*) FROM chunks_bi").fetchone()[0] == 2
+
+
+def test_rebuild_interrupted_midway_leaves_the_old_tables_and_resumes_on_next_open(client, monkeypatch):
+    """目的: 作り直しの途中で落ちても古い表は残り（半端な索引で引かない）、次に開くとき最初からやり直して完了する。根拠: 1 つの取引で作り直す設計（冪等・再開できる）。"""
+    add(1, "walrus migration patterns")
+    add(2, "電源回路の効率")
+    add(3, "kubernetes cluster")
+    d = registry.shard_dir("general")
+    pool.close_all()
+    _legacy(d)
+    real, calls = shardstore.bigrams, {"n": 0}
+
+    def boom(text):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("crash")
+        return real(text)
+    monkeypatch.setattr(shardstore, "bigrams", boom)
+    with pytest.raises(RuntimeError):
+        shardstore.connect(d / shardstore.INDEX_FILE, shardstore.INDEX_SCHEMA)
+    monkeypatch.setattr(shardstore, "bigrams", real)
+    raw = shardstore.sqlite3.connect(str(d / shardstore.INDEX_FILE))
+    assert "docs_fts" in _tables(raw) and raw.execute("SELECT COUNT(*) FROM meta WHERE key = 'fts'").fetchone()[0] == 0 and raw.execute("SELECT COUNT(*) FROM docs_bi").fetchone()[0] == 0
+    raw.close()
+    assert idents("migration") == ["note:s-1"] and idents("電源") == ["note:s-2"]
