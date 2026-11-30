@@ -59,6 +59,14 @@ def utc_n(value: datetime) -> datetime:
     return (value.astimezone(timezone.utc) if value.tzinfo else value).replace(tzinfo=None)
 
 
+def analysis_active(cfg: dict) -> bool:
+    """分析用の取り出し（analysis.py）が働く設定か: 設定が入で、ゲートウェイが使える（有効・URL あり）。
+    働くときは、ふだんの下ごしらえ（run）・夜の取り出し直し（run_backfill）は要素の取り出しをしない（分析の仕事に任せる。二重に取り出さない）。
+    ゲートウェイの無い環境（QNAP の既定など）では偽のまま＝今までどおり。"""
+    gw = cfg["gateway"]
+    return bool(cfg["extract_enabled"] and cfg["analysis"]["enabled"] and gw["enabled"] and gw["base_url"])
+
+
 def calls_today() -> int:
     """今日の下ごしらえの呼び出し回数（日付が変われば 0。llm.py の数え方）。"""
     return llm.calls_today("prep")
@@ -252,7 +260,7 @@ async def _ask(cfg: dict, part: list[dict], *, strict: bool = False, extract_onl
     """1 回の呼び出し。JSON が壊れていれば空（呼び出し側が送り直す）。LLM が使えなければ llm の例外。
     モデルは設定の並びの現在のもの。使えなかったとき、待っている間に次のモデルへ切り替わっていれば、そのモデルで 1 回やり直す。
     結果（検査を通ったか）はモデルの切り替えの判断（llm_models）と診断（llm.note_quality）へ。"""
-    prompt = build_prompt(part, strict=strict, extract_only=extract_only, with_extract=cfg["extract_enabled"])
+    prompt = build_prompt(part, strict=strict, extract_only=extract_only, with_extract=cfg["extract_enabled"] and not analysis_active(cfg))
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]
     tried: list[str] = []
     while True:
@@ -372,7 +380,7 @@ async def run_backfill() -> dict:
     """夜（設定の night_from 時以降）に、使い残した枠の分だけ、取り出し済みでない記事の要素を取り出す（概要は作り直さない）。
     {"done", "calls", "error"}。昼・設定が切・枠が無いなら何もしない（呼び出しも 0 回）。"""
     cfg = settings.load()["llm"]
-    if not (cfg["prep_enabled"] and cfg["extract_enabled"] and cfg["backfill_enabled"]) or rest.blocks_analysis():
+    if not (cfg["prep_enabled"] and cfg["extract_enabled"] and cfg["backfill_enabled"]) or rest.blocks_analysis() or analysis_active(cfg):      # 分析が入なら、取り出しは分析の仕事（analysis.py）に任せる
         return {"done": 0, "calls": 0, "error": ""}
     st = llm.stats()
     if datetime.now().hour < cfg["night_from"] or st["calls"]["backfill"] >= st["leftover"] or not st["key_set"]:

@@ -55,6 +55,7 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
         {keySet && <button type="button" disabled={removeKey.isPending} onClick={() => removeKey.mutate(undefined, { onSuccess: () => toast("鍵を消しました", "success"), onError: fail })} className={`${ghost} text-red-600`}>登録を消す</button>}
       </form>
       <Toggle label="OpenRouter より先に使う" hint="切にすると OpenRouter が先で、ゲートウェイは最後の予備になります" value={value.first} disabled={disabled} onChange={(on) => set({ first: on })} />
+      <Toggle label="モデルの思考を使う" hint="切（既定）なら、Radiance など思考するモデルの思考を止めて送ります（思考が出力枠を使い切ると、本文が空になります）" value={value.thinking} disabled={disabled} onChange={(on) => set({ thinking: on })} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>1 回に送る記事の件数（1〜30。ControlDeck を邪魔しない件数）
           <input type="number" min={1} max={30} aria-label="ゲートウェイの 1 回の件数" value={value.batch} disabled={disabled} onChange={(e) => set({ batch: num(e.target.value, 1, 30, 10) })} className={`${field} mt-1 w-full`} /></label>

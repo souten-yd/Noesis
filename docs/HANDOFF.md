@@ -81,6 +81,8 @@
 - 既知の小さなずれ: 古い設定ファイルに保存済みの 1 日 300 回は、そのまま残る（既定の 800 回は新しい設定だけ）。まとめ・一言要約はモデルの順番に乗っていない（固定のモデル）。試験で StarletteDeprecationWarning が 1 件出る（動作に影響なし）。
 
 ## 4. 次にやること（順番）
+**分析用の取り出し（2026-11-30・feat/analysis-extract。PR 確認待ち・常駐へ未導入）**: 推論 PC で、取り出しだけ・思考オフ・2 記事・8 並列を、ゲートウェイが空いたとき 5 分ごとにまとめて流す（`analysis.py`。ARCHITECTURE 15.6・DESIGN 32）。ControlDeck の `GET /status`・`POST /models/{model}/load` の実装が入ってから実機で確かめる（本番の記事の写しで、前景のチャットを動かして譲るかを見る）。入れたら診断の `llm.analysis`（譲った回・載せ替えた回）を 1 週間見て、間隔 5 分・空き 10 分を決め直す。
+
 **Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link。コミットのみ・常駐へ未導入）**: 実装・試験・E2E・文書まで済み（ARCHITECTURE 14.7・DESIGN 31・QPKG.md の手順）。次: ①PR・マージ・Release ②**QNAP に入れて PC を follower にして、診断の「相手の負荷」を実機で見る**（QNAP 実機の計測の重さ・30 日の大きさ・`/proc/diskstats` の物理ディスクの判定を確かめる）③実際の負荷を見て、遅い問い合わせ・処理の改善を始める ④（必要なら）follower の画面に写した記事・物を出す（今は `peer/mirror.sqlite3` に置くだけ。診断と `/peer/rows` で見る）。
 **N4 の受け口（2026-11-30・feat/n4-general-import）**: `GET /knowledge/manifest/{分野}`（中身の指紋の目録）を足した。ControlDeck の `knowledge/noesis_migrate.py` が一般の公開の知識を `POST /knowledge/documents` で移し、この目録で照合・再開する（ARCHITECTURE 14.6）。
 **知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。

@@ -4,6 +4,7 @@ import { useDeleteOpenRouterKey, useNewsChannels, useNewsSettings, useOpenRouter
 import { useToasts } from "../../stores";
 import { Card, field, ghost, primary } from "./settingsUi";
 import { GatewayCard } from "./GatewayCard";
+import { AnalysisCard } from "./AnalysisCard";
 
 const label = "block text-xs text-zinc-500";
 /** まとめ書きの間隔の選択肢（settings.FLUSH_CHOICES と同じ） */
@@ -274,6 +275,8 @@ export function NewsRuntimeCards() {
       </Card>
 
       <GatewayCard value={draft.llm.gateway} onChange={(g) => set({ llm: { ...draft.llm, gateway: g } })} chain={data.model_chain} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
+
+      <AnalysisCard value={draft.llm.analysis} onChange={(a) => set({ llm: { ...draft.llm, analysis: a } })} gatewayReady={draft.llm.gateway.enabled && draft.llm.gateway.base_url.trim() !== ""} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
 
       <Card id="news-budget" title="無料 LLM の予算と割り当て" hint="1 日の上限を、用途ごとに分けます。自分の割り当てを使い切った用途は予備から借り、予備も尽きたら翌日まで待ちます。割り当ての合計は 1 日の上限を超えられません。">
         <div className="grid gap-2 sm:grid-cols-2" data-testid="quota-grid">

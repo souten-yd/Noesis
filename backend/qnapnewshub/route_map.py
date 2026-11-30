@@ -143,13 +143,13 @@ ROUTES: tuple[Route, ...] = (
           _o("translate.py"), "fetch", "取得は egress.guarded_client。置き場の中だけへ書く"),
     # ------------------------------------------------------------ llm
     Route("llm-callers", "news", "llm_core", "llm", "下ごしらえ・要約・まとめ・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て）", ("budget", "vault"),
-          _o("prep.py", "gist.py", "digest.py", "kg_job.py", "trend.py", "event_llm.py", "auto_resolve.py", "numeric.py", "llm_task.py", "llm.py"), "llm",
-          "LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。呼ぶファイルはここに載せる（route_verify が見る）",
+          _o("prep.py", "gist.py", "digest.py", "kg_job.py", "trend.py", "event_llm.py", "auto_resolve.py", "numeric.py", "llm_task.py", "analysis.py", "llm.py"), "llm",
+          "LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。分析用の取り出し（analysis.py）はゲートウェイ専用の llm.analysis_complete（金庫の検査は通る。OpenRouter の台帳には数えず、自分の同時数 parallel で抑える）。呼ぶファイルはここに載せる（route_verify が見る）",
           purposes=("prep", "digest", "gist", "card", "trend", "event", "resolve", "backfill")),
     Route("llm-openrouter", "llm_core", "openrouter", "egress", "OpenRouter の chat completions（記事の題・抜粋・出どころだけ。公開情報）", ("ssrf_guard", "budget", "vault", "no_secrets"),
           _o("llm.py", "llm_models.py"), "llm", "出口は egress.guarded_client。鍵は secretbox から開いてここだけで使う（応答・ログ・例外に出さない）。1 日 800 回・用途ごとの割り当て・1 分 15 回"),
     Route("llm-gateway", "llm_core", "gateway", "egress", "ControlDeck のゲートウェイ（OpenAI 互換。設定の URL・モデル名 gateway:<名前>）", ("lan_only", "budget", "vault", "no_secrets"),
-          _o("llm.py", "llm_models.py"), "llm", "出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す"),
+          _o("llm.py", "llm_models.py"), "llm", "出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す。要求にはすべて X-LLM-Priority: background を付ける。分析用の取り出し（analysis.py）は /status（GET）と /models/<名前>/load（POST）も同じ出口で呼び、1 分の上限・同時 1 本の外で自分の同時数（既定 8）を持つ。前景が来たら新しい塊を送らず譲る"),
     Route("llm-trial", "cli", "llm_core", "llm", "評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない", ("vault", "budget", "no_secrets"),
           _o("llm_try.py", "numeric_try.py", "cli.py"), "llm", "入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NEWSHUB_LLM_TRY_KEY だけ"),
     # ------------------------------------------------------------ update

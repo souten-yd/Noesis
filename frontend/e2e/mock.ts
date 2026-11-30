@@ -106,7 +106,8 @@ export const SETTINGS: NewsRuntimeSettings = {
     glossary: { prefill: "プリフィル" }, keep: [], max_en_ratio: 0.5 },
   llm: { digest_model: "example/free-model:free", gist_enabled: false, gist_model: "example/free-model:free", digest_focus: "", prep_enabled: true, prep_model: "example/free-model:free", prep_max_per_run: 100, daily_limit: 800, minute_limit: 15,
     extract_enabled: true, fallback_models: [], quota: { prep: 300, gist: 150, digest: 20, card: 150, trend: 10, event: 100, resolve: 0, spare: 70 }, night_from: 21, backfill_enabled: true,
-    gateway: { enabled: false, base_url: "", model: "auto", first: true, batch: 10, timeout_seconds: 300, minute_limit: 6, cooldown_minutes: 10 } },
+    gateway: { enabled: false, base_url: "", model: "auto", first: true, batch: 10, timeout_seconds: 300, minute_limit: 6, cooldown_minutes: 10, thinking: false },
+    analysis: { enabled: true, model: "qwen3.8-27b-radiance", batch: 2, parallel: 8, thinking: false, idle_minutes: 10, swap_when_idle: true, max_per_run: 2000 } },
 };
 
 const managed = (i: number, over: Record<string, unknown> = {}) => ({

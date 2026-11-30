@@ -690,5 +690,16 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 ## 15.5 道の関所とルートマップ（2026-11-30）
 情報の流れの地図（`route_map.py` → `docs/ROUTE-MAP.md`）と機能の置き場の地図（`feature_map.py` → `docs/FEATURE-MAP.md`）をコードで持ち、`route_verify.py` が地図とコードの一致を検査する（`./hub.sh check`）。関所は、外への通信 `egress.py`（`guarded_client`・`lan_client`・`local_status`）・LLM の入口 `llm.complete` と `llm.trial_complete`・外部プロセス `proc.py`・API の認証の依存・知識の入口 `knowledge/intake.py`。迂回（素の httpx・`llm._post` の直呼び・subprocess・認証の無い API）は検査が落とす。画面は診断の「ルートマップ」「機能マップ」。
 
+## 15.6 分析用の取り出し（2026-11-30・feat/analysis-extract）
+推論 PC の Noesis（ゲートウェイが使える環境）で、物・関係の取り出しを「空いたときにまとめて」行う経路（`analysis.py`）。QNAP（ゲートウェイ無し）では動かず、今までどおり。
+- **採用値の根拠**（~/ControlDeck-評価/ の「Radiance の並列数と 1 回の記事数」「関係の取り出しのモデル比較」の実測）: 取り出しだけ（`prep.build_prompt(extract_only=True)`）・思考オフ・1 回 2 記事・8 並列が最良。本番の全部入り（訳・話題・取り出しを 1 回）より関係の P 28→66%・R 10→25%、108 記事/分。思考オフはゲートウェイの本文に `chat_template_kwargs.enable_thinking=false`・`reasoning.enabled=false`・`reasoning_effort="none"` を足す（足さないと思考が出力枠を使い切り、本文が空になる）。
+- **設定** `llm.analysis`（既定は入・上の採用値。画面は「分析用の取り出し」。数値はエキスパートの中）と `llm.gateway.thinking`（既定は偽。ふだんの下ごしらえにも思考オフを渡す）。分析が「働く」のは設定が入・取り出しが入・ゲートウェイが有効で URL あり（`prep.analysis_active`）のとき。働くとき、ふだんの下ごしらえ（`prep.run`）は訳・話題・概要だけ、夜の取り出し直し（`run_backfill`）は動かない（二重に取り出さない）。
+- **仕事の間隔**: `analysis.loop` が起動 2 分後から 5 分ごとに `run` を呼ぶ（`NEWSHUB_AUTO!=0` のときだけ。1 回が長引いたら終わってから数える。重ならない）。
+- **走る条件**（ControlDeck の `GET {gateway}/status` = `active_requests`・`background_requests`・`last_foreground_at`・`loaded`・`now`）: active_requests==0 かつ モデルが loaded → 走る／active_requests==0 かつ 前景から idle_minutes（既定 10）以上（前景がまだ無い null も空き）かつ swap_when_idle → `POST /models/{model}/load` で載せてから走る／それ以外・status が使えない（404 など）→ 何もせず次の回へ。
+- **前景に譲る**: 新しい塊を送る直前に毎回 status を読み、active_requests>0・`last_foreground_at` が走り始めの `now` より新しい・status が読めない、のどれかなら新しい塊を送らず終わる（送り済みの塊は待つ。残りの記事は未済のまま次の回が拾う）。通信の失敗が 3 回続いたらその回をやめる。
+- **走り方**: extract_v=0 の記事を新しい順に max_per_run（既定 2000）件まで選び（まだ書いていない印・新着を重ねる）、2 記事ずつ `asyncio.Semaphore(parallel)` で流し、合格しない記事だけ strict で 1 回やり直し、結果は `prep._apply_extract_only`（Write Coordinator のまとめ書き）。やり直しても合格しない記事はそのプロセスの間は選ばない。
+- **出口と上限**: 要求はすべて `llm.py`（`analysis_complete`・`gateway_status`・`gateway_load`・`_request_gateway`）から `egress.lan_client` で出る。ゲートウェイへの要求すべてに `X-LLM-Priority: background` を付ける（前景として数えられない）。分析はゲートウェイの「同時 1 本・1 分 6 回」の外で、自分の parallel だけで抑える。OpenRouter の 1 日の台帳・割り当てには数えない。
+- **診断**: 診断の LLM の節に `analysis`（働く設定か・待っている記事・今日の走った／見送った／譲った／載せ替えた回・呼び出し・取り出せた記事・直近の結果）。`loadlog` の処理に `analysis`、漏斗の `extracted` にも数える。
+
 ## 16. マイルストーン（`PLAN.md`）
 v0.1 基盤（QPKG・画面・PWA・CSV/OPML・取得先の確かめ・重複の除去・Write Coordinator）→ v0.2 速いデータベースと検索（FTS5・trigram・圧縮・キャッシュ・100 万件の性能）→ v0.3 ControlDeck との連携と AI の分析（仕事の列・埋め込み・要約・分類・イベント・結果の保存）→ v0.4 トレンドと分析の画面 → v0.5 知識グラフ（物・主張・根拠・関係・履歴・カード・メモ）→ v0.6 ハイブリッド RAG と Web 検索の統合（調査の再利用）→ v0.7 数値・比較・高度な分析（ベンチマーク・トピックの分類・ウォッチリスト・変化点）→ v0.8 生成物と外部の互換（画像・報告・Markdown・Obsidian・OPML）→ v1.0 安定版（数百万件の試験・障害からの戻り・守りの検証・実機の I/O・正式リリース）。
