@@ -4,6 +4,8 @@
   ③名前の整え: 所有格の持ち主が実在する組織なら 's だけ外す・括弧の注記（旧・可能性）と 3 桁以上の数・容量だけ外す（Phone (3) の型番は残す）・種類の語の尾は型番らしい残りのときだけ外す・分割は両側が実在するとき
   ④名前の形の除外: 記事の題・説明句・人の呼び名・小文字 1 語（記事 1〜2 件）。ゲーム名・小文字のソフト名は残す
   ⑤既存の DB に当てる sweep は冪等（2 回目は何も変えない）で、カーソルで再開できる。
+  ⑥関係の後処理の直し（2026-12-01）: 確かさは「素点の合計に閾値」でなく関門（引用に端が出る・端が一般語でない・develops でない・弱い型は手がかりか題の端）で出す・出さないを決める。
+     人 made_by 組織は肩書きの手がかりがあれば part_of へ選び直す。supports の対応先は組織（ストア）も許す。
 根拠: 2026-11-30「物と関係の基準値」（関係 P 25.5%・確かさ 0.7/0.8/0.9 の 3 値で選別不能・uses P 14%・develops は述語違いばかり・物の複合 16・一般語 6・断片 4・媒体名 3）。
 作りもののデータだけ。外へ通信しない・LLM は呼ばない。
 """
@@ -33,6 +35,25 @@ def test_score_orders_by_evidence_shape():
     assert rel_quality.evidence_conf(1.0) == pytest.approx(0.7)      # 最大は従来の exact と同じ
 
 
+@pytest.mark.parametrize("rtype,s,o,quote,title,shown", [
+    ("part_of", E("Rockstar", "org"), E("Take-Two Interactive", "org"), "Take-Two Interactive, the parent company of GTA 6 developer Rockstar", "GTA 6 hacker", True),      # 手がかりが無くても両端が引用にある part_of（所属）は出す（旧: 素点 0.35 で消えた TP）
+    ("uses", E("Ladybird", "software"), E("Skia", "software"), "Skia for 2D graphics", "Ladybird's first alpha release", True),      # 弱い型でも題に出る端があれば出す
+    ("uses", E("GTA6", "game"), E("Radeon RX 9070 XT", "product"), "GTA6 on Radeon RX 9070 XT", "Ten games", False),      # 弱い型で手がかりも題の端も無い → 出さない
+    ("uses", E("Gemini 4 Neon", "model"), E("Hydrogen", "model"), "Neon が複数の Hydrogen に作業を任せる", "Gemini 4 Neon の使い方", True),
+    ("made_by", E("Foo", "product"), E("Bar", "org"), "unrelated sentence", "Foo and Bar", False),      # 引用に端が 1 つも出ない → 出さない（引用だけの偶然の一致を防ぐ）
+    ("develops", E("Pandemic", "org"), E("Star Wars: Battlefront", "other"), "Pandemic who were making Star Wars: Battlefront", "EA and Pandemic", False),      # 残る develops は適合率 11%（dev）
+])
+def test_gate_decides_shown(rtype, s, o, quote, title, shown):
+    """目的: 確かさの付け直しは関門で決める。素点の合計の閾値は、手がかりの語の有無に引きずられて正しい関係（TP）を落とした（e05: 85 → 59）。"""
+    conf = rel_quality.evidence_conf(rel_quality.score(rtype, s, o, quote, title))
+    assert (conf >= kg.REL_SHOW_MIN) is shown
+
+
+def test_gate_scores_straddle_show_threshold():
+    """目的: 関門を通る関係の確かさは文脈に出す閾値以上、通らない関係は未満（PASS_SCORE・FAIL_SCORE と kg.REL_SHOW_MIN の結び付きを固定）。"""
+    assert rel_quality.evidence_conf(rel_quality.PASS_SCORE) >= kg.REL_SHOW_MIN > rel_quality.evidence_conf(rel_quality.FAIL_SCORE)
+
+
 def test_generic_end_is_pulled_down():
     """目的: 端が一般語・説明句の疑いなら、手がかりがあっても文脈に出さない側へ。"""
     sc = rel_quality.score("part_of", E("fund", "other", (), 1), E("Series F", "other", (), 1), "fund is part of Series F", "fund Series F")
@@ -44,6 +65,21 @@ def test_generic_end_is_pulled_down():
 def test_rewrite_develops_to_made_by(rtype, s, o, out):
     """目的: 物差しの注釈の規則（製造元・提供元は made_by、人が手がけるのは develops）に合わせて、組織 develops 完成した物を made_by にする。"""
     assert rel_quality.rewrite(rtype, s, o) == out
+
+
+@pytest.mark.parametrize("quote,out", [("G2i founder Gabe Greenberg", ("part_of", False)), ("Nvidiaのジェンスン・フアン氏", ("part_of", False)), ("Rob Pardo氏が2016年に設立した“Bonfire Studios”", ("part_of", False)),
+                                       ("Gov. Kathy Hochul signed the legislation", ("made_by", False)), ("", ("made_by", False))])
+def test_rewrite_person_made_by_org_to_member(quote, out):
+    """目的: LLM が「X 社の創業者 Y」を 人 made_by 組織 と書く向きの取り違えを、肩書き・所属の手がかりがあるときだけ part_of（所属）へ選び直す（人の made_by は型の規則で捨てられ、正しい所属を失っていた）。"""
+    assert rel_quality.rewrite("made_by", "person", "org", quote) == out
+
+
+def test_supports_allows_org_target():
+    """目的: supports の対応先に組織（ストア・サービス: GOG・Epic Games）を許す。製品 supports 組織以外の型の規則は変えない。"""
+    from qnapnewshub.extract import relation_ok
+
+    assert relation_ok("supports", "software", "org") and relation_ok("supports", "software", "software")
+    assert not relation_ok("supports", "org", "software")
 
 
 def test_member_of_needs_a_cue():

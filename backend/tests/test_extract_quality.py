@@ -96,7 +96,7 @@ def test_registration_skips_excluded_names_and_their_facts_and_relations(client)
 # ---- ③ 関係の整理 ----
 
 @pytest.mark.parametrize("t,s,o,ok", [("made_by", "product", "org", True), ("made_by", "org", "product", False), ("develops", "org", "software", True), ("develops", "product", "org", False),
-                                      ("uses", "model", "org", False), ("uses", "software", "tech", True), ("supports", "tech", "software", True), ("supports", "software", "org", False),
+                                      ("uses", "model", "org", False), ("uses", "software", "tech", True), ("supports", "tech", "software", True), ("supports", "software", "org", True),
                                       ("part_of", "product", "org", False), ("part_of", "tech", "software", True), ("part_of", "org", "org", True), ("part_of", "person", "org", False),
                                       ("cites", "software", "place", False), ("uses", "model", "other", True), ("other", "org", "place", True)])
 def test_relation_domain_range(t, s, o, ok):

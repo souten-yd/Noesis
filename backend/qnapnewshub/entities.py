@@ -148,10 +148,12 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
                         by_name[normalize_key(name)] = e
                 ends.append(e)
             if all(ends):
-                new_type, swap = rel_quality.rewrite(rel["type"], ends[0].type, ends[1].type)      # 組織 develops 完成した物 → 物 made_by 組織
+                new_type, swap = rel_quality.rewrite(rel["type"], ends[0].type, ends[1].type, rel.get("quote", ""))      # 組織 develops 完成した物 → 物 made_by 組織
                 if swap:
                     ends = [ends[1], ends[0]]
                     rel = {**rel, "type": new_type, "subject": rel["object"], "object": rel["subject"]}
+                elif new_type != rel["type"]:
+                    rel = {**rel, "type": new_type}      # 人 made_by 組織 → part_of（向きはそのまま）
                 if relation_ok(rel["type"], ends[0].type, ends[1].type) or rel_quality.member_ok(rel["type"], ends[0].type, ends[1].type, rel.get("quote", "")):      # 型の定義域・値域に合う関係だけ
                     rel_work.append((article_id, rel, ends[0], ends[1], str(data.get("model", "")), str(data.get("version", ""))))
         had = set(old) if additive else set()

@@ -144,7 +144,7 @@ REL_RULES: dict[str, tuple[frozenset, frozenset]] = {
     "made_by": (_THING | {"policy"}, _AGENT),
     "develops": (_AGENT, _THING | {"policy"}),
     "uses": (_THING | _AGENT, _THING),
-    "supports": (_THING, _THING | {"policy"}),
+    "supports": (_THING, _THING | {"policy", "org"}),      # 対応先がストア・サービス（GOG・Epic Games は org の名前で呼ばれる）。dev 29 記事で TP +3・FP +1（2026-12-01）
     "replaces": (_THING | {"policy"}, _THING | {"policy"}),
     "competes": (_THING | _AGENT, _THING | _AGENT),
     "part_of": (_ANY - {"person"}, _ANY - {"person"}),

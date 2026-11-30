@@ -3,13 +3,15 @@
 目的: 本番 58 記事の物差し（eval-extract）で、関係の適合率が 25.5%・確かさが 0.7/0.8/0.9 の 3 値で選別に使えなかった。
 引用が原文にあること（tier=exact）は関係が正しい証拠にならない（述語・向き・端の選び方が誤る）ので、**根拠の文の形**から確かさを付け直す。
 
-- **確かさの規則（`score`。0〜1）**: ①根拠の引用に主語と目的語の両方が出るか（片方だけ・どちらも無い）②述語に合う手がかりの語・形があるか（"made by"・"'s"・"developed"・「開発」「発売」・名前に組織名を含む など）
-  ③端の物が記事の題に出るか（題に出る物どうしの関係が記事の主題＝正解に多い）④端の物の質（種類 other・一般語の疑い・説明句は下げる）の 4 つを足す。
-  述語ごとの上限: uses・part_of・supports・implements・replaces・competes・cites は手がかりが無ければ文脈に出さない側（score < SHOW）へ落とす。uses の適合率が最も低い（14%）ため。
+- **確かさの規則（`score`。0〜1・2026-12-01 に「合計の閾値」から「関門」へ直した）**: 素点は ①根拠の引用に主語と目的語の両方が出るか ②述語の手がかり ③端が題に出るか ④端の質 の合計（文脈に出す側の中の並べ方に使う）。
+  **出す・出さないは関門で決める**: 出さない（`FAIL_SCORE`）のは ⓐ引用に端が 1 つも出ない・端が一般語の疑い ⓑ残る develops（rewrite 済みの後。人・組織の手がける途中の仕事。dev で適合率 11%）
+  ⓒ uses・supports・replaces・competes・cites・implements（`_WEAK`）で、手がかりの語も題に出る端も無い。それ以外は出す（`PASS_SCORE`以上）。
+  旧: 素点の合計に閾値（0.45）で、手がかりの語の有無に引きずられて正しい関係を落としていた（e05 の返事で当たり 85 → 59。26 本失い、はずれは 48 本消えた）。part_of・made_by は手がかりが無くても適合率が 50〜60% あるので出す。
 - **確かさの置き方**: 根拠（evidences.confidence）は exact の段で `0.3 + 0.4 × score`（最大は従来の exact と同じ 0.7）。paraphrase・none は従来の `TIER_CONF` のまま（もとから文脈に出ない側）。
   関係の確かさ（relationships.confidence）は kg.recompute_relationships が根拠から数え直す（最大の根拠＋同じ関係を述べた別の文書ごとに 0.1）ので、**消さずに印を付けるだけ**。
   `kg.REL_SHOW_MIN`（0.5）未満の型つき関係は、文脈（RAG・/things/context・検索の周り・カード）へ出さない。地図は確かさで辺を細くする（消さない）。
 - **述語の選び直し（`rewrite`）**: 組織 develops 完成した物（ゲーム・製品・ソフト・モデル・技術）は、物差しの注釈の規則では made_by（物 → 組織）。develops は人（開発者）・組織が「手がける」途中の仕事に残す。
+  人 made_by 組織（「X 社の創業者 Y」の向きの取り違え）は、肩書き・所属の手がかりがあれば part_of（所属）へ（型の規則は人の made_by を捨てるので、そのままでは正しい所属を失う）。
   人が組織へ所属する part_of（「X 社の創業者 Y」）は、手がかりの語（創業・率い・CEO・所属 など）があるときだけ許す（`relation_ok` の例外。`member_ok`）。
 - **冪等・止めても再開できる**: `sweep` は関係の id の昇順に `BATCH` 本ずつ・カーソルを news_meta に残して進める。同じ入力に同じ出力（確かさは根拠の tier・引用・題・端の名前だけから決まり、前の値を読まない）。
   版（`VERSION`）を上げると全部やり直す。確定（人が確認・activity_by がある関係）は触らない。
@@ -27,10 +29,14 @@ from qnapnewshub import kg, thing_filter
 from qnapnewshub.db import Document, Entity, EntityAlias, Evidence, NewsMeta, Relationship
 from qnapnewshub.extract import normalize_key
 
-VERSION = "rq1"          # 規則を変えたら上げる（全部やり直す）
+VERSION = "rq2"          # 規則を変えたら上げる（全部やり直す）。rq2＝確かさを関門に・人 made_by 組織 → part_of（2026-12-01）
 BATCH = 400
 EXACT_BASE, EXACT_SPAN = 0.3, 0.4      # exact の根拠の確かさ = 0.3 + 0.4 × score（score 1 で従来の 0.7）
 _META_CURSOR, _META_VERSION = "rq_cursor", "rq_version"
+
+# 文脈に出す・出さない（kg.REL_SHOW_MIN）の境の素点。出す側は evidence_conf(PASS_SCORE) ≥ REL_SHOW_MIN、出さない側は evidence_conf(FAIL_SCORE) < REL_SHOW_MIN（試験が固定する）
+PASS_SCORE, FAIL_SCORE = 0.40, 0.30
+_WEAK = frozenset({"uses", "supports", "replaces", "competes", "cites", "implements"})      # 手がかりが無ければ適合率が低い型（uses 14〜30%・supports 33%）
 
 _AGENT = frozenset({"org", "person"})
 _THINGS = frozenset({"game", "product", "software", "model", "tech"})
@@ -138,24 +144,26 @@ def score(rtype: str, s: End, o: End, quote: str, title: str) -> float:
     centrality = (int(_hit(sk, t)) + int(_hit(ok, t))) / 2
     cue = cue_of(rtype, quote, s, o) or (rtype == "part_of" and member_ok(rtype, s.type, o.type, quote))
     ends = min(end_quality(s), end_quality(o))
-    sc = 0.30 * grounding + 0.25 * (1.0 if cue else 0.0) + 0.30 * centrality + 0.15 * ends
-    if rtype in ("uses", "part_of", "supports", "implements", "replaces", "competes", "cites") and not cue:
-        sc -= 0.10      # 手がかりの形の無いこれらの述語（適合率の低い型）は、さらに下げる
+    sc = 0.30 * grounding + 0.25 * (1.0 if cue else 0.0) + 0.30 * centrality + 0.15 * ends      # 並べる順（文脈に出す側の中の優先）。出す・出さないは下の関門が決める
     if rtype == "part_of" and _contains(sk, ok) and (s.type in _THINGS and o.type in _THINGS) and not cue:
-        sc = min(sc, 0.3)      # 製品名に親の名前を含むだけ（RTX 5090 と GIGABYTE RTX 5090）は part_of でなく名前の違い
-    if ends == 0.0:
-        sc = min(sc, 0.3)
-    return round(sc, 3)
+        return FAIL_SCORE      # 製品名に親の名前を含むだけ（RTX 5090 と GIGABYTE RTX 5090）は part_of でなく名前の違い
+    passes = (grounding > 0 and ends > 0.0                    # 引用に端が 1 つも出ない・端が一般語の疑いは出さない
+              and rtype != "develops"                          # 組織 develops 完成した物は rewrite 済み。残る develops（人・組織の手がける途中の仕事）は正解と合わず適合率 11%
+              and (rtype not in _WEAK or cue or centrality > 0))    # 適合率の低い型は、手がかりの語か、題に出る端のどちらかが要る
+    return round(max(sc, PASS_SCORE) if passes else min(sc, FAIL_SCORE), 3)
 
 
 def evidence_conf(sc: float) -> float:
     return round(EXACT_BASE + EXACT_SPAN * sc, 3)
 
 
-def rewrite(rtype: str, s_type: str, o_type: str) -> tuple[str, bool]:
-    """述語の選び直し。(新しい型, 主語と目的語を入れ替えるか)。組織 develops 完成した物 → 物 made_by 組織。"""
+def rewrite(rtype: str, s_type: str, o_type: str, quote: str = "") -> tuple[str, bool]:
+    """述語の選び直し。(新しい型, 主語と目的語を入れ替えるか)。組織 develops 完成した物 → 物 made_by 組織。
+    人 made_by 組織（「X 社の創業者 Y」の向きの取り違え）は、肩書き・所属の手がかりがあれば part_of（所属）へ。"""
     if rtype == "develops" and s_type == "org" and o_type in _THINGS:
         return "made_by", True
+    if rtype == "made_by" and s_type == "person" and o_type == "org" and _MEMBER_CUE.search(fold_text(quote)):
+        return "part_of", False
     return rtype, False
 
 
