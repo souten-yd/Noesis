@@ -138,6 +138,7 @@ def record(key: str, *, base: float, fixed: bool, ok: bool, new: int = 0, not_mo
         if not_modified:
             st["hits"] = int(st.get("hits", 0)) + 1
     if ok:
+        st["ok_at"] = now      # 最後に成功した取得の時刻（304 も成功。arXiv の取りこぼしの補いが「空き」を測る）
         st["fails"] = 0
         st.pop("backoff", None)
         st["polls"] = int(st.get("polls", 0)) + 1
@@ -152,6 +153,12 @@ def record(key: str, *, base: float, fixed: bool, ok: bool, new: int = 0, not_mo
     st["next_at"] = now + effective_minutes(st, base, fixed) * 60.0
     _stage(states)
     return dict(st)
+
+
+def last_ok(key: str) -> float | None:
+    """その取得先の最後に成功した取得の時刻（epoch 秒）。一度も成功していなければ None。"""
+    value = (_states().get(key) or {}).get("ok_at")
+    return float(value) if value else None
 
 
 def conditional_headers(key: str) -> tuple[str, str]:

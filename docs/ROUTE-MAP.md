@@ -9,7 +9,7 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 401 件: 合格 401・既知の不合格 0・新しい不合格 0
+- 検査 402 件: 合格 402・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
@@ -20,7 +20,7 @@
 | `guard` | 81 | 0 | 0 |
 | `llm_caller_on_map` | 11 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 97 | 0 | 0 |
+| `owner_exists` | 98 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -112,7 +112,7 @@ flowchart LR
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API） | `ssrf_guard` `robots` `budget` | `backend/qnapnewshub/sources.py`<br>`backend/qnapnewshub/connectors.py`<br>`backend/qnapnewshub/conn_impl.py`<br>`backend/qnapnewshub/conn_v08.py`<br>`backend/qnapnewshub/net.py`<br>`backend/qnapnewshub/polling.py`<br>`backend/qnapnewshub/politeness.py`<br>`backend/qnapnewshub/sitemap_discover.py`<br>`backend/qnapnewshub/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
+| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/qnapnewshub/sources.py`<br>`backend/qnapnewshub/arxiv.py`<br>`backend/qnapnewshub/connectors.py`<br>`backend/qnapnewshub/conn_impl.py`<br>`backend/qnapnewshub/conn_v08.py`<br>`backend/qnapnewshub/net.py`<br>`backend/qnapnewshub/polling.py`<br>`backend/qnapnewshub/politeness.py`<br>`backend/qnapnewshub/sitemap_discover.py`<br>`backend/qnapnewshub/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
 | `fetch-bodies` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 記事の本文の取得（1 分・1 日の上限。robots を守る） | `ssrf_guard` `robots` `budget` | `backend/qnapnewshub/bodies.py` | リダイレクト先のホストの robots も見る |
 | `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image・Google ニュースの元の URL の解決 | `ssrf_guard` `budget` | `backend/qnapnewshub/images.py`<br>`backend/qnapnewshub/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
 | `fetch-probe` | 公開インターネット（RSS・Web・API） | Noesis の API（FastAPI） | egress | 利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回 | `ssrf_guard` `robots` `approval` `admin` | `backend/qnapnewshub/probe.py`<br>`backend/qnapnewshub/router.py` | ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる |

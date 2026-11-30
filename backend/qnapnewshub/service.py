@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from qnapnewshub import channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, store, trend, writer
+from qnapnewshub import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, store, trend, writer
 from qnapnewshub import db as news_db
 from qnapnewshub import net
 from qnapnewshub.db import NewsItem
@@ -83,6 +83,11 @@ def _save(items: list[dict]) -> dict:
     result["pruned"] = 0
     result["dedup"] = result_dedup
     return result
+
+
+def save_items(items: list[dict]) -> dict:
+    """connector（arXiv の補い）が見つけた記事を、RSS の記事と同じ道（重複の判定・まとめ書き）で保存する。"""
+    return _save(items)
 
 
 def _note_funnel(found: list[str], drops: list[tuple[str, str]], kept: list[dict], fresh: set[str]) -> None:
@@ -212,12 +217,16 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
         gate = asyncio.Semaphore(CONCURRENCY)
         results = await asyncio.gather(*[_fetch_one(s, gate) for s in listing])
         items = [item for _, got, _ in results for item in got]
-        arxiv_items = [i for source, got, _ in results if connectors.for_source(source.key) == "arxiv" for i in got]
-        if arxiv_items:      # arXiv の RSS から論文の文書（L1・arXiv ID で同定）も作る（書誌だけ。まとめ書きに乗る）
+        # arXiv の RSS: 同じ arXiv ID は記事も論文の文書も 1 件（分野をまたいで載る）。replace は既存の更新だけ（arxiv.py）。論文の文書は書誌と要旨だけ（まとめ書きに乗る）
+        before = sum(1 for i in items if arxiv.is_feed_key(i.get("source_key", "")))
+        if before:
             try:
                 from qnapnewshub import conn_impl
 
-                connectors.note_usage("arxiv", items=conn_impl.stage_arxiv_papers(arxiv_items))
+                items, arxiv_papers, astat = await asyncio.to_thread(arxiv.merge_feed_items, items)
+                funnel.note("dropped", "arxiv", astat["same_id"], "same_arxiv_id", cid="arxiv")
+                funnel.note("dropped", "arxiv", astat["replace_skipped"], "replace_not_stored", cid="arxiv")
+                connectors.note_usage("arxiv", items=conn_impl.stage_arxiv_papers(arxiv_papers))
             except Exception:  # noqa: BLE001 - 論文の文書を作れなくても記事の取得は成功
                 logger.exception("arXiv の論文の文書を作れませんでした")
         saved = await asyncio.to_thread(_save, items)

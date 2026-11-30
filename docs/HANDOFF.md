@@ -238,3 +238,9 @@
 - ふだんは「いまのモデルで測る」と前回の結果。エキスパートでモデル・設定（スレッド・文脈・ubatch・cache-reuse・端末・GPU 層・MTP）・仕事の組・記事の数・過去の結果の比較表・モデル取得（Hugging Face と SHA-256 必須）。記事は公開のニュース（user_id 空・重複でない）だけ。結果の記録は QNAP が持つ（最大 50 件）。
 - 試験: backend 956 件合格・E2E の qnap.spec 16 件合格。**QNAP 実機では未測定**（QnapAssistant v0.7.0 の Release と導入のあと）。
 - 落とし穴: E2E の自前のバックエンドがポートを掴んだまま残ると、次の実行は古いサーバーに当たって Internal Server Error になる（`ss -ltnp` で確かめて止める）。
+
+
+## arXiv の取り込み（feat/arxiv-full・2026-11-30）
+- 設計は ARCHITECTURE の「arXiv の取り込み」。部品は `arxiv.py`、補いと言及は connector `arxiv_api`（`conn_impl.arxiv_api`）、RSS の整理は `service.refresh` の `arxiv.merge_feed_items`。試験は `tests/test_arxiv.py`（偽の RSS・Atom。外へ通信しない）。
+- **本番へ入れたあとに見ること**: ① arXiv の分野ごとの 1 日の新着の件数（funnel の arxiv・source_key ごとの saved／`same_arxiv_id`／`replace_not_stored`）② 保存済みの connectors.json に arxiv の件数（3,000/日）が残っていて足りるか ③ 新着の記事が全件になったので、下ごしらえ・取り出しの LLM の割り当てを食わないか（prep の上限・夜の埋め戻し）④ `arxiv_api` の 1 回の実行時間と、補い・言及の件数（connector の last）。
+- 落とし穴: 補いの空きは `polling` の `ok_at`（この版から記録）。入れた直後は一度も記録が無いので、最初の成功の 1 回あとから補いが働く。RSS 取得の 3 秒の間隔は、同時 4 本の取得では sleep 上限 10 秒に当たり厳密ではない（既存の仕組み）。
