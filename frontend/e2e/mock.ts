@@ -112,6 +112,7 @@ export const PREFS: NewsPrefs = {
 
 export const SETTINGS: NewsRuntimeSettings = {
   feed_refresh_minutes: 15,
+  link: { allow_confidential: false, allow_vault: false },
   digest_daily: { enabled: true, time: "06:30" }, digest_weekly: { enabled: true, weekday: 0, time: "07:00" }, quiet: { enabled: false, start: "01:00", end: "05:00" },
   rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 60, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1, import_max_mb: 2048 },
   map: { window_days: 30, weights: { search: 0.25, card: 0.15, recent: 0.35, centrality: 0.25 }, limits: { nodes: 10000, edges: 30000, isolated: 500, community_nodes: 2000, community_edges: 10000 } },

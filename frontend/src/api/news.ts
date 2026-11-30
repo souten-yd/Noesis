@@ -123,6 +123,7 @@ export interface TranslateSettings {
 export interface MapLimits { nodes: number; edges: number; isolated: number; community_nodes: number; community_edges: number }
 /** 更新・LLM の設定（backend/qnapnewshub/settings.py）。 */
 export interface NewsRuntimeSettings {
+  link?: { allow_confidential: boolean; allow_vault: boolean };      // つなぐ相手に許す範囲（機密・金庫）。つなぐ前に決める（つないだ後に変えても既存の鍵は変わらない）
   feed_refresh_minutes: number;
   digest_daily: { enabled: boolean; time: string };
   digest_weekly: { enabled: boolean; weekday: number; time: string };
