@@ -9,18 +9,18 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 388 件: 合格 388・既知の不合格 0・新しい不合格 0
+- 検査 397 件: 合格 397・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 179 | 0 | 0 |
+| `api_auth` | 186 | 0 | 0 |
 | `api_auth_public` | 6 | 0 | 0 |
-| `egress_guarded` | 9 | 0 | 0 |
+| `egress_guarded` | 10 | 0 | 0 |
 | `guard` | 81 | 0 | 0 |
 | `llm_caller_on_map` | 10 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 94 | 0 | 0 |
+| `owner_exists` | 95 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -200,7 +200,7 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | `lan-discovery` | LAN の ControlDeck（発見） | Noesis の API（FastAPI） | udp | LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす） | `loopback` `approval` | `backend/qnapnewshub/discovery.py`<br>`backend/qnapnewshub/hubconf.py` | 待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ） |
 | `peer-link` | Noesis の API（FastAPI） | 別の Noesis（データリンク） | egress | Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回） | `lan_only` `approval` `no_secrets` `ssrf_guard` | `backend/qnapnewshub/peer.py`<br>`backend/qnapnewshub/peer_router.py` | 出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない。トークンは secretbox（peer_token）。取り込みは knowledge/intake.py を通す。2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした |
-| `qnap-machine` | Noesis の API（FastAPI） | QNAP の機械（QnapAssistant の /api/remote） | egress | QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ） | `lan_only` `approval` `no_secrets` `ssrf_guard` | `backend/qnapnewshub/qnap_machine.py`<br>`backend/qnapnewshub/qnap_router.py` | 出口は egress.lan_sync_client（LAN の関所）。token は secretbox（qnap_token）で画面・ログに出さない。更新の取得先・SHA-256 の検証は QNAP 側（固定のリポジトリの Release だけ）。負荷の保存・要約は loadlog の Store を再利用。2026-11-30 に feat/qnap-machine で追加 |
+| `qnap-machine` | Noesis の API（FastAPI） | QNAP の機械（QnapAssistant の /api/remote） | egress | QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。token の要る書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ。ほかにベンチマーク・モデル取得の口 /api/remote/bench*・/models* は QNAP 側が token 不要・LAN だけ・遠隔のスイッチで閉じる） | `lan_only` `approval` `no_secrets` `ssrf_guard` | `backend/qnapnewshub/qnap_machine.py`<br>`backend/qnapnewshub/qnap_bench.py`<br>`backend/qnapnewshub/qnap_router.py` | 出口は egress.lan_sync_client（LAN の関所）。token は secretbox（qnap_token）で画面・ログに出さない。更新の取得先・SHA-256 の検証は QNAP 側（固定のリポジトリの Release だけ）。負荷の保存・要約は loadlog の Store を再利用。ベンチマークの記事は公開のニュース（news_items）だけで、知識の金庫は触らない（qnap_bench.py は knowledge を import しない）。結果の記録は QNAP が持つ。2026-11-30 に feat/qnap-machine・feat/qnap-bench で追加 |
 | `peer-serve` | 別の Noesis（データリンク） | ニュース・分析（記事の DB） | api | primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない） | `read_token` `auth` | `backend/qnapnewshub/load_router.py`<br>`backend/qnapnewshub/link_router.py` | つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない |
 
 ## 名前の対応表（route_verify がコードの一覧と突き合わせる）

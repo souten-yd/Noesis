@@ -224,3 +224,9 @@
 - 推論 PC から QNAP の QnapAssistant（souten-yd/QnapAssistant の `/api/remote/*`・docs/REMOTE.md）を、更新・負荷の計測・データの同期。設定の「QNAP の機械」カードと診断の「QNAP の機械の負荷」。コードは `qnap_machine.py`・`qnap_router.py`・`QnapMachineCard.tsx`。
 - 実機の手順（利用者）: QNAP の管理画面（更新タブ）で遠隔の操作を有効にして「ペアリング番号を出す」→ Noesis の設定で住所（http://QNAP:11435）と 6 桁を入れる。QNAP の実機では未確認（qpkg_cli の書式・実際の負荷の点）。
 - 落とし穴: QNAP の hwmon の温度の読みは機種で遅い（QnapAssistant 側で 1 ファイルに固定済み）。QnapAssistant の Release に署名は無い（SHA-256 は同じ Release の中なので壊れの検出まで）。
+
+## QNAP のベンチマーク（feat/qnap-bench・2026-11-30）
+- 設定の「QNAP のベンチマーク」カード（`QnapBenchCard.tsx`・`qnap_bench.py`・`/qnap/bench*`）。QNAP の QnapAssistant v0.7.0 の `/api/remote/bench*` を呼ぶ。QNAP 側は token 不要（LAN だけ）なのでペアリング無しで住所だけで測れる。更新・負荷・書き出しは token のまま。
+- ふだんは「いまのモデルで測る」と前回の結果。エキスパートでモデル・設定（スレッド・文脈・ubatch・cache-reuse・端末・GPU 層・MTP）・仕事の組・記事の数・過去の結果の比較表・モデル取得（Hugging Face と SHA-256 必須）。記事は公開のニュース（user_id 空・重複でない）だけ。結果の記録は QNAP が持つ（最大 50 件）。
+- 試験: backend 956 件合格・E2E の qnap.spec 16 件合格。**QNAP 実機では未測定**（QnapAssistant v0.7.0 の Release と導入のあと）。
+- 落とし穴: E2E の自前のバックエンドがポートを掴んだまま残ると、次の実行は古いサーバーに当たって Internal Server Error になる（`ss -ltnp` で確かめて止める）。

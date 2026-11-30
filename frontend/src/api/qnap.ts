@@ -30,3 +30,26 @@ export const useQnapEnabled = () => useAct((enabled: boolean) => api<QnapStatus>
 export const useQnapUnpair = () => useAct(() => api<QnapStatus>("/qnap", { method: "DELETE" }));
 export const useQnapCheckUpdate = () => useAct(() => api<QnapUpdateInfo>("/qnap/update"));
 export const useQnapApplyUpdate = () => useAct((version: string) => api<{ ok: boolean; target_version: string }>("/qnap/update", { method: "POST", json: { confirm: true, version } }));
+
+/** ベンチマーク（QNAP の /api/remote/bench*。QNAP 側は token 不要・LAN だけ。backend/qnapnewshub/qnap_bench.py）。ペアリングしていなくても住所だけで測れる。 */
+export interface BenchResult {
+  id: string; kind: string; title?: string; ok: boolean; error?: string; seconds: number; prompt_tokens: number; prompt_tps: number; gen_tokens: number; gen_tps: number; cached_tokens: number;
+  answer: string; server_rss_peak_bytes: number; mem_available_min_bytes: number; temp_max_c: number;
+}
+export interface BenchRun {
+  id: string; label?: string; status: string; error?: string; started_at: number; finished_at?: number; model: string; device?: string; device_note?: string; effective?: Record<string, string>;
+  load_seconds: number; total: number; done: number; current?: string; results: BenchResult[]; restored: boolean; restore_error?: string;
+  summary?: { tasks: number; ok_tasks: number; seconds: number; prompt_tps: number; gen_tps: number; temp_max_c: number; server_rss_peak_bytes: number; mem_available_min_bytes: number };
+}
+export interface BenchRow { id: string; label: string; model: string; device: string; status: string; prompt_tps: number | null; gen_tps: number | null; seconds: number | null; temp_max_c: number | null; rss: number | null; settings: Record<string, string>; started_at: number }
+export interface BenchOverview { address: string; paired: boolean; models: { path: string; name: string; size: number; selected: boolean }[]; runs: BenchRun[]; running: BenchRun | null; table: BenchRow[] }
+export interface BenchStartBody { model: string; settings: Record<string, unknown>; sets: string[]; articles: number; label: string }
+export interface BenchDownloadState { status?: string; active?: boolean; name?: string; written_bytes?: number; total_bytes?: number; error?: string }
+
+export const useBench = () => useQuery({ queryKey: [...KEY, "bench"], queryFn: () => api<BenchOverview>("/qnap/bench"), retry: false, refetchInterval: (q) => (q.state.data?.running ? 2500 : 30000) });
+export const useBenchDownload = (enabled: boolean) => useQuery({ queryKey: [...KEY, "bench-dl"], queryFn: () => api<BenchDownloadState>("/qnap/bench/download"), enabled, refetchInterval: (q) => (q.state.data?.active ? 2500 : false) });
+export const useBenchStart = () => useAct((v: BenchStartBody) => api<{ id: string; total: number }>("/qnap/bench", { method: "POST", json: v }));
+export const useBenchCancel = () => useAct((id: string) => api<{ ok: boolean }>(`/qnap/bench/${id}`, { method: "DELETE" }));
+export const useBenchAddress = () => useAct((url: string) => api<{ address: string }>("/qnap/bench/address", { method: "POST", json: { url } }));
+export const useBenchModelDownload = () => useAct((v: { url: string; filename: string; sha256: string }) => api<{ ok: boolean }>("/qnap/bench/download", { method: "POST", json: v }));
+export const useBenchRun = (id: string | null) => useQuery({ queryKey: [...KEY, "bench-run", id], queryFn: () => api<BenchRun>(`/qnap/bench/${id}`), enabled: !!id, staleTime: 60_000 });
