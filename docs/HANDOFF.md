@@ -80,6 +80,7 @@
 
 ## 4. 次にやること（順番）
 **Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link。コミットのみ・常駐へ未導入）**: 実装・試験・E2E・文書まで済み（ARCHITECTURE 14.7・DESIGN 31・QPKG.md の手順）。次: ①PR・マージ・Release ②**QNAP に入れて PC を follower にして、診断の「相手の負荷」を実機で見る**（QNAP 実機の計測の重さ・30 日の大きさ・`/proc/diskstats` の物理ディスクの判定を確かめる）③実際の負荷を見て、遅い問い合わせ・処理の改善を始める ④（必要なら）follower の画面に写した記事・物を出す（今は `peer/mirror.sqlite3` に置くだけ。診断と `/peer/rows` で見る）。
+**N4 の受け口（2026-11-30・feat/n4-general-import）**: `GET /knowledge/manifest/{分野}`（中身の指紋の目録）を足した。ControlDeck の `knowledge/noesis_migrate.py` が一般の公開の知識を `POST /knowledge/documents` で移し、この目録で照合・再開する（ARCHITECTURE 14.6）。
 **知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。
 
 **情報収集の強化の続き（2026-11-30）**: S1・S2 は実装済み（本番へ入れたあと **1 週間測る**: ①診断の「収集の漏斗」の connector ごとの 保存/発見（新規率）と、新規 0 の案内が出た connector は切る ②sitemap の新しい URL の件数・robots.txt で除いた数・Retry-After で退いた回数（`politeness.snapshot`） ③本文の成否の理由 ④GDELT の関心の問いの新規率）。次は S3 以降（調査 4 章）。利用者の操作: OpenAlex の鍵を作って入れる・sitemap の候補を画面で調べて追加。

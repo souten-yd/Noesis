@@ -1,7 +1,7 @@
 """知識の分野の API（/api/v1/knowledge）。計画 N2。
 
 読み取り（session か任意のトークン。**範囲は既定で公開だけ**。金庫は include_vault=true を明示し、かつ本人のログインか連携の鍵のスコープ vault があるときだけ。無ければ 403）:
-  GET /knowledge/shards・POST /knowledge/search（POST だが読むだけ）・GET /knowledge/documents/{shard}/{id}。
+  GET /knowledge/shards・POST /knowledge/search（POST だが読むだけ）・GET /knowledge/documents/{shard}/{id}・GET /knowledge/manifest/{shard}（文書の目録と中身の指紋。移行の照合用）。
   変更の配りは既存の GET /changes?shard=<分野> を使う（同じ形・分野ごとの cursor。link_router）。
 書き込み（本人のログイン `session` か、つないだ ControlDeck の連携の鍵 `link`）: POST /knowledge/documents・DELETE /knowledge/documents/{shard}/{id}。入口は knowledge/intake.py だけ。
 管理（session の管理者）: POST /knowledge/shards（分野を足す）・PUT /knowledge/shards/{id}/state（常駐・索引のみ・休止）・PUT /knowledge/options。
@@ -74,6 +74,13 @@ async def search(body: SearchBody, user: AuthUser = Depends(read_user)):
 async def document(shard: str, doc_id: int, body: bool = False, include_vault: bool = False, user: AuthUser = Depends(read_user)):
     scope = _scope(user, include_vault)
     return await _run(access.get_document, scope, shard, doc_id, body=body)
+
+
+@router.get("/manifest/{shard}")
+async def manifest(shard: str, after_id: int = 0, limit: int = access.MANIFEST_LIMIT_MAX, include_vault: bool = False, user: AuthUser = Depends(read_user)):
+    """分野の文書の目録（id・識別子・中身の指紋・meta の指紋・埋め込みの数・区分）。ControlDeck の移行（N4）が件数と中身を照らし合わせ、再開に使う。読むだけ。"""
+    scope = _scope(user, include_vault)
+    return await _run(access.manifest, scope, shard, after_id=after_id, limit=limit)
 
 
 # ---- 書く（入口 intake だけ） ----
