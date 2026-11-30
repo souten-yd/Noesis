@@ -92,6 +92,8 @@
 **N4 の受け口（2026-11-30・feat/n4-general-import）**: `GET /knowledge/manifest/{分野}`（中身の指紋の目録）を足した。ControlDeck の `knowledge/noesis_migrate.py` が一般の公開の知識を `POST /knowledge/documents` で移し、この目録で照合・再開する（ARCHITECTURE 14.6）。
 **知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。
 
+**金庫への機密の移行（2026-12-01・feat/migrate-vault）**: ControlDeck の一般の機密 298 件を金庫の分野 `general_vault` へ移す道具（ControlDeck 側 `noesis_migrate --sensitivity confidential`）を、Noesis の本物のサーバー（別の NEWSHUB_DATA・別ポート）で写しから流して確かめた。Noesis のコードは変えていない（試験 `test_controldeck_confidential_migration_lands_only_in_the_vault` を足しただけ）。手順の要点: ①設定の `link.allow_vault` は画面に項目が無く、管理者のログインで `GET /api/v1/news/settings` → `link.allow_vault=true` → `PUT /api/v1/news/settings`（設定は丸ごと置き換え）②`POST /api/v1/knowledge/shards`（`{"id":"general_vault","label":"…"}`。`_vault` で終わる id は常に金庫）③つなぐ番号（画面か `POST /api/v1/link/pairing`）で ControlDeck をつなぎ直す（つないだあとに設定を変えても既存の鍵は変わらない）。金庫の分野は ai_use を `local_only` に上げて入れる（ControlDeck 側の allowed でも）。
+
 **情報収集の強化の続き（2026-11-30）**: S1・S2 は実装済み（本番へ入れたあと **1 週間測る**: ①診断の「収集の漏斗」の connector ごとの 保存/発見（新規率）と、新規 0 の案内が出た connector は切る ②sitemap の新しい URL の件数・robots.txt で除いた数・Retry-After で退いた回数（`politeness.snapshot`） ③本文の成否の理由 ④GDELT の関心の問いの新規率）。次は S3 以降（調査 4 章）。利用者の操作: OpenAlex の鍵を作って入れる・sitemap の候補を画面で調べて追加。
 
 **利用者の決定（2026-11-24）: QNAP の QPKG への変換は、計画したもの（v1.0 まで）をすべて Linux で完成させてから。それまで Linux（この PC の systemd のユーザーのサービス）で評価する。**
