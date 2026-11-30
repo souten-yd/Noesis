@@ -36,6 +36,10 @@ TERMS: dict[str, dict] = {
         "status": "confirmed", "license": "記述的なメタデータは CC0 1.0。論文本体は著作権の対象（許可なしの再配布は不可）", "storage": "メタデータ（題・要旨・ID）の保存・変換・共有は可。本体の PDF は保存・配信しない",
         "redistribution": "allowed", "rate": "API・OAI-PMH・RSS は 3 秒に 1 回以下・同時 1 接続（合算）。鍵は不要", "tos_url": "https://info.arxiv.org/help/api/tou.html",
         "notes": "RSS の記事（既存の取得を載せ替え）に加え、論文の文書（L1）を arXiv ID で作る。arXiv 公認を装わない。", "ai_use": "allowed"},
+    "arxiv_api": {
+        "status": "confirmed", "license": "記述的なメタデータは CC0 1.0。論文本体は著作権の対象（許可なしの再配布は不可）", "storage": "メタデータ（題・要旨・ID）の保存・変換・共有は可。全文・PDF は取らない・保存しない",
+        "redistribution": "allowed", "rate": "API は 3 秒に 1 回以下・同時 1 接続（RSS と合算）。鍵は不要。1 回の応答は最大 2,000 件（この版は 200 件・id_list は 50 件）", "tos_url": "https://info.arxiv.org/help/api/tou.html",
+        "notes": "export.arxiv.org の API だけ（arxiv.org の HTML は巡らない）。arXiv 公認を装わない。", "ai_use": "allowed"},
     "openalex": {
         "status": "confirmed", "license": "すべての記録は CC0（パブリックドメイン）", "storage": "書誌・引用の数の保存・再配布は可", "redistribution": "allowed",
         "rate": "鍵なしでも基本のクエリは可。無料の鍵は 1 日 $1 の予算（鍵なしの 10 倍）。秒間: 鍵なし 10 回・無料の鍵 30 回。1 ページ最大 100 件", "tos_url": "https://help.openalex.org/api/authentication/",

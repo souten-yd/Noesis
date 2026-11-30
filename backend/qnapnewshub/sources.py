@@ -22,7 +22,7 @@ from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable
 from urllib.parse import quote, urljoin, urlsplit
 
-from qnapnewshub import filecache, writer
+from qnapnewshub import arxiv, filecache, writer
 from qnapnewshub import net
 from qnapnewshub import connectors
 from qnapnewshub.config import data_dir
@@ -303,8 +303,9 @@ def parse_feed(raw: bytes, *, url: str, name: str) -> list[dict]:
     """RSS 2.0・Atom を記事の一覧にする。画像は media:content・media:thumbnail・enclosure・本文の最初の <img>。"""
     root = ET.fromstring(raw)
     entries = [e for e in root.iter() if _local(e.tag) in ("item", "entry")]
+    is_arxiv = arxiv.is_feed_key(f"rss:{url}")      # arXiv の分野の RSS だけ上限を外す（新着の 8 割を捨てない）。ほかは 30 件のまま
     out = []
-    for entry in entries[:MAX_PER_SOURCE]:
+    for entry in entries[:arxiv.MAX_PER_FEED if is_arxiv else MAX_PER_SOURCE]:
         fields: dict[str, str] = {}
         image = ""
         for child in entry:
@@ -326,6 +327,10 @@ def parse_feed(raw: bytes, *, url: str, name: str) -> list[dict]:
                 fields.setdefault("guid", text)
             elif tag in ("title", "link", "pubdate", "published", "updated", "date") and text:
                 fields.setdefault(tag, text)
+        announce, abstract = "new", ""
+        if is_arxiv:      # 先頭の "arXiv:ID Announce Type: new Abstract:" は記事の抜粋に入れない。要旨は全文を論文の文書へ
+            _, announce, abstract = arxiv.split_announce(fields.get("summary", ""))
+            fields["summary"] = abstract
         if not image:
             found = _IMG_SRC.search(fields.get("body", "") + fields.get("summary", ""))
             image = found.group(1) if found else ""
@@ -335,6 +340,8 @@ def parse_feed(raw: bytes, *, url: str, name: str) -> list[dict]:
                          published=fields.get("pubdate") or fields.get("published") or fields.get("updated") or fields.get("date"))
         if item:
             item["guid"] = fields.get("guid", "")[:500]
+            if is_arxiv:
+                item["announce"], item["abstract"] = announce, plain(abstract, arxiv.ABSTRACT_CHARS)
             out.append(item)
     return out
 
@@ -360,7 +367,8 @@ async def fetch_rss(feed: dict) -> list[dict]:
     meta = FETCH_META.get()
     etag, lm = (meta.etag, meta.last_modified) if meta else ("", "")
     try:
-        status, head, raw = await asyncio.to_thread(net.http_get_conditional, feed["url"], etag=etag, last_modified=lm, pace=1.0, timeout=25)
+        status, head, raw = await asyncio.to_thread(net.http_get_conditional, feed["url"], etag=etag, last_modified=lm,
+                                                  pace=3.0 if arxiv.is_feed_key("rss:" + feed["url"]) else 1.0, timeout=25)
     except net.HttpError as exc:
         if meta:
             meta.status, meta.retry_after = exc.status, exc.retry_after

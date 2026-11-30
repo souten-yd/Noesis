@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import gzip
 import hashlib
 import html
@@ -17,7 +18,8 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote, urlsplit
 
-from qnapnewshub import connectors, net, sources
+from qnapnewshub import arxiv, connectors, net, sources
+from qnapnewshub.arxiv import ABSTRACT_CHARS
 from qnapnewshub.connector_terms import TERMS
 from qnapnewshub.connectors import Ctx, Result
 
@@ -203,37 +205,209 @@ async def hf_models(ctx: Ctx) -> Result:
 
 # ---- 論文: arXiv（既存の RSS から）・OpenAlex・Crossref・Semantic Scholar ----
 
-_ARXIV_PREFIX = re.compile(r"^arXiv:\S+\s+Announce Type:\s*\S+\s+Abstract:\s*", re.I)
+def _paper_rec(aid: str, *, title: str, abstract: str, published, version: str, reason: str, cid: str, meta: dict | None = None) -> dict:
+    return {"kind": "paper", "ids": {"arxiv": aid}, "title": title, "url": f"https://arxiv.org/abs/{aid}", "source": "arXiv", "published_at": published,
+            "abstract": abstract[:ABSTRACT_CHARS], "version": version, "tier": 1, "reason": reason, "meta": {"arxiv": aid, **(meta or {})}, "ai_use": _ai_use("arxiv"), "connector": cid}
 
 
 def papers_from_feed_items(items: list[dict]) -> list[dict]:
-    """arXiv の RSS から取れた記事（sources.parse_feed の形）を、論文の文書（L1・arXiv ID）にする。ID が読めないものは捨てる。"""
+    """arXiv の RSS から取れた記事（sources.parse_feed の形）を、論文の文書（L1・arXiv ID）にする。ID が読めないものは捨てる。要旨は全文（item["abstract"]。無ければ先頭の定型を除いた抜粋）。"""
     out = []
     for it in items:
-        aid = norm = ""
-        from qnapnewshub import docstore
-
-        for cand in (it.get("url", ""), it.get("guid", "")):
-            m = re.search(r"(?:arxiv\.org/abs/|oai:arXiv\.org:)([^\s?#]+)", str(cand), re.I)
-            norm = docstore.norm_arxiv(m.group(1)) if m else ""
-            if norm:
-                aid = norm
-                break
+        aid = it.get("arxiv_id") or arxiv.id_of_item(it)
         if not aid:
             continue
-        out.append({"kind": "paper", "ids": {"arxiv": aid}, "title": it["title"], "url": f"https://arxiv.org/abs/{aid}", "source": "arXiv", "published_at": it.get("published_at"),
-                    "abstract": _ARXIV_PREFIX.sub("", it.get("summary") or ""), "tier": 1, "reason": "arXiv の RSS", "meta": {"arxiv": aid}, "ai_use": _ai_use("arxiv"), "connector": "arxiv"})
+        abstract = it.get("abstract") or arxiv.split_announce(it.get("summary") or "")[2]
+        out.append(_paper_rec(aid, title=it["title"], abstract=abstract, published=it.get("published_at"), version=arxiv.version_of(it), reason="arXiv の RSS", cid="arxiv"))
     return out
 
 
 def stage_arxiv_papers(items: list[dict]) -> int:
-    """service が arXiv の取得先の結果を渡す。論文の文書をまとめ書きへ積む（件数は arxiv の予算に数える）。"""
+    """service が arXiv の取得先の結果（arxiv.merge_feed_items で ID ごとに 1 件にしたもの）を渡す。論文の文書をまとめ書きへ積む（件数は arxiv の予算に数える）。"""
     from qnapnewshub import writer
 
     docs = papers_from_feed_items(items)
     if docs:
         writer.get().stage_connector({"connector": "arxiv", "docs": docs, "links": [], "metrics": []})
     return len(docs)
+
+
+# ---- arXiv の公式 API: B 取りこぼしの補い・C 言及された論文だけ取る（arxiv.py の冒頭を読む） ----
+
+_arxiv_api_lock: "asyncio.Lock | None" = None
+
+
+def _atom_to_rec(e: dict, *, reason: str) -> dict:
+    return _paper_rec(e["id"], title=e["title"], abstract=e["summary"], published=arxiv.parse_time(e["published"]), version=e["version"], reason=reason, cid="arxiv_api",
+                      meta={"authors": e["authors"], "categories": e["cats"], "primary_category": e["primary"], "doi": e["doi"]})
+
+
+def _atom_to_news(e: dict, *, feed_key: str, label: str) -> dict | None:
+    """A の RSS の記事と同じ形（同じ URL なので、すでにあれば更新だけ）。"""
+    item = sources.make_item(kind="news", source=label, source_key=feed_key, title=e["title"], url=e["url"], summary=e["summary"], published=e["published"])
+    if item:
+        item["guid"] = f"oai:arXiv.org:{e['id']}"
+        item["arxiv_id"] = e["id"]
+    return item
+
+
+def gap_categories(listing_keys: list[str], now: float, hours: float = arxiv.GAP_HOURS) -> list[tuple[str, float, str]]:
+    """補う分野 [(分野, 最後の成功の時刻, その分野の取得先の source_key)]（空きの大きい順）。最後の成功が無い取得先（まだ一度も取れていない）は補わない（過去の一括取得はしない）。"""
+    from qnapnewshub import polling
+
+    seen: dict[str, tuple[float, str]] = {}
+    for key in listing_keys:
+        last = polling.last_ok(key)
+        if last is None:
+            continue
+        for cat in arxiv.categories_of(key):
+            if cat not in seen or last < seen[cat][0]:
+                seen[cat] = (last, key)
+    filled = connectors.state("arxiv_api").get("filled") or {}
+    out = []
+    for cat, (last, key) in seen.items():
+        last = max(last, float(filled.get(cat) or 0))      # 補った時刻も「最後に取れた」に数える（RSS が止まったままでも、補いを毎回は繰り返さない）
+        if now - last >= hours * 3600:
+            out.append((cat, last, key))
+    return sorted(out, key=lambda r: r[1])
+
+
+def mention_candidates(limit: int) -> tuple[dict[str, list[dict]], int, int]:
+    """前回の続きの記事（題・URL・抜粋・取り出した本文）から arXiv ID を探す。({ID: [記事の dict…]}, 読んだ最後の記事の id, 本文を読んだ最後の時刻 epoch)。arXiv の RSS の記事自身は読まない。"""
+    from sqlalchemy import select
+
+    from qnapnewshub import db as news_db
+    from qnapnewshub import ztext
+    from qnapnewshub.db import NewsBody, NewsItem
+
+    st = connectors.state("arxiv_api")
+    hi, body_hi = int(st.get("mention_hi") or 0), float(st.get("mention_body_at") or 0)
+    found: dict[str, list[dict]] = {}
+    top, top_at = hi, body_hi
+
+    def art(r) -> dict:
+        return {"id": r.id, "url": r.url, "canon_url": r.canon_url or r.url, "title": r.title, "source": r.source, "published_at": r.published_at}
+
+    with news_db.session() as db:
+        rows = list(db.scalars(select(NewsItem).where(NewsItem.id > hi, NewsItem.kind != "event").order_by(NewsItem.id).limit(limit)))
+        for r in rows:
+            top = max(top, r.id)
+            if arxiv.is_feed_key(r.source_key):
+                continue
+            for aid in arxiv.find_ids(r.title, r.url, r.summary or ""):
+                found.setdefault(aid, []).append(art(r))
+        since = datetime.fromtimestamp(body_hi, _UTC).replace(tzinfo=None)      # DB の時刻は UTC の naive
+        for item_id, blob, at in db.execute(select(NewsBody.item_id, NewsBody.body, NewsBody.at).where(NewsBody.state == 1, NewsBody.at > since).order_by(NewsBody.at).limit(limit)):
+            top_at = max(top_at, (at.replace(tzinfo=_UTC) if at.tzinfo is None else at).timestamp())
+            r = db.get(NewsItem, item_id)
+            if r is None or arxiv.is_feed_key(r.source_key):
+                continue
+            try:
+                text = ztext.unpack(blob)
+            except ValueError:
+                continue
+            for aid in arxiv.find_ids(text):
+                found.setdefault(aid, []).append(art(r))
+    return found, top, int(top_at)
+
+
+def _existing_papers(ids: list[str]) -> set[str]:
+    return arxiv._exists_in_db([], ids)[1]  # noqa: SLF001
+
+
+def _news_rec(a: dict) -> dict:
+    return {"kind": "news", "ids": {"url": a["canon_url"]}, "title": a["title"], "url": a["url"], "source": a["source"], "published_at": a["published_at"], "tier": 1,
+            "reason": "arXiv の論文に言及した記事", "ai_use": "allowed", "connector": "arxiv_api"}
+
+
+async def _atom(ctx: Ctx, params: dict) -> list[dict]:
+    status, head, body = await ctx.get(arxiv.API_URL, params=params, accept="application/atom+xml", max_bytes=4 * 1024 * 1024, with_key=False)
+    if status >= 400:
+        raise net.HttpError(status, net.parse_retry_after(head.get("retry-after")))
+    return arxiv.parse_atom(body)
+
+
+async def arxiv_api(ctx: Ctx, *, listing_keys: list[str] | None = None, now: float | None = None) -> Result:
+    """B と C（同時に 1 本・3 秒以上あける）。B: 最後の成功から GAP_HOURS 時間以上空いた分野だけ、空いた期間の新着を補う。C: 記事に出た ID で論文の文書が無いものを id_list で。"""
+    global _arxiv_api_lock
+    if _arxiv_api_lock is None:
+        _arxiv_api_lock = asyncio.Lock()
+    async with _arxiv_api_lock:
+        res = ctx.begin()
+        s = ctx.settings
+        now = time.time() if now is None else now
+        st = connectors.state("arxiv_api")
+        if listing_keys is None:
+            listing_keys = [k for k in (x.key for x in sources.build_sources(sources.load_config())) if arxiv.is_feed_key(k)]
+        requests_left = s["requests_per_run"]
+        # ---- B ----
+        filled = dict(st.get("filled") or {})
+        for cat, last, key in gap_categories(listing_keys, now, s["gap_hours"]):
+            since = datetime.fromtimestamp(last - 24 * 3600, _UTC)      # 発表日と投稿日のずれの分だけ重ねる（重なりは ID で除く）
+            label = f"arXiv {cat}"
+            got, fetched = 0, False
+            for page in range(s["max_pages"]):
+                if requests_left <= 0:
+                    break
+                requests_left -= 1
+                entries = await _atom(ctx, arxiv.api_params_for_category(cat, start=page * s["per_page"], per_page=s["per_page"]))
+                fetched = True
+                fresh = [e for e in entries if (arxiv.parse_time(e["published"]) or since) >= since]
+                for e in fresh:
+                    res.docs.append(_atom_to_rec(e, reason="arXiv の API（取りこぼしの補い）"))
+                    news = _atom_to_news(e, feed_key=key, label=label)
+                    if news:
+                        res.items.append(news)
+                got += len(fresh)
+                if len(fresh) < len(entries) or len(entries) < s["per_page"]:
+                    break      # 空いた期間より古いところまで届いた（またはもう無い）
+            else:
+                res.note = (res.note + f" {cat}: {s['max_pages'] * s['per_page']} 件で打ち切り").strip()
+            if fetched:
+                filled[cat] = now
+        st["filled"] = filled
+        # ---- C ----
+        today_key = connectors.today()
+        used = int(st.get("mention_n") or 0) if st.get("mention_day") == today_key else 0
+        st["mention_day"], st["mention_n"] = today_key, used
+        mentions, top, top_at = await asyncio.to_thread(mention_candidates, s["scan_limit"])
+        have = await asyncio.to_thread(_existing_papers, list(mentions)) if mentions else set()
+        miss = dict(st.get("mention_miss") or {})
+        todo = [a for a in mentions if a not in have and a not in miss]
+        room = max(0, s["mention_daily"] - used)
+        take = todo[:room]
+        for i in range(0, len(take), s["batch"]):
+            if requests_left <= 0:
+                take = take[:i]
+                break
+            requests_left -= 1
+            part = take[i:i + s["batch"]]
+            entries = await _atom(ctx, arxiv.api_params_for_ids(part))
+            got_ids = set()
+            for e in entries:
+                if e["id"] in part and e["id"] not in got_ids:
+                    got_ids.add(e["id"])
+                    res.docs.append(_atom_to_rec(e, reason="記事に言及された論文（arXiv の API）"))
+            for a in part:
+                if a not in got_ids:
+                    miss[a] = today_key
+        done = set(take) - set(miss)
+        st["mention_n"] = used + len(take)
+        if len(miss) > 2000:
+            miss = dict(sorted(miss.items(), key=lambda kv: kv[1])[-2000:])
+        st["mention_miss"] = miss
+        deferred = len(todo) > len(take)
+        if not deferred:      # 上限や要求の数で残したものがあれば、読んだ位置を進めない（次の回に続きから）
+            st["mention_hi"], st["mention_body_at"] = top, top_at
+        # 記事 → 論文の結びつき: 論文の文書がある（もともと・いま取れた）ものだけ
+        linked = have | done
+        for aid, arts in mentions.items():
+            if aid not in linked:
+                continue
+            dst = {"kind": "paper", "ids": {"arxiv": aid}, "title": "", "tier": 0, "ai_use": _ai_use("arxiv"), "connector": "arxiv_api"}
+            for a in arts:
+                res.links.append({"src": _news_rec(a), "dst": dst, "type": "cites"})
+        return res
 
 
 def openalex_doc(row: dict, *, cid: str = "openalex") -> dict | None:

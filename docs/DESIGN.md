@@ -686,3 +686,10 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 - **API の一覧**（DESIGN 2.5 に追加）: 管理者 `GET /peer`・`POST /peer/pair`・`POST /peer/sync`・`PUT /peer/enabled`・`POST /peer/resync`・`DELETE /peer?purge=`・`GET /peer/load`・`GET /peer/load/export`・`GET /peer/rows`・`GET /load/summary`・`GET /load/export`。読み取り（session か任意のトークン。追う側もこれを使う）`GET /load/samples?since=&limit=`・`GET /changes?kinds=rels`。`POST /link/pair` に `kind`（controldeck・noesis）。設定に `load`（enabled・keep_days・max_mb）と `peer`（stop_own_fetch・interval_minutes・sync_news・sync_things・sync_load・shards）。
 - **確かめたこと**: 試験 `tests/test_peer_link.py`（**2 つのプロセスを別のポート・別の置き場で起こして本物の通信**: つなぐ・差分・墓標・reset・知識の分野・金庫の許可・機密の辺・負荷の同期・止める・つなぎを解く・読み取りだけのトークンが書き込みの API で 401/403 になること）・`tests/test_loadlog.py`（保持の日数と大きさ・計測のコスト・SQL フック・処理の印・取得の停止の設定・辺の差分と前の版への足し込み）・E2E `peer.spec.ts`（320・1280 × ライト・ダーク）。
 - **確かめていないこと**: QNAP 実機での計測の重さ・長期（30 日）の大きさ・インターネット越しの運用・相手が大きいとき（数十万件）の最初の同期の時間（1 回 25 秒の枠で続きは次の回）・埋め込み（follower で作り直す）。
+
+
+## arXiv の取り込みの設計判断（2026-11-30）
+- 「新着の 8 割を捨てていた」: 取得先ごとの 30 件の上限は、日刊の分野 RSS（1 日 数百件）には小さすぎた。arXiv の RSS だけ上限を 2,000 件へ。全文は取らず、書誌と要旨（CC0）だけなので 1 件あたりの容量は小さい（記事 約 1KB・文書 約 2〜3KB）。
+- ID で 1 件: URL が分野をまたいで同じ（版なし）なので、記事は既存の URL の同定で足りる。論文の文書は識別子（arxiv:ID）。足りない replace だけ新しく決めた（既存の更新だけ）。
+- 補い（B）は「空き 30 時間以上の分野だけ」。毎日取れていれば API は 1 回も呼ばない。言及（C）は「記事が取り上げた論文」だけで、全論文を取らない（価値が高く・容量を節約）。
+- 見積りの根拠と未確認は PR の本文。実際の 1 日の件数は本番で funnel を見て確かめる（このブランチでは実際の arXiv へ取りに行っていない）。

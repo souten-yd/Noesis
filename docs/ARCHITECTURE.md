@@ -692,3 +692,12 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 
 ## 16. マイルストーン（`PLAN.md`）
 v0.1 基盤（QPKG・画面・PWA・CSV/OPML・取得先の確かめ・重複の除去・Write Coordinator）→ v0.2 速いデータベースと検索（FTS5・trigram・圧縮・キャッシュ・100 万件の性能）→ v0.3 ControlDeck との連携と AI の分析（仕事の列・埋め込み・要約・分類・イベント・結果の保存）→ v0.4 トレンドと分析の画面 → v0.5 知識グラフ（物・主張・根拠・関係・履歴・カード・メモ）→ v0.6 ハイブリッド RAG と Web 検索の統合（調査の再利用）→ v0.7 数値・比較・高度な分析（ベンチマーク・トピックの分類・ウォッチリスト・変化点）→ v0.8 生成物と外部の互換（画像・報告・Markdown・Obsidian・OPML）→ v1.0 安定版（数百万件の試験・障害からの戻り・守りの検証・実機の I/O・正式リリース）。
+
+### arXiv の取り込み（2026-11-30・feat/arxiv-full）
+利用者「arXiv を知識の土台として取り込む。価値が高く・速く・容量を節約」。使う道は `rss.arxiv.org`（分野の RSS）と `export.arxiv.org/api/query`（公式 API）だけ。arxiv.org の HTML は巡らない。全文・PDF は扱わない（書誌と要旨は CC0）。部品は `arxiv.py`、取得は `sources.py`・`conn_impl.arxiv_api`・`service.refresh`。
+- **A 新着の全件**: arXiv の RSS の取得先だけ 1 取得先の上限を 30 → 2,000 件（`arxiv.MAX_PER_FEED`。安全の上限）。ほかの取得先は `MAX_PER_SOURCE`＝30 のまま。RSS の description の先頭 `arXiv:ID Announce Type: … Abstract:` は抜粋から外し、種類（`announce`）と要旨の全文（`abstract`・論文の文書へ）に分ける。RSS 取得の間隔は 3 秒（arXiv の決まり）。
+- **ID で 1 件**: 同じ論文は複数の分野の RSS に載る。`arxiv.merge_feed_items`（service.refresh の保存の前）が arXiv ID で 1 件にする（new・cross を先に）。記事（news_items）は URL（`https://arxiv.org/abs/ID`・版なし）が同じなのでもともと 1 行（`dedup` の既存の仕組みで足りる）。論文の文書は `docstore.upsert` の識別子で 1 件。
+- **replace・replace-cross は版の更新**: 記事か論文の文書がすでにあるときだけ残して更新（文書の `version` が上がる）。無ければ捨てる（古い論文の改版を新着にしない）。funnel の理由 `same_arxiv_id`・`replace_not_stored`。
+- **B 取りこぼしの補い**: `polling.record` が成功のたびに `ok_at`（304 も成功）を残す。`conn_impl.arxiv_api` は、分野（RSS の取得先の URL から取る）の最後の成功から 30 時間以上空いたとき、その分野だけ API（`search_query=cat:分野`・`sortBy=submittedDate`・`max_results=200`・最大 3 ページ）で空いた期間（空き＋1 日）の新着を補う。結果は A と同じ形（記事は分野の取得先の source_key・論文の文書）で、同じ ID は重ならない。一度も成功していない取得先は補わない（過去の一括取得はしない）。補った時刻を `filled` に残し、RSS が止まったままでも毎回は繰り返さない。
+- **C 言及された論文**: 新しい記事（前回の続きの id）の題・URL・抜粋と、取り出した本文（news_body。続きの `at`）から `arxiv.find_ids`（abs・pdf・html の URL と `arXiv:ID`・旧形式も `docstore.norm_arxiv` の規則・月が合わない数字は除く）で ID を探す。論文の文書が**無い**ものだけ `id_list`（1 回 50 件）で取り、書誌と要旨で文書（L1）にする。**すでにある論文は取らず**、記事 → 論文の辺（`document_links` の `cites`。記事側の文書は `url:`＋canon_url で `kg.sync_documents` と同じ識別子）だけ張る。1 日の上限 `mention_daily`＝500 件・存在しない ID は覚えて二度と問い合わせない。上限で残したら読んだ位置を進めない。arXiv の RSS の記事自身は読まない。
+- **通信の決まり**: connector `arxiv_api`（種類 api・既定で入・間隔 6 時間・件数 1,000/日・20MB/日）。`Ctx.get`（関所 `net.get`・予算・`min_gap` 3 秒）だけ。同時 1 本（asyncio.Lock）・1 回の実行で要求は最大 25 回（`RUN_TIMEOUT` 150 秒に収める）。User-Agent は `net.UA`。https で取る（公式は http も https も受ける）。応答の Atom は DTD・実体を断る。

@@ -92,7 +92,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("collect", "収集と取得先の管理", "manage", "取得先（RSS・GitHub・Reddit ほか）・connector・礼儀・Sitemap・本文と画像の取得・収集の漏斗・取得の履歴", api=["/news/sources", "/connectors", "/documents"],
        code=[_B + n for n in ("sources.py", "sourcemgr.py", "feedgen.py", "service.py", "polling.py", "politeness.py", "net.py", "probe.py", "sitemap_discover.py",
                               "gnews.py", "images.py", "bodies.py", "fetchlog.py", "funnel.py", "connectors.py", "connectors_router.py", "connector_terms.py",
-                              "conn_impl.py", "conn_v08.py")]
+                              "conn_impl.py", "arxiv.py", "conn_v08.py")]
              + [_F + "pages/NewsSources.tsx", _F + "api/connectors.ts"]
              + [_N + n for n in ("ConnectorsPanel.tsx", "FeedMaker.tsx", "NewsSourceTools.tsx", "NewsSourcesSettings.tsx", "SourceImport.tsx", "sourceUtil.ts")]),
     _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・評価の CLI", api=["/news/gateway"],

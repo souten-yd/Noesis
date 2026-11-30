@@ -58,13 +58,17 @@ class Spec:
     run: str = ""                  # conn_impl の関数名（adapted は空）
     min_gap: float = 1.0           # 同じ connector の通信の間隔（秒）
     key_required: bool = False     # 鍵が無いと動かない（鍵があるときだけ入にできる。既定は切）
+    default_on: bool = False       # 新しい connector でも既定で入（利用条件を確かめた・鍵の要らない・利用者が入れると決めたもの）
 
 
 SPECS: dict[str, Spec] = {s.id: s for s in [
     Spec("feed", "feed", "RSS・一覧・Steam・フォーラムなど", "既存の取得（RSS/Atom・一覧の巡回・Steam・Discourse・Codeberg・検索の RSS）。取得先ごとの間隔は取得先の管理で。", adapted=True, daily_items=20000, daily_mb=500),
     Spec("github", "feed", "GitHub の Release", "監視のリポジトリの Release の差分（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=200, has_key=True),
     Spec("huggingface", "feed", "Hugging Face の話題の GGUF", "話題の GGUF のモデル（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=50, has_key=True),
-    Spec("arxiv", "feed", "arXiv", "arXiv の RSS（既存）。論文の文書（L1・arXiv ID で同定）も作る。", adapted=True, daily_items=3000, daily_mb=50),
+    Spec("arxiv", "feed", "arXiv", "arXiv の分野の RSS（既存。1 取得先 2,000 件まで・同じ論文は arXiv ID で 1 件）。論文の文書（L1・arXiv ID で同定）も作る。", adapted=True, daily_items=3000, daily_mb=50),
+    Spec("arxiv_api", "api", "arXiv の API（取りこぼしの補い・言及された論文）", "分野の RSS が 30 時間以上取れていないとき、その分野だけ公式 API で空いた期間の新着を補う。記事に出てきた arXiv ID の論文の書誌・要旨を取り、記事と結ぶ。",
+         interval=360, daily_items=1000, daily_mb=20, run="arxiv_api", min_gap=3.0, default_on=True,
+         settings={"gap_hours": 30, "per_page": 200, "max_pages": 3, "requests_per_run": 25, "mention_daily": 500, "batch": 50, "scan_limit": 3000}),
     Spec("hn", "feed", "Hacker News", "トップページとチャンネルの語の検索（既存の取得を載せ替え）。", adapted=True, daily_items=3000, daily_mb=50),
     Spec("github_discover", "discovery", "GitHub の発見・スターの急増", "検索で新しいリポジトリを見つけ（直近の日数・スター数・トピック）、監視のリポジトリのスター数の日ごとの差を Metric に。",
          interval=1440, daily_items=300, daily_mb=10, has_key=True, run="github_discover", min_gap=7.0,
@@ -278,6 +282,9 @@ def normalize_settings(cid: str, raw: object) -> dict:
             out[k] = _int(v, k, 1, 5 if k in ("depth", "second_level") else 100)
             if k == "depth" and out[k] > 2:
                 raise ConnectorError("引用をたどる段は 1〜2 です")
+        elif cid == "arxiv_api":
+            lim = {"gap_hours": (24, 720), "per_page": (10, 200), "max_pages": (1, 5), "requests_per_run": (1, 40), "mention_daily": (0, 2000), "batch": (1, 50), "scan_limit": (100, 20000)}[k]
+            out[k] = _int(v, k, *lim)
         elif cid == "sitemap":
             out[k] = _site_list(v, "サイト", k) if k == "sites" else _int(v, "1 サイトの件数", 1, 2000)
         elif cid == "change":
@@ -287,7 +294,7 @@ def normalize_settings(cid: str, raw: object) -> dict:
 
 def default_enabled(spec: Spec) -> bool:
     """既存の取得を載せ替えたものは入（今までの動きを変えない）。新しい connector は切（利用者が入れる）。"""
-    return spec.adapted
+    return spec.adapted or spec.default_on
 
 
 def normalize(raw: object) -> dict:
@@ -676,6 +683,7 @@ class Result:
     docs: list[dict] = field(default_factory=list)
     links: list[dict] = field(default_factory=list)
     metrics: list[dict] = field(default_factory=list)
+    items: list[dict] = field(default_factory=list)      # 記事（news_items）にもする分（arXiv の補い。A の RSS の記事と同じ形）。論文の文書と同じ arXiv ID のものだけ残す
     note: str = ""
 
     def count(self) -> int:
@@ -725,6 +733,13 @@ async def run_one(cid: str, *, manual: bool = False, **kwargs) -> dict:
     before = result.count()
     result, cut = _trim(result, budget_left(cid)["items"])
     funnel.note("dropped", cid, before - result.count(), "budget", cid=cid)
+    if result.items:
+        kept_ids = {d["ids"].get("arxiv") for d in result.docs}
+        news = [i for i in result.items if i.get("arxiv_id") in kept_ids]
+        if news:
+            from qnapnewshub import service
+
+            await asyncio.to_thread(service.save_items, news)
     if result.count():
         writer.get().stage_connector({"connector": cid, "docs": result.docs, "links": result.links, "metrics": result.metrics})
     note_usage(cid, items=result.count(), nbytes=ctx.nbytes, requests=ctx.requests)
