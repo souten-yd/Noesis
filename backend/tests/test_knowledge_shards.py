@@ -427,3 +427,32 @@ def test_manifest_follows_the_vault_scope(client):
     assert plain.get(f"{K}/manifest/ideas_vault?include_vault=true").status_code == 403
     assert cdv.get(f"{K}/manifest/ideas_vault").status_code == 403      # 名指ししても include_vault が無ければ断る
     assert cdv.get(f"{K}/manifest/ideas_vault?include_vault=true").json()["total"] == 1
+
+
+# ---- 機密 → 金庫の分野（N4 の機密版: ControlDeck の移行が general_vault へ書く形） ----
+
+def test_controldeck_confidential_migration_lands_only_in_the_vault(client):
+    """目的: ControlDeck の移行（noesis_migrate --sensitivity confidential）が送る形（policy.sensitivity=confidential・ai_use=allowed・include_vault）が、金庫の分野 general_vault へ
+    confidential・local_only で入り、公開の検索・公開の範囲の目録と分野の一覧・LLM の入口（llm_text）・vault の無い鍵のどれからも見えないこと。金庫の目録は vault の鍵だけが読める。
+    根拠: 2026-11-30 利用者の決定（機密の文書 298 件を Noesis の金庫へ移す）。守る資料は Noesis の LLM・公開の分野に出さない（1.6）。"""
+    assert client.post(f"{K}/shards", json={"id": "general_vault", "label": "一般（機密）"}, headers=CSRF_HEADERS).json()["vault"] is True      # _vault で終わる分野は常に金庫
+    plain, cdv = link_client(client, "public"), link_client(client, "public,vault")
+    body = {"shard": "general_vault", "ident": "controldeck:chat-abc/a1", "kind": "other", "title": "添付", "source": "chat", "include_vault": True, "body": "青い秘密の本文",
+            "chunks": [{"text": "青い秘密のチャンク", "locator": {}}], "meta": {"controldeck": {"conversation": {"collection": "chat-abc", "id": "abc"}}},
+            "policy": {"ai_use": "allowed", "store_fulltext": True, "sensitivity": "confidential", "basis": "source_fact", "decision": {"by": "controldeck-n4-vault"}}}
+    assert plain.post(f"{K}/documents", json=body).status_code == 403      # vault の無い鍵は金庫へ書けない
+    assert plain.get(f"{K}/manifest/general_vault?include_vault=true").status_code == 403
+    r = cdv.post(f"{K}/documents", json=body)
+    assert r.status_code == 200 and r.json()["created"] is True and r.json()["policy"]["sensitivity"] == "confidential" and r.json()["policy"]["ai_use"] == "local_only"
+    assert cdv.post(f"{K}/documents", json=body).json()["unchanged"] is True      # 再送は何もしない
+    row = cdv.get(f"{K}/manifest/general_vault?include_vault=true").json()["docs"][0]
+    assert row["sensitivity"] == "confidential" and row["ai_use"] == "local_only" and row["ident"] == "controldeck:chat-abc/a1"
+    # 公開の範囲からは、検索・一覧・目録・文書の読み出し・LLM の入口のどれにも出ない
+    assert "general_vault" not in {s["id"] for s in plain.get(f"{K}/shards").json()["shards"]}
+    assert "general_vault" not in {s["id"] for s in cdv.get(f"{K}/shards").json()["shards"]}      # 鍵に vault があっても include_vault を付けなければ公開だけ
+    assert all(h.get("shard") != "general_vault" for h in plain.post(f"{K}/search", json={"q": "青い秘密"}).json()["hits"])
+    assert all(h.get("shard") != "general_vault" for h in cdv.post(f"{K}/search", json={"q": "青い秘密"}).json()["hits"])
+    assert plain.post(f"{K}/search", json={"q": "青い秘密", "shards": ["general_vault"]}).status_code in (403, 404)
+    with pytest.raises(guard.VaultRefused):
+        access.llm_text("general_vault", row["id"])
+    assert any(h.get("shard") == "general_vault" for h in cdv.post(f"{K}/search", json={"q": "青い秘密", "include_vault": True, "deep": True}).json()["hits"])      # vault の鍵が名指しすれば引ける
