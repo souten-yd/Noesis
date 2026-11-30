@@ -218,3 +218,9 @@
   - **datetime を `text()`・`exec_driver_sql` に直接渡さない**（Python 3.12 の警告。pytest が落ちる）。`kg._sql_dt` か `strftime("%Y-%m-%d %H:%M:%S.%f")` の文字列で。
   - neighbors・ppr の辺の読みは `kg_view.edge_rows`・`adjacency` だけ。ハブは索引の順で k 本で止める（`hub_k`）。`relationships` に列・型を足したら両方の SQL と索引（`ix_rel_*`）を見る。
   - キャッシュの版は `PRAGMA data_version`。試験でキャッシュが邪魔なら `rcache.reset()`（autouse で入れる）。つないだ相手の区分は**つないだ時点**で決まる（設定を変えても既存の相手は変わらない）。
+
+
+## QNAP の機械（QnapAssistant）の操作・計測・同期（feat/qnap-machine）
+- 推論 PC から QNAP の QnapAssistant（souten-yd/QnapAssistant の `/api/remote/*`・docs/REMOTE.md）を、更新・負荷の計測・データの同期。設定の「QNAP の機械」カードと診断の「QNAP の機械の負荷」。コードは `qnap_machine.py`・`qnap_router.py`・`QnapMachineCard.tsx`。
+- 実機の手順（利用者）: QNAP の管理画面（更新タブ）で遠隔の操作を有効にして「ペアリング番号を出す」→ Noesis の設定で住所（http://QNAP:11435）と 6 桁を入れる。QNAP の実機では未確認（qpkg_cli の書式・実際の負荷の点）。
+- 落とし穴: QNAP の hwmon の温度の読みは機種で遅い（QnapAssistant 側で 1 ファイルに固定済み）。QnapAssistant の Release に署名は無い（SHA-256 は同じ Release の中なので壊れの検出まで）。

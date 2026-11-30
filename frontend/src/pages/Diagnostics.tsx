@@ -2,7 +2,7 @@ import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagF
 import { useToasts } from "../stores";
 import { ErrorNote, LoadingRows, PageHeader } from "../components/ui";
 import { Card, ghost, primary } from "../features/news/settingsUi";
-import { OwnLoadCard, PeerLoadCard } from "../features/news/LoadCards";
+import { OwnLoadCard, PeerLoadCard, QnapLoadCard } from "../features/news/LoadCards";
 import { FeatureMapCard, RouteMapCard } from "../features/maps/MapsCards";
 
 const bytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1 << 10 ? `${(n / (1 << 10)).toFixed(0)} KB` : `${n} B`);
@@ -250,6 +250,7 @@ export default function DiagnosticsPage() {
 
       <OwnLoadCard />
       <PeerLoadCard />
+      <QnapLoadCard />
 
       <SelfCheckCard />
       <RouteMapCard />

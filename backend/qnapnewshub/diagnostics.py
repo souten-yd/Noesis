@@ -261,6 +261,14 @@ def peer_section() -> dict:
     return {k: st[k] for k in ("paired", "enabled", "name", "last_ok", "last_attempt", "last_error", "lag", "fetch_paused", "stop_own_fetch")}
 
 
+def qnap_section() -> dict:
+    """QNAP の機械（QnapAssistant。qnap_machine.py）の要約。つないでいなければ paired: false だけ。負荷そのものは /qnap/load。"""
+    from qnapnewshub import qnap_machine
+
+    st = qnap_machine.public_status()
+    return {k: st[k] for k in ("paired", "enabled", "name", "qnap_version", "last_ok", "last_attempt", "last_error")}
+
+
 def problems(section: dict) -> list[dict]:
     """自動の判定（level: error / warn）。ホームの一行の知らせもここから。"""
     out: list[dict] = []
@@ -325,11 +333,14 @@ def problems(section: dict) -> list[dict]:
     p = section.get("peer") or {}
     if p.get("enabled") and p.get("last_error"):
         out.append({"area": "peer", "level": "warn", "text": f"相手の Noesis との同期に失敗しています（{p['last_error'][:80]}）"})
+    q = section.get("qnap") or {}
+    if q.get("enabled") and q.get("last_error"):
+        out.append({"area": "qnap", "level": "warn", "text": f"QNAP の機械との同期に失敗しています（{q['last_error'][:80]}）"})
     return out
 
 
 def build(db) -> dict:
-    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section()}
+    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section(), "qnap": qnap_section()}
     section["problems"] = problems(section)
     return section
 

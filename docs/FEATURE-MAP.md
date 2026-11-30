@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 22 件、画面: 13 本、API: 173 本、ファイル: 197 件、資料: 11 件、ルートマップのルート: 30 本
+- 機能: 23 件、画面: 13 本、API: 184 本、ファイル: 201 件、資料: 11 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 0・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -32,8 +32,8 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 19 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 5 | 6 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings` | 2 | 5 | 9 | 10 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 8 | 0 | 1 |
+| 設定（`settings`） | `/settings` | 2 | 5 | 9 | 11 | 0 | 0 |
+| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 9 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
 
@@ -42,7 +42,8 @@
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 6 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 2 | 0 | 0 | 4 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 3 | 0 | 0 | 4 |
+| QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 11 | 4 | 1 | 0 | 0 | 2 |
 
 ## 基盤
 
@@ -175,7 +176,7 @@
 - API（2 本）: `/news/settings`（2）
 - ファイル（5 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/pages/`（1）
 - 試験（backend 9 件）: `test_events.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_translate.py`、`test_writer.py`
-- E2E（10 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（11 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 
 ### 診断（`diagnostics`）
 
@@ -185,7 +186,7 @@
 - API（7 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）
 - ファイル（11 件）: `backend/qnapnewshub/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
 - 試験（backend 5 件）: `test_auth.py`、`test_search_storage.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
-- E2E（8 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - ルートマップ（1 本）: `ui-api-admin`
 
 ### 更新（`update`）
@@ -222,8 +223,17 @@
 
 - API（12 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/rows`（1）、`/peer/sync`（1）
 - ファイル（7 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
-- 試験（backend 2 件）: `test_loadlog.py`、`test_peer_link.py`
+- 試験（backend 3 件）: `test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
+
+### QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`）
+
+つなぐ。QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）
+
+- API（11 本）: `/qnap`（2）、`/qnap/data`（1）、`/qnap/enabled`（1）、`/qnap/load`（2）、`/qnap/pair`（1）、`/qnap/sync`（1）、`/qnap/update`（3）
+- ファイル（4 件）: `backend/qnapnewshub/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 1 件）: `test_qnap_machine.py`
+- ルートマップ（2 本）: `ui-api-admin`、`qnap-machine`
 
 ### 認証（`auth`）
 

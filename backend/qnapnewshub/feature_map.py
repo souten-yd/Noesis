@@ -111,6 +111,8 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py")] + [_F + "api/link.ts", _N + "LinkCard.tsx"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load"],
        code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx"]),
+    _f("qnap-machine", "QNAP の機械（QnapAssistant）の操作・負荷・同期", "link", "QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）", api=["/qnap"],
+       code=[_B + n for n in ("qnap_machine.py", "qnap_router.py")] + [_F + "api/qnap.ts", _N + "QnapMachineCard.tsx"]),
     # ---------------------------------------------------------------- 基盤
     _f("auth", "認証", "core", "最初の管理者・ログイン・API トークン", api=["/auth"],
        code=[_B + "auth.py", _B + "auth_router.py", _F + "pages/Auth.tsx", _F + "api/auth.ts"]),

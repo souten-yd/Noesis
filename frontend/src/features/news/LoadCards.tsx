@@ -1,4 +1,5 @@
 import { useOwnLoad, usePeer, usePeerLoad, type LoadPoint, type LoadSummary } from "../../api/peer";
+import { useQnap, useQnapLoad } from "../../api/qnap";
 import { Card, ghost } from "./settingsUi";
 
 const bytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1 << 10 ? `${Math.round(n / (1 << 10))} KB` : `${n} B`);
@@ -84,6 +85,22 @@ export function OwnLoadCard() {
       {q.isError && <p className="text-xs text-red-600" role="alert">負荷の記録を読めませんでした。</p>}
       {q.data && <LoadView s={q.data} prefix="own-load" />}
       <a href="/api/v1/load/export" download className={`${ghost} inline-flex items-center`} data-testid="own-load-export">負荷の記録を JSON で書き出す</a>
+    </Card>
+  );
+}
+
+/** 診断 → QNAP の機械（QnapAssistant）の負荷。つないでいるときだけ。1 分ごとの記録を同期で写したものの要約（普段）と、詳細・JSON の書き出し（エキスパート）。 */
+export function QnapLoadCard() {
+  const p = useQnap();
+  const on = !!p.data?.paired;
+  const q = useQnapLoad(on);
+  if (!on) return null;
+  return (
+    <Card id="diag-qnap-load" title="QNAP の機械の負荷（QnapAssistant）" hint="QNAP の QnapAssistant が 1 分ごとに測った CPU・メモリ・ディスクの読み書き・待ち（LLM の状態は JSON に含まれます）を、同期で写したものです。QNAP の書き込みを増やさないよう、QNAP ではまとめて書いています。">
+      {!q.data && !q.isError && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
+      {q.isError && <p className="text-xs text-red-600" role="alert">QNAP の負荷を読めませんでした。</p>}
+      {q.data && <LoadView s={q.data} prefix="qnap-load" />}
+      <a href="/api/v1/qnap/load/export" download className={`${ghost} inline-flex items-center`} data-testid="qnap-load-export">QNAP の負荷を JSON で書き出す</a>
     </Card>
   );
 }

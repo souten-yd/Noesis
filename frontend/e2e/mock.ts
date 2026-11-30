@@ -4,6 +4,7 @@ import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
 import type { LoadSummary, PeerStatus } from "../src/api/peer";
+import type { QnapStatus, QnapUpdateInfo } from "../src/api/qnap";
 import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
 import type { EventDetail, EventRow } from "../src/api/events";
@@ -215,6 +216,16 @@ export const PEER_PAIRED: PeerStatus = {
   counts: { items: 4210, entities: 380, events: 41, rels: 920, docs: 64 }, load: { samples: 4300, latest: 1795000000 },
   history: [{ at: "2026-11-30T01:20:00Z", step: "news", ok: 1, detail: "取り込み 31 件・削除 0 件" }, { at: "2026-11-30T01:05:00Z", step: "shard:ideas_vault", ok: 0, detail: "相手が 403 を返しました：守る資料（金庫）を読む権限がありません" }],
 };
+export const QNAP_BASE: QnapStatus = {
+  paired: false, enabled: false, url: "", name: "", scopes: [], qnap_version: "", paired_at: "", last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false, interval_minutes: 15,
+  load: { samples: 0, latest: 0 }, recorder: {}, history: [], has_export: false,
+};
+export const QNAP_PAIRED: QnapStatus = {
+  ...QNAP_BASE, paired: true, enabled: true, url: "http://qnap.example.test:11435", name: "dev-pc", scopes: ["read", "update"], qnap_version: "0.6.0", paired_at: "2026-11-30T01:00:00Z", last_ok: "2026-11-30T01:20:00Z",
+  last_attempt: "2026-11-30T01:20:00Z", last_seconds: 0.4, load: { samples: 1440, latest: 1795000000 }, recorder: { pending_samples: 12, flush_minutes: 60, disk_bytes: 1_200_000, keep_days: 30, max_mb: 32 }, has_export: true,
+  history: [{ at: "2026-11-30T01:20:00Z", step: "load", ok: 1, detail: "負荷の点 15 件を取り込み" }, { at: "2026-11-30T01:05:00Z", step: "load", ok: 0, detail: "QNAP につながりません（ConnectError）" }],
+};
+export const QNAP_UPDATE_IDLE: QnapUpdateInfo = { current_version: "0.6.0", previous_version: "0.5.14", status: "idle", target_version: "", message: "" };
 const T0 = 1_795_000_000;
 export const LOAD_SUMMARY: LoadSummary = {
   series: Array.from({ length: 144 }, (_, i) => ({ t: T0 - (144 - i) * 600, cpu_proc: 4 + 3 * Math.sin(i / 9) + (i % 37 === 0 ? 30 : 0), cpu_mach: 9, cpu_max: 12, rss: 600_000_000 + i * 600_000, mem_avail: 3_000_000_000,
@@ -329,6 +340,8 @@ export interface MockState {
   link: LinkStatus;
   /** 追う側の Noesis（別の Noesis を追う設定）と、負荷の記録 */
   peer: PeerStatus;
+  qnap: QnapStatus;
+  qnapUpdate: QnapUpdateInfo;
   shards: ShardList;
   connectors: typeof CONNECTORS;
   /** 知識カードの利用者のメモ（PUT で更新される） */
@@ -344,7 +357,7 @@ export interface MockState {
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -653,6 +666,16 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", "/peer/enabled")) { const on = (body as { enabled: boolean }).enabled; state.peer = { ...state.peer, enabled: on, fetch_paused: on && state.peer.stop_own_fetch }; return json(route, state.peer); }
     if (is("POST", "/peer/resync")) return json(route, { ok: true });
     if (is("DELETE", "/peer")) { state.peer = structuredClone(PEER_BASE); return json(route, state.peer); }
+    if (is("GET", "/qnap")) return json(route, state.qnap);
+    if (is("POST", "/qnap/pair")) { state.qnap = structuredClone(QNAP_PAIRED); return json(route, state.qnap); }
+    if (is("POST", "/qnap/sync")) return json(route, { ok: true, steps: {} });
+    if (is("PUT", "/qnap/enabled")) { state.qnap = { ...state.qnap, enabled: (body as { enabled: boolean }).enabled }; return json(route, state.qnap); }
+    if (is("DELETE", "/qnap")) { state.qnap = structuredClone(QNAP_BASE); return json(route, state.qnap); }
+    if (is("GET", "/qnap/load")) return json(route, { ...LOAD_SUMMARY, peer: { name: "dev-pc" } });
+    if (is("GET", "/qnap/data")) return json(route, { fetched_at: "2026-11-30T01:20:00Z", models: [{ name: "gemma-4-e2b.gguf", size: 3_000_000_000, selected: true }] });
+    if (is("GET", "/qnap/update/progress")) return json(route, state.qnapUpdate);
+    if (is("GET", "/qnap/update")) return json(route, { ...state.qnapUpdate, latest_version: "0.7.0", available: true });
+    if (is("POST", "/qnap/update")) { state.qnapUpdate = { ...state.qnapUpdate, status: "downloading", target_version: "0.7.0", message: "Downloading QnapAssistant 0.7.0" }; return json(route, { ok: true, target_version: "0.7.0" }); }
     if (is("GET", "/peer/load")) return json(route, { ...LOAD_SUMMARY, peer: { name: "開発用の PC" } });
     if (is("GET", "/load/summary")) return json(route, LOAD_SUMMARY);
     if (is("GET", "/link")) return json(route, state.link);
