@@ -7,6 +7,7 @@ import { NewsSourcesSettings } from "./NewsSourcesSettings";
 import { KnowledgeCard } from "./KnowledgeCard";
 import { LinkCard } from "./LinkCard";
 import { PeerCard } from "./PeerCard";
+import { QnapMachineCard } from "./QnapMachineCard";
 import { TranslateCard } from "./TranslateCard";
 import { UpdateCard } from "./UpdateCard";
 import { MigrationCard } from "./MigrationCard";
@@ -282,6 +283,7 @@ export function NewsSettings() {
       <KnowledgeCard />
       <LinkCard />
       <PeerCard />
+      <QnapMachineCard />
       <UpdateCard />
       <MigrationCard />
     </>

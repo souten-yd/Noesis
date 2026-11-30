@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 30 本（作成中 0 本）、ノード: 18 個
+- ルート: 31 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 368 件: 合格 368・既知の不合格 0・新しい不合格 0
+- 検査 388 件: 合格 388・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 168 | 0 | 0 |
-| `api_auth_public` | 5 | 0 | 0 |
-| `egress_guarded` | 8 | 0 | 0 |
-| `guard` | 77 | 0 | 0 |
+| `api_auth` | 179 | 0 | 0 |
+| `api_auth_public` | 6 | 0 | 0 |
+| `egress_guarded` | 9 | 0 | 0 |
+| `guard` | 81 | 0 | 0 |
 | `llm_caller_on_map` | 10 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 91 | 0 | 0 |
+| `owner_exists` | 94 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -69,7 +69,7 @@ flowchart LR
 | `ui-auth` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 最初の管理者・ログイン・ログアウト・API トークンの管理（ControlDeck 用） | `rate_limit` `no_secrets` `same_origin` `admin` | `backend/qnapnewshub/auth_router.py`<br>`backend/qnapnewshub/auth.py` | パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る |
 | `ui-api-news` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作 | `auth` `same_origin` | `backend/qnapnewshub/router.py`<br>`backend/qnapnewshub/analytics_router.py`<br>`backend/qnapnewshub/events_router.py`<br>`backend/qnapnewshub/entities_router.py`<br>`backend/qnapnewshub/things_router.py`<br>`backend/qnapnewshub/kg_router.py`<br>`backend/qnapnewshub/watch_router.py`<br>`backend/qnapnewshub/translate_router.py` | 設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user） |
 | `ui-api-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | api | 知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ） | `auth` `same_origin` `vault` | `backend/qnapnewshub/knowledge_router.py`<br>`backend/qnapnewshub/knowledge/intake.py`<br>`backend/qnapnewshub/knowledge/access.py` | 書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る |
-| `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/qnapnewshub/diag_router.py`<br>`backend/qnapnewshub/update_router.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/connectors_router.py`<br>`backend/qnapnewshub/route_map_api.py`<br>`backend/qnapnewshub/peer_router.py`<br>`backend/qnapnewshub/load_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
+| `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/qnapnewshub/diag_router.py`<br>`backend/qnapnewshub/update_router.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/connectors_router.py`<br>`backend/qnapnewshub/route_map_api.py`<br>`backend/qnapnewshub/peer_router.py`<br>`backend/qnapnewshub/load_router.py`<br>`backend/qnapnewshub/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）。読むだけの POST | `read_token` `budget` | `backend/qnapnewshub/retrieval_router.py`<br>`backend/qnapnewshub/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ |
 
 ### ControlDeck とのつなぎ（4 本）
@@ -181,16 +181,18 @@ flowchart LR
 | `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/qnapnewshub/migration.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
 | `store-load` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行） | `path_check` | `backend/qnapnewshub/loadlog.py`<br>`backend/qnapnewshub/load_router.py` | 記事の DB は読まない。要約・書き出しは管理者の画面だけ |
 
-### LAN・他の Noesis（3 本）
+### LAN・他の Noesis（4 本）
 
 ```mermaid
 flowchart LR
   lan["LAN の ControlDeck（発見）"]
   backend["Noesis の API（FastAPI）"]
   noesis_peer["別の Noesis（データリンク）"]
+  qnap_machine["QNAP の機械（QnapAssistant の /api/remote）"]
   news["ニュース・分析（記事の DB）"]
   lan -->|"lan-discovery (udp)"| backend
   backend -->|"peer-link (egress)"| noesis_peer
+  backend -->|"qnap-machine (egress)"| qnap_machine
   noesis_peer -->|"peer-serve (api)"| news
 ```
 
@@ -198,6 +200,7 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | `lan-discovery` | LAN の ControlDeck（発見） | Noesis の API（FastAPI） | udp | LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす） | `loopback` `approval` | `backend/qnapnewshub/discovery.py`<br>`backend/qnapnewshub/hubconf.py` | 待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ） |
 | `peer-link` | Noesis の API（FastAPI） | 別の Noesis（データリンク） | egress | Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回） | `lan_only` `approval` `no_secrets` `ssrf_guard` | `backend/qnapnewshub/peer.py`<br>`backend/qnapnewshub/peer_router.py` | 出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない。トークンは secretbox（peer_token）。取り込みは knowledge/intake.py を通す。2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした |
+| `qnap-machine` | Noesis の API（FastAPI） | QNAP の機械（QnapAssistant の /api/remote） | egress | QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ） | `lan_only` `approval` `no_secrets` `ssrf_guard` | `backend/qnapnewshub/qnap_machine.py`<br>`backend/qnapnewshub/qnap_router.py` | 出口は egress.lan_sync_client（LAN の関所）。token は secretbox（qnap_token）で画面・ログに出さない。更新の取得先・SHA-256 の検証は QNAP 側（固定のリポジトリの Release だけ）。負荷の保存・要約は loadlog の Store を再利用。2026-11-30 に feat/qnap-machine で追加 |
 | `peer-serve` | 別の Noesis（データリンク） | ニュース・分析（記事の DB） | api | primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない） | `read_token` `auth` | `backend/qnapnewshub/load_router.py`<br>`backend/qnapnewshub/link_router.py` | つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない |
 
 ## 名前の対応表（route_verify がコードの一覧と突き合わせる）
@@ -226,6 +229,7 @@ flowchart LR
 | `knowledge` | 知識の分野（公開・金庫） |
 | `controldeck` | つないだ ControlDeck |
 | `noesis_peer` | 別の Noesis（データリンク） |
+| `qnap_machine` | QNAP の機械（QnapAssistant の /api/remote） |
 | `web` | 公開インターネット（RSS・Web・API） |
 | `github` | GitHub（Release・API） |
 | `wikidata` | Wikidata |

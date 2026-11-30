@@ -87,6 +87,7 @@ NODES: tuple[Node, ...] = (
     Node("knowledge", "知識の分野（公開・金庫）"),
     Node("controldeck", "つないだ ControlDeck"),
     Node("noesis_peer", "別の Noesis（データリンク）"),
+    Node("qnap_machine", "QNAP の機械（QnapAssistant の /api/remote）"),
     Node("web", "公開インターネット（RSS・Web・API）"),
     Node("github", "GitHub（Release・API）"),
     Node("wikidata", "Wikidata"),
@@ -113,7 +114,7 @@ ROUTES: tuple[Route, ...] = (
           _o("knowledge_router.py", "knowledge/intake.py", "knowledge/access.py"), "ui",
           "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),
     Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約", ("admin", "same_origin", "path_check"),
-          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
+          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py", "qnap_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
     Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）。読むだけの POST", ("read_token", "budget"),
           _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ"),
     # ------------------------------------------------------------ link
@@ -172,6 +173,10 @@ ROUTES: tuple[Route, ...] = (
           _o("peer.py", "peer_router.py"), "lan",
           "出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない。トークンは secretbox（peer_token）。取り込みは knowledge/intake.py を通す。"
           "2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした"),
+    Route("qnap-machine", "backend", "qnap_machine", "egress", "QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
+          _o("qnap_machine.py", "qnap_router.py"), "lan",
+          "出口は egress.lan_sync_client（LAN の関所）。token は secretbox（qnap_token）で画面・ログに出さない。更新の取得先・SHA-256 の検証は QNAP 側（固定のリポジトリの Release だけ）。"
+          "負荷の保存・要約は loadlog の Store を再利用。2026-11-30 に feat/qnap-machine で追加"),
     Route("peer-serve", "noesis_peer", "news", "api", "primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない）", ("read_token", "auth"),
           _o("load_router.py", "link_router.py"), "lan", "つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない"),
     Route("store-load", "backend", "data_files", "file", "負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）", ("path_check",),
