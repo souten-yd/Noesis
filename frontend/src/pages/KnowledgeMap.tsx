@@ -6,7 +6,7 @@ import { REL_COLOR, REL_LABEL, REL_TYPES, exportZip, neighbors, type GraphEdge, 
 import { PageHeader } from "../components/ui";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, type OverviewNode } from "../api/things";
-import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, sizeCap, type Pos } from "../features/knowledge/mapLayout";
+import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, sizeCap, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
 
 /** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な点＝上限は設定 map.limits・既定は docs/ARCHITECTURE.md「地図の上限」と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
@@ -28,6 +28,7 @@ const LOCAL_FADE = [1, 1, 0.82, 0.64, 0.46, 0.35];      // 深さ（始めの点
 /** 点がこの数を超えたら重い所を省く（点が数万でも固まらないように。ARCHITECTURE「地図の上限」）: 動かしている間は線と名前を描かない・触れた点の強調は選んだときだけ・
  *  名前のしきい値を上げる・力による再配置はしない。線は強い順に EDGE_DRAW_MAX 本まで（静止したときだけ）。 */
 const BIG_N = 4000;
+const MAX_RATIO = 1.5;      // 引いて見られる最大（sigma の maxCameraRatio）。丸が重ならない倍率 m の計算に使う（autoFit）
 const EDGE_DRAW_MAX = 60000;
 const MOVE_IDLE_MS = 140;
 const maxOf = (a: number[], init = -Infinity) => a.reduce((m, v) => (v > m ? v : m), init);      // Math.max(...a) は点が十万近いと引数の上限で落ちる
@@ -37,16 +38,18 @@ const SELECT_COLOR = "#f59e0b";
 
 type Mode = "highlight" | "filter";
 /** 表示の設定（左上の枠）。型（プリセット）として端末に保存する。 */
-interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: "cluster" | "kind"; glow: boolean; center: number; repel: number; linkDist: number }
-const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1 };
-const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1 };
-const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["関係を読む", READING]];
+interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: "cluster" | "kind"; glow: boolean; center: number; repel: number; linkDist: number; layout: "galaxy" | "meteor" }
+/** layout は夜に計算して保存した配置の型（銀河＝重要度が主・流星＝関係の数が主）。座標は型ごとに別（backend の map_layout / map_layout_meteor）。 */
+const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1, layout: "galaxy" };
+const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
+const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
+const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["関係を読む", READING], ["流星", METEOR]];
 const LS_CFG = "newshub.map.cfg", LS_PRESETS = "newshub.map.presets";
 const loadJson = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; } };
 const saveJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
 const clampNum = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const sanitizeCfg = (c: Partial<MapCfg> | null | undefined): MapCfg => ({ nodeScale: clampNum(c?.nodeScale, 0.5, 2.5, 1), edgeAlpha: clampNum(c?.edgeAlpha, 0.03, 0.6, GALAXY.edgeAlpha), labels: clampNum(c?.labels, 0, 1, 0.5),
-  color: c?.color === "kind" ? "kind" : "cluster", glow: c?.glow !== false, center: clampNum(c?.center, 0.05, 2, 0.3), repel: clampNum(c?.repel, 0.5, 12, 4), linkDist: clampNum(c?.linkDist, 0.5, 3, 1) });
+  color: c?.color === "kind" ? "kind" : "cluster", glow: c?.glow !== false, center: clampNum(c?.center, 0.05, 2, 0.3), repel: clampNum(c?.repel, 0.5, 12, 4), linkDist: clampNum(c?.linkDist, 0.5, 3, 1), layout: c?.layout === "meteor" ? "meteor" : "galaxy" });
 interface NodeRec { id: number; name: string; type: EntityType; degree: number; article_count: number; community: number; isolated?: boolean; importance?: number; lvl?: number; x?: number; y?: number }
 interface EdgeRec { id: number; source: number; target: number; type: RelType; directed: boolean; confidence: number; status: string; evidence_count: number; last_at: string }
 interface NodeFlag { off: boolean; hit: boolean; dim: boolean }
@@ -63,10 +66,12 @@ function useDark(): boolean {
 }
 
 const sinceIso = (days: number) => (days ? new Date(Date.now() - days * 86_400_000).toISOString() : null);
-const toRec = (n: OverviewNode | GraphNode, iso = false): NodeRec => {
-  const o = n as OverviewNode;
+/** layout が流星のときは、流星の座標・大きさの元（mx・my・mimportance）を使う（保存が無い点は座標なし＝近くに置く）。 */
+const toRec = (n: OverviewNode | GraphNode, iso = false, layout: MapCfg["layout"] = "galaxy"): NodeRec => {
+  const o = n as OverviewNode, meteor = layout === "meteor";
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined);
   return { id: n.id, name: n.name, type: n.type, degree: "degree" in n ? (n.degree ?? 0) : 0, article_count: n.article_count, community: "community" in n ? n.community : 0, isolated: iso,
-    importance: typeof o.importance === "number" ? o.importance : undefined, x: typeof o.x === "number" ? o.x : undefined, y: typeof o.y === "number" ? o.y : undefined };
+    importance: num(meteor ? o.mimportance : o.importance), x: num(meteor ? o.mx : o.x), y: num(meteor ? o.my : o.y) };
 };
 const rgba = (hex: string, a: number) => { const v = parseInt(hex.slice(1), 16); return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`; };
 const edgeWeight = (e: EdgeRec) => Math.max(0.05, e.confidence) * (1 + Math.log1p(e.evidence_count));
@@ -123,6 +128,8 @@ export default function KnowledgeMapPage() {
   const glowKeys = useRef<string[]>([]);
   const glowCanvas = useRef<HTMLCanvasElement | null>(null);
   const fitPending = useRef(false);
+  const baseBBox = useRef<{ x: [number, number]; y: [number, number] } | null>(null);      // 見える範囲（nodeScale 1 のとき）
+  const bboxScale = useRef(1);
   const drawnPending = useRef(false);
   const moving = useRef(false);
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -314,16 +321,38 @@ export default function KnowledgeMapPage() {
     });
     return pts.length ? hit.size / pts.length : 0;
   };
-  /** 全体を出したとき、重なる点が 1% 未満になる最大の倍率 m を二分探索で決める（上限 1.1・下限 0.35。下限でも重なるなら下限）。 */
+  /** 丸の倍率 m を、丸が重ならない最大に決める（計算で。探索しない）。配置は丸の縁の間が OVERLAP_GAP 以上（世界の単位）なので、画面の 1 世界単位 s px のとき、
+   *  半径 r・倍率 m の丸は、拡大しない（ratio 1）ときの縁の間が d·s − (ra+rb)·m ≥ 0 ⇔ m ≤ s。さらに引いた（ratio ≤ MAX_RATIO）ときは丸が縮む率（√ratio）より間隔が縮む率（ratio）が速いので m ≤ s/√MAX_RATIO。
+   *  拡大する（ratio < 1）と間隔は 1/ratio・丸は 1/√ratio で、間隔の方が速く広がるので重ならないまま。上限 1.1。点の大きさ nodeScale を上げたときは、見える範囲を 1/nodeScale に絞る（applyView）＝座標を広げたのと同じ。 */
   const autoFit = () => {
-    const g = graphRef.current;
-    if (!g || g.order === 0) return;
-    let lo = 0.35, hi = 1.1;
-    if (overlapFraction(1, hi) < 0.01) lo = hi;
-    else for (let i = 0; i < 9; i += 1) { const mid = (lo + hi) / 2; if (overlapFraction(1, mid) < 0.01) lo = mid; else hi = mid; }
-    sizing.current = { ...sizing.current, m: lo };
+    const g = graphRef.current, sg = sigmaRef.current;
+    if (!g || !sg || g.order === 0) return;
+    const ratio = sg.getCamera().ratio, o = sg.graphToViewport({ x: 0, y: 0 }), p = sg.graphToViewport({ x: 100, y: 0 });
+    const s1 = (Math.hypot(p.x - o.x, p.y - o.y) / 100) * ratio / bboxScale.current;      // 1 世界単位あたりの画面の px（拡大しない・nodeScale 1 のとき）
+    const m = Math.min(1.1, Math.max(0.05, s1 / Math.sqrt(MAX_RATIO)));
+    sizing.current = { ...sizing.current, m: Number.isFinite(m) ? m : 0.3 };
     g.forEachNode((k, a) => g.setNodeAttribute(k, "size", nodeSize(a.imp as number)));
     sigmaRef.current?.refresh();
+  };
+  /** 全体の見える範囲（customBBox）を、点の大きさ nodeScale（1 以上）で 1/nodeScale に絞る。丸が nodeScale 倍になっても間隔が同じ倍になるので重ならない。 */
+  const applyView = () => {
+    const sg = sigmaRef.current, bb = baseBBox.current;
+    if (!sg) return;
+    const k = Math.max(1, cfgRef.current.nodeScale);
+    if (!bb) { bboxScale.current = 1; sg.setCustomBBox(null); return; }
+    bboxScale.current = k;
+    const cx = (bb.x[0] + bb.x[1]) / 2, cy = (bb.y[0] + bb.y[1]) / 2, hx = (bb.x[1] - bb.x[0]) / 2 / k, hy = (bb.y[1] - bb.y[0]) / 2 / k;
+    sg.setCustomBBox({ x: [cx - hx, cx + hx], y: [cy - hy, cy + hy] });
+  };
+  /** 画面で動かした・足した点のあと、丸が重ならないことを保証する（座標は世界の単位。半径は radiusOf と同じ式）。全体の夜の配置はすでに保証済みなので、足りない点だけが動く。 */
+  const separateGraph = () => {
+    const g = graphRef.current;
+    if (!g || g.order < 2) return;
+    const keys: string[] = [], discs: { x: number; y: number; r: number }[] = [];
+    g.forEachNode((k, a) => { keys.push(k); discs.push({ x: a.x as number, y: a.y as number, r: radiusOf(a.imp as number, sizing.current.cap) }); });
+    separateCircles(discs);
+    keys.forEach((k, i) => { g.setNodeAttribute(k, "x", discs[i].x); g.setNodeAttribute(k, "y", discs[i].y); });
+    pos.current = new Map(keys.map((k, i) => [Number(k), { x: discs[i].x, y: discs[i].y }] as [number, Pos]));
   };
 
   /** 力（中心・反発・リンクの距離）を変えたら、いまの位置から画面で短く再配置する（夜の配置は変えない。「配置を戻す」で夜の配置へ）。 */
@@ -334,7 +363,7 @@ export default function KnowledgeMapPage() {
     const { default: fa2 } = await import("graphology-layout-forceatlas2");
     const c = cfgRef.current;
     fa2.assign(g, { iterations: g.order > 600 ? 40 : 70, settings: { ...fa2.inferSettings(g), linLogMode: false, outboundAttractionDistribution: true, gravity: c.center, scalingRatio: c.repel, edgeWeightInfluence: 1 / c.linkDist, slowDown: 2, barnesHutOptimize: g.order > 200 }, getEdgeWeight: "weight" });
-    pos.current = new Map(g.mapNodes((k, a) => [Number(k), { x: a.x as number, y: a.y as number }] as [number, Pos]));
+    separateGraph();      // 力で動かしたあとも、丸が重ならないことを保証する
     sg.refresh();
   }, []);
   const scheduleRelayout = () => { if (relayoutTimer.current) clearTimeout(relayoutTimer.current); relayoutTimer.current = setTimeout(() => { void relayout(); }, 350); };
@@ -380,8 +409,8 @@ export default function KnowledgeMapPage() {
       const { default: fa2 } = await import("graphology-layout-forceatlas2");
       const n = g.order;
       fa2.assign(g, { iterations: n > 300 ? 120 : 250, settings: { ...fa2.inferSettings(g), linLogMode: true, outboundAttractionDistribution: true, gravity: 1, scalingRatio: 6, slowDown: 2, barnesHutOptimize: n > 200 }, getEdgeWeight: "weight" });
-      pos.current = new Map(g.mapNodes((k, a) => [Number(k), { x: a.x as number, y: a.y as number }] as [number, Pos]));
-    }
+      separateGraph();
+    } else separateGraph();      // 全体: 夜の配置は保証済み。あとから増えた点・孤立した点・夜の前の仮の配置の重なりだけがここで動く
     // 点の大きさ: 画面のピクセル基準（sigma の itemSizesReference "screen"）。拡大しても丸の画面の大きさはほぼ同じで、間隔だけが広がる（Obsidian と同じ）。
     // 倍率 m は、全体を出したときの画面上の近い点との距離から自動で決める（afterRender で autoFit）。線の太さも px
     sizing.current = { ...sizing.current, world, m: 0.6, edgeK: 1 };
@@ -401,8 +430,9 @@ export default function KnowledgeMapPage() {
     if (world && inner.length > 30) {
       const ix = inner.map((k) => g.getNodeAttribute(k, "x") as number), iy = inner.map((k) => g.getNodeAttribute(k, "y") as number);
       const pad = 20;
-      sg.setCustomBBox({ x: [minOf(ix) - pad, maxOf(ix) + pad], y: [minOf(iy) - pad, maxOf(iy) + pad] });
-    } else sg.setCustomBBox(null);
+      baseBBox.current = { x: [minOf(ix) - pad, maxOf(ix) + pad], y: [minOf(iy) - pad, maxOf(iy) + pad] };
+    } else baseBBox.current = null;
+    applyView();
     apply();
     sg.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
   }, [apply]);
@@ -417,7 +447,7 @@ export default function KnowledgeMapPage() {
       graphRef.current = g;
       sg = new sm.default(g, box.current, {
         renderEdgeLabels: false, hideLabelsOnMove: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
-        zIndex: true, minCameraRatio: 0.02, maxCameraRatio: 3, itemSizesReference: "screen", zoomToSizeRatioFunction: Math.sqrt, defaultEdgeType: "line", enableEdgeEvents: false,
+        zIndex: true, minCameraRatio: 0.02, maxCameraRatio: MAX_RATIO, itemSizesReference: "screen", zoomToSizeRatioFunction: Math.sqrt, defaultEdgeType: "line", enableEdgeEvents: false,
         nodeReducer: (key, a) => {
           const f = nodeFlags.current.get(key);
           const out = { ...a };
@@ -523,20 +553,17 @@ export default function KnowledgeMapPage() {
     sg.setSetting("labelDensity", (0.4 + 0.6 * cfg.labels) * (heavy ? 0.5 : 1));
     sg.setSetting("hideLabelsOnMove", heavy);
     markBig(marks.current.view === "local");
+    applyView();      // 点の大きさを上げたら、見える範囲を絞る（丸が大きくなっても間隔が同じ倍に広がる）
     sg.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg, ready]);
   useEffect(() => { apply(); }, [period, kind, minConf, active, showIso, hits, mode, apply]);
 
-  // 全体の地図: サーバーの応答が来て sigma の準備ができたら、保存した配置（無ければまとまりごとの塊）で描く
-  const drawn = useRef(false);
-  useEffect(() => {
-    const o = overview.data;
-    if (!ready || !o || drawn.current) return;
-    drawn.current = true;
-    rank.current = new Map([...o.communities].sort((a, b) => b.size - a.size).map((c, i) => [c.id, i]));
-    const ns = o.nodes.map((n) => toRec(n));
-    const iso = o.isolated.map((n) => toRec(n, true));
+  // 全体の地図: サーバーの応答が来て sigma の準備ができたら、保存した配置（無ければまとまりごとの塊）で描く。型（銀河・流星）を切り替えたら、その型の座標で描き直す
+  const drawn = useRef<MapCfg["layout"] | null>(null);
+  const buildWorld = (o: NonNullable<typeof overview.data>, layout: MapCfg["layout"]) => {
+    const ns = o.nodes.map((n) => toRec(n, false, layout));
+    const iso = o.isolated.map((n) => toRec(n, true, layout));
     const saved = ns.filter((n) => n.x !== undefined && n.y !== undefined);
     const all = new Map<number, Pos>();
     if (saved.length > 0) {
@@ -553,16 +580,27 @@ export default function KnowledgeMapPage() {
       for (const [id, p] of lay.pos) all.set(id, p);
       for (const [id, p] of scatterOutside(iso.map((n) => n.id), maxOf([...lay.centers.values()].map((c) => Math.hypot(c.x, c.y) + c.r), 200))) all.set(id, p);
     }
-    pos.current = all;
-    home.current = { nodes: [...ns, ...iso], edges: o.edges, pos: all, world: saved.length > 0 };
-    void draw([...ns, ...iso], o.edges, all, false, saved.length > 0).then(() => {
+    return { ns, iso, all, world: saved.length > 0 };
+  };
+  useEffect(() => {
+    const o = overview.data, layout = cfg.layout;
+    if (!ready || !o || drawn.current === layout) return;
+    const first = drawn.current === null;
+    drawn.current = layout;
+    if (first) rank.current = new Map([...o.communities].sort((a, b) => b.size - a.size).map((c, i) => [c.id, i]));
+    const w = buildWorld(o, layout);
+    home.current = { nodes: [...w.ns, ...w.iso], edges: o.edges, pos: w.all, world: w.world };
+    if (marks.current.view === "local") return;      // ローカルの絵を見ている間は、戻ったときに新しい型で描く
+    pos.current = w.all;
+    void draw([...w.ns, ...w.iso], o.edges, w.all, false, w.world).then(() => {
+      if (!first) return;
       const focus = Number(params.get("focus"));
       const comm = Number(params.get("community"));
       if (Number.isFinite(focus) && focus > 0) void enterLocal(focus, 1);
       else if (Number.isFinite(comm) && comm > 0) void openGroup(comm);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, overview.data]);
+  }, [ready, overview.data, cfg.layout]);
 
   /** 全体の絵に点・線を足す（検索の一致・まとまりの中・「周りを広げる」）。足した点は、保存した座標があればそこへ、無ければつながる点の近くへ置く。 */
   const merge = useCallback((ns: NodeRec[], es: EdgeRec[], local: boolean) => {
@@ -581,6 +619,7 @@ export default function KnowledgeMapPage() {
       g.addNode(String(n.id), { x: p.x, y: p.y, imp, size: nodeSize(imp), label: n.name, color: NODE_COLOR[n.type] ?? NODE_COLOR.other, kind: n.type, community: n.community, iso: false, degree: n.degree, forceLabel: false });
     }
     for (const e of es) if (nodes.current.has(e.source) && nodes.current.has(e.target) && !edges.current.has(e.id)) { edges.current.add(e.id); addEdge(g, e, local); }
+    if (fresh.length) separateGraph();      // 足した点も、丸が重ならないように
     return fresh.length;
   }, []);
 
@@ -607,7 +646,7 @@ export default function KnowledgeMapPage() {
   };
 
   const fromNeighbors = (res: Awaited<ReturnType<typeof neighbors>>): { ns: NodeRec[]; es: GraphEdge[] } => ({
-    ns: [...res.seeds.map((n) => toRec(n)), ...res.levels.flatMap((l) => l.nodes.map((n) => ({ ...toRec(n), lvl: l.depth })))], es: res.levels.flatMap((l) => l.edges) });
+    ns: [...res.seeds.map((n) => toRec(n, false, cfgRef.current.layout)), ...res.levels.flatMap((l) => l.nodes.map((n) => ({ ...toRec(n, false, cfgRef.current.layout), lvl: l.depth })))], es: res.levels.flatMap((l) => l.edges) });
 
   /** ローカル: 選んだ点の周りを深さ 1〜5 で。深いほど薄く・上限の本数は LOCAL_LIMIT。全体の絵とは別に、その周りだけを描く。 */
   const enterLocal = useCallback((id: number, d: number) => guard(async () => {
@@ -645,7 +684,7 @@ export default function KnowledgeMapPage() {
   const openGroup = useCallback((id: number) => guard(async () => {
     if (marks.current.view === "local") backToOverview();
     const res = await communityMembers(id);
-    merge(res.nodes.map((n) => toRec(n)), res.edges, false);
+    merge(res.nodes.map((n) => toRec(n, false, cfgRef.current.layout)), res.edges, false);
     setGroup(id);
     setHits(new Set(res.nodes.map((n) => n.id)));
     setMode("highlight");
@@ -712,6 +751,7 @@ export default function KnowledgeMapPage() {
         <details className="mt-1 text-xs text-zinc-500" data-testid="map-howto">
           <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
           <p className="leading-relaxed">銀河のように、関係のある Things が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（左上の「設定」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。語で探すと一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
+          <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。左上の「設定」の型から「流星」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（銀河は重要度が主）。</p>
         </details>
       </PageHeader>
 

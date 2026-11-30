@@ -531,6 +531,17 @@ class MapLayout(Base):
     importance: Mapped[float] = mapped_column(Float, default=0.0)
 
 
+class MapLayoutMeteor(Base):
+    """全体の地図の「流星」の座標と丸の大きさの元（0〜1。次数が主）。夜に決まった式で計算（mapgrav.meteor_layout）。銀河の map_layout とは別の表（互いの座標を壊さない）。"""
+
+    __tablename__ = "map_layout_meteor"
+
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True)
+    x: Mapped[float] = mapped_column(Float, default=0.0)
+    y: Mapped[float] = mapped_column(Float, default=0.0)
+    importance: Mapped[float] = mapped_column(Float, default=0.0)
+
+
 class MentionCandidate(Base):
     """リンクされていない言及: 物の名前・別名が記事の題・抜粋に出ているのに article_entities に無い記事（夜に計算）。status: candidate・confirmed（押して確定）・dismissed（違う）。"""
 
