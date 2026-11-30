@@ -98,9 +98,8 @@ def search(scope: pool.Scope, q: str = "", *, shards: list[str] | None = None, d
     hits: list[dict] = []
     for sh in targets:
         with pool.acquire(sh.id, scope, body=deep) as (idx, body):
-            ids = shardstore.search_index(idx, q, limit) if q else []
+            ids, snippets = shardstore.search_text(idx, body if deep else None, q, limit) if q else ([], {})
             scores: dict[int, float] = {}
-            snippets: dict[int, str] = {}
             if vector is not None:
                 try:
                     for d, _o, s in shardstore.vec_search(idx, vector, limit):
@@ -110,11 +109,6 @@ def search(scope: pool.Scope, q: str = "", *, shards: list[str] | None = None, d
                                 ids.append(d)
                 except ValueError as exc:
                     raise ShardError(str(exc)) from None
-            if deep and q and body is not None:
-                for m in shardstore.search_body(body, q, limit):
-                    snippets.setdefault(m["doc_id"], m["snippet"])
-                    if m["doc_id"] not in ids:
-                        ids.append(m["doc_id"])
             docs = shardstore.get_docs(idx, ids[:limit * 2])
         for i in ids:
             d = docs.get(i)

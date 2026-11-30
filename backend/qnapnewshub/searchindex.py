@@ -276,7 +276,8 @@ def counts(conn) -> dict:
 
 # ---- 検索 ----
 
-def _phrase(term: str) -> str:
+def phrase(term: str) -> str:
+    """FTS5 の句（語を 1 つの塊として引く）。知識の分野の索引（knowledge/shardstore.py）も同じ作りを使い回す。"""
     return '"' + term.replace('"', '""') + '"'
 
 
@@ -296,12 +297,12 @@ def classify(q: str) -> dict:
 def _rank(conn, tri: list[str], word: list[str], limit: int) -> list[tuple[int, float]]:
     args: dict = {"k": limit}
     if tri and word:
-        args.update(m1=" ".join(_phrase(t) for t in tri), m2=" ".join(_phrase(t) for t in word))
+        args.update(m1=" ".join(phrase(t) for t in tri), m2=" ".join(phrase(t) for t in word))
         sql = (f"SELECT {TRI}.rowid, bm25({TRI}, {WEIGHTS}) + bm25({WORD}, {WEIGHTS}) AS r FROM {TRI} JOIN {WORD} ON {WORD}.rowid = {TRI}.rowid "
                f"WHERE {TRI} MATCH :m1 AND {WORD} MATCH :m2 ORDER BY r LIMIT :k")
     else:
         name = TRI if tri else WORD
-        args["m"] = " ".join(_phrase(t) for t in (tri or word))
+        args["m"] = " ".join(phrase(t) for t in (tri or word))
         sql = f"SELECT rowid, bm25({name}, {WEIGHTS}) AS r FROM {name} WHERE {name} MATCH :m ORDER BY r LIMIT :k"
     return [(int(i), float(r)) for i, r in conn.execute(text(sql), args)]
 
@@ -331,13 +332,16 @@ def search_any(conn, tri: list[str], word: list[str], limit: int = 200, short: l
     if short and SHORT_EXPAND:
         total = conn.execute(text("SELECT count(*) FROM news_items")).scalar() or 0
         extra = expand_short(conn, short, TRI_V, total)
-    return _any(conn, TRI, WORD, tri, word, extra, limit)
+    return rank_any(conn, TRI, WORD, tri, word, extra, limit)
 
 
-def _any(conn, tri_t: str, word_t: str, tri: list[str], word: list[str], extra: list[str], limit: int) -> list[tuple[int, float]]:
+def rank_any(conn, tri_t: str, word_t: str, tri: list[str], word: list[str], extra: list[str], limit: int, *, weights: str | None = None, execute=None) -> list[tuple[int, float]]:
     """search_any・search_claims の中身。extra（広げた短い語の trigram の語）は、ほかの語があるとき**順位づけだけ**に使う（それで当たった文書でも、ほかの語に一致した文書にだけ加点。
     問いの言い回しの語〔「関係」「報道」〕で無関係な文書が候補に入るのを防ぐ）。ほかの語が無いとき（短い語だけ）は、その語で探す。"""
-    w = CLAIM_WEIGHTS if tri_t == CLAIM_TRI else WEIGHTS
+    w = weights or (CLAIM_WEIGHTS if tri_t == CLAIM_TRI else WEIGHTS)
+    if execute is None:      # 知識の分野（素の sqlite3 の接続）は execute に自分の実行関数（SQL・引数 → 行）を渡して、この順位づけを使い回す
+        def execute(sql, args):
+            return conn.execute(text(sql), args)
     if not (tri or word or extra):
         return []
 
@@ -345,8 +349,8 @@ def _any(conn, tri_t: str, word_t: str, tri: list[str], word: list[str], extra: 
         if not terms:
             return {}
         sql = f"SELECT rowid, bm25({name}, {w}) AS r FROM {name} WHERE {name} MATCH :m ORDER BY r LIMIT :k"
-        m = " OR ".join(_phrase(t) for t in terms)
-        return {int(rid): -float(r) for rid, r in conn.execute(text(sql), {"m": f"{cols} : ({m})" if cols else m, "k": limit})}
+        m = " OR ".join(phrase(t) for t in terms)
+        return {int(rid): -float(r) for rid, r in execute(sql, {"m": f"{cols} : ({m})" if cols else m, "k": limit})}
 
     scores: dict[int, float] = {}
     for name, terms in ((tri_t, tri), (word_t, word)):
@@ -373,4 +377,4 @@ def search_claims(conn, tri: list[str], word: list[str], limit: int = 100, short
     if short and SHORT_EXPAND:
         total = conn.execute(text("SELECT count(*) FROM claims")).scalar() or 0
         extra = expand_short(conn, short, CLAIM_TRI_V, total)
-    return _any(conn, CLAIM_TRI, CLAIM_WORD, tri, word, extra, limit)
+    return rank_any(conn, CLAIM_TRI, CLAIM_WORD, tri, word, extra, limit)

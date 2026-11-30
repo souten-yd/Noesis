@@ -23,7 +23,7 @@
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 14 | 3 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
-| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 2 | 0 | 1 | 3 |
+| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 1 | 0 | 0 | 2 |
 
 ## 整える
@@ -135,7 +135,7 @@
 
 - API（9 本）: `/knowledge/documents`（3）、`/knowledge/manifest`（1）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
 - ファイル（9 件）: `backend/qnapnewshub/`（1）、`backend/qnapnewshub/knowledge/`（7）、`frontend/src/api/`（1）
-- 試験（backend 2 件）: `test_knowledge_shards.py`、`test_route_map.py`
+- 試験（backend 3 件）: `test_knowledge_search.py`、`test_knowledge_shards.py`、`test_route_map.py`
 - 資料: `docs/KNOWLEDGE.md`
 - ルートマップ（3 本）: `ui-api-knowledge`、`link-write`、`store-knowledge`
 
