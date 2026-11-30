@@ -73,3 +73,27 @@ def test_failed_part_and_cli_output(setup, tmp_path):
     assert replies.main([str(rp)], db, g, out, None) == 0
     text = out.read_text(encoding="utf-8")
     assert "fake/model" in text and "1/2" in text and "未適用" in text      # 失敗した塊 1/2・未適用の一覧が出る
+
+
+def test_stages_count_dropped_relations_by_stage(setup):
+    """目的: 後処理の段ごとの内訳（stages）が、物の除外（題に出ないプラットフォームなど）・確かさが閾値未満で捨てた関係を、前で当たり（TP を失う）かはずれ（FP を消す）かで数え、
+    述語の選び直し（rewrite）は前後の分類つきで出す。
+    根拠: 2026-12-01 関係の後処理の直し。「後処理が正しい関係を何本失うか」を段ごとに一覧にできなかった（e05 の返事で TP 85 → 59 の内訳が数えられなかった）。"""
+    db, g, rp = setup
+    data = {"1": {"ja": "", "entities": [{"name": "Foo", "type": "software"}, {"name": "Bar Inc", "type": "org"}, {"name": "Baz", "type": "software"}, {"name": "Qux", "type": "software"}, {"name": "GitHub", "type": "software"}],
+                  "facts": [], "relations": [
+                      {"subject": "Foo", "type": "made_by", "object": "Bar Inc", "quote": "Foo is a tool by Bar Inc."},
+                      {"subject": "Foo", "type": "uses", "object": "GitHub", "quote": "Foo is a tool by Bar Inc."},
+                      {"subject": "Baz", "type": "uses", "object": "Qux", "quote": "Foo is a tool by Bar Inc."}]}}
+    raw = json.loads(rp.read_text())
+    raw["parts"] = [{"ids": [1], "seconds": 1, "error": "", "raw": envelope(json.dumps(data)), "source_texts": [SRC]}]
+    parsed = replies.read_parts(raw)
+    heads, media, org = replies._db_inputs(db)
+    from tools.eval_extract import gold
+
+    docs = [d for d in gold.load(g) if d["article_id"] == 1]
+    st = replies.stages(docs, parsed, heads, media, org)
+    assert st["before_tp"] == 1 and st["after_tp"] == 1
+    assert st["stages"][replies.STAGE_THING] == {"n": 1, "tp_lost": 0, "fp_removed": 1}      # Foo uses GitHub: 題に出ないプラットフォームは物にしない
+    assert st["stages"][replies.STAGE_CONF] == {"n": 1, "tp_lost": 0, "fp_removed": 1}      # Baz uses Qux: 引用にも題にも端が出ない
+    assert replies.STAGE_TYPES not in st["stages"]
