@@ -41,6 +41,7 @@ COOC_MAX_ENTITIES_PER_UNIT = 12
 CONF_EXTRACTED, CONF_INFERRED, INFERRED_CAP, CONF_CONFIRMED = 0.7, 0.15, 0.35, 0.9
 # 根拠の段階ごとの確かさ（一致＞言い換え＞無し）。関係・主張の根拠の confidence に入り、検索の辺の重み・主張の根拠の並び・カードの並びに効く
 TIER_CONF = {"exact": 0.7, "paraphrase": 0.3, "none": 0.15}
+REL_SHOW_MIN = 0.45      # 型つきの関係の確かさがこれ未満なら、文脈（RAG・検索の周り・カード）へ出さない（消さずに印を付ける。rel_quality.py）。co_occurs は対象外
 TIER_RANK = {"exact": 2, "paraphrase": 1, "none": 0, "": 0}
 
 
@@ -278,7 +279,7 @@ def get_relationship(db: Session, subject_id: int, object_id: int, rel_type: str
 
 
 def add_relationship(db: Session, *, subject: Entity, object_: Entity, rel_type: str, document: Document, quote: str = "", start: int | None = None, end: int | None = None,
-                     page: int | None = None, grounded: bool = False, model: str = "", version: str = "", by: str = "", tier: str = "") -> Relationship:
+                     page: int | None = None, grounded: bool = False, model: str = "", version: str = "", by: str = "", tier: str = "", conf: float | None = None) -> Relationship:
     """関係に根拠を 1 つ足す（同じ関係には根拠が複数付く）。確かさ・状態・区分は recompute_relationships が根拠から決める。"""
     if rel_type not in REL_TYPES or rel_type == "co_occurs":
         raise ValueError("関係の型が正しくありません（一緒に出る co_occurs は集計だけが作ります）")
@@ -286,7 +287,10 @@ def add_relationship(db: Session, *, subject: Entity, object_: Entity, rel_type:
         raise ValueError("主語と目的語が同じです")
     rel = get_relationship(db, subject.id, object_.id, rel_type)
     t = tier_of(grounded, tier) if not by else "exact"
-    conf = CONF_CONFIRMED if by and quote else TIER_CONF[t]
+    if by and quote:
+        conf = CONF_CONFIRMED
+    elif conf is None:
+        conf = TIER_CONF[t]
     db.add(evidence_row(document.id, relationship_id=rel.id, quote=quote if (grounded or by) else "", start=start, end=end, page=page, grounded=grounded or bool(by and quote),
                         confidence=conf, tier=t))
     rel.activity_model, rel.activity_version = model[:200] or rel.activity_model, version[:16] or rel.activity_version
@@ -339,8 +343,12 @@ def apply_article_relations(db: Session, work: list[tuple], docs: dict[int, tupl
         if doc is None or rel["type"] not in REL_TYPES or rel["type"] == "co_occurs":
             continue
         document = db.get(Document, doc[0])
+        from qnapnewshub import rel_quality
+
+        tier = str(rel.get("tier") or "")
+        conf = rel_quality.summary_for_new(rel["type"], rel_quality.End(subj.name, subj.type, (), int(subj.article_count or 0)), rel_quality.End(obj.name, obj.type, (), int(obj.article_count or 0)), rel.get("quote", ""), document.title, tier or ("exact" if rel.get("grounded") else "none"))
         r = add_relationship(db, subject=subj, object_=obj, rel_type=rel["type"], document=document, quote=rel.get("quote", ""), grounded=bool(rel.get("grounded")),
-                             model=model, version=version, tier=str(rel.get("tier") or ""))
+                             model=model, version=version, tier=tier, conf=conf)
         touched.add(r.id)
     recompute_relationships(db, touched)
 

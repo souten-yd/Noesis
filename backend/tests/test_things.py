@@ -25,7 +25,7 @@ from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixtu
 
 
 def _rel(a: str, t: str, b: str) -> dict:
-    return {"subject": a, "type": t, "object": b, "quote": "", "grounded": False}
+    return {"subject": a, "type": t, "object": b, "quote": f"{a} {t.replace('_', ' ')} {b}", "grounded": True, "tier": "exact"}      # 根拠つき（確かさの低い推測の関係は文脈に出ない・rel_quality）
 
 
 def _night():

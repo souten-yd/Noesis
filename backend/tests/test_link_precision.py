@@ -127,7 +127,7 @@ def test_auto_merge_moves_everything_is_idempotent_and_undoable(client):
         assert set(db.scalars(select(Claim.entity_id).where(Claim.entity_id.in_([sony, corp])))) == {sony}
         rels = db.execute(select(Relationship.subject_id, Relationship.object_id, Relationship.type, Relationship.evidence_count)).all()
         assert (sony, ps5, "uses", 2) in rels and len([r for r in rels if r[2] == "uses"]) == 1      # 同じ関係は 1 本・根拠は 2 つ
-        assert any(r[0] == sony and r[2] == "develops" for r in rels)
+        assert any(r[1] == sony and r[2] == "made_by" for r in rels)      # 組織 develops 製品 は 製品 made_by 組織 に選び直される（rel_quality）
         rec = db.scalar(select(EntityMerge))
         assert rec.mode == "auto" and rec.loser_id == corp and rec.undone_at is None
         assert entity_merge.compute_merges(db)["merged"] == 0      # 冪等

@@ -112,7 +112,7 @@ def test_registration_drops_domain_violations_and_keeps_made_by(client):
                    r("Scrapling", "cites", "GitHub")], title="Claude news about Scrapling, Metal and llama.cpp from Anthropic, RAC-BL1GYN and Sanwa")
     with news_db.session() as db:
         got = {(db.get(Entity, x.subject_id).name, x.type, db.get(Entity, x.object_id).name) for x in db.scalars(select(Relationship))}
-    assert got == {("Claude", "made_by", "Anthropic"), ("Sanwa", "develops", "RAC-BL1GYN")}
+    assert got == {("Claude", "made_by", "Anthropic"), ("RAC-BL1GYN", "made_by", "Sanwa")}      # 組織 develops 完成した物は、物 made_by 組織へ選び直す（rel_quality.rewrite・2026-11-30）
 
 
 def test_other_relation_is_never_made():
@@ -137,12 +137,13 @@ def test_quote_tier_and_confidence_order():
 
 
 def test_relation_status_and_confidence_follow_the_tier(client):
-    """目的: exact の関係だけが extracted（0.7）。言い換え・無しは推測（inferred）で、確かさは 0.3・0.15。"""
+    """目的: exact の関係だけが extracted（確かさは根拠の形で 0.3〜0.7）。言い換え・無しは推測（inferred）で、確かさは 0.3・0.15。"""
     mk = lambda o, t, g: {"subject": "Hub", "type": "uses", "object": o, "quote": "q" if g else "", "grounded": g == "exact", "tier": t}  # noqa: E731
     art(1, [("Hub", "tech"), ("Aaa", "tech"), ("Bbb", "tech"), ("Ccc", "tech")], relations=[mk("Aaa", "exact", "exact"), mk("Bbb", "paraphrase", ""), mk("Ccc", "none", "")])
     with news_db.session() as db:
         got = {db.get(Entity, r.object_id).name: (r.status, r.confidence) for r in db.scalars(select(Relationship))}
-    assert got == {"Aaa": ("extracted", 0.7), "Bbb": ("inferred", 0.3), "Ccc": ("inferred", 0.15)}
+    assert got["Aaa"][0] == "extracted" and 0.3 <= got["Aaa"][1] <= 0.7      # exact は rel_quality の素点で 0.3〜0.7（この作りものは引用が 1 文字で手がかりも無いので低い）
+    assert {k: v for k, v in got.items() if k != "Aaa"} == {"Bbb": ("inferred", 0.3), "Ccc": ("inferred", 0.15)}
 
 
 def test_claims_get_tier_stated_at_and_are_sorted_by_tier(client):

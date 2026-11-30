@@ -71,8 +71,9 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
     touched: set[int] = set()
     cache: dict[str, Entity] = {}
     done = 0
-    from qnapnewshub import kg
+    from qnapnewshub import kg, rel_quality, thing_name
 
+    org_keys = thing_name.known_org_keys(db)
     kg.sync_documents(db, ids)      # 記事 → 文書の対応（冪等）。主張・関係はその文書の機密の区分を引き継ぐ
     docs = kg.docs_of_articles(db, ids)
     # 再取り出しの前の関係の根拠を消す（人が入れたものは残す）。追加（取りこぼしの問い直し additive）の記事は、前の取り出しを消さない
@@ -104,11 +105,13 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
             return bool(thing_filter.reject(name, kind, source=src, title=title))
 
         for row in data.get("entities", []):
-            if excluded(row["name"], row["type"]):
+            name = thing_name.clean_name(row["name"], org_keys)      # 所有格・括弧の注記・種類の語の尾を整える（thing_name）
+            if excluded(name, row["type"]):
                 continue      # 取得元・媒体・一般語・断片は物にしない（thing_filter）
-            ent = _get_or_create(db, row["name"], row["type"], when, cache)
+            ent = _get_or_create(db, name, row["type"], when, cache)
             if ent is not None:
                 by_name[normalize_key(row["name"])] = ent
+                by_name[normalize_key(name)] = ent
             if ent is not None and ent.key not in linked and len(linked) < MAX_ENTITIES_PER_ARTICLE:
                 linked[ent.key] = ent
         for fact in data.get("facts", []):
@@ -144,8 +147,13 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
                         linked[e.key] = e
                         by_name[normalize_key(name)] = e
                 ends.append(e)
-            if all(ends) and relation_ok(rel["type"], ends[0].type, ends[1].type):      # 型の定義域・値域に合う関係だけ
-                rel_work.append((article_id, rel, ends[0], ends[1], str(data.get("model", "")), str(data.get("version", ""))))
+            if all(ends):
+                new_type, swap = rel_quality.rewrite(rel["type"], ends[0].type, ends[1].type)      # 組織 develops 完成した物 → 物 made_by 組織
+                if swap:
+                    ends = [ends[1], ends[0]]
+                    rel = {**rel, "type": new_type, "subject": rel["object"], "object": rel["subject"]}
+                if relation_ok(rel["type"], ends[0].type, ends[1].type) or rel_quality.member_ok(rel["type"], ends[0].type, ends[1].type, rel.get("quote", "")):      # 型の定義域・値域に合う関係だけ
+                    rel_work.append((article_id, rel, ends[0], ends[1], str(data.get("model", "")), str(data.get("version", ""))))
         had = set(old) if additive else set()
         for ent in linked.values():
             if ent.id in had:

@@ -144,7 +144,7 @@ def test_runner_meet_path_runs_end_to_end(client):
 
 def _card_entity():
     """定義・別名・関係・主張（原文一致と不一致）・数値・問い・反対の見方を持つ物。"""
-    rl = lambda s, t, o: {"subject": s, "type": t, "object": o, "quote": "", "grounded": False}  # noqa: E731
+    rl = lambda s, t, o: {"subject": s, "type": t, "object": o, "quote": "Brainx は Partx の一部", "grounded": True, "tier": "exact"}  # noqa: E731  根拠つき（確かさの低い推測の関係は文脈に出ない・rel_quality）
     for i in range(3):
         art(24 * i + 1, [("Brainx", "model"), ("Partx", "tech")], facts=[{"about": "Brainx", "kind": "benchmark", "text": f"Brainx は R9700 で速い {i}", "value": ""},
                                                                           {"about": "Brainx", "kind": "price", "text": "Brainx の価格（月額）", "value": "20"}],

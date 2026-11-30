@@ -21,10 +21,10 @@ def jsonable(o):
     return o
 
 
-def run(db: Path, gold_dir: Path, check_only: bool = False) -> dict:
+def run(db: Path, gold_dir: Path, check_only: bool = False, split: str = "all", min_conf: float = 0.0) -> dict:
     from . import dbread, gold, score
 
-    docs = gold.load(gold_dir)
+    docs = gold.split(gold.load(gold_dir), split)
     conn = dbread.open_ro(db)
     try:
         media = dbread.media_keys(conn)
@@ -41,7 +41,7 @@ def run(db: Path, gold_dir: Path, check_only: bool = False) -> dict:
                 sha_bad.append(doc["article_id"])
             if check_only:
                 continue
-            data = {"entities": dbread.entities_of(conn, head["id"]), "relations": dbread.relations_of(conn, head["id"]),
+            data = {"entities": dbread.entities_of(conn, head["id"]), "relations": [r for r in dbread.relations_of(conn, head["id"]) if r["conf"] >= min_conf],
                     "claims": dbread.claims_of(conn, head["id"])}
             if not data["entities"]:
                 no_extract += 1
@@ -50,7 +50,7 @@ def run(db: Path, gold_dir: Path, check_only: bool = False) -> dict:
         conn.close()
     n_ok = sum(1 for d in docs if d["status"] == "ok")
     result = {"meta": {"db": str(db), "gold": str(gold_dir), "n_ok": n_ok, "n_hold": len(docs) - n_ok, "no_extract": no_extract,
-                       "sha_mismatch": len(sha_bad), "sha_mismatch_ids": sha_bad}, "articles": arts}
+                       "sha_mismatch": len(sha_bad), "sha_mismatch_ids": sha_bad, "split": split, "min_conf": min_conf}, "articles": arts}
     if not check_only:
         result["all"] = score.summarize(arts)
         result["by_lang"] = {lang: score.summarize([a for a in arts if a["lang"] == lang]) for lang in sorted({a["lang"] for a in arts}) if lang}
@@ -63,13 +63,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gold", required=True, help="正解の置き場（記事ごとの JSON）")
     ap.add_argument("--out", default="", help="結果の Markdown")
     ap.add_argument("--json", default="", help="結果の JSON（任意）")
+    ap.add_argument("--split", default="all", choices=("all", "dev", "confirm"), help="正解の分け方。dev＝id 昇順の偶数番目（規則を作るときだけ見る）・confirm＝奇数番目（最後に 1 回だけ測る）・all＝全部")
+    ap.add_argument("--min-conf", type=float, default=0.0, help="確かさがこの値以上の関係だけを数える（既定 0＝全部。文脈に出す閾値で測るとき）")
     ap.add_argument("--check-gold", action="store_true", help="正解の形・本文の hash だけ検査して終わる")
     a = ap.parse_args(argv)
     from . import dbread, gold
 
     try:
         db = dbread.db_path(a.data)
-        result = run(db, Path(a.gold), a.check_gold)
+        result = run(db, Path(a.gold), a.check_gold, a.split, a.min_conf)
     except (gold.GoldError, FileNotFoundError) as exc:
         print(str(exc), file=sys.stderr)
         return 2

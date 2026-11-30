@@ -159,9 +159,9 @@ def test_watch_default_empty_and_changes_since_last_seen(client):
     first = client.get("/api/v1/watch/changes").json()
     assert first["items"][0]["quiet"] is True and first["llm"] is False      # 足した時点より前の主張は変化ではない
     art(1, [("Zed", "model"), ("Ys", "org")], facts=[fact("Zed", "新しい版で 90 tok/s", "90", hw="R9700")],
-        relations=[{"subject": "Ys", "type": "develops", "object": "Zed", "quote": "", "grounded": False}])
+        relations=[{"subject": "Ys", "type": "develops", "object": "Zed", "quote": "Ys develops Zed", "grounded": True, "tier": "exact"}])
     ch = client.get("/api/v1/watch/changes").json()["items"][0]
-    assert not ch["quiet"] and [c["value"] for c in ch["claims"]] == ["90"] and ch["claims"][0]["cond"] == {"hw": "R9700"} and ch["relations"][0]["type"] == "develops"
+    assert not ch["quiet"] and [c["value"] for c in ch["claims"]] == ["90"] and ch["claims"][0]["cond"] == {"hw": "R9700"} and ch["relations"][0]["type"] == "made_by"      # 組織 develops 物 は made_by に選び直される
     assert client.get("/api/v1/watch/changes").json()["items"][0]["claims"] == ch["claims"]      # 読むだけでは進まない
     txt = client.get("/api/v1/watch/changes", params={"format": "text"}).text
     assert "新しい主張" in txt and "GPU・端末 R9700" in txt and "src " in txt or "src" in txt

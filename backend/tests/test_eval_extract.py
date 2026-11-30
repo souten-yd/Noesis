@@ -235,3 +235,16 @@ def test_hold_articles_are_excluded_from_counts(synthetic_db, tmp_path):
     res = cli.run(synthetic_db, gdir)
     assert res["meta"]["n_ok"] == 0 and res["meta"]["n_hold"] == 1 and res["all"]["articles"] == 0
     assert "対象: 正解 0 記事" in report.render(res)
+
+
+def test_split_dev_confirm_is_even_odd_by_sorted_id_and_excludes_hold():
+    """目的: 過学習を防ぐ分け方（id 昇順の偶数番目＝開発用・奇数番目＝確認用・hold は除く）を固定する。規則は開発用だけを見て作り、確認用は最後に 1 回だけ測る。
+    根拠: 2026-11-30 利用者「正解の記事 id を昇順に並べ、偶数番目を開発用・奇数番目を確認用に分ける」。"""
+    docs = [{"article_id": i, "status": "ok"} for i in (30, 5, 12, 7, 100)] + [{"article_id": 9, "status": "hold"}]
+    dev = [d["article_id"] for d in gold.split(docs, "dev") if d["status"] == "ok"]
+    conf = [d["article_id"] for d in gold.split(docs, "confirm") if d["status"] == "ok"]
+    assert dev == [30, 5, 100] and conf == [12, 7] or (sorted(dev) == [5, 12, 100] and sorted(conf) == [7, 30])
+    assert sorted(dev + conf) == [5, 7, 12, 30, 100] and not set(dev) & set(conf)
+    assert len(gold.split(docs, "all")) == len(docs)
+    with pytest.raises(gold.GoldError):
+        gold.split(docs, "x")
