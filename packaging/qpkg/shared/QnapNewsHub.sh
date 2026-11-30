@@ -9,7 +9,7 @@ QPKG_NAME=QnapNewsHub
 QPKG_ROOT=$($GETCFG $QPKG_NAME Install_Path -f "$CONF")
 DATA=$($GETCFG $QPKG_NAME Data_Dir -d "" -f "$CONF")
 [ -n "$DATA" ] || DATA="${QPKG_ROOT%/*}/QnapNewsHub-data"
-PORT=$($GETCFG $QPKG_NAME Web_Port -d 8788 -f "$CONF")
+PORT=$($GETCFG $QPKG_NAME Web_Port -d 8790 -f "$CONF")
 PIDFILE="$RUN_DIR/qnapnewshub.pid"
 TOKEN_NOTED="$RUN_DIR/qnapnewshub.token-noted"
 PY="$QPKG_ROOT/python/bin/python3"
@@ -25,7 +25,7 @@ running() {
 
 port_busy() {
     # サーバーと同じ形（待ち受けの番地・SO_REUSEADDR）で試しに bind して、取れなければふさがっている。
-    # 別のアプリが同じ番号を使っていると、サーバーは起きてすぐ終わる（2026-12-01 の実機: 127.0.0.1:8788 を別の node が使っていた）
+    # 別のアプリが同じ番号を使っていると、サーバーは起きてすぐ終わる（2026-12-01 の実機: 127.0.0.1:8788 を別の node が使っていた。それ以降、既定は 8790 に固定）
     "$QPKG_ROOT/python/bin/python3" -I -c 'import socket,sys
 s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try: s.bind((sys.argv[1], int(sys.argv[2])))
@@ -68,7 +68,7 @@ case "$1" in
     fi
     mkdir -p "$DATA" && chmod 700 "$DATA"
     if port_busy; then
-        warn_log "[QnapNewsHub] ポート $PORT を別のプログラムが使っているため起動できません。空いている番号に変えてください（例: setcfg QnapNewsHub Web_Port 8790 -f /etc/config/qpkg.conf と Service_Port も同じ番号に）"
+        warn_log "[QnapNewsHub] ポート $PORT を別のプログラムが使っているため起動できません。Noesis の番号は 8790 に固定です。8790 を使っているプログラムを止めてください（sudo netstat -tlnp | grep :$PORT で分かります）"
         exit 1
     fi
     RUN_ROOT="$QPKG_ROOT"; RUN_TMP=""
@@ -80,7 +80,7 @@ case "$1" in
     rm -f "$PIDFILE"
     { env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$DATA" LANG=C.UTF-8 TZ="${TZ:-}" \
         NEWSHUB_DATA="$DATA" NEWSHUB_HOST="${QNH_HOST:-0.0.0.0}" NEWSHUB_PORT="$PORT" NEWSHUB_WEB="$RUN_ROOT/web" \
-        NEWSHUB_SETUP_TOKEN=1 PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 ${RUN_TMP:+TMPDIR="$RUN_TMP" SQLITE_TMPDIR="$RUN_TMP"} \
+        NEWSHUB_DISCOVERY_PORT="$PORT" NEWSHUB_SETUP_TOKEN=1 PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 ${RUN_TMP:+TMPDIR="$RUN_TMP" SQLITE_TMPDIR="$RUN_TMP"} \
         SSL_CERT_FILE="$RUN_ROOT/site/certifi/cacert.pem" \
         NEWSHUB_INSTALL="${QNH_INSTALL:-qpkg}" NEWSHUB_QPKG_ROOT="$QPKG_ROOT" \
         NEWSHUB_UPDATE_TEST_FEED="${QNH_UPDATE_TEST_FEED:-}" NEWSHUB_UPDATE_TEST_PUBKEY="${QNH_UPDATE_TEST_PUBKEY:-}" \

@@ -21,13 +21,13 @@ printf '[SHARE_DEF]\ndefVolMP = /share/CACHEDEV1_DATA\n' > /etc/config/def_share
 ln -sfn /share/CACHEDEV1_DATA /share/MD0_DATA 2>/dev/null || true
 
 step() { echo; echo "=== $*"; }
-health() { i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:8788/api/v1/health 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
+health() { i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:8790/api/v1/health 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
 
 if [ "$1" = update ]; then
   # ---- 更新の試験（docs/UPDATE.md）: 古い版を入れ、模擬の Release から API 経由で新しい版へ ----
   OLD=$(ls /pkg/sim-old/QnapNewsHub_${OLD_VER}_x86_64.qpkg)
   export QNH_INSTALL=qpkg-sim QNH_UPDATE_TEST_PUBKEY="$SIM_PUBKEY"
-  API=http://127.0.0.1:8788/api/v1
+  API=http://127.0.0.1:8790/api/v1
   PYB() { "$ROOT/python/bin/python3" -I -c "$1"; }
   current() { curl -fsS $API/health | PYB 'import sys,json; print(json.load(sys.stdin)["version"])'; }
   fail() { echo "NG: $*"; exit 1; }
@@ -99,15 +99,15 @@ echo "Install_Path=$ROOT Data_Dir=$DATA Enable=$(/sbin/getcfg QnapNewsHub Enable
 
 step "2. 起きる（glibc $(ldd --version | head -n1 | awk '{print $NF}')）"
 health; echo
-curl -fsS -o /dev/null -w "画面 / → %{http_code}\n" http://127.0.0.1:8788/
-curl -fsS -o /dev/null -w "manifest → %{http_code}\n" http://127.0.0.1:8788/manifest.webmanifest
-curl -fsS http://127.0.0.1:8788/api/v1/auth/status; echo
+curl -fsS -o /dev/null -w "画面 / → %{http_code}\n" http://127.0.0.1:8790/
+curl -fsS -o /dev/null -w "manifest → %{http_code}\n" http://127.0.0.1:8790/manifest.webmanifest
+curl -fsS http://127.0.0.1:8790/api/v1/auth/status; echo
 sleep 3
 echo "システムのログ:"; cat /var/log/qts-system.log 2>/dev/null | grep QnapNewsHub || echo "（なし）"
 TOKEN=$(head -n1 "$DATA/setup-token.txt")
 stat -c "setup-token.txt の権限 %a" "$DATA/setup-token.txt"
-echo "番号なしの setup → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8788/api/v1/auth/setup)"
-echo "番号ありの setup → $(curl -s -c /tmp/cj -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"correct-horse-battery\",\"setup_token\":\"$TOKEN\"}" http://127.0.0.1:8788/api/v1/auth/setup)"
+echo "番号なしの setup → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8790/api/v1/auth/setup)"
+echo "番号ありの setup → $(curl -s -c /tmp/cj -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"correct-horse-battery\",\"setup_token\":\"$TOKEN\"}" http://127.0.0.1:8790/api/v1/auth/setup)"
 echo "番号のファイル: $([ -f "$DATA/setup-token.txt" ] && echo 残っている || echo 消えた)"
 echo "同梱の Python で HTTPS（証明書・TLS）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" SSL_CERT_FILE="$ROOT/site/certifi/cacert.pem" "$ROOT/python/bin/python3" -c 'import httpx; print(httpx.get("https://hnrss.org/newest?points=300", timeout=20).status_code)' 2>&1 | tail -n1)"
 echo "翻訳の部品（glibc 2.17 の wheel で読み込めるか・CPU 判定。AVX 無しでも動く GENERIC を強制）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" CT2_FORCE_CPU_ISA=GENERIC "$ROOT/python/bin/python3" -c 'import ctranslate2, sentencepiece, numpy, yaml; from qnapnewshub import translate; print("ctranslate2", ctranslate2.__version__, "sentencepiece", sentencepiece.__version__, "numpy", numpy.__version__, "protect:", translate.protect("see https://x.test/en/a", translate.Ctx([]))[0])' 2>&1 | tail -n1)"
@@ -124,32 +124,31 @@ rc=0; sh "$QPKG" > /tmp/install2.log 2>&1 || rc=$?
 [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install2.log; exit 1; }
 "$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
 health; echo
-echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8788/api/v1/auth/login)"
-curl -fsS http://127.0.0.1:8788/api/v1/auth/status; echo
+echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8790/api/v1/auth/login)"
+curl -fsS http://127.0.0.1:8790/api/v1/auth/status; echo
 "$ROOT/QnapNewsHub.sh" stop
 echo "last-start.log（止めたあとの最後の出力）: $(wc -c < "$DATA/last-start.log") バイト"
 
-step "5. 番号を別のプログラムが使っている（127.0.0.1:8788。2026-12-01 の実機と同じ）"
+step "5. 番号を別のプログラムが使っている（127.0.0.1:8790。2026-12-01 の実機では 8788 で起きた）"
 "$ROOT/python/bin/python3" -I -c 'import socket,time
-s=socket.socket(); s.bind(("127.0.0.1",8788)); s.listen(1); time.sleep(30)' &
+s=socket.socket(); s.bind(("127.0.0.1",8790)); s.listen(1); time.sleep(30)' &
 BUSY=$!; sleep 1
 rc=0; "$ROOT/QnapNewsHub.sh" start || rc=$?
 echo "start の終了コード $rc（1 のはず）"
-grep "ポート 8788 を別のプログラム" /var/log/qts-system.log >/dev/null && echo "システムのログに知らせた" || { echo "NG: システムのログに無い"; exit 1; }
+grep "ポート 8790 を別のプログラム" /var/log/qts-system.log >/dev/null && echo "システムのログに知らせた" || { echo "NG: システムのログに無い"; exit 1; }
 [ $rc = 1 ] || { echo "NG: 起動を止めていない"; exit 1; }
 kill $BUSY
 
-step "6. 更新しても待ち受けの番号を変えない（QDK は更新のたびに qpkg.cfg の 8788 で上書きする。2026-12-01 の実機）"
-for keep in 8790 8787; do
-  /sbin/setcfg QnapNewsHub Web_Port $keep -f /etc/config/qpkg.conf; /sbin/setcfg QnapNewsHub Service_Port $keep -f /etc/config/qpkg.conf
+step "6. 更新すると待ち受けの番号は 8790 に戻る（固定。2026-12-01 の利用者の決定）"
+for old in 8787 8788; do
+  /sbin/setcfg QnapNewsHub Web_Port $old -f /etc/config/qpkg.conf; /sbin/setcfg QnapNewsHub Service_Port $old -f /etc/config/qpkg.conf
   rc=0; sh "$QPKG" > /tmp/install3.log 2>&1 || rc=$?
   [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install3.log; exit 1; }
   w=$(/sbin/getcfg QnapNewsHub Web_Port -f /etc/config/qpkg.conf); sv=$(/sbin/getcfg QnapNewsHub Service_Port -f /etc/config/qpkg.conf)
-  echo "更新の前 $keep → 後 Web_Port $w・Service_Port $sv"
-  [ "$w" = $keep ] && [ "$sv" = $keep ] || { echo "NG: 番号が変わった"; exit 1; }
+  echo "更新の前 $old → 後 Web_Port $w・Service_Port $sv"
+  [ "$w" = 8790 ] && [ "$sv" = 8790 ] || { echo "NG: 8790 になっていない"; exit 1; }
   "$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
-  i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:$keep/api/v1/health 2>/dev/null && break; sleep 1; i=$((i+1)); done; echo
-  [ $i -lt 60 ] || { echo "NG: $keep で起きない"; exit 1; }
+  health >/dev/null || { echo "NG: 8790 で起きない"; exit 1; }
   "$ROOT/QnapNewsHub.sh" stop
 done
 echo; echo "=== すべて済み"

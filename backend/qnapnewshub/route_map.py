@@ -167,7 +167,7 @@ ROUTES: tuple[Route, ...] = (
     Route("store-migration", "frontend", "data_files", "file", "データの書き出し・取り込み（全データごと別の機械へ）", ("admin", "path_check", "no_secrets"),
           _o("migration.py", "migration_router.py", "portability.py"), "store", "鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る"),
     # ------------------------------------------------------------ lan
-    Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8788。LAN に出しているときだけ起こす）", ("loopback", "approval"),
+    Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8790。LAN に出しているときだけ起こす）", ("loopback", "approval"),
           _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),
     Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
           _o("peer.py", "peer_router.py"), "lan",

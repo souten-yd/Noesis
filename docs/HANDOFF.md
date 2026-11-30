@@ -2,6 +2,7 @@
 
 > 2026-11-29: GitHub のリポジトリ名を QnapNewsHub → **Noesis** に変えた（旧名は GitHub が自動で転送）。更新の取得先（updater.REPO）・Release の作成先（hub.sh）を直した。QPKG 名・パッケージ名 qnapnewshub・データの置き場は変えない（NAS で今の版から更新できるように）。
 
+> 2026-12-01（2）: 待ち受けのポートを **8790 に固定**した（利用者の決定。8787 は使わない）。QNAP の別のアプリ（node）が 8787・8788 を使っていたため。TCP の待ち受け・LAN の発見の UDP・QPKG（更新でも 8790 に戻る）・画面の案内・ControlDeck の探し方（8790 だけ）。推論 PC の常駐も hub.json を 8790 にした。
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
@@ -59,7 +60,7 @@
 | 丸が必ず重ならない・流星（feat/map-meteor） | **どの型の配置も最後に `mapgrav.separate`（重なり 0 まで離し、収まらなければ全体を広げる）**。画面は倍率を計算で決める（`autoFit`）＋再配置・足した点のあとに `separateCircles`。新しい型「流星」（`meteor_layout`・次数が主・大きい点ほど中心・親の周りに集まる・別の表 `map_layout_meteor`・API の mx/my/mimportance）。数字と、力で整える案を捨てた理由は ARCHITECTURE 6 章の続き・DESIGN 34。残り: 実機の iPhone・QNAP の夜の計算時間 |
 | 銀河の地図（feat/galaxy-map） | 重力の地図の見た目を Obsidian・Nebula 風に作り直した（丸 2〜9・放射状の葉・色はまとまり・光・設定の枠・型の保存）。ARCHITECTURE 6 章の続き・DESIGN 20 |
 | 重力の地図（feat/gravity-map） | **丸の大きさ＝重要度（検索で当たった回数・カードを開いた回数・直近の記事・関係の中心性）・付随する点は大きな点の周りに**。夜に ForceAtlas2（依存なしの Python・Barnes-Hut）で配置して保存（`mapgrav.py`・`map_layout`・版）。数えはメモリ→まとめ書き（`entity_usage_daily`）。画面は sigma.js＋graphology（Cytoscape は外した）。保存が無いときは従来の塊（フォールバック）。計算 1,500 点 約 4 秒・5,000 点 約 13 秒（開発の PC）。**QNAP 実機の計算時間は未測定**。記録は ARCHITECTURE 6 章の続き・DESIGN 19 |
-| 発見の応答（feat/lan-discovery） | LAN に出しているときだけ UDP 8788 で ControlDeck の「探す」に答える（名前・版・URL の候補・公開鍵の指紋。秘密なし・1 秒あたりの上限つき）。設定の「待ち受け」で切／ポート変更・「つなぐ」の画面に LAN の URL を表示。DESIGN 3.5。落とし穴: QTS のファイアウォールが UDP を止めると見つからない（URL を手で入れれば従来どおり） |
+| 発見の応答（feat/lan-discovery） | LAN に出しているときだけ UDP 8790 で ControlDeck の「探す」に答える（名前・版・URL の候補・公開鍵の指紋。秘密なし・1 秒あたりの上限つき）。設定の「待ち受け」で切／ポート変更・「つなぐ」の画面に LAN の URL を表示。DESIGN 3.5。落とし穴: QTS のファイアウォールが UDP を止めると見つからない（URL を手で入れれば従来どおり） |
 | QNAP の読み書きの最小化（feat/qnap-io-memory・2026-11-30） | **まとめ書きの間隔を選択制に**（5 分〜24 時間・既定 1 時間・古い値は近い選択肢へ）・溜まった件数／量の上限を画面で選べる・`Coordinator.status()` と `GET /diagnostics/write-status`・停止で負荷の点も必ず書く。**読み込みの削減**（`filecache.py`: settings・channels・sources・hub を変わるまでメモリから）。**測る道具**（`loadlog.io_hourly`: 1 時間あたりの書き込み・読み込みのバイトと回数・まとめ書きの回数。要約の `io`・負荷の詳細の表）。**QPKG の起動の台本**（`packaging/qpkg/shared/ram-stage.sh`: python・site・app・web を tmpfs へ展開して動かす。失敗したらディスクのまま）と **16GB の予算**（docs/QPKG.md）。**未確認**: QNAP 実機（`/dev/shm` の大きさ・mount・busybox・展開の時間・実機の書き込み量）。QPKG はまだ作り直していない（次の Release で入る） |
 | ルートマップ・機能マップ・関所の検査（2026-11-30・feat/route-feature-map。QnapAssistant の統合の段 1） | **`route_map.py`（情報の流れ。28 本・作成中 1 本）・`route_verify.py`（地図とコードの一致・守りの裏付け・認証の無い API・外への出口・LLM の入口・subprocess）・`feature_map.py`（機能 22 件）**→ `docs/ROUTE-MAP.md`・`FEATURE-MAP.md`（生成物。`./hub.sh route-map`・`feature-map`・`route-verify`・`check`）。診断の画面に「ルートマップ」「機能マップ」。**関所へ寄せた道**: 設定の LLM ゲートウェイは `egress.lan_client`（私的は通しメタデータは通さない）・評価の CLI は `llm.trial_complete`（台帳に数えず金庫の検査と 400 回の上限）・subprocess は `proc.py`（許した命令だけ）・CLI のハブ確認は `egress.local_status`。AGENTS.md「道は関所に集める」。落とし穴: **peer-link（#79）の追う側は素の httpx を直に使っていたので `egress.lan_sync_client`（同期版の LAN の関所）へ寄せた**（route_map の `peer-link` は active・`WIP_FEATURES` は空。別ブランチの道は `status="wip"` で地図に先に載せられる）・生成物は ROUTE-MAP → FEATURE-MAP の順に作る（資料の一覧に入る）・画面を build していない環境では `GET /{path:path}` が登録されない（PUBLIC_OPTIONAL）|
 | C2 形（☑ 2026-11-28） | **測定の記録の形を加算で**: `measure_vocab.py`（分野の条件・指標・単位・名寄せ。標準ライブラリだけ。bench が委譲）・`measure_store.py`（measurements／measurement_conds／measurement_conflicts の表・`claims.cond` からの移行・fingerprint で冪等・`--dry-run`・`--undo`・`./hub.sh measure-migrate`）。移行分は `scope=legacy`・`confidence=none`・`span=null` で比較の確定に使わない。`/metrics/compare` は claims のまま。backend 724 件合格（当時。現在は 774 件）。MEASUREMENT §2・6.1 |
@@ -131,7 +132,7 @@
 ./hub.sh e2e                   # Playwright。一時の置き場とポート 18787 でバックエンドを起こして流す
 ./hub.sh icons                 # アイコンの PNG を SVG から作り直す
 ./hub.sh create-admin          # 最初の管理者
-./hub.sh run                   # 127.0.0.1:8788（データは NEWSHUB_DATA、既定 ~/.local/share/qnapnewshub）
+./hub.sh run                   # 127.0.0.1:8790（データは NEWSHUB_DATA、既定 ~/.local/share/qnapnewshub）
 ./hub.sh print-service|install-service|uninstall-service   # systemd のユーザーの単位
 ```
 - **関門**（マージの前に必ず自分で流す）: `./hub.sh test`・`./hub.sh build`・`./hub.sh e2e` がすべて合格。最後の行の「passed」を見てから進む（`| tail && merge` のように不合格でも進む書き方をしない）。画面を変えたら撮影を見る（320・390・1280、ライト・ダーク）。
