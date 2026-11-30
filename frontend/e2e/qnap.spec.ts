@@ -79,3 +79,52 @@ for (const vp of SIZES) {
     });
   }
 }
+
+for (const vp of SIZES) {
+  for (const scheme of SCHEMES) {
+    test.describe(`QNAP のベンチマーク ${vp.name}px ${scheme}`, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, colorScheme: scheme, hasTouch: vp.width < 768 });
+
+      test("住所だけで測る（鍵なし）→ 測定中 → 前回の結果 → エキスパート（設定・比較の表・取得）", async ({ page }) => {
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/settings");
+        const card = page.locator("section", { has: page.locator("#qnap-bench") });
+        await card.scrollIntoViewIfNeeded();
+        await expect(card.getByTestId("bench-address-form")).toBeVisible();      // ペアリングしていなくても住所だけで始められる
+        await expectNoHorizontalOverflow(page);
+        await card.getByTestId("bench-url").fill("http://qnap.example.test:11435");
+        await card.getByRole("button", { name: "住所を決める" }).click();
+        await expect(card.getByTestId("bench-last")).toContainText("gemma-4-E2B-it-Q4_K_M.gguf");
+        await expect(card.getByTestId("bench-status")).toContainText("3.2 tok/s");
+        await shot(page, `qnap-bench-idle-${vp.name}-${scheme}`);
+        await card.getByTestId("bench-go").click();
+        expect(state.calls.find((c) => c.method === "POST" && c.path === "/qnap/bench")?.body).toMatchObject({ model: "", sets: ["short", "summary"], articles: 3 });
+        await expect(card.getByTestId("bench-running")).toContainText("2/5");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `qnap-bench-running-${vp.name}-${scheme}`);
+        await expect(card.getByTestId("bench-last")).toContainText("完了", { timeout: 15000 });
+        await expect(card.getByTestId("bench-status")).toContainText("4.4 tok/s");
+        await card.getByTestId("bench-expert").locator("summary").click();
+        await card.getByTestId("bench-threads").fill("2");
+        await card.getByTestId("bench-mtp").selectOption("mtp-gemma-4-E2B-it.gguf");
+        await card.getByTestId("bench-set-translate").check();
+        await card.getByRole("button", { name: "この設定で測る" }).click();
+        const body = state.calls.filter((c) => c.method === "POST" && c.path === "/qnap/bench").at(-1)?.body as { settings: Record<string, unknown>; sets: string[] };
+        expect(body.settings).toMatchObject({ threads: 2, spec_draft_model: "mtp-gemma-4-E2B-it.gguf", thinking: false });
+        expect(body.sets).toContain("translate");
+        await expect(card.getByTestId("bench-table")).toContainText("前の測定");
+        await card.getByRole("button", { name: "前の測定" }).click();
+        await expect(card.getByTestId("bench-detail")).toContainText("短い仕事");
+        await expect(card.getByRole("button", { name: "取得する" })).toBeDisabled();
+        await card.getByTestId("bench-hf-url").fill("https://huggingface.co/x/y/resolve/main/m.gguf");
+        await card.getByTestId("bench-hf-name").fill("m.gguf");
+        await card.getByTestId("bench-hf-sha").fill("a".repeat(64));
+        await card.getByRole("button", { name: "取得する" }).click();
+        expect(state.calls.find((c) => c.method === "POST" && c.path === "/qnap/bench/download")?.body).toMatchObject({ filename: "m.gguf", sha256: "a".repeat(64) });
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `qnap-bench-expert-${vp.name}-${scheme}`);
+      });
+    });
+  }
+}

@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 23 件、画面: 13 本、API: 184 本、ファイル: 201 件、資料: 11 件、ルートマップのルート: 31 本
+- 機能: 23 件、画面: 13 本、API: 191 本、ファイル: 203 件、資料: 11 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 0・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -43,7 +43,7 @@
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 6 |
 | Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 3 | 0 | 0 | 4 |
-| QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 11 | 4 | 1 | 0 | 0 | 2 |
+| QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
 
@@ -228,11 +228,11 @@
 
 ### QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`）
 
-つなぐ。QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）
+つなぐ。QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）・ベンチマーク
 
-- API（11 本）: `/qnap`（2）、`/qnap/data`（1）、`/qnap/enabled`（1）、`/qnap/load`（2）、`/qnap/pair`（1）、`/qnap/sync`（1）、`/qnap/update`（3）
-- ファイル（4 件）: `backend/qnapnewshub/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 1 件）: `test_qnap_machine.py`
+- API（18 本）: `/qnap`（2）、`/qnap/bench`（7）、`/qnap/data`（1）、`/qnap/enabled`（1）、`/qnap/load`（2）、`/qnap/pair`（1）、`/qnap/sync`（1）、`/qnap/update`（3）
+- ファイル（6 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
+- 試験（backend 2 件）: `test_qnap_bench.py`、`test_qnap_machine.py`
 - ルートマップ（2 本）: `ui-api-admin`、`qnap-machine`
 
 ### 認証（`auth`）

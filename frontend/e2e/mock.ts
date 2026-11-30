@@ -4,7 +4,7 @@ import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
 import type { LoadSummary, PeerStatus } from "../src/api/peer";
-import type { QnapStatus, QnapUpdateInfo } from "../src/api/qnap";
+import type { BenchRun, QnapStatus, QnapUpdateInfo } from "../src/api/qnap";
 import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
 import type { EventDetail, EventRow } from "../src/api/events";
@@ -225,6 +225,12 @@ export const QNAP_PAIRED: QnapStatus = {
   last_attempt: "2026-11-30T01:20:00Z", last_seconds: 0.4, load: { samples: 1440, latest: 1795000000 }, recorder: { pending_samples: 12, flush_minutes: 60, disk_bytes: 1_200_000, keep_days: 30, max_mb: 32 }, has_export: true,
   history: [{ at: "2026-11-30T01:20:00Z", step: "load", ok: 1, detail: "負荷の点 15 件を取り込み" }, { at: "2026-11-30T01:05:00Z", step: "load", ok: 0, detail: "QNAP につながりません（ConnectError）" }],
 };
+export const BENCH_PAST: BenchRun = {
+  id: "b000000000001", label: "前の測定", status: "done", started_at: 1_790_000_000, finished_at: 1_790_000_100, model: "gemma-4-E2B-it-Q4_K_M.gguf", device: "cpu", device_note: "設定でCPUを指定", effective: { THREADS: "4" },
+  load_seconds: 12.5, total: 1, done: 1, restored: true,
+  results: [{ id: "short", kind: "short", ok: true, seconds: 9.5, prompt_tokens: 20, prompt_tps: 20.5, gen_tokens: 30, gen_tps: 3.2, cached_tokens: 0, answer: "東京です。", server_rss_peak_bytes: 3_000_000_000, mem_available_min_bytes: 900_000_000, temp_max_c: 61 }],
+  summary: { tasks: 1, ok_tasks: 1, seconds: 9.5, prompt_tps: 20.5, gen_tps: 3.2, temp_max_c: 61, server_rss_peak_bytes: 3_000_000_000, mem_available_min_bytes: 900_000_000 },
+};
 export const QNAP_UPDATE_IDLE: QnapUpdateInfo = { current_version: "0.6.0", previous_version: "0.5.14", status: "idle", target_version: "", message: "" };
 const T0 = 1_795_000_000;
 export const LOAD_SUMMARY: LoadSummary = {
@@ -342,6 +348,8 @@ export interface MockState {
   peer: PeerStatus;
   qnap: QnapStatus;
   qnapUpdate: QnapUpdateInfo;
+  /** QNAP のベンチマーク（住所を入れるまでは 409。測り始めると 2 回読んだあとに完了する） */
+  bench: { address: string; polls: number; running: BenchRun | null; runs: BenchRun[] };
   shards: ShardList;
   connectors: typeof CONNECTORS;
   /** 知識カードの利用者のメモ（PUT で更新される） */
@@ -357,7 +365,7 @@ export interface MockState {
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -666,6 +674,19 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", "/peer/enabled")) { const on = (body as { enabled: boolean }).enabled; state.peer = { ...state.peer, enabled: on, fetch_paused: on && state.peer.stop_own_fetch }; return json(route, state.peer); }
     if (is("POST", "/peer/resync")) return json(route, { ok: true });
     if (is("DELETE", "/peer")) { state.peer = structuredClone(PEER_BASE); return json(route, state.peer); }
+    if (is("GET", "/qnap/bench")) {
+      const b = state.bench;
+      if (!b.address) return json(route, { detail: "QNAP の住所がありません。住所を入れてください" }, 409);
+      if (b.running && ++b.polls >= 2) { b.runs.unshift({ ...b.running, status: "done", done: b.running.total, restored: true, device: "cpu", summary: { ...BENCH_PAST.summary!, gen_tps: 4.4 }, results: BENCH_PAST.results }); b.running = null; }
+      const rows = b.runs.map((r) => ({ id: r.id, label: r.label ?? "", model: r.model, device: r.device ?? "", status: r.status, prompt_tps: r.summary?.prompt_tps ?? null, gen_tps: r.summary?.gen_tps ?? null, seconds: r.summary?.seconds ?? null, temp_max_c: r.summary?.temp_max_c ?? null, rss: r.summary?.server_rss_peak_bytes ?? null, settings: r.effective ?? {}, started_at: r.started_at }));
+      return json(route, { address: b.address, paired: false, models: [{ path: "/share/Public/gemma-4-E2B-it-Q4_K_M.gguf", name: "gemma-4-E2B-it-Q4_K_M.gguf", size: 3_000_000_000, selected: true }, { path: "/share/Public/mtp-gemma-4-E2B-it.gguf", name: "mtp-gemma-4-E2B-it.gguf", size: 80_000_000, selected: false }], runs: b.runs, running: b.running, table: rows });
+    }
+    if (is("POST", "/qnap/bench/address")) { state.bench.address = (body as { url: string }).url; return json(route, { address: state.bench.address }); }
+    if (is("POST", "/qnap/bench")) { state.bench.polls = 0; state.bench.running = { ...BENCH_PAST, id: "b000000000002", label: (body as { label: string }).label, status: "running", done: 2, total: 5, results: [], summary: undefined }; return json(route, { id: "b000000000002", total: 5 }); }
+    if (is("DELETE", /^\/qnap\/bench\/b[0-9a-f]{12}$/)) { state.bench.running = null; return json(route, { ok: true }); }
+    if (is("GET", /^\/qnap\/bench\/b[0-9a-f]{12}$/)) return json(route, state.bench.runs.find((r) => path.endsWith(r.id)) ?? BENCH_PAST);
+    if (is("GET", "/qnap/bench/download")) return json(route, { status: "idle" });
+    if (is("POST", "/qnap/bench/download")) return json(route, { ok: true });
     if (is("GET", "/qnap")) return json(route, state.qnap);
     if (is("POST", "/qnap/pair")) { state.qnap = structuredClone(QNAP_PAIRED); return json(route, state.qnap); }
     if (is("POST", "/qnap/sync")) return json(route, { ok: true, steps: {} });
