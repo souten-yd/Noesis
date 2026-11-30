@@ -420,6 +420,8 @@ class Evidence(Base):
     confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     # 根拠の段階（extract.quote_tier）: exact（原文の引用に一致）・paraphrase（言い換え）・none（無し）。古い行は ""（grounded で読み替える）
     tier: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    # 全文での一括の判定（analysis.py の③）: yes・partial・no。"" は判定していない（①だけ・判定の失敗・判定を切にした取り出し）。確かさへの効かせ方は rel_quality.verdict_conf
+    verdict: Mapped[str] = mapped_column(String(8), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -939,7 +941,7 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("research_records", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"),
                                         ("entity_cards", "definition", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "state", "VARCHAR(12) NOT NULL DEFAULT ''"),
                                         ("entity_merges", "basis", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "questions", "TEXT NOT NULL DEFAULT '[]'"), ("entity_cards", "opposing", "TEXT NOT NULL DEFAULT '[]'"),
-                                        ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"),
+                                        ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"), ("evidences", "verdict", "VARCHAR(8) NOT NULL DEFAULT ''"),
                                         ("claims", "cond", "TEXT NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "dup_of"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]

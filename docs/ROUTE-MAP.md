@@ -9,13 +9,13 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 410 件: 合格 410・既知の不合格 0・新しい不合格 0
+- 検査 411 件: 合格 411・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
 | `api_auth` | 193 | 0 | 0 |
-| `api_auth_public` | 5 | 0 | 0 |
+| `api_auth_public` | 6 | 0 | 0 |
 | `egress_guarded` | 10 | 0 | 0 |
 | `guard` | 81 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
@@ -136,7 +136,7 @@ flowchart LR
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `llm-callers` | ニュース・分析（記事の DB） | LLM の入口（llm.py） | llm | 下ごしらえ・要約・まとめ・ニュースステーション（分野ごとに 1 回・用途 digest）・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て） | `budget` `vault` | `backend/qnapnewshub/prep.py`<br>`backend/qnapnewshub/gist.py`<br>`backend/qnapnewshub/digest.py`<br>`backend/qnapnewshub/kg_job.py`<br>`backend/qnapnewshub/trend.py`<br>`backend/qnapnewshub/event_llm.py`<br>`backend/qnapnewshub/station.py`<br>`backend/qnapnewshub/auto_resolve.py`<br>`backend/qnapnewshub/numeric.py`<br>`backend/qnapnewshub/llm_task.py`<br>`backend/qnapnewshub/analysis.py`<br>`backend/qnapnewshub/llm.py` | LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。分析用の取り出し（analysis.py）はゲートウェイ専用の llm.analysis_complete（金庫の検査は通る。OpenRouter の台帳には数えず、自分の同時数 parallel で抑える）。呼ぶファイルはここに載せる（route_verify が見る） |
+| `llm-callers` | ニュース・分析（記事の DB） | LLM の入口（llm.py） | llm | 下ごしらえ・要約・まとめ・ニュースステーション（分野ごとに 1 回・用途 digest）・知識カード・傾向・イベント・名寄せ・数値の取り出し（用途ごとに 1 日の割り当て） | `budget` `vault` | `backend/qnapnewshub/prep.py`<br>`backend/qnapnewshub/gist.py`<br>`backend/qnapnewshub/digest.py`<br>`backend/qnapnewshub/kg_job.py`<br>`backend/qnapnewshub/trend.py`<br>`backend/qnapnewshub/event_llm.py`<br>`backend/qnapnewshub/station.py`<br>`backend/qnapnewshub/auto_resolve.py`<br>`backend/qnapnewshub/numeric.py`<br>`backend/qnapnewshub/llm_task.py`<br>`backend/qnapnewshub/analysis.py`<br>`backend/qnapnewshub/llm.py` | LLM の呼び出しの入口は llm.complete の 1 つ（用途・回数の台帳・1 分の上限・金庫の検査を通る）。分析用の取り出し（analysis.py。①取り出し・②関係を重く見た取り出し・③全文での判定のすべて）はゲートウェイ専用の llm.analysis_complete（金庫の検査は通る。OpenRouter の台帳には数えず、自分の同時数 parallel で抑える）。呼ぶファイルはここに載せる（route_verify が見る） |
 | `llm-openrouter` | LLM の入口（llm.py） | OpenRouter（外部の LLM） | egress | OpenRouter の chat completions（記事の題・抜粋・出どころだけ。公開情報） | `ssrf_guard` `budget` `vault` `no_secrets` | `backend/qnapnewshub/llm.py`<br>`backend/qnapnewshub/llm_models.py` | 出口は egress.guarded_client。鍵は secretbox から開いてここだけで使う（応答・ログ・例外に出さない）。1 日 800 回・用途ごとの割り当て・1 分 15 回 |
 | `llm-gateway` | LLM の入口（llm.py） | ControlDeck の LLM ゲートウェイ（LAN） | egress | ControlDeck のゲートウェイ（OpenAI 互換。設定の URL・モデル名 gateway:<名前>） | `lan_only` `budget` `vault` `no_secrets` | `backend/qnapnewshub/llm.py`<br>`backend/qnapnewshub/llm_models.py` | 出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す。要求にはすべて X-LLM-Priority: background を付ける。分析用の取り出し（analysis.py）は /status（GET）と /models/<名前>/load（POST）も同じ出口で呼び、1 分の上限・同時 1 本の外で自分の同時数（既定 8）を持つ。前景が来たら新しい塊を送らず譲る |
 | `llm-trial` | CLI（hub.sh） | LLM の入口（llm.py） | llm | 評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない | `vault` `budget` `no_secrets` | `backend/qnapnewshub/llm_try.py`<br>`backend/qnapnewshub/numeric_try.py`<br>`backend/qnapnewshub/cli.py` | 入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NEWSHUB_LLM_TRY_KEY だけ |

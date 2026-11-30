@@ -29,7 +29,7 @@ def configure(analysis_changes=None, gateway=True, **llm_changes):
     cfg["llm"].update(llm_changes)
     if gateway:
         cfg["llm"]["gateway"] = {**cfg["llm"]["gateway"], "enabled": True, "base_url": GW_URL, "model": "auto"}
-    cfg["llm"]["analysis"] = {**cfg["llm"]["analysis"], **(analysis_changes or {})}
+    cfg["llm"]["analysis"] = {**cfg["llm"]["analysis"], "relation_pass": False, "verify": False, "verify_add": False, **(analysis_changes or {})}      # 既存の試験は①だけ（②③は下の関係の判定の試験が入にする）
     settings.save(cfg)
 
 
@@ -100,7 +100,8 @@ def test_settings_defaults_validation_and_roundtrip(admin_client):
     """目的: llm.analysis の既定は採用値（入・qwen3.8-27b-radiance・2 記事・8 並列・思考オフ・10 分・載せ替え可・1 回 2000 件）。範囲外・形の違いは断る。ゲートウェイの thinking の既定は真（モデルの既定のまま。Strata の Inkling は Qwen 用の思考オフの引数で動かない）。
     根拠: 実測の採用値。設定の画面（エキスパート）で変えられるが、壊れた値で保存できてはいけない。"""
     cfg = settings.load()["llm"]
-    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000}
+    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 9, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
+                               "relation_pass": False, "verify": True, "verify_add": True}      # ②は重い（58 記事 123 秒）ので既定は切・③（判定＋足す）が既定の入
     assert cfg["gateway"]["thinking"] is True
     for bad in ({"batch": 0}, {"batch": 11}, {"parallel": 0}, {"parallel": 33}, {"idle_minutes": 0}, {"max_per_run": 0}, {"model": "bad model!"}):
         assert admin_client.put("/api/v1/news/settings", json={"llm": {"analysis": bad}}).status_code == 422, bad
@@ -422,3 +423,154 @@ def test_analysis_sends_the_body_up_to_lead_chars(monkeypatch):
     items = [{"id": 1, "title": "t", "summary": "s"}]
     run(prep.attach_leads(items))
     assert asked[-1] == prep.LEAD_CHARS == 1500 and "後半にだけ出るXYZモデル" not in prep._excerpt(items[0])
+
+
+# ---- 関係の判定（②関係を重く見た取り出し・③全文での一括の判定） ----
+
+import re as _re
+
+from qnapnewshub import extract, rel_quality
+from qnapnewshub.db import Entity, Evidence, Relationship
+
+ENTS = [{"name": "Qwen 3.5", "type": "model"}, {"name": "Alibaba", "type": "org"}]
+REL1 = [{"subject": "Qwen 3.5", "type": "made_by", "object": "Alibaba", "quote": ""}, {"subject": "Qwen 3.5", "type": "competes", "object": "Alibaba", "quote": ""},
+        {"subject": "Qwen 3.5", "type": "cites", "object": "Alibaba", "quote": ""}, {"subject": "other", "type": "uses", "object": "x", "quote": ""}]
+REL2 = [{"subject": "Qwen 3.5", "type": "made_by", "object": "Alibaba", "quote": ""}, {"subject": "Qwen 3.5", "type": "uses", "object": "vLLM", "quote": ""},
+        {"subject": "Alibaba", "type": "other", "object": "Tencent", "quote": "Alibaba invests in Tencent"}, {"subject": "Qwen 3.5", "type": "uses", "object": "Ghost Engine", "quote": ""}]
+VERDICT_OF = {"made_by": "yes", "competes": "partial", "cites": "no", "other": "yes"}      # uses は端で変える（vLLM yes・Ghost Engine no）
+ADDED = [{"subject": "Qwen 3.5", "type": "supports", "object": "Alibaba", "quote": "Qwen 3.5 supports Alibaba"}, {"subject": "Qwen 3.5", "type": "supports", "object": "vLLM", "quote": "Qwen 3.5 supports vLLM"}]
+
+
+def _count(messages):
+    return len([ln for ln in messages[1]["content"].splitlines() if ln[:1].isdigit() and ". " in ln[:5] and "主語「" not in ln])
+
+
+def pipeline_reply(*, verify_ok=True, ents2=None):
+    """①②③を見分けて返す偽の返事。③は候補の行を読み、述語ごとの判定（VERDICT_OF）を返す。"""
+    def reply(body, n):
+        text = body["messages"][1]["content"]
+        if "照合" in body["messages"][0]["content"]:
+            if not verify_ok:
+                return "これは JSON ではありません"
+            rows = _re.findall(r"^(\d+)\. 主語「(.*?)」 述語 (\w+) 目的語「(.*?)」", text, _re.M)
+            judge = {k: ("yes" if o == "vLLM" else "no") if t == "uses" else VERDICT_OF.get(t, "no") for k, s, t, o in rows}
+            return json.dumps({"judge": judge, "add": ADDED}) if '"judge"' in text else json.dumps(judge)
+        heavy = "漏らさず" in text
+        rec = {"entities": ents2 if (heavy and ents2) else ENTS, "facts": [], "relations": REL2 if heavy else REL1[:3]}
+        return json.dumps({str(i): rec for i in range(1, _count(body["messages"]) + 1)})
+    return reply
+
+
+def rel_rows():
+    writer.flush("test")
+    with news_db.session() as db:
+        names = {e.id: e.name for e in db.scalars(select(Entity))}
+        out = {}
+        for r in db.scalars(select(Relationship).where(Relationship.type != "co_occurs")):
+            ev = db.scalars(select(Evidence).where(Evidence.relationship_id == r.id)).first()
+            out[(names[r.subject_id], r.type, names[r.object_id])] = (ev.verdict, r.confidence, r.activity_version)
+        return out
+
+
+def test_verify_pipeline_yes_kept_partial_no_demoted_added_and_other(monkeypatch):
+    """目的: ①→③の流れ。yes は文脈に出す側の確かさ（kg.REL_SHOW_MIN 以上）で保存・partial と no は消さずに REL_SHOW_MIN 未満・判定は evidences.verdict に・判定した版が activity_version に残る。
+    ③が足させた関係（引用つき）も入る。呼び出しは 2 記事の塊で ①1＋③2（記事ごと）＝3 回。②は切（既定）なので呼ばない。
+    根拠: 利用者 2026-12-01「②は重いので③に足すモードを入れる」。判定は消さない（地図に薄く出る今の作り）。"""
+    from qnapnewshub import kg
+
+    configure({"verify": True, "verify_add": True})
+    gw = FakeGateway(monkeypatch, reply=pipeline_reply())
+    ids, _ = rows_of(2)
+    out = run(analysis.run())
+    assert out["state"] == "done" and len(gw.chats) == 3 and out["calls1"] == 1 and out["calls3"] == 2 and out.get("calls2", 0) == 0
+    rows = rel_rows()
+    ver = f"{extract.PROMPT_VERSION}+{analysis.VERIFY_V}"
+    v, c, version = rows[("Qwen 3.5", "made_by", "Alibaba")]
+    assert v == "yes" and c >= kg.REL_SHOW_MIN and version == ver
+    for key, verdict in ((("Qwen 3.5", "competes", "Alibaba"), "partial"), (("Qwen 3.5", "cites", "Alibaba"), "no")):
+        assert key in rows and rows[key][0] == verdict and rows[key][1] < kg.REL_SHOW_MIN      # 消さずに文脈に出ない側へ
+    assert not any(k[1] == "uses" for k in rows)      # ②が切なので ②だけの関係（uses）は無い
+    assert rows[("Qwen 3.5", "supports", "Alibaba")][0] == "yes" and rows[("Qwen 3.5", "supports", "Alibaba")][1] >= kg.REL_SHOW_MIN      # 足した関係は引用の原文検査を通れば入る（端が①の物にある）
+    assert ("Qwen 3.5", "supports", "vLLM") not in rows      # ③が足した関係の端が①の物に無い（種類も分からない）なら捨てる（物 P を守る）
+    assert llm.extra_today("analysis_verdict_yes") >= 2 and llm.extra_today("analysis_verdict_partial") == 2 and llm.extra_today("analysis_verdict_no") == 2
+    assert llm.extra_today("analysis_calls3") == 2 and llm.extra_today("analysis_ms3") >= 0
+
+
+def test_relation_pass_union_dedupes_and_other_only_when_yes(monkeypatch):
+    """目的: ②を入にすると ①②の関係を（主語・述語・目的語）の重複を除いて和にして③で判定する（made_by は 1 本）。②だけの関係の端が①の物に無いとき、yes で②が種類つきで書いた物だけ足し（vLLM・Tencent）、②が書いていない no の端は捨てる（Ghost Engine）。
+    other は yes のものだけ残る。呼び出しは ①1＋②1＋③2＝4。根拠: 端の扱いは analysis.py の docstring。物は①のまま保ちつつ、判定で確かめた関係を失わない。"""
+    configure({"relation_pass": True, "verify": True, "verify_add": False})
+    gw = FakeGateway(monkeypatch, reply=pipeline_reply(ents2=ENTS + [{"name": "vLLM", "type": "software"}, {"name": "Tencent", "type": "org"}]))
+    rows_of(2)
+    out = run(analysis.run())
+    assert len(gw.chats) == 4 and (out["calls1"], out["calls2"], out["calls3"]) == (1, 1, 2)
+    rows = rel_rows()
+    assert ("Qwen 3.5", "uses", "vLLM") in rows and rows[("Qwen 3.5", "uses", "vLLM")][0] == "yes"
+    assert ("Alibaba", "other", "Tencent") in rows and rows[("Alibaba", "other", "Tencent")][0] == "yes"
+    assert ("Qwen 3.5", "uses", "Ghost Engine") not in rows      # 端が①の物に無く no → 捨てる
+    assert sum(1 for k in rows if k[1] == "made_by") == 1
+    with news_db.session() as db:
+        assert db.scalar(select(Entity).where(Entity.name == "vLLM")).type == "software"      # ②が書いた種類で足す
+    assert out["rel_added2"] >= 2
+
+
+def test_verify_failure_keeps_only_the_first_pass_relations(monkeypatch):
+    """目的: ③の返事が壊れたとき、①の関係だけを今までどおり（判定なし・確かさも今までどおり）保存し、②だけの関係・足した関係は入れない。取り出しの記事は済みになる。
+    根拠: 利用者の指定（判定の失敗は安全側）。"""
+    configure({"relation_pass": True, "verify": True, "verify_add": True})
+    FakeGateway(monkeypatch, reply=pipeline_reply(verify_ok=False))
+    ids, _ = rows_of(2)
+    out = run(analysis.run())
+    assert out["done"] == 2 and out["verify_fail"] == 2
+    rows = rel_rows()
+    assert {k[1] for k in rows} <= {"made_by", "competes", "cites"} and all(v[0] == "" and v[2] == extract.PROMPT_VERSION for v in rows.values())
+    assert ("Qwen 3.5", "made_by", "Alibaba") in rows
+
+
+def test_switches_off_means_first_pass_only(monkeypatch):
+    """目的: relation_pass・verify を切にすれば今までどおり（呼び出しは塊ごとに ① 1 回だけ・判定なし）。②だけを入にして verify を切にした場合は、端が①の物にある②の関係だけを判定なしで足す。
+    根拠: 設定で切にできること（利用者の指定）。"""
+    configure({})
+    gw = FakeGateway(monkeypatch, reply=pipeline_reply())
+    rows_of(2)
+    run(analysis.run())
+    assert len(gw.chats) == 1 and all(v[0] == "" for v in rel_rows().values())
+
+
+def test_unverified_relation_pass_drops_new_ends_and_other(monkeypatch):
+    configure({"relation_pass": True})
+    gw = FakeGateway(monkeypatch, reply=pipeline_reply())
+    rows_of(2)
+    run(analysis.run())
+    rows = rel_rows()
+    assert len(gw.chats) == 2 and not any(k[1] in ("other", "uses") for k in rows) and all(v[0] == "" for v in rows.values())      # 端が物に無い・other は判定が無ければ入れない
+
+
+def test_parse_verify_and_union_helpers():
+    """目的: ③の返事の読み（範囲外の番号・三つ以外の値は無かったことに・壊れた形は ValueError）と、和の重複除去（competes は向きを問わない）。根拠: 判定の安全側の動き。"""
+    assert analysis.parse_verify('```json\n{"1": "YES", "2": "maybe", "9": "yes"}\n```', 2, False) == ({1: "yes"}, [])
+    assert analysis.parse_verify('{"judge": {"1": "no"}, "add": [{"subject": "a"}]}', 1, True) == ({1: "no"}, [{"subject": "a"}])
+    with pytest.raises(ValueError):
+        analysis.parse_verify("nothing", 1, False)
+    a = {"subject": "A", "type": "competes", "object": "B"}
+    b = {"subject": "b", "type": "competes", "object": "a"}
+    assert len(analysis.union_relations([("1", a)], [("2", b)])) == 1
+
+
+def test_verdict_conf_overrides_rq2_gate_both_ways():
+    """目的: 判定は rq2 の関門より優先する。yes は関門で落ちた確かさ（FAIL）を文脈に出す側へ上げ、partial・no は関門を通った確かさも文脈に出さない側へ下げる。判定なしは変えない。根拠: rel_quality.verdict_conf の docstring。"""
+    from qnapnewshub import kg
+
+    fail, ok = rel_quality.evidence_conf(rel_quality.FAIL_SCORE), rel_quality.evidence_conf(0.9)
+    assert fail < kg.REL_SHOW_MIN <= rel_quality.verdict_conf("yes", fail) and rel_quality.verdict_conf("yes", ok) == ok
+    assert rel_quality.verdict_conf("partial", ok) < kg.REL_SHOW_MIN and rel_quality.verdict_conf("no", ok) < kg.REL_SHOW_MIN and rel_quality.verdict_conf("", ok) == ok
+
+
+def test_diagnostics_show_stage_calls_and_verdicts(admin_client, monkeypatch):
+    """目的: 診断に ①②③の呼び出し数と時間・判定の内訳・足した関係の数・設定が出る。根拠: 利用者の指定（負荷を見て判断する）。"""
+    configure({"verify": True, "verify_add": True})
+    FakeGateway(monkeypatch, reply=pipeline_reply())
+    rows_of(2)
+    run(analysis.run())
+    sec = admin_client.get("/api/v1/diagnostics").json()["llm"]["analysis"]
+    assert sec["calls1"] == 1 and sec["calls3"] == 2 and sec["verdict_partial"] == 2 and sec["verify"] is True and sec["relation_pass"] is False and "ms1" in sec and sec["rel_added"] >= 1
