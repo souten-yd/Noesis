@@ -17,7 +17,7 @@ import re
 import threading
 from datetime import datetime, timedelta
 
-from qnapnewshub import writer
+from qnapnewshub import filecache, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.llm import DEFAULT_DAILY_LIMIT, DEFAULT_MINUTE_LIMIT, DEFAULT_MODEL, DEFAULT_GATEWAY, DEFAULT_NIGHT_FROM, DEFAULT_QUOTA, QUOTA_LABELS, default_quota
 from qnapnewshub.sources import ConfigError
@@ -25,6 +25,10 @@ from qnapnewshub.sources import ConfigError
 WEEKDAYS = ("月", "火", "水", "木", "金", "土", "日")     # 0 = 月曜（datetime.weekday と同じ）
 FEED_MIN, FEED_MAX = 1, 240
 ON_PRUNE = ("keep", "delete")
+# まとめ書きの間隔（分）は選ぶ。QNAP の SSD・HDD への書き込みを減らすため既定は 1 時間（2026-11-30 利用者）。選択肢にない値（古い設定）は近い選択肢へ寄せる
+FLUSH_CHOICES = (5, 15, 30, 60, 180, 360, 720, 1440)
+FLUSH_DEFAULT = 60
+
 FOCUS_MAX = 1000       # まとめの重点（自由記述）の上限の文字数
 # 地図の上限の既定と天井。既定は ./hub.sh map-bench の実測（サーバー 1 秒・描画 2 秒・操作 30fps に収まる最大）から決めた。天井は SQLite・応答の大きさの実測の限界の少し手前
 MAP_LIMIT_DEFAULT = {"nodes": 10_000, "edges": 30_000, "isolated": 500, "community_nodes": 2000, "community_edges": 10_000}
@@ -39,7 +43,7 @@ DEFAULTS: dict = {
     # お休みモード（rest.py）。既定は切。休止中の動き: keep_memory / stop_all / flush_at_limit
     "rest": {"enabled": False, "start": "01:00", "end": "06:00", "mode": "keep_memory"},
     # 保存とログ（Write Coordinator・writer.py）。log_file・access_log は再起動で効く
-    "storage": {"flush_minutes": 30, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048},
+    "storage": {"flush_minutes": FLUSH_DEFAULT, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048},
     # 本文の取り出し（bodies.py）: 重要度の高い記事から、1 日 per_day 件・1 分 per_minute 件まで
     "body": {"enabled": True, "per_day": 600, "per_minute": 6},
     # 軽い翻訳（translate.py）。engine は quickmt（英→日・CTranslate2・int8）か off。モデルは利用者の操作で取得する（設定の「翻訳」の節）。
@@ -99,6 +103,11 @@ def _int(value: object, label: str, low: int, high: int) -> int:
     if not low <= number <= high:
         raise ConfigError(f"{label}は {low}〜{high} です")
     return number
+
+
+def _flush_choice(minutes: int) -> int:
+    """選択肢の中でいちばん近いもの（同じ近さなら長い方。書き込みを減らす側）。"""
+    return min(FLUSH_CHOICES, key=lambda c: (abs(c - minutes), -c))
 
 
 def _model(value: object, label: str) -> str:
@@ -301,7 +310,7 @@ def normalize(raw: object) -> dict:
     out["rest"] = {"enabled": _bool(rest_in, "enabled", False), "start": _clock(rest_in.get("start", "01:00"), "お休みの開始"),
                    "end": _clock(rest_in.get("end", "06:00"), "お休みの終わり"), "mode": mode}
     st = _table(raw, "storage")
-    out["storage"] = {"flush_minutes": _int(st.get("flush_minutes", 30), "まとめ書きの間隔（分）", 1, 1440),
+    out["storage"] = {"flush_minutes": _flush_choice(_int(st.get("flush_minutes", FLUSH_DEFAULT), "まとめ書きの間隔（分）", 1, 1440)),
                       "max_items": _int(st.get("max_items", 1000), "まとめ書きの件数の上限", 10, 100000),
                       "max_mb": _int(st.get("max_mb", 128), "まとめ書きの容量の上限（MB）", 1, 2048),
                       "log_file": _bool(st, "log_file", False), "access_log": _bool(st, "access_log", False),
@@ -342,10 +351,13 @@ def normalize(raw: object) -> dict:
 
 
 def load() -> dict:
-    try:
-        return normalize(json.loads(_path().read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return normalize({})
+    def build() -> dict:
+        try:
+            return normalize(json.loads(_path().read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return normalize({})
+
+    return filecache.get(_path(), build)      # type: ignore[return-value]  変わらないあいだはメモリから（読み込みの削減）
 
 
 def save(raw: object) -> dict:

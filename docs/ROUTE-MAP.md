@@ -9,18 +9,18 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 397 件: 合格 397・既知の不合格 0・新しい不合格 0
+- 検査 398 件: 合格 398・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 186 | 0 | 0 |
-| `api_auth_public` | 6 | 0 | 0 |
+| `api_auth` | 187 | 0 | 0 |
+| `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 10 | 0 | 0 |
 | `guard` | 81 | 0 | 0 |
 | `llm_caller_on_map` | 10 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 95 | 0 | 0 |
+| `owner_exists` | 96 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -175,11 +175,11 @@ flowchart LR
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `store-writer` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手） | `path_check` | `backend/qnapnewshub/writer.py`<br>`backend/qnapnewshub/db.py`<br>`backend/qnapnewshub/config.py` | データの置き場は NEWSHUB_DATA。まとめ書きは 30 分ごと（強制終了では最大 30 分の分が戻る） |
+| `store-writer` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手） | `path_check` | `backend/qnapnewshub/writer.py`<br>`backend/qnapnewshub/db.py`<br>`backend/qnapnewshub/config.py`<br>`backend/qnapnewshub/filecache.py` | データの置き場は NEWSHUB_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py） |
 | `store-secrets` | Noesis の API（FastAPI） | 鍵の保存（暗号化・0600） | file | 鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し | `no_secrets` | `backend/qnapnewshub/secretbox.py` | AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ |
 | `store-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | file | 知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB） | `vault` `path_check` | `backend/qnapnewshub/knowledge/intake.py`<br>`backend/qnapnewshub/knowledge/shardstore.py`<br>`backend/qnapnewshub/knowledge/pool.py`<br>`backend/qnapnewshub/knowledge/registry.py` | 金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る） |
 | `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/qnapnewshub/migration.py`<br>`backend/qnapnewshub/migration_router.py`<br>`backend/qnapnewshub/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
-| `store-load` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行） | `path_check` | `backend/qnapnewshub/loadlog.py`<br>`backend/qnapnewshub/load_router.py` | 記事の DB は読まない。要約・書き出しは管理者の画面だけ |
+| `store-load` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）。1 時間あたりの書き込み・読み込みの量と回数も集計する（io_hourly） | `path_check` | `backend/qnapnewshub/loadlog.py`<br>`backend/qnapnewshub/load_router.py` | 記事の DB は読まない。要約・書き出しは管理者の画面だけ |
 
 ### LAN・他の Noesis（4 本）
 

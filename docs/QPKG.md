@@ -32,6 +32,42 @@ QNAP（x86_64。例: TS-253Be の Celeron J3455）向けの QPKG の作り方・
 - **QPKG を更新しても、消しても、データは残る**（QDK は QPKG の置き場だけを消す）。データも消したいときは、QPKG を消したあとに SSH でこの置き場を消す。
 - 更新のときは、古い版のプログラム（python・site・app・web）を消してから新しい版を入れる（`package_routines`）。
 
+## メモリ上の実行（tmpfs）と読み書きの最小化（2026-11-30 利用者）
+利用者の決まり: **QNAP では読み書きを最小にする。Python など実行の環境はメモリ（tmpfs）に作る。書き込みはまとめ書き**（間隔は選べる。既定 1 時間）。QNAP の RAM は 16GB で、計画的に使う。
+
+### 起動の台本（`QnapNewsHub.sh start` → `ram-stage.sh` の `ram_stage`）
+1. **展開するか決める**: `QNH_RAM=0` なら展開しない（ディスクのまま動く）。置き場は `QNH_RAM_DIR`（既定 `/dev/shm/qnapnewshub`。QTS の root の起動では `QNH_RAM_MOUNT=1` で専用の tmpfs を `mount -t tmpfs -o size=768m,mode=0700` する）。
+2. **同じ版が展開済みならそれを使う**（アプリだけの再起動はコピーし直さない。印は `run-<版>/.complete`。tmpfs は電源を切ると消えるので、起動のたびに最初から作られる）。版が変わったら古い `run-*` と途中の `stage.*` を先に消す。
+3. **空きを確かめる**: 要る量 ＝ `python`・`site`・`app`・`web` の合計（`du -sk`）＋ 1 割強 ＋ 32MB。足りなければ展開せずディスクのまま動く（アプリは止めない）。
+4. **コピーする**: `stage.<pid>` に `cp -a`（権限・リンクを保つ）→ ファイルとリンクの数が元と同じか確かめる → **メモリの上の Python で `import qnapnewshub` ができるか確かめる**（失敗したらディスクのまま）→ `.complete` を置いて `run-<版>` へ rename（途中で止まった半端な展開を使わない）。
+5. **メモリの上で起動する**: `PY`・`PYTHONPATH`・`NEWSHUB_WEB`・`SSL_CERT_FILE` は `RUN_ROOT`（`run-<版>`）の中を指す。`TMPDIR`・`SQLITE_TMPDIR` はメモリの `tmp/`（SQLite の並べ替え・一時の作業がディスクへ出ない）。`NEWSHUB_QPKG_ROOT` は**ディスクの置き場のまま**（アプリの更新の入れ替えはディスクに対して行い、再起動で新しい版が展開し直される）。
+6. **停止**（SIGTERM）: Noesis がメモリのまとめ書きを書き切る（最大 100 秒）。展開は残す（すぐ起動し直せる）。**アンインストール**（`remove`）で展開を消し、mount していれば外す（`ram_clean`）。
+- ディスクを読むのは、起動の 1 回（コピー）と、データ（SQLite）・設定だけ。動いている間の import・拡張モジュール（.so）の読み込みでディスク（HDD の休止）を起こさない。`.pyc` は build で作ってあり、動いている間は書かない（`PYTHONDONTWRITEBYTECODE`）。
+- 試験: `backend/tests/test_qpkg_ram_stage.py`（本物の sh で、展開・使い回し・版の入れ替え・領域不足・Python の起動失敗・切・片付けと、起動台本が展開先を指すこと）。**確かめていない**: QTS の実機（`/dev/shm` の大きさ・mount できるか・busybox の `cp -a`・`df -Pk`）・実際の依存の大きさでの展開の時間。
+
+### 16GB の予算（計画値。QNAP 実機で測って直す）
+| 項目 | 目安 | 根拠・守り方 |
+|---|---|---|
+| QTS・他の QNAP のサービス | 3.0GB | 実機で `free` を測る。ここは増やせない前提 |
+| tmpfs: 実行の環境（python・site・app・web） | 約 0.35GB（上限 0.75GB） | 手元の依存の合計で python 約 70MB・site 約 220MB・app／web 約 15MB の見積り。mount の size で上限 |
+| tmpfs: 一時ファイル（tmp） | 0.15GB | `TMPDIR`。大きな一時ファイル（取り込み・書き出し）は置き場のディスクへ（migration の work） |
+| Noesis（Python の常駐） | 約 1.5GB | 待機の RSS ＋ 検索のキャッシュ・地図・まとめ書きの溜まり（設定の上限。既定 128MB・休止中の保持は最大 2 倍）＋ 翻訳モデル（QuickMT）を読んだとき |
+| LLM: llama-server の Gemma 4 E2B | 約 3.0GB | 量子化の重み＋ KV。常時読み込み |
+| LLM: PLaMo 0.8B | 約 0.7GB | 翻訳・短い処理用 |
+| 将来の枠（埋め込み・ベンチマーク・ControlDeck の連携の一時） | 1.5GB | 足すときは先にこの表を直す |
+| ページキャッシュ（SQLite・検索の索引）と余裕 | 約 5.8GB | **空き（`MemAvailable`）を 3GB 以上に保つ**。割ったら LLM を降ろす・まとめ書きの上限を下げる |
+| 合計 | 16GB | |
+- 負荷の記録（loadlog）が 1 分ごとに `mem_total`・`mem_avail`・RSS を残す。診断の「この Noesis の負荷の記録」で、実機の空きの最小が 3GB を下回っていないかを見る（予算の検証）。
+- まとめ書きの溜まりの上限（設定の「溜まった件数・量の上限」）は、この表の Noesis の枠の一部。上限を上げるときは、この表の Noesis と余裕の行を一緒に直す。
+
+### まとめ書きの間隔と量の上限（設定 → 保存）
+- 間隔は選ぶ: 5 分・15 分・30 分・**1 時間（既定）**・3 時間・6 時間・12 時間・24 時間（`storage.flush_minutes`。古い設定の中途半端な値は近い選択肢へ寄る）。長いほど書き込みが減り、強制終了・停電で戻る分（その間隔のぶん）が増える。
+- 加えて **溜まった量の上限**（`storage.max_items` 件・`storage.max_mb` MB）を超えたら、間隔を待たずに書く。
+- 停止（SIGTERM）と更新の前には必ず書き出す（`writer.shutdown`。負荷の記録の点も積んでから）。「いますぐ保存」（診断）でも書ける。
+- 未書き出しの量（件数・見積りのバイト・いちばん古い物の経過）と最後に書いた時刻・次の予定は、`GET /api/v1/diagnostics/write-status`（管理者）と、診断の「保存と I/O」に出る。
+- 小さな設定ファイル（settings・channels・sources・hub）は、ファイルの状態（inode・更新時刻・大きさ）が変わるまでメモリから返す（`filecache.py`。毎回の読み込みと JSON の検査をなくす）。書くのは今までどおり書き手（`writer.write_file`）だけで、書いた直後に覚えを捨てる。
+- 測る道具: 負荷の記録（loadlog）に、**1 時間あたりの書き込み・読み込みのバイト数と回数**（プロセス `/proc/self/io` と機械全体 `/proc/diskstats`）・まとめ書きの回数を足した（`loadlog.io_hourly`。`GET /api/v1/load/summary` の `io`。診断の負荷の詳細に表）。QNAP の記録を推論 PC の Noesis が写すので、PC の画面から QNAP の 1 時間あたりの書き込みが見える。
+
 ## 更新（アプリの中から）
 0.1.1 から、設定の「アプリの更新」で、GitHub の Release の署名つきの .qpkg を確かめて入れられる（docs/UPDATE.md）。起動台本は `NEWSHUB_INSTALL=qpkg`（QPKG で動いている印）と `NEWSHUB_QPKG_ROOT`（QPKG の置き場）を渡す。取得物はデータの置き場の `updates/`（QPKG の更新でも消えない）。模擬: `packaging/qpkg/test/run-sim.sh update`。
 
@@ -47,7 +83,7 @@ QNAP で運用を始めたあとも、推論 PC の開発用 Noesis で QNAP の
 - 確かめていない: QNAP 実機（TS-253Be）での計測の重さ・30 日ぶんの大きさ。
 
 ## 止める・更新
-- 停止は SIGTERM。Write Coordinator がメモリに溜めた記事を書き切るまで最大 100 秒待ち、それでも止まらなければ強制終了（`qpkg.cfg` の QPKG_TIMEOUT は停止 120 秒）。
+- 停止は SIGTERM。Write Coordinator がメモリに溜めた記事・負荷の点を書き切るまで最大 100 秒待ち、それでも止まらなければ強制終了（`qpkg.cfg` の QPKG_TIMEOUT は停止 120 秒）。
 - 待ち受けのポートは `qpkg.cfg` の 8787（`qpkg.conf` の `Web_Port` を変えると起動台本が従う）。待ち受けのアドレスは起動台本が 0.0.0.0 を渡す（設定の画面の「待ち受け」より環境変数が勝つ）。
 
 ## 確かめ方（実機が無いとき）

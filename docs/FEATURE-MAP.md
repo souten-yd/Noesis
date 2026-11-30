@@ -4,8 +4,8 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 23 件、画面: 13 本、API: 191 本、ファイル: 203 件、資料: 11 件、ルートマップのルート: 31 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 0・E2E 0 は持ち主が決まらないだけで不合格にしない）
+- 機能: 23 件、画面: 13 本、API: 192 本、ファイル: 204 件、資料: 11 件、ルートマップのルート: 31 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -30,10 +30,10 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 19 | 4 | 0 | 5 |
+| 収集と取得先の管理（`collect`） | `/sources` | 25 | 27 | 20 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 5 | 6 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings` | 2 | 5 | 9 | 11 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 7 | 11 | 5 | 9 | 0 | 1 |
+| 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 5 | 9 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
 
@@ -51,7 +51,7 @@
 |---|---|---|---|---|---|---|---|
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
-| 土台（`platform`） | - | 1 | 8 | 3 | 0 | 3 | 6 |
+| 土台（`platform`） | - | 1 | 9 | 3 | 0 | 3 | 6 |
 | 画面の土台（`shell`） | - | 0 | 11 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
@@ -155,7 +155,7 @@
 - 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
 - API（25 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（27 件）: `backend/qnapnewshub/`（19）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
-- 試験（backend 19 件）: `test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
+- 試験（backend 20 件）: `test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_io_minimize.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_writer.py`
 - E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
 - ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
 
@@ -183,7 +183,7 @@
 整える。診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面
 
 - 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
-- API（7 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）
+- API（8 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）、`/diagnostics/write-status`（1）
 - ファイル（11 件）: `backend/qnapnewshub/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
 - 試験（backend 5 件）: `test_auth.py`、`test_search_storage.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
 - E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
@@ -251,10 +251,10 @@
 
 ### 土台（`platform`）
 
-基盤。アプリの起動・設定・DB・Write Coordinator・秘密の保存・CLI
+基盤。アプリの起動・設定（小さな設定ファイルはメモリから読む）・DB・Write Coordinator（まとめ書きの間隔は選択制）・秘密の保存・CLI
 
 - API（1 本）: `/health`（1）
-- ファイル（8 件）: `backend/qnapnewshub/`（8）
+- ファイル（9 件）: `backend/qnapnewshub/`（9）
 - 試験（backend 3 件）: `test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
 - 資料: `docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`docs/PLAN.md`
 - ルートマップ（6 本）: `ui-browser`、`link-secret`、`llm-trial`、`store-writer`、`store-secrets`、`lan-discovery`
@@ -277,5 +277,5 @@
 ## 持ち主が決まらないもの（不合格にはしない）
 
 - 資料（0）: なし
-- backend の試験（`qnapnewshub` を import していない）（0）: なし
+- backend の試験（`qnapnewshub` を import していない）（1）: `test_qpkg_ram_stage.py`
 - E2E（画面を開かず、名前でも決まらない）（0）: なし

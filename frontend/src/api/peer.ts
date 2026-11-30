@@ -14,7 +14,11 @@ export interface LoadDaily {
   day: string; n: number; cpu_avg: number; cpu_max: number; mach_avg: number; mach_max: number; rss_max: number; rss_avg: number; avail_min: number; io_rb: number; io_wb: number; io_rc: number; io_wc: number;
   disk_rb: number; disk_wb: number; disk_rio: number; disk_wio: number; db_bytes: number; sql_n: number; sql_ms: number; queue_max: number; self_ms: number;
 }
+/** 1 時間あたりの書き込み・読み込み（loadlog.io_hourly）。process = このプロセス（/proc/self/io）、disk = 機械全体（/proc/diskstats） */
+export interface LoadIoGroup { process: { write_bytes: number; write_calls: number; read_bytes: number; read_calls: number }; disk: { write_bytes: number; write_ops: number; read_bytes: number; read_ops: number }; flushes: number }
+export interface LoadIo { hours: (LoadIoGroup & { hour: number; samples: number; flush_ms: number })[]; last_hour: LoadIoGroup & { samples: number; flush_ms: number }; avg_per_hour: LoadIoGroup; measured_hours: number }
 export interface LoadSummary {
+  io?: LoadIo;
   series: LoadPoint[]; daily: LoadDaily[]; ops: { name: string; n: number; ms: number; max_ms: number }[]; slow: { sql: string; n: number; ms: number; max_ms: number }[];
   funnel: Record<string, number>; cost: { samples: number; self_ms_avg: number; hook_ms_per_min: number; cpu_share_pct: number }; info: { samples: number; file_bytes: number; latest: number }; peer?: { name: string };
 }

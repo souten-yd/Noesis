@@ -506,7 +506,7 @@ def _bucket(rows: list[dict], n: int) -> list[dict]:
 
 
 def summarize(store: Store, *, hours: int = 24, days: int = 30, now: float | None = None) -> dict:
-    """{series（直近 hours 時間・最大 144 点）, daily（日ごとの最大・平均・合計）, ops（処理ごとの回数・時間・最大。24 時間）, slow（遅い問い合わせの上位。24 時間）, cost（計測の重さ）, funnel（取得の件数）, info}。"""
+    """{series（直近 hours 時間・最大 144 点）, io（1 時間あたりの書き込み・読み込み。io_hourly）, daily（日ごとの最大・平均・合計）, ops（処理ごとの回数・時間・最大。24 時間）, slow（遅い問い合わせの上位。24 時間）, cost（計測の重さ）, funnel（取得の件数）, info}。"""
     now = time.time() if now is None else now
     recent = store.rows(int(now - hours * 3600), limit=hours * 3600 // 30 + 10)
     series = [{k: r[k] for k in ("t", "cpu_proc", "cpu_mach", "rss", "mem_avail", "io_wb", "io_rb", "disk_wb", "disk_rb", "sql_ms", "queue")} for r in recent]
@@ -544,7 +544,55 @@ def summarize(store: Store, *, hours: int = 24, days: int = 30, now: float | Non
             "cpu_share_pct": round((sum(r["self_ms"] + r["hook_ms"] for r in day) / len(day)) / 600, 4) if day else 0.0}      # 1 分 = 60,000ms の何 % か
     return {"series": series, "daily": daily, "ops": sorted(({"name": k, "n": v[0], "ms": round(v[1], 1), "max_ms": v[2]} for k, v in ops.items()), key=lambda x: -x["ms"])[:20],
             "slow": sorted(({"sql": k, "n": v[0], "ms": round(v[1], 1), "max_ms": v[2]} for k, v in slow.items()), key=lambda x: -x["ms"])[:10],
-            "funnel": fn, "cost": cost, "info": {"samples": store.count(), "file_bytes": store.file_bytes(), "latest": store.latest()}}
+            "funnel": fn, "cost": cost, "io": io_hourly(store, hours=hours, now=now), "info": {"samples": store.count(), "file_bytes": store.file_bytes(), "latest": store.latest()}}
+
+
+def _io_zero() -> dict:
+    return {"samples": 0, "process": {"write_bytes": 0, "write_calls": 0, "read_bytes": 0, "read_calls": 0},
+            "disk": {"write_bytes": 0, "write_ops": 0, "read_bytes": 0, "read_ops": 0}, "flushes": 0, "flush_ms": 0.0}
+
+
+def _io_add(acc: dict, r: dict) -> None:
+    acc["samples"] += 1
+    p, d = acc["process"], acc["disk"]
+    p["write_bytes"] += r["io_wb"]
+    p["write_calls"] += r["io_wc"]
+    p["read_bytes"] += r["io_rb"]
+    p["read_calls"] += r["io_rc"]
+    d["write_bytes"] += r["disk_wb"]
+    d["write_ops"] += r["disk_wio"]
+    d["read_bytes"] += r["disk_rb"]
+    d["read_ops"] += r["disk_rio"]
+    fl = (r["extra"].get("ops") or {}).get("flush")
+    if fl:
+        acc["flushes"] += int(fl[0])
+        acc["flush_ms"] += float(fl[1])
+
+
+def io_hourly(store: Store, *, hours: int = 24, now: float | None = None) -> dict:
+    """1 時間ごとの書き込み・読み込みの量と回数（QNAP の読み書きを減らす評価の物差し）。
+    process = /proc/self/io（このプロセスの block 層への書き込み・読み込みのバイト、write()／read() 系の呼び出し回数）、
+    disk = /proc/diskstats（機械全体。物理ディスクの書き込みバイト・書き込み要求の回数）。flushes = まとめ書きの回数（flush_ms はその時間の合計）。
+    {hours: [{hour（その時間の始まりの秒）, samples, process, disk, flushes, flush_ms}], last_hour: 直近 60 分の合計, avg_per_hour: 測れた時間あたりの平均, measured_hours}。"""
+    now = time.time() if now is None else now
+    hours = max(1, min(int(hours), 168))
+    rows = store.rows(int(now - hours * 3600), limit=hours * 60 + 10)
+    by: dict[int, dict] = {}
+    last, total = _io_zero(), _io_zero()
+    for r in rows:
+        h = int(r["t"] // 3600 * 3600)
+        _io_add(by.setdefault(h, {"hour": h, **_io_zero()}), r)
+        _io_add(total, r)
+        if r["t"] > now - 3600:
+            _io_add(last, r)
+    span = max(1.0, total["samples"] / 60)      # 実際に測れた時間（時間）
+    avg = {"process": {k: round(v / span) for k, v in total["process"].items()}, "disk": {k: round(v / span) for k, v in total["disk"].items()},
+           "flushes": round(total["flushes"] / span, 2)}
+    out = [by[k] for k in sorted(by)]
+    for b in out:
+        b["flush_ms"] = round(b["flush_ms"], 1)
+    last["flush_ms"] = round(last["flush_ms"], 1)
+    return {"hours": out, "last_hour": last, "avg_per_hour": avg, "measured_hours": round(span, 2)}
 
 
 def export(store: Store, *, days: int = 30, now: float | None = None) -> dict:
@@ -566,7 +614,7 @@ def brief(now: float | None = None) -> dict:
     st = own_store()
     cfg = config()
     out = {"enabled": bool(cfg.get("enabled", True)), "keep_days": int(cfg.get("keep_days", KEEP_DAYS_DEFAULT)), "max_mb": int(cfg.get("max_mb", MAX_MB_DEFAULT)),
-           "samples": st.count(), "file_bytes": st.file_bytes(), "pending": len(_pending), "self_ms_avg": 0.0, "hook_ms_per_min": 0.0, "cpu_share_pct": 0.0}
+           "samples": st.count(), "file_bytes": st.file_bytes(), "pending": len(_pending), "io": io_hourly(own_store(), hours=24, now=now), "self_ms_avg": 0.0, "hook_ms_per_min": 0.0, "cpu_share_pct": 0.0}
     conn = st._conn()  # noqa: SLF001
     if conn is not None:
         try:

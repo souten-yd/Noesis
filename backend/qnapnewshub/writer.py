@@ -449,6 +449,26 @@ class Coordinator:
             return {"items": len(b.new), "updates": len(b.updates), "patches": len(b.patches), "fetchlog": len(b.fetchlog),
                     "states": len(b.states), "extractions": len(b.extractions), "bodies": len(b.bodies), "connectors": len(b.connectors), "translations": len(b.translations), "total": b.count(), "bytes": b.bytes, "inflight": self.inflight.count()}
 
+    def status(self) -> dict:
+        """未書き出しの量と最後に書いた時刻（状態の API・診断・画面）。読むだけ。bytes は見積り（積むときの概算）。
+        next_flush_at は、いま積んだ分がある場合の予定（無ければ None）。休止中の動きは rest を見る。"""
+        from datetime import timedelta
+
+        cfg = self.config()
+        with self.lock:
+            unsaved = {"total": self.buf.count() + self.inflight.count(), "bytes": self.buf.bytes + self.inflight.bytes, "inflight": self.inflight.count(),
+                       "oldest_seconds": int(time.monotonic() - self._since) if self._since is not None else 0}
+            since = self._since
+        nxt = None
+        if since is not None:
+            left = max(0.0, since + cfg["flush_seconds"] - time.monotonic())
+            nxt = (datetime.now(_UTC) + timedelta(seconds=left)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        last = self.last_flush_info or {}
+        return {"unsaved": unsaved, "last_flush_at": self.last_flush_at.strftime("%Y-%m-%dT%H:%M:%SZ") if self.last_flush_at else None,
+                "last_flush_reason": last.get("reason", ""), "last_flush_write_bytes": int(last.get("write_bytes", 0)), "next_flush_at": nxt,
+                "interval_minutes": cfg["flush_seconds"] // 60, "limits": {"items": cfg["max_items"], "mb": cfg["max_bytes"] // (1024 * 1024)},
+                "failures": self.failures}
+
     def unsaved_total(self) -> int:
         with self.lock:
             return self.buf.count() + self.inflight.count()
@@ -572,6 +592,10 @@ class Coordinator:
         self._dirty_wal = False
         io1 = _read_io()
         info["ms"] = int((time.monotonic() - started) * 1000)
+        if not snap.empty():
+            from qnapnewshub import loadlog
+
+            loadlog.note_op("flush", time.monotonic() - started)      # 1 時間あたりの書き込みの表（loadlog.io_hourly）に、まとめ書きの回数と時間を残す
         info["write_bytes"] = max(0, io1.get("write_bytes", 0) - io0.get("write_bytes", 0))
         if info["ok"]:
             self.last_flush_at = datetime.now(_UTC)
@@ -700,6 +724,9 @@ def write_file(path: Path, data: str | bytes, *, name: str = "file", mode: int =
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
         os.replace(tmp, path)
+        from qnapnewshub import filecache
+
+        filecache.drop(path)      # 設定の覚え（filecache）を捨てる。次の読みで読み直す
 
     run(name, do, user=user)
 

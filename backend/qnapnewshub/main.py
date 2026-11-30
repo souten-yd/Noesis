@@ -82,7 +82,11 @@ async def lifespan(app: FastAPI):
                 await task
             except asyncio.CancelledError:
                 pass
-        # 正常な停止（SIGTERM など）: バッファを書いてから終わる
+        # 正常な停止（SIGTERM など）: バッファを書いてから終わる。直前の負荷の点も積んでおく（SIGTERM のときは必ず書き出す）
+        try:
+            loadlog.stage()
+        except Exception:  # noqa: BLE001
+            logger.exception("停止時の負荷の記録の積み込みに失敗しました")
         info = await asyncio.to_thread(writer.shutdown)
         logger.info("停止: 未保存の分を保存しました %s", {k: info.get(k) for k in ("items", "updates", "patches", "fetchlog", "ok")} if info else "（なし）")
 

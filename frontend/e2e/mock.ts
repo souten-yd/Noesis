@@ -99,7 +99,7 @@ export const PREFS: NewsPrefs = {
 export const SETTINGS: NewsRuntimeSettings = {
   feed_refresh_minutes: 15,
   digest_daily: { enabled: true, time: "06:30" }, digest_weekly: { enabled: true, weekday: 0, time: "07:00" }, quiet: { enabled: false, start: "01:00", end: "05:00" },
-  rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 30, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1, import_max_mb: 2048 },
+  rest: { enabled: false, start: "01:00", end: "06:00", mode: "keep_memory" }, storage: { flush_minutes: 60, max_items: 1000, max_mb: 128, log_file: false, access_log: false, compress_years: 1, import_max_mb: 2048 },
   map: { window_days: 30, weights: { search: 0.25, card: 0.15, recent: 0.35, centrality: 0.25 }, limits: { nodes: 10000, edges: 30000, isolated: 500, community_nodes: 2000, community_edges: 10000 } },
   body: { enabled: true, per_day: 200, per_minute: 6 },
   translate: { engine: "quickmt", threads: 2, batch: 32, beam: 2, cpu_isa: "", body_enabled: true, body_per_day: 100, body_max_chars: 20000, ondemand: true, hq_jobs: true, llm_wait_hours: 6,
@@ -418,7 +418,7 @@ const diagnostics = (state: MockState) => ({
   storage: {
     io: { rchar: 9_000_000, wchar: 350_000, read_bytes: 4_000_000, write_bytes: 1_048_576, syscw: 900 },
     series: Array.from({ length: 96 }, (_, i) => ({ t: new Date(NOW - (96 - i) * 900_000).toISOString(), write_bytes: i % 24 === 5 ? 524_288 : 0, read_bytes: 0, wchar: 0, cpu_pct: 0.1, rss: 120_000_000 })),
-    last_flush: null, last_flush_at: ago(0.4), next_flush_at: new Date(NOW + 1_200_000).toISOString(), flush_minutes: 30, limits: { items: 1000, mb: 128 },
+    last_flush: null, last_flush_at: ago(0.4), next_flush_at: new Date(NOW + 1_200_000).toISOString(), flush_minutes: 60, limits: { items: 1000, mb: 128 },
     unsaved: { items: 12, updates: 3, patches: 5, fetchlog: 4, states: 1, total: 25, bytes: 20_000, inflight: 0 }, flush_failures: 0, last_error: "",
     files: { db: 8_388_608, wal: 262_144, auth_db: 20_480, auth_wal: 0 }, disk: { free: 200_000_000_000, total: 500_000_000_000 },
     rest: { enabled: state.settings.rest.enabled, active: state.restActive, mode: state.settings.rest.mode, start: "01:00", end: "06:00", ends_at: state.restActive ? "2026-11-25T06:00:00" : null },

@@ -32,7 +32,7 @@ function LoadView({ s, prefix }: { s: LoadSummary; prefix: string }) {
         <p className="num text-xs font-medium" data-testid={`${prefix}-line`}>
           今日: CPU 平均 {today.cpu_avg}%・最大 {today.cpu_max}%（機械全体 最大 {today.mach_max}%）· メモリ 最大 {bytes(today.rss_max)}（空き 最小 {bytes(today.avail_min)}）· ディスク書き込み {bytes(today.disk_wb)}・読み込み {bytes(today.disk_rb)} · SQL {num(today.sql_n)} 回
         </p>
-      ) : <p className="text-xs text-zinc-500" data-testid={`${prefix}-none`}>まだ記録がありません（1 分ごとに 1 点、30 分ごとのまとめ書きで残ります）。</p>}
+      ) : <p className="text-xs text-zinc-500" data-testid={`${prefix}-none`}>まだ記録がありません（1 分ごとに 1 点、まとめ書きの間隔で残ります）。</p>}
       <Line pts={s.series} pick={(p) => p.cpu_proc} label="CPU（プロセス・1 コア=100%）" fmt={(v) => `${v.toFixed(1)}%`} id={`${prefix}-cpu`} />
       <Line pts={s.series} pick={(p) => p.rss} label="常駐メモリ（RSS）" fmt={bytes} id={`${prefix}-rss`} />
       <Line pts={s.series} pick={(p) => p.disk_wb} label="ディスクの書き込み（機械全体・1 区間）" fmt={bytes} id={`${prefix}-wr`} />
@@ -48,6 +48,11 @@ function LoadView({ s, prefix }: { s: LoadSummary; prefix: string }) {
             <tbody>{[...s.daily].reverse().map((d) => <tr key={d.day} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="num whitespace-nowrap px-1.5 py-1 text-left font-normal">{d.day.slice(5)}</th>
               <td className="num px-1.5 py-1 text-right">{d.cpu_avg}/{d.cpu_max}%</td><td className="num px-1.5 py-1 text-right">{bytes(d.rss_max)}</td><td className="num px-1.5 py-1 text-right">{bytes(d.avail_min)}</td>
               <td className="num px-1.5 py-1 text-right">{bytes(d.disk_wb)}（{num(d.disk_wio)} 回）</td><td className="num px-1.5 py-1 text-right">{bytes(d.disk_rb)}（{num(d.disk_rio)} 回）</td><td className="num px-1.5 py-1 text-right">{num(d.sql_n)}/{num(Math.round(d.sql_ms))}</td><td className="num px-1.5 py-1 text-right">{d.queue_max}</td></tr>)}</tbody></table></div>
+          {s.io && s.io.hours.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[32rem] text-xs" data-testid={`${prefix}-io`}><caption className="pb-1 text-left text-zinc-500">1 時間あたりの書き込み・読み込み（平均 書き込み {bytes(s.io.avg_per_hour.process.write_bytes)}・{num(s.io.avg_per_hour.process.write_calls)} 回／時間。まとめ書き {s.io.avg_per_hour.flushes} 回／時間）</caption>
+            <thead><tr>{["時間", "書き込み（プロセス）", "書き込み（ディスク）", "読み込み（プロセス）", "まとめ書き"].map((h) => <th key={h} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500 first:text-left">{h}</th>)}</tr></thead>
+            <tbody>{[...s.io.hours].reverse().slice(0, 24).map((h) => <tr key={h.hour} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="num whitespace-nowrap px-1.5 py-1 text-left font-normal">{hm(h.hour)}</th>
+              <td className="num px-1.5 py-1 text-right">{bytes(h.process.write_bytes)}（{num(h.process.write_calls)} 回）</td><td className="num px-1.5 py-1 text-right">{bytes(h.disk.write_bytes)}（{num(h.disk.write_ops)} 回）</td>
+              <td className="num px-1.5 py-1 text-right">{bytes(h.process.read_bytes)}（{num(h.process.read_calls)} 回）</td><td className="num px-1.5 py-1 text-right">{h.flushes} 回</td></tr>)}</tbody></table></div>}
           {s.ops.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[20rem] text-xs" data-testid={`${prefix}-ops`}><caption className="pb-1 text-left text-zinc-500">処理ごとの回数と時間（24 時間）</caption>
             <thead><tr>{["処理", "回数", "合計 ms", "最大 ms"].map((h) => <th key={h} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500 first:text-left">{h}</th>)}</tr></thead>
             <tbody>{s.ops.map((o) => <tr key={o.name} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="px-1.5 py-1 text-left font-normal">{o.name}</th><td className="num px-1.5 py-1 text-right">{num(o.n)}</td><td className="num px-1.5 py-1 text-right">{num(Math.round(o.ms))}</td><td className="num px-1.5 py-1 text-right">{num(Math.round(o.max_ms))}</td></tr>)}</tbody></table></div>}
@@ -80,7 +85,7 @@ export function PeerLoadCard() {
 export function OwnLoadCard() {
   const q = useOwnLoad(true);
   return (
-    <Card id="diag-own-load" title="この Noesis の負荷の記録" hint="1 分ごとに測り、30 分ごとのまとめ書きで残します（既定 30 日・上限あり）。追う側の Noesis がこれを写します。">
+    <Card id="diag-own-load" title="この Noesis の負荷の記録" hint="1 分ごとに測り、まとめ書き（設定の保存の間隔）で残します（既定 30 日・上限あり）。追う側の Noesis がこれを写します。">
       {!q.data && !q.isError && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {q.isError && <p className="text-xs text-red-600" role="alert">負荷の記録を読めませんでした。</p>}
       {q.data && <LoadView s={q.data} prefix="own-load" />}

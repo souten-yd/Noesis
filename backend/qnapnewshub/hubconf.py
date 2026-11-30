@@ -8,7 +8,7 @@ import json
 import os
 import threading
 
-from qnapnewshub import writer
+from qnapnewshub import filecache, writer
 from qnapnewshub.config import DEFAULT_HOST, DEFAULT_PORT, data_dir
 from qnapnewshub.sources import ConfigError
 
@@ -48,10 +48,13 @@ def normalize(raw: object) -> dict:
 
 
 def load() -> dict:
-    try:
-        return normalize(json.loads(_path().read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return dict(DEFAULTS)
+    def build() -> dict:
+        try:
+            return normalize(json.loads(_path().read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return dict(DEFAULTS)
+
+    return filecache.get(_path(), build)      # type: ignore[return-value]
 
 
 def save(raw: object) -> dict:

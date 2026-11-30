@@ -57,6 +57,8 @@ sed "s/^QPKG_VER=.*/QPKG_VER=\"$VERSION\"/" "$HERE/qpkg.cfg" > "$P/qpkg.cfg"
 cp "$HERE/package_routines" "$P/package_routines"
 cp "$HERE/shared/QnapNewsHub.sh" "$P/shared/QnapNewsHub.sh"
 chmod 755 "$P/shared/QnapNewsHub.sh"
+cp "$HERE/shared/ram-stage.sh" "$P/shared/ram-stage.sh"
+chmod 644 "$P/shared/ram-stage.sh"
 
 X="$P/x86_64"
 tar -xzf "$CACHE/$PY_NAME" -C "$X"                 # → x86_64/python

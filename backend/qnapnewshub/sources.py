@@ -22,7 +22,7 @@ from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable
 from urllib.parse import quote, urljoin, urlsplit
 
-from qnapnewshub import writer
+from qnapnewshub import filecache, writer
 from qnapnewshub import net
 from qnapnewshub import connectors
 from qnapnewshub.config import data_dir
@@ -215,6 +215,10 @@ def _migrate_own_repo(cfg: dict) -> bool:
 
 
 def load_config() -> dict:
+    return filecache.get(_path(), _load_config)      # type: ignore[return-value]  変わらないあいだはメモリから
+
+
+def _load_config() -> dict:
     try:
         raw = json.loads(_path().read_text(encoding="utf-8"))
         cfg = normalize(raw)
