@@ -44,7 +44,7 @@ def read_parts(raw: dict) -> dict:
     failed = broken = 0
     for part in raw["parts"]:
         pids = [int(i) for i in part["ids"]]
-        ids += pids
+        ids += [i for i in pids if i not in ids]      # やり直しの塊（strict）は同じ記事を含むので、記事は 1 回だけ数える
         srcs = list(part.get("source_texts") or [])
         sources.update({i: s for i, s in zip(pids, srcs)})
         if part.get("error") or not part.get("raw"):
@@ -61,7 +61,7 @@ def read_parts(raw: dict) -> dict:
             broken += 1
             continue
         for n, item in parsed.items():
-            got[pids[n - 1]] = item
+            got[pids[n - 1]] = item      # やり直しの塊は後に並ぶので、合格しなかった記事の答えを上書きする（本番の _run_batches と同じ）
     return {"got": got, "ids": ids, "failed": failed, "broken": broken, "sources": sources}
 
 
