@@ -10,7 +10,7 @@
 #   ./hub.sh release <版> [--prerelease] [--notes ノートのファイル] [--dry-run]
 #                           版の書き換えの確認 → test → build → qpkg → 署名（packaging/release/sign.py。秘密鍵は NEWSHUB_SIGNING_KEY・既定 ~/.keys/qnapnewshub-release.pem）
 #                           → gh release create。--dry-run は最後の gh release create を表示するだけ（docs/UPDATE.md）
-#   ./hub.sh run            127.0.0.1:8787 で起動（NEWSHUB_HOST / NEWSHUB_PORT か設定の API で変える）
+#   ./hub.sh run            127.0.0.1:8788 で起動（NEWSHUB_HOST / NEWSHUB_PORT か設定の API で変える）
 #   ./hub.sh install-service   systemd のユーザーの単位 qnapnewshub.service を ~/.config/systemd/user に書いて有効にする（root は使わない。停電のあと自動で起きる）
 #   ./hub.sh uninstall-service 止めて、無効にして、単位を消す（データの置き場は消さない）
 #   ./hub.sh print-service     単位の中身だけを表示する（何も書かない）

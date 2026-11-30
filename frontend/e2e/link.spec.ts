@@ -62,7 +62,7 @@ for (const vp of SIZES) {
         await page.goto("/settings");
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
-        await expect(card.getByTestId("link-lan-url")).toHaveText(["http://192.0.2.10:8787", "http://198.51.100.7:8787"]);
+        await expect(card.getByTestId("link-lan-url")).toHaveText(["http://192.0.2.10:8788", "http://198.51.100.7:8788"]);
         await expect(card.getByTestId("link-lan-note")).toContainText("自動で答えます");
         await expectNoHorizontalOverflow(page);
         await shot(page, `link-lan-${vp.name}-${scheme}`);

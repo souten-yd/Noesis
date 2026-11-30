@@ -23,4 +23,11 @@ pkg_post_install(){
     $CMD_MKDIR -p "$DATA"
     $CMD_CHMOD 700 "$DATA"
     $CMD_CHMOD 755 "$SYS_QPKG_DIR/QnapNewsHub.sh"
+    # 0.1.x（既定 8787）から更新したとき、qpkg.conf の Web_Port・Service_Port が古い値のまま残ることがある。
+    # 値がちょうど 8787 のときだけ 8788 にする（利用者が自分で別の番号にしていたら触らない）
+    for key in Web_Port Service_Port; do
+        if [ "$($CMD_GETCFG QnapNewsHub $key -d "" -f /etc/config/qpkg.conf)" = "8787" ]; then
+            $CMD_SETCFG QnapNewsHub $key 8788 -f /etc/config/qpkg.conf
+        fi
+    done
 }

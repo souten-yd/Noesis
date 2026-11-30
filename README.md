@@ -27,5 +27,5 @@
 ./hub.sh icons           # アイコンの PNG を frontend/icons/*.svg から作り直す
 ./hub.sh create-admin    # 最初の管理者を作る
 ./hub.sh qpkg                 # QNAP の QPKG（x86_64）を作る → dist/
-./hub.sh run             # （先に build）127.0.0.1:8787 で起動（データは NEWSHUB_DATA。既定 ~/.local/share/qnapnewshub）
+./hub.sh run             # （先に build）127.0.0.1:8788 で起動（データは NEWSHUB_DATA。既定 ~/.local/share/qnapnewshub）
 ```
