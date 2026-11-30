@@ -185,7 +185,7 @@ def _roll_models() -> None:
 
 def _row(model: str) -> dict:
     _roll_models()
-    return MODEL_STATS.setdefault(model, {"ok": 0, "fail": 0, "rate_limited": 0, "ms_total": 0, "ja_ok": 0, "ja_total": 0, "quality_fail": 0})
+    return MODEL_STATS.setdefault(model, {"ok": 0, "fail": 0, "rate_limited": 0, "ms_total": 0, "ja_ok": 0, "ja_total": 0, "quality_fail": 0, "truncated": 0})
 
 
 def note_model(model: str, *, ok: bool, status: int | None = None, ms: int = 0) -> None:
@@ -197,6 +197,21 @@ def note_model(model: str, *, ok: bool, status: int | None = None, ms: int = 0) 
         row["last_ok"] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     if status == 429:
         row["rate_limited"] += 1
+
+
+def finish_reason(text: str) -> str:
+    """OpenAI 互換の答え（生の本文）の choices[0].finish_reason。読めなければ空。"""
+    try:
+        return str(json.loads(text)["choices"][0].get("finish_reason") or "")
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return ""
+
+
+def note_finish(model: str, text: str) -> None:
+    """出力の上限で切れた答え（finish_reason=length・「length」の別名 max_tokens）を数える（診断 truncated）。切れた JSON は下ごしらえが捨てるので、原因の切り分けに要る（2026-11-30）。"""
+    if finish_reason(text) in ("length", "max_tokens"):
+        row = _row(model)
+        row["truncated"] = row.get("truncated", 0) + 1
 
 
 def note_quality(model: str, *, ja_ok: int, ja_total: int, batch_ok: bool) -> None:
@@ -454,6 +469,7 @@ async def _complete_once(model: str, messages: list[dict], *, max_tokens: int, t
         _chain_fail(model, "429" if status == 429 else f"HTTP {status}")
         raise LlmUnavailable(_error_message(status, text))
     note_model(model, ok=True, status=status, ms=int((_clock() - started) * 1000))
+    note_finish(model, text)
     return _content_from(model, text)
 
 
@@ -596,4 +612,5 @@ async def _complete_gateway(model: str, messages: list[dict], *, max_tokens: int
         _chain_fail(model, f"HTTP {status}")
         raise LlmUnavailable(_error_message(status, text).replace(key, "[鍵]") if key else _error_message(status, text))
     note_model(model, ok=True, status=status, ms=ms)
+    note_finish(model, text)
     return _content_from(model, text)

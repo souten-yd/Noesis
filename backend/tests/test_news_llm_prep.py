@@ -348,3 +348,20 @@ def test_old_split_topics_are_repaired_once(tmp_path, monkeypatch):
     assert _json.loads(con.execute("SELECT topics FROM news_items").fetchone()[0]) == ["Gemini", "tasks"]
     assert con.execute("SELECT value FROM ana_meta WHERE key = 'sig'").fetchone() is None
     assert con.execute("SELECT value FROM news_meta WHERE key = 'repair_topics_v1'").fetchone()[0] == "1"
+
+
+def test_truncated_reply_is_counted_in_diagnostics(monkeypatch, keyed):
+    """目的: 出力の上限で切れた返事（finish_reason=length）を、モデルごとの診断 truncated に数える。切れて JSON が閉じない返事は下ごしらえが捨てて取り直しに回すので、
+    「切れた」のか「別の理由で検査に落ちた」のかを後から切り分けられるようにする。
+    根拠: 2026-11-30 の評価（精度の課題の優先 4）。思考するモデルでは本文つきの呼び出しの 25〜50% が切れたと言われたが、finish_reason はどこにも残らず、本番で今も起きているか数字で言えなかった。"""
+    ids, rows = rows_of(3, "t")
+    cut = '{"1": {"ja": "新しい GPU の記事", "img": "a graphics card", "topics": ["GP'      # 途中で切れた JSON
+
+    async def post(body, key):
+        return 200, json.dumps({"choices": [{"message": {"content": cut}, "finish_reason": "length"}]})
+
+    monkeypatch.setattr(llm, "_post", post)
+    out = run(prep.run(rows))
+    assert out["done"] == 0                                    # 切れた返事は使わない
+    assert llm.MODEL_STATS[llm.DEFAULT_MODEL]["truncated"] >= 1
+    assert llm.finish_reason(chat("x")[1]) == "" and llm.finish_reason("壊れた") == ""

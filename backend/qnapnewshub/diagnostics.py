@@ -155,7 +155,7 @@ def llm_section(db) -> dict:
         total = row["ok"] + row["fail"]
         models.append({"model": name, "ok": row["ok"], "fail": row["fail"], "success_pct": round(row["ok"] * 100 / total) if total else None,
                        "rate_limited": row["rate_limited"], "avg_ms": int(row["ms_total"] / total) if total else 0,
-                       "ja_pct": round(row["ja_ok"] * 100 / row["ja_total"]) if row["ja_total"] else None, "quality_fail": row.get("quality_fail", 0),
+                       "ja_pct": round(row["ja_ok"] * 100 / row["ja_total"]) if row["ja_total"] else None, "quality_fail": row.get("quality_fail", 0), "truncated": row.get("truncated", 0),
                        "paid": not llm_models.is_free(name), "provider": "gateway" if llm.is_gateway(name) else "openrouter", "last_ok_at": row.get("last_ok", "")})
     since = (datetime.now(_UTC) - timedelta(days=prep.RETRY_WINDOW_DAYS)).replace(tzinfo=None)
     waiting = db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0
