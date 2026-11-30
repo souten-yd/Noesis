@@ -776,6 +776,31 @@ class TrendNote(Base):
     stats: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class StationWeek(Base):
+    """ニュースステーションの週ごと・分野ごとのまとめ（station.py）。week は窓の終わりの日が属する週の月曜（地域の日付）、day はそれを最後に作った日。
+    flow は「今週の流れ」、cards はトップニュースカード（JSON）、article_ids は根拠にした記事の id（JSON）、sig は材料の署名（同じなら次の日は LLM を呼ばない）。
+    fallback=True は LLM を使えず記事の文だけで作ったもの（LLM で作れた行は、fallback で置き換えない）。同じ（week, field_id）は 1 行。"""
+
+    __tablename__ = "station_weeks"
+    __table_args__ = (UniqueConstraint("week", "field_id", name="uq_station_week"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    week: Mapped[str] = mapped_column(String(10), index=True)
+    field_id: Mapped[str] = mapped_column(String(30))
+    field_name: Mapped[str] = mapped_column(String(60), default="")
+    day: Mapped[str] = mapped_column(String(10), default="")
+    window_from: Mapped[str] = mapped_column(String(10), default="")
+    window_to: Mapped[str] = mapped_column(String(10), default="")
+    flow: Mapped[str] = mapped_column(Text, default="")
+    cards: Mapped[str] = mapped_column(Text, default="[]")
+    article_ids: Mapped[str] = mapped_column(Text, default="[]")
+    sig: Mapped[str] = mapped_column(String(40), default="")
+    model: Mapped[str] = mapped_column(String(200), default="")
+    fallback: Mapped[bool] = mapped_column(Boolean, default=False)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class WatchItem(Base):
     """ウォッチリスト（watch.py）。監視する Things（entity_id）。既定は空。seen_at は「前回見た」時刻（変化の要約の起点。利用者が「見た」を押すと進む）。"""
 
