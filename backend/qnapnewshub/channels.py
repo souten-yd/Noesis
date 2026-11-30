@@ -18,7 +18,7 @@ import json
 import re
 from urllib.parse import quote
 
-from qnapnewshub import writer
+from qnapnewshub import filecache, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub import sources as sources_mod
 from qnapnewshub.sources import ConfigError
@@ -136,10 +136,13 @@ def normalize(raw: object) -> dict:
 
 
 def load() -> dict:
-    try:
-        return normalize(json.loads(_path().read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return normalize({})
+    def build() -> dict:
+        try:
+            return normalize(json.loads(_path().read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return normalize({})
+
+    return filecache.get(_path(), build)      # type: ignore[return-value]  変わらないあいだはメモリから
 
 
 def save(raw: object) -> dict:

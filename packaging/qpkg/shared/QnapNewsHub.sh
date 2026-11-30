@@ -14,6 +14,8 @@ PIDFILE="$RUN_DIR/qnapnewshub.pid"
 TOKEN_NOTED="$RUN_DIR/qnapnewshub.token-noted"
 PY="$QPKG_ROOT/python/bin/python3"
 export QNAP_QPKG=$QPKG_NAME
+# Python・依存・サーバー・画面は、起動のときにメモリ（tmpfs）へ展開して、その上で動かす（読み書きを最小にする。docs/QPKG.md「メモリ上の実行」）
+[ -f "$QPKG_ROOT/ram-stage.sh" ] && . "$QPKG_ROOT/ram-stage.sh"
 
 running() {
     [ -f "$PIDFILE" ] || return 1
@@ -50,12 +52,15 @@ case "$1" in
         exit 0
     fi
     mkdir -p "$DATA" && chmod 700 "$DATA"
+    RUN_ROOT="$QPKG_ROOT"; RUN_TMP=""
+    type ram_stage >/dev/null 2>&1 && ram_stage "$QPKG_ROOT" "$($GETCFG $QPKG_NAME Version -d 0 -f "$CONF")"
+    PY="$RUN_ROOT/python/bin/python3"
     # 待ち受けは LAN（0.0.0.0）。最初の管理者は一回限りの番号を知っている人だけが作れる（NEWSHUB_SETUP_TOKEN=1）
     # .pyc は build のときに作ってある。動いている間に QPKG の置き場へ書かない（PYTHONDONTWRITEBYTECODE）
     env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$DATA" LANG=C.UTF-8 TZ="${TZ:-}" \
-        NEWSHUB_DATA="$DATA" NEWSHUB_HOST="${QNH_HOST:-0.0.0.0}" NEWSHUB_PORT="$PORT" NEWSHUB_WEB="$QPKG_ROOT/web" \
-        NEWSHUB_SETUP_TOKEN=1 PYTHONPATH="$QPKG_ROOT/app:$QPKG_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
-        SSL_CERT_FILE="$QPKG_ROOT/site/certifi/cacert.pem" \
+        NEWSHUB_DATA="$DATA" NEWSHUB_HOST="${QNH_HOST:-0.0.0.0}" NEWSHUB_PORT="$PORT" NEWSHUB_WEB="$RUN_ROOT/web" \
+        NEWSHUB_SETUP_TOKEN=1 PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 ${RUN_TMP:+TMPDIR="$RUN_TMP" SQLITE_TMPDIR="$RUN_TMP"} \
+        SSL_CERT_FILE="$RUN_ROOT/site/certifi/cacert.pem" \
         NEWSHUB_INSTALL="${QNH_INSTALL:-qpkg}" NEWSHUB_QPKG_ROOT="$QPKG_ROOT" \
         NEWSHUB_UPDATE_TEST_FEED="${QNH_UPDATE_TEST_FEED:-}" NEWSHUB_UPDATE_TEST_PUBKEY="${QNH_UPDATE_TEST_PUBKEY:-}" \
         "$PY" -m qnapnewshub.cli run >/dev/null 2>&1 &
@@ -85,6 +90,7 @@ case "$1" in
     ;;
 
   remove)
+    type ram_clean >/dev/null 2>&1 && ram_clean
     ;;
 
   *)

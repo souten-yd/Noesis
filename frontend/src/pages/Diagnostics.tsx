@@ -163,13 +163,14 @@ export default function DiagnosticsPage() {
         {l.models.length > 0 && <ul className="space-y-1">{l.models.map((x) => <li key={x.model} className="num text-xs"><span className="rounded bg-zinc-100 px-1 dark:bg-zinc-800">{x.provider === "gateway" ? "ゲートウェイ" : "OpenRouter"}</span> <span className="font-mono">{x.model.replace(/^gateway:/, "")}</span>{x.paid ? " （有料）" : ""} — 成功率 {x.success_pct ?? "—"}%（{x.ok}/{x.ok + x.fail}）· 日本語 {x.ja_pct ?? "—"}% · 429 {x.rate_limited} 回 · 平均 {x.avg_ms} ms · 最後に成功 {clock(x.last_ok_at)}</li>)}</ul>}
       </Card>
 
-      <Card id="diag-storage" title="保存と I/O" hint="書き込みは 30 分ごとのまとめ書きが基本です。数値はメモリにあり、ディスクへは 1 日 1 回だけ要約を書きます。">
+      <Card id="diag-storage" title="保存と I/O" hint="書き込みは設定の間隔（または溜まった量の上限）でのまとめ書きが基本です。数値はメモリにあり、ディスクへは 1 日 1 回だけ要約を書きます。">
         <dl>
           <Row k="プロセスの書き込み（起動後の合計）" v={bytes(s.io.write_bytes)} id="io-write" />
           <Row k="プロセスの読み込み（起動後の合計）" v={bytes(s.io.read_bytes)} />
           <Row k="最終保存" v={clock(s.last_flush_at)} id="last-flush" />
           <Row k="次の保存の予定" v={s.rest.active && s.rest.mode !== "flush_at_limit" ? "お休みが明けたとき" : clock(s.next_flush_at)} />
-          <Row k="未保存" v={`記事 ${s.unsaved.items} 件・更新 ${s.unsaved.updates + s.unsaved.patches} 件・取得の履歴 ${s.unsaved.fetchlog} 件`} id="unsaved" />
+          <Row k="未保存" v={`記事 ${s.unsaved.items} 件・更新 ${s.unsaved.updates + s.unsaved.patches} 件・取得の履歴 ${s.unsaved.fetchlog} 件（合計 ${s.unsaved.total} 件・約 ${bytes(s.unsaved.estimated_bytes ?? s.unsaved.bytes)}。上限 ${s.limits.items} 件・${s.limits.mb}MB）`} id="unsaved" />
+          <Row k="まとめ書きの間隔" v={`${s.flush_minutes >= 60 ? `${s.flush_minutes / 60} 時間` : `${s.flush_minutes} 分`}（設定の「保存」で選べます）`} />
           <Row k="DB / WAL" v={`${bytes(s.files.db)} / ${bytes(s.files.wal)}`} id="db-size" />
           <Row k="ディスクの空き" v={`${bytes(s.disk.free)}（全体 ${bytes(s.disk.total)}）`} />
           <Row k="お休みモード" v={s.rest.enabled ? (s.rest.active ? `お休み中（${s.rest.ends_at?.slice(11, 16) ?? ""} まで）` : `入（${s.rest.start}〜${s.rest.end}）`) : "切"} id="rest-state" />

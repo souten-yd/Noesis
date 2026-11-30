@@ -6,6 +6,9 @@ import { Card, field, ghost, primary } from "./settingsUi";
 import { GatewayCard } from "./GatewayCard";
 
 const label = "block text-xs text-zinc-500";
+/** まとめ書きの間隔の選択肢（settings.FLUSH_CHOICES と同じ） */
+const FLUSH_CHOICES = [{ v: 5, t: "5 分" }, { v: 15, t: "15 分" }, { v: 30, t: "30 分" }, { v: 60, t: "1 時間（既定）" }, { v: 180, t: "3 時間" }, { v: 360, t: "6 時間" }, { v: 720, t: "12 時間" }, { v: 1440, t: "24 時間" }];
+const withCurrent = (list: number[], cur: number) => (list.includes(cur) ? list : [...list, cur].sort((a, b) => a - b));
 const REST_MODES: Record<string, string> = { keep_memory: "集め続けてメモリに保持", stop_all: "集める・分析・保存をすべて休む", flush_at_limit: "集め続けて上限のときだけ一括で保存" };
 const PURPOSE_LABEL: Record<string, string> = { prep: "下ごしらえ", digest: "まとめ", gist: "一言要約", card: "知識カード", trend: "傾向の解説", resolve: "名寄せの判定", backfill: "夜の後回し" };
 const QUOTA_ORDER = ["prep", "gist", "digest", "card", "trend", "resolve", "spare"];
@@ -148,12 +151,21 @@ export function NewsRuntimeCards() {
           </p>
         </>}
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className={label}>まとめ書きの間隔（分。1〜1440。ふだんの保存）
-            <input type="number" min={1} max={1440} aria-label="まとめ書きの間隔" value={draft.storage.flush_minutes} disabled={dis}
-              onChange={(e) => set({ storage: { ...draft.storage, flush_minutes: num(e.target.value, 1, 1440, 30) } })} className={`${field} mt-1 w-full`} /></label>
-          <label className={label}>まとめ書きの件数の上限（件）
-            <input type="number" min={10} max={100000} aria-label="まとめ書きの件数の上限" value={draft.storage.max_items} disabled={dis}
-              onChange={(e) => set({ storage: { ...draft.storage, max_items: num(e.target.value, 10, 100000, 1000) } })} className={`${field} mt-1 w-full`} /></label>
+          <label className={label}>まとめ書きの間隔（ふだんの保存。長いほど書き込みが減ります）
+            <select aria-label="まとめ書きの間隔" data-testid="flush-minutes" value={draft.storage.flush_minutes} disabled={dis}
+              onChange={(e) => set({ storage: { ...draft.storage, flush_minutes: Number(e.target.value) } })} className={`${field} mt-1 w-full`}>
+              {FLUSH_CHOICES.map((c) => <option key={c.v} value={c.v}>{c.t}</option>)}
+            </select></label>
+          <label className={label}>溜まった件数の上限（超えたら間隔を待たずに書く）
+            <select aria-label="まとめ書きの件数の上限" data-testid="flush-max-items" value={draft.storage.max_items} disabled={dis}
+              onChange={(e) => set({ storage: { ...draft.storage, max_items: Number(e.target.value) } })} className={`${field} mt-1 w-full`}>
+              {withCurrent([200, 500, 1000, 2000, 5000], draft.storage.max_items).map((v) => <option key={v} value={v}>{v.toLocaleString("ja-JP")} 件</option>)}
+            </select></label>
+          <label className={label}>溜まった量の上限（メモリ。超えたら間隔を待たずに書く）
+            <select aria-label="まとめ書きの容量の上限" data-testid="flush-max-mb" value={draft.storage.max_mb} disabled={dis}
+              onChange={(e) => set({ storage: { ...draft.storage, max_mb: Number(e.target.value) } })} className={`${field} mt-1 w-full`}>
+              {withCurrent([16, 32, 64, 128, 256, 512], draft.storage.max_mb).map((v) => <option key={v} value={v}>{v} MB</option>)}
+            </select></label>
         </div>
         <label className={label}>古い記事の抜粋を圧縮する年数（0 は圧縮しない。圧縮した記事は検索の対象が題・概要・Thingsだけになります）
           <input type="number" min={0} max={30} aria-label="圧縮する年数" data-testid="compress-years" value={draft.storage.compress_years} disabled={dis}

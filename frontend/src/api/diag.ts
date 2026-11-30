@@ -24,7 +24,7 @@ export interface Diagnostics {
   storage: {
     io: { rchar: number; wchar: number; read_bytes: number; write_bytes: number; syscw: number }; series: DiagPoint[];
     last_flush: DiagFlush | null; last_flush_at: string; next_flush_at: string | null; flush_minutes: number; limits: { items: number; mb: number };
-    unsaved: { items: number; updates: number; patches: number; fetchlog: number; states: number; total: number; bytes: number; inflight: number };
+    unsaved: { items: number; updates: number; patches: number; fetchlog: number; states: number; total: number; bytes: number; inflight: number; estimated_bytes?: number; oldest_seconds?: number };
     flush_failures: number; last_error: string; files: { db: number; wal: number; auth_db: number; auth_wal: number }; disk: { free: number; total: number };
     rest: { enabled: boolean; active: boolean; mode: string; start: string; end: string; ends_at: string | null };
     rest_writes: { at: string; name: string; user: boolean }[]; rest_app_writes: number; writes_by_name: Record<string, number>; flush_history: DiagFlush[];

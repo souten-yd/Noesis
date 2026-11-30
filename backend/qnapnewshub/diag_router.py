@@ -47,6 +47,14 @@ async def flush_now(user: User = Depends(require_admin)):
     return await asyncio.to_thread(writer.flush, "manual")
 
 
+@router.get("/write-status")
+def write_status(user: User = Depends(require_admin)):
+    """未書き出しの量（件数・見積りのバイト）と最後に書いた時刻・次の予定・間隔と上限。読むだけ（書かない）。"""
+    from qnapnewshub import writer
+
+    return writer.get().status()
+
+
 @router.get("/rest")
 def get_rest(user: User = Depends(get_current_user)):
     return rest.state()

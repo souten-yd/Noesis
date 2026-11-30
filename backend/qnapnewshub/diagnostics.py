@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import and_, func, select, text
 
-from qnapnewshub import loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from qnapnewshub import filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.config import data_dir
 from qnapnewshub.db import NewsFetchLog, NewsItem
@@ -187,10 +187,8 @@ def storage_section() -> dict:
     coord = writer.get()
     io = metrics.read_io()
     cfg = coord.config()
-    nxt = None
-    if coord._since is not None:  # noqa: SLF001
-        left = max(0, coord._since + cfg["flush_seconds"] - time.monotonic())  # noqa: SLF001
-        nxt = (datetime.now(_UTC) + timedelta(seconds=left)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ws = coord.status()
+    nxt = ws["next_flush_at"]
     path = news_db.path()
     free = shutil.disk_usage(data_dir())
     st = rest.state()
@@ -198,7 +196,7 @@ def storage_section() -> dict:
     return {"io": {k: io.get(k, 0) for k in ("rchar", "wchar", "read_bytes", "write_bytes", "syscw")}, "series": metrics.series(),
             "last_flush": {**coord.last_flush_info} if coord.last_flush_info else None, "last_flush_at": _iso(coord.last_flush_at), "next_flush_at": nxt,
             "flush_minutes": cfg["flush_seconds"] // 60, "limits": {"items": cfg["max_items"], "mb": cfg["max_bytes"] // (1024 * 1024)},
-            "unsaved": coord.counts(), "flush_failures": coord.failures, "last_error": logbuf.redact(coord.last_error),
+            "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "last_error": logbuf.redact(coord.last_error),
             "files": {"db": _size(path), "wal": _size(Path(str(path) + "-wal")), "auth_db": _size(data_dir() / "auth.sqlite3"),
                       "auth_wal": _size(data_dir() / "auth.sqlite3-wal")},
             "disk": {"free": free.free, "total": free.total}, "rest": st, "rest_writes": list(coord.rest_writes)[-30:],

@@ -1,7 +1,7 @@
 """負荷の記録の API（/api/v1/load）。loadlog.py。
 
 - GET /load/samples: 点を since（秒）より後から t の順に。**読み取りだけ**で、session か Bearer トークン（追う側の Noesis＝scope=peer も）。点には URL・記事の中身・鍵は含まれない（数と、問い合わせの形〔値は丸める〕・処理の名前だけ）。
-- GET /load/summary・GET /load/export: 管理者の画面用（自分の記録の要約・JSON の書き出し）。
+- GET /load/summary・GET /load/export: 管理者の画面用（自分の記録の要約・JSON の書き出し）。要約の `io` に 1 時間あたりの書き込み・読み込み（バイト・回数。loadlog.io_hourly）。
 """
 from __future__ import annotations
 

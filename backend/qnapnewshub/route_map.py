@@ -159,7 +159,7 @@ ROUTES: tuple[Route, ...] = (
           _o("proc.py", "updater.py", "update_router.py"), "update", "subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない"),
     # ------------------------------------------------------------ store
     Route("store-writer", "backend", "data_files", "file", "記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手）", ("path_check",),
-          _o("writer.py", "db.py", "config.py"), "store", "データの置き場は NEWSHUB_DATA。まとめ書きは 30 分ごと（強制終了では最大 30 分の分が戻る）"),
+          _o("writer.py", "db.py", "config.py", "filecache.py"), "store", "データの置き場は NEWSHUB_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py）"),
     Route("store-secrets", "backend", "secret_store", "file", "鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し", ("no_secrets",),
           _o("secretbox.py"), "store", "AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ"),
     Route("store-knowledge", "frontend", "knowledge", "file", "知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB）", ("vault", "path_check"),
@@ -179,7 +179,7 @@ ROUTES: tuple[Route, ...] = (
           "負荷の保存・要約は loadlog の Store を再利用。ベンチマークの記事は公開のニュース（news_items）だけで、知識の金庫は触らない（qnap_bench.py は knowledge を import しない）。結果の記録は QNAP が持つ。2026-11-30 に feat/qnap-machine・feat/qnap-bench で追加"),
     Route("peer-serve", "noesis_peer", "news", "api", "primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない）", ("read_token", "auth"),
           _o("load_router.py", "link_router.py"), "lan", "つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない"),
-    Route("store-load", "backend", "data_files", "file", "負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）", ("path_check",),
+    Route("store-load", "backend", "data_files", "file", "負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）。1 時間あたりの書き込み・読み込みの量と回数も集計する（io_hourly）", ("path_check",),
           _o("loadlog.py", "load_router.py"), "store", "記事の DB は読まない。要約・書き出しは管理者の画面だけ"),
 )
 
