@@ -39,6 +39,23 @@ for (const vp of SIZES) {
         await expect(card.getByTestId("link-peers")).toContainText("最後に来た時刻");
       });
 
+      test("つなぐ相手に許す範囲: 金庫を許すと設定の link.allow_vault が保存され、ほかの設定は残る", async ({ page }) => {
+        // 目的: ControlDeck の機密の文書を Noesis の金庫へ移す前に、利用者が画面だけで金庫の範囲を許せること（2026-12-01 利用者「Noesis へ移す」）。根拠: 設定 link はつなぐときの鍵に入る（docs/HANDOFF.md の落とし穴）。
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/settings");
+        const card = page.locator("section", { has: page.locator("#link-controldeck") });
+        await card.scrollIntoViewIfNeeded();
+        await card.getByTestId("link-scope").locator("summary").click();
+        await card.getByTestId("link-allow-vault").click();      // 保存してから読み直して印が付く（画面は保存した値を出す）
+        await expect.poll(() => (state.settings as { link?: { allow_vault: boolean } }).link?.allow_vault).toBe(true);
+        expect((state.settings as { link?: { allow_confidential: boolean } }).link?.allow_confidential).toBe(false);
+        expect((state.settings as { feed_refresh_minutes?: number }).feed_refresh_minutes).toBeTruthy();
+        await expect(card.getByTestId("link-allow-vault")).toBeChecked();
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `link-scope-${vp.name}-${scheme}`);
+      });
+
       test("LAN の URL の候補が写せる形で出る（127.0.0.1 待ち受けなら出ない）", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);

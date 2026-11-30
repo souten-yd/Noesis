@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useCancelPairing, useLink, useRevokePeer, useStartPairing, type PairingStart } from "../../api/link";
+import { useNewsSettings, useSaveNewsSettings } from "../../api/news";
 import { useToasts } from "../../stores";
 import { Card, ghost, primary } from "./settingsUi";
 
@@ -15,6 +16,30 @@ function useRemaining(expiresAt: string | undefined): number {
     return () => window.clearInterval(id);
   }, [expiresAt]);
   return expiresAt ? Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000)) : 0;
+}
+
+
+/** つなぐ相手に許す範囲（設定 link）。つなぐときの鍵に焼き付くので、変えたらつなぎ直す。エキスパートの中に置く（普段は触らない）。 */
+function LinkScope() {
+  const toast = useToasts((s) => s.show);
+  const q = useNewsSettings(), save = useSaveNewsSettings();
+  const cur = q.data?.settings;
+  if (!cur) return null;
+  const lk = cur.link ?? { allow_confidential: false, allow_vault: false };
+  const set = (k: "allow_confidential" | "allow_vault", v: boolean) =>
+    save.mutate({ ...cur, link: { ...lk, [k]: v } }, { onSuccess: () => toast("保存しました。いまつないでいる相手の範囲は変わりません。つなぎ直すと効きます", "info"), onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });
+  return (
+    <details className="text-xs" data-testid="link-scope">
+      <summary className="cursor-pointer text-zinc-500">つなぐ相手に許す範囲（エキスパート）</summary>
+      <div className="mt-2 space-y-2">
+        <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_confidential} disabled={save.isPending} onChange={(e) => set("allow_confidential", e.target.checked)} data-testid="link-allow-confidential" />
+          <span>機密（confidential）の記事・文書の読み取りを許す</span></label>
+        <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_vault} disabled={save.isPending} onChange={(e) => set("allow_vault", e.target.checked)} data-testid="link-allow-vault" />
+          <span>知識の金庫（vault）の分野の読み書きを許す（ControlDeck の機密の文書を金庫へ移すときに要ります。金庫の文書は Noesis の LLM には入りません）</span></label>
+        <p className="text-zinc-500">この範囲は、つなぐときの鍵に入ります。変えたら、ControlDeck 側で切断して、新しい番号でつなぎ直してください。</p>
+      </div>
+    </details>
+  );
 }
 
 /** 設定 → ControlDeck とつなぐ。6 桁の番号（10 分）とNoesisの公開鍵の指紋を出し、つないだ相手の一覧（最後に来た時刻・取り消し）・受け取った鍵の名前・仕事の数を見せる。
@@ -87,6 +112,7 @@ export function LinkCard() {
               <dd key={k.name} className="num mt-1 flex flex-wrap justify-between gap-x-3"><span className="font-medium">{KEY_LABEL[k.name] ?? k.name}{k.present ? "" : "（いまは入っていません）"}</span><span className="text-zinc-500">{when(k.received_at)}{k.peer ? ` · ${k.peer}` : ""}</span></dd>
             ))}
           </dl>
+          <LinkScope />
           <p className="num text-xs text-zinc-500" data-testid="link-jobs">仕事: 待ち {s.jobs.queued} · 借りている {s.jobs.leased} · 期限切れ {s.jobs.expired} · 終わらなかった {s.jobs.dead} · 24 時間で完了 {s.jobs.done_24h}</p>
         </>
       )}
