@@ -65,10 +65,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", default="", help="結果の JSON（任意）")
     ap.add_argument("--split", default="all", choices=("all", "dev", "confirm"), help="正解の分け方。dev＝id 昇順の偶数番目（規則を作るときだけ見る）・confirm＝奇数番目（最後に 1 回だけ測る）・all＝全部")
     ap.add_argument("--min-conf", type=float, default=0.0, help="確かさがこの値以上の関係だけを数える（既定 0＝全部。文脈に出す閾値で測るとき）")
+    ap.add_argument("--replies", nargs="+", default=[], help="保存した LLM の返事（raw-*.json・full-*.json）。DB の抽出の代わりに返事を本番と同じ検査・後処理に通して採点する（LLM は呼ばない）。--out は省略すると標準出力")
     ap.add_argument("--check-gold", action="store_true", help="正解の形・本文の hash だけ検査して終わる")
     a = ap.parse_args(argv)
     from . import dbread, gold
 
+    if a.replies:
+        from . import replies
+
+        try:
+            return replies.main(a.replies, dbread.db_path(a.data), Path(a.gold), Path(a.out).expanduser() if a.out else None, Path(a.json).expanduser() if a.json else None)
+        except (gold.GoldError, FileNotFoundError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     try:
         db = dbread.db_path(a.data)
         result = run(db, Path(a.gold), a.check_gold, a.split, a.min_conf)

@@ -51,7 +51,7 @@
 |---|---|---|---|---|---|---|---|
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
-| 土台（`platform`） | - | 1 | 9 | 3 | 0 | 3 | 6 |
+| 土台（`platform`） | - | 1 | 9 | 4 | 0 | 3 | 6 |
 | 画面の土台（`shell`） | - | 0 | 11 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
@@ -255,7 +255,7 @@
 
 - API（1 本）: `/health`（1）
 - ファイル（9 件）: `backend/qnapnewshub/`（9）
-- 試験（backend 3 件）: `test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
+- 試験（backend 4 件）: `test_eval_replies.py`、`test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
 - 資料: `docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`docs/PLAN.md`
 - ルートマップ（6 本）: `ui-browser`、`link-secret`、`llm-trial`、`store-writer`、`store-secrets`、`lan-discovery`
 
