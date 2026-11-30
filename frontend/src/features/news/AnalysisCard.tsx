@@ -33,6 +33,8 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
             <input type="number" min={1} max={32} aria-label="分析の同時数" value={value.parallel} disabled={disabled} onChange={(e) => set({ parallel: num(e.target.value, 1, 32, 8) })} className={`${field} mt-1 w-full`} /></label>
           <label className={label}>1 回の最大の記事数（1〜20000）
             <input type="number" min={1} max={20000} aria-label="分析の 1 回の最大の記事数" value={value.max_per_run} disabled={disabled} onChange={(e) => set({ max_per_run: num(e.target.value, 1, 20000, 2000) })} className={`${field} mt-1 w-full`} /></label>
+          <label className={label}>送る本文の文字数（400〜20000）
+            <input type="number" min={400} max={20000} aria-label="分析で送る本文の文字数" value={value.lead_chars} disabled={disabled} onChange={(e) => set({ lead_chars: num(e.target.value, 400, 20000, 7000) })} className={`${field} mt-1 w-full`} /></label>
           <label className={label}>モデルを載せ替える前に空ける時間（分。1〜1440）
             <input type="number" min={1} max={1440} aria-label="分析の空きの分" value={value.idle_minutes} disabled={disabled || !value.swap_when_idle} onChange={(e) => set({ idle_minutes: num(e.target.value, 1, 1440, 10) })} className={`${field} mt-1 w-full`} /></label>
           <Toggle label="空いて久しければモデルを載せ替える" hint="切にすると、モデルが載っているときだけ走ります" value={value.swap_when_idle} disabled={disabled} onChange={(on) => set({ swap_when_idle: on })} />

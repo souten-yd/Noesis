@@ -100,7 +100,7 @@ def test_settings_defaults_validation_and_roundtrip(admin_client):
     """目的: llm.analysis の既定は採用値（入・qwen3.8-27b-radiance・2 記事・8 並列・思考オフ・10 分・載せ替え可・1 回 2000 件）。範囲外・形の違いは断る。ゲートウェイの thinking の既定は真（モデルの既定のまま。Strata の Inkling は Qwen 用の思考オフの引数で動かない）。
     根拠: 実測の採用値。設定の画面（エキスパート）で変えられるが、壊れた値で保存できてはいけない。"""
     cfg = settings.load()["llm"]
-    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000}
+    assert cfg["analysis"] == {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000}
     assert cfg["gateway"]["thinking"] is True
     for bad in ({"batch": 0}, {"batch": 11}, {"parallel": 0}, {"parallel": 33}, {"idle_minutes": 0}, {"max_per_run": 0}, {"model": "bad model!"}):
         assert admin_client.put("/api/v1/news/settings", json={"llm": {"analysis": bad}}).status_code == 422, bad
@@ -399,3 +399,26 @@ def test_analysis_works_without_gateway_in_the_prep_chain(monkeypatch):
     assert prep.analysis_active(settings.load()["llm"])
     out = run(analysis.run())
     assert out["state"] == "done" and len(gw.chats) == 2 and extracted_ids(ids) == set(ids)
+
+
+def test_analysis_sends_the_body_up_to_lead_chars(monkeypatch):
+    """目的: 分析の取り出しは本文を llm.analysis.lead_chars（既定 7000）まで送り、ふだんの下ごしらえ（訳）は頭 1500 字のまま。
+    根拠: D1 の実測（~/ControlDeck-評価/ の「Radiance の並列数と 1 回の記事数」）で 1500→7000 字にすると物 R 63→71%・物 P は同じ。訳は頭で足りる。"""
+    from qnapnewshub import bodies
+
+    gw = FakeGateway(monkeypatch)
+    ids, _ = rows_of(2)
+    configure()
+    asked: list[int] = []
+
+    def leads(item_ids, chars):
+        asked.append(chars)
+        return {i: ("前半の文。" * 400) + "後半にだけ出るXYZモデル" for i in item_ids}
+    monkeypatch.setattr(bodies, "leads", leads)
+    out = run(analysis.run())
+    assert out["state"] == "done" and asked == [7000]
+    prompt = gw.chats[0]["messages"][1]["content"]
+    assert "後半にだけ出るXYZモデル" in prompt
+    items = [{"id": 1, "title": "t", "summary": "s"}]
+    run(prep.attach_leads(items))
+    assert asked[-1] == prep.LEAD_CHARS == 1500 and "後半にだけ出るXYZモデル" not in prep._excerpt(items[0])

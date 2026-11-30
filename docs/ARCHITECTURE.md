@@ -697,7 +697,7 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 - **仕事の間隔**: `analysis.loop` が起動 2 分後から 5 分ごとに `run` を呼ぶ（`NEWSHUB_AUTO!=0` のときだけ。1 回が長引いたら終わってから数える。重ならない）。
 - **走る条件**（ControlDeck の `GET {gateway}/status` = `active_requests`・`background_requests`・`last_foreground_at`・`loaded`・`now`）: active_requests==0 かつ 前景から idle_minutes（既定 10）以上（前景がまだ無い null も空き）のときだけ、モデルが loaded なら走る／loaded でなく swap_when_idle なら `POST /models/{model}/load` で載せてから走る（載っていても前景が 10 分以内なら走らない＝OpenCode の手順の合間は処理中 0 になるので、そこへ 8 本を流し込まない）／それ以外・status が使えない（404 など）→ 何もせず次の回へ。
 - **前景に譲る**: 新しい塊を送る直前に毎回 status を読み、active_requests>0・`last_foreground_at` が走り始めの `now` より新しい・status が読めない、のどれかなら新しい塊を送らず終わる（送り済みの塊は待つ。残りの記事は未済のまま次の回が拾う）。通信の失敗が 3 回続いたらその回をやめる。
-- **走り方**: extract_v=0 の記事を新しい順に max_per_run（既定 2000）件まで選び（まだ書いていない印・新着を重ねる）、2 記事ずつ `asyncio.Semaphore(parallel)` で流し、合格しない記事だけ strict で 1 回やり直し、結果は `prep._apply_extract_only`（Write Coordinator のまとめ書き）。やり直しても合格しない記事はそのプロセスの間は選ばない。
+- **走り方**: 本文は `llm.analysis.lead_chars`（既定 7000 字。D1 の実測で 1500→7000 字にすると物 R 63→71%・P は同じ。訳のふだんの下ごしらえは頭 1500 字のまま）まで送る。extract_v=0 の記事を新しい順に max_per_run（既定 2000）件まで選び（まだ書いていない印・新着を重ねる）、2 記事ずつ `asyncio.Semaphore(parallel)` で流し、合格しない記事だけ strict で 1 回やり直し、結果は `prep._apply_extract_only`（Write Coordinator のまとめ書き）。やり直しても合格しない記事はそのプロセスの間は選ばない。
 - **出口と上限**: 要求はすべて `llm.py`（`analysis_complete`・`gateway_status`・`gateway_load`・`_request_gateway`）から `egress.lan_client` で出る。ゲートウェイへの要求すべてに `X-LLM-Priority: background` を付ける（前景として数えられない）。分析はゲートウェイの「同時 1 本・1 分 6 回」の外で、自分の parallel だけで抑える。OpenRouter の 1 日の台帳・割り当てには数えない。
 - **診断**: 診断の LLM の節に `analysis`（働く設定か・待っている記事・今日の走った／見送った／譲った／載せ替えた回・呼び出し・取り出せた記事・直近の結果）。`loadlog` の処理に `analysis`、漏斗の `extracted` にも数える。
 

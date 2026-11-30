@@ -201,7 +201,8 @@ def _analysis(value: object) -> dict:
     return {"enabled": _bool(value, "enabled", d["enabled"]), "model": _model(value.get("model", d["model"]), "分析"),
             "batch": _int(value.get("batch", d["batch"]), "分析の 1 回の記事数", 1, 10), "parallel": _int(value.get("parallel", d["parallel"]), "分析の同時数", 1, 32),
             "thinking": _bool(value, "thinking", d["thinking"]), "idle_minutes": _int(value.get("idle_minutes", d["idle_minutes"]), "分析がモデルを載せ替える空きの分", 1, 1440),
-            "swap_when_idle": _bool(value, "swap_when_idle", d["swap_when_idle"]), "max_per_run": _int(value.get("max_per_run", d["max_per_run"]), "分析の 1 回の記事数の上限", 1, 20000)}
+            "swap_when_idle": _bool(value, "swap_when_idle", d["swap_when_idle"]), "max_per_run": _int(value.get("max_per_run", d["max_per_run"]), "分析の 1 回の記事数の上限", 1, 20000),
+            "lead_chars": _int(value.get("lead_chars", d["lead_chars"]), "分析で送る本文の文字数", 400, 20000)}
 
 
 def _focus(value: object) -> str:

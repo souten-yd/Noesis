@@ -84,7 +84,7 @@ LEAD_CHARS = 1500      # 本文（bodies.py）があるとき、抜粋の代わ�
 
 def _excerpt(item: dict) -> str:
     """送る抜粋: 本文を取り出してある記事は本文の頭（LEAD_CHARS 文字）、無ければ抜粋（400 文字）。"""
-    return _line(item["lead"], LEAD_CHARS) if item.get("lead") else _line(item.get("summary") or "", 400)
+    return _line(item["lead"], item.get("lead_chars", LEAD_CHARS)) if item.get("lead") else _line(item.get("summary") or "", 400)
 
 
 def source_text(item: dict) -> str:
@@ -92,14 +92,15 @@ def source_text(item: dict) -> str:
     return f"{_line(item['title'], 400)} {_excerpt(item)}"
 
 
-async def attach_leads(items: list[dict]) -> None:
-    """本文のある記事に lead（本文の頭）を付ける（送る文だけが変わる。DB は変えない）。"""
+async def attach_leads(items: list[dict], chars: int = LEAD_CHARS) -> None:
+    """本文のある記事に lead（本文の頭 chars 文字）を付ける（送る文だけが変わる。DB は変えない）。分析の取り出しは全文に近い長さ（llm.analysis.lead_chars）を渡す。"""
     from qnapnewshub import bodies
 
-    found = await asyncio.to_thread(bodies.leads, [i["id"] for i in items if i.get("id") is not None], LEAD_CHARS)
+    found = await asyncio.to_thread(bodies.leads, [i["id"] for i in items if i.get("id") is not None], chars)
     for item in items:
         if item.get("id") in found:
             item["lead"] = found[item["id"]]
+            item["lead_chars"] = chars
 
 
 def _extract_rules() -> list[str]:

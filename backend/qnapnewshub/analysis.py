@@ -153,7 +153,7 @@ async def _run(a: dict, res: dict) -> dict:
             llm.count_extra("analysis_skip")
             return {**res, "state": "skipped"}
     started_now = st["now"]
-    await prep.attach_leads(todo)
+    await prep.attach_leads(todo, a["lead_chars"])      # 取り出しは本文をほぼ全部（D1 の実測: 頭 1500 字だと記事の後半の物を拾えない）
     llm.count_extra("analysis_runs")
     sem = asyncio.Semaphore(a["parallel"])
     stop = asyncio.Event()
