@@ -291,8 +291,8 @@ def _source_named(db: Session) -> dict[int, str]:
     out: dict[int, str] = {}
     for ent in db.scalars(select(Entity).where(Entity.key.in_(list(cores)), Entity.sensitivity == "public", Entity.type.in_(("org", "other")))):      # 人・ソフト・モデルなどは、出どころと同名でも実在の物（自分のブログを持つ）
         rows = db.execute(select(NewsItem.source, NewsItem.title).join(ArticleEntity, ArticleEntity.article_id == NewsItem.id).where(ArticleEntity.entity_id == ent.id)).all()
-        if not _MEDIA_WORD.search(unicodedata.normalize("NFKC", ent.name)) and ent.type == "org" and (len(rows) < 3 or len(rows) > 9 or _AUTHORITY.search(ent.name)):
-            continue      # 媒体らしい語の無い組織は、自分の発表の出どころ 1〜2 件・10 件以上・官公庁の語尾なら実在の物（発表する側）。3〜9 件すべて自分の出どころの記事で、題に名前が出ない物は取得元（CryptoSlate）として外す
+        if not _MEDIA_WORD.search(unicodedata.normalize("NFKC", ent.name)) and ent.type == "org":
+            continue      # 媒体らしい語の無い組織は外さない。自分の記事を出す会社（bitbank・Firecrawl など）が実在の物として残る（2026-11-30 Claude のレビュー: 件数の窓では実在の会社 4〜5 件を誤って外した）
         if rows and all(ent.key in source_cores(src or "") and not _in_title(ent.name, title or "") for src, title in rows):
             out[ent.id] = "source"
     return out
