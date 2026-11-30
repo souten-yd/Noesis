@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from qnapnewshub import __version__, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from qnapnewshub import __version__, analysis, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("qnapnewshub.main")
 
@@ -66,6 +66,7 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(service.news_loop()))
         tasks.append(asyncio.create_task(updater.loop()))
         tasks.append(asyncio.create_task(maintenance.loop()))
+        tasks.append(asyncio.create_task(analysis.loop()))      # 推論 PC のモデルが空いたとき、取り出しをまとめて（ゲートウェイが使える環境だけ動く）
     if os.environ.get("NEWSHUB_AUTO") != "0" or os.environ.get("NEWSHUB_PEER_LOOPS") == "1":      # 負荷の計測と相手との同期（試験では動かさない。2 つ起こす実機の確かめだけ NEWSHUB_PEER_LOOPS=1）
         tasks.append(asyncio.create_task(loadlog.loop()))
         tasks.append(asyncio.create_task(peer.loop()))

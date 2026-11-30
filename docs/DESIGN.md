@@ -686,3 +686,10 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
 - **API の一覧**（DESIGN 2.5 に追加）: 管理者 `GET /peer`・`POST /peer/pair`・`POST /peer/sync`・`PUT /peer/enabled`・`POST /peer/resync`・`DELETE /peer?purge=`・`GET /peer/load`・`GET /peer/load/export`・`GET /peer/rows`・`GET /load/summary`・`GET /load/export`。読み取り（session か任意のトークン。追う側もこれを使う）`GET /load/samples?since=&limit=`・`GET /changes?kinds=rels`。`POST /link/pair` に `kind`（controldeck・noesis）。設定に `load`（enabled・keep_days・max_mb）と `peer`（stop_own_fetch・interval_minutes・sync_news・sync_things・sync_load・shards）。
 - **確かめたこと**: 試験 `tests/test_peer_link.py`（**2 つのプロセスを別のポート・別の置き場で起こして本物の通信**: つなぐ・差分・墓標・reset・知識の分野・金庫の許可・機密の辺・負荷の同期・止める・つなぎを解く・読み取りだけのトークンが書き込みの API で 401/403 になること）・`tests/test_loadlog.py`（保持の日数と大きさ・計測のコスト・SQL フック・処理の印・取得の停止の設定・辺の差分と前の版への足し込み）・E2E `peer.spec.ts`（320・1280 × ライト・ダーク）。
 - **確かめていないこと**: QNAP 実機での計測の重さ・長期（30 日）の大きさ・インターネット越しの運用・相手が大きいとき（数十万件）の最初の同期の時間（1 回 25 秒の枠で続きは次の回）・埋め込み（follower で作り直す）。
+
+## 32. 分析用の取り出し（2026-11-30・feat/analysis-extract）の画面と API
+設計の正は ARCHITECTURE 15.6。
+- **設定「分析用の取り出し」**（`AnalysisCard.tsx`・ゲートウェイの下）: 入／切と状態 1 行（働いているか・待っている記事・今日の回数）だけを普段に見せ、モデル・1 回の記事数・同時数・最大件数・載せ替えの空き時間・載せ替えの可否・思考は「詳細（エキスパート）」に畳む（UI の決まり）。ゲートウェイの設定に「モデルの思考を使う」を足した（既定は切）。
+- **API**: 新しい口は作らない。`/api/v1/news/settings` の `llm.analysis`・`llm.gateway.thinking` と、`/api/v1/diagnostics` の `llm.analysis`。
+- **確かめたこと**: `tests/test_analysis.py`（偽のゲートウェイで、status の各状態・載せ替え・譲る・同時数の上限・思考オフとヘッダー・やり直し・切のときの今までどおり・診断）、`./hub.sh check`。画面は `tsc --noEmit` まで。
+- **確かめていないこと**: 実際の ControlDeck の `/status`・`/models/{model}/load`（別の担当が同時に実装中。契約の形だけで試験）・実機の Radiance での流し込みと前景の譲りの体感・画面の E2E（Playwright）。

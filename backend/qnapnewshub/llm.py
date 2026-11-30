@@ -45,7 +45,11 @@ QUOTA_LABELS = {"prep": "下ごしらえと取り出し", "gist": "要約", "dig
 DEFAULT_NIGHT_FROM = 21
 GATEWAY_KEY_NAME = "gateway_key"
 GATEWAY_PREFIX = "gateway:"
-DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10}
+DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": True}      # thinking: True＝モデルの既定のまま（思考オフの引数を送らない。Strata の Inkling は Qwen 用の引数で動かない）。Radiance をふだんの下ごしらえに使うときは偽に
+# 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事・8 並列
+DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 8, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000}      # lead_chars: 本文を送る文字数（D1 の実測: 1500→7000 で物 R 63→71%・P 同じ）
+PRIORITY_HEADER = "X-LLM-Priority"      # ControlDeck のゲートウェイが、前景（チャット・開発）と数えない要求の印
+THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}, "reasoning": {"enabled": False}, "reasoning_effort": "none"}      # 思考するモデル（Radiance など）の思考を切る本文（足さないと思考が出力枠を使い切って本文が空になる）
 MAX_MINUTE_WAIT = 65.0
 PURPOSES = ("prep", "digest", "gist", "card", "trend", "event", "resolve", "backfill")
 QUOTA_PURPOSES = ("prep", "gist", "digest", "card", "trend", "event", "resolve")
@@ -233,14 +237,14 @@ def extra_today(key: str) -> int:
     return int(_read().get(key, 0))
 
 
-def count_extra(key: str) -> None:
-    _count(key)
+def count_extra(key: str, n: int = 1) -> None:
+    _count(key, n)
 
 
-def _count(purpose: str) -> None:
+def _count(purpose: str, n: int = 1) -> None:
     with _lock:
         raw = _read()
-        raw[purpose] = int(raw.get(purpose, 0)) + 1
+        raw[purpose] = int(raw.get(purpose, 0)) + n
         _write(raw)
 
 
@@ -544,7 +548,7 @@ def _count_gateway() -> None:
 
 
 def _gw_headers(key: str) -> dict:
-    headers = {"Content-Type": "application/json", "User-Agent": net.UA}
+    headers = {"Content-Type": "application/json", "User-Agent": net.UA, PRIORITY_HEADER: "background"}      # Noesis の要求はすべて後回し（ControlDeck の前景として数えない）
     if key:
         headers["Authorization"] = f"Bearer {key}"
     return headers
@@ -585,14 +589,16 @@ async def get_gateway_models(base_url: str, key: str, timeout: float = 15.0) -> 
 
 
 async def _complete_gateway(model: str, messages: list[dict], *, max_tokens: int, temperature: float, gw: dict, response_format: dict | None = None) -> str:
-    if not gw["enabled"] or not gw["base_url"]:
-        raise LlmNotAllowed("ゲートウェイが設定されていません")
+    if not gw["base_url"]:      # 分析の経路は URL だけを要る（gateway.enabled はふだんの下ごしらえの順番の設定）
+        raise LlmNotAllowed("ゲートウェイの URL が設定されていません")
     try:
         key = await asyncio.to_thread(secretbox.get_secret, GATEWAY_KEY_NAME) or ""
     except secretbox.SecretError as exc:
         raise LlmNotAllowed(str(exc)) from exc
     await _gw_reserve(gw["minute_limit"])
     body = {"model": model[len(GATEWAY_PREFIX):], "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    if not gw.get("thinking", False):
+        body.update(THINKING_OFF)
     if response_format is not None:
         body["response_format"] = response_format
     async with _gw_sem():
@@ -614,3 +620,102 @@ async def _complete_gateway(model: str, messages: list[dict], *, max_tokens: int
     note_model(model, ok=True, status=status, ms=ms)
     note_finish(model, text)
     return _content_from(model, text)
+
+
+# ---- 分析用の取り出しの入口（analysis.py が使う。同時数・前景への譲り方は analysis.py が持つ。ここは「1 回の送信」と状態の読みだけ） ----
+
+async def _request_gateway(method: str, path: str, body: dict | None, key: str, timeout: float, base_url: str) -> tuple[int, str]:
+    """ゲートウェイへ GET・POST を 1 回（試験が差し替える）。出口は _post_gateway と同じ egress.lan_client。URL は設定の値だけ。"""
+    import httpx
+
+    if body is not None:
+        _refuse_vault(body)
+    try:
+        async with egress.lan_client(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
+            resp = await client.request(method, base_url.rstrip("/") + path, json=body, headers=_gw_headers(key))
+            return resp.status_code, resp.text[:200_000]
+    except egress.EgressRejected as exc:
+        raise LlmUnavailable(f"接続しませんでした: {exc}") from exc
+    except httpx.TimeoutException as exc:
+        raise LlmUnavailable("ゲートウェイが時間内に応答しませんでした") from exc
+    except httpx.HTTPError as exc:
+        raise LlmUnavailable(f"ゲートウェイに接続できません: {type(exc).__name__}") from exc
+
+
+async def _gateway_key() -> str:
+    try:
+        return await asyncio.to_thread(secretbox.get_secret, GATEWAY_KEY_NAME) or ""
+    except secretbox.SecretError as exc:
+        raise LlmNotAllowed(str(exc)) from exc
+
+
+def _gateway_cfg() -> dict:
+    gw = _cfg()["gateway"]
+    if not gw["base_url"]:      # 分析の経路は URL だけを要る（gateway.enabled はふだんの下ごしらえの順番の設定）
+        raise LlmNotAllowed("ゲートウェイの URL が設定されていません")
+    return gw
+
+
+async def gateway_status() -> dict | None:
+    """GET {ゲートウェイ}/status（ControlDeck の口: active_requests・background_requests・last_foreground_at・loaded・now）。
+    404 など使えないとき・形が違うときは None（呼び出し側は安全側＝走らない・譲る）。"""
+    try:
+        gw = _gateway_cfg()
+        status, text = await _request_gateway("GET", "/status", None, await _gateway_key(), 15.0, gw["base_url"])
+    except (LlmNotAllowed, LlmUnavailable):
+        return None
+    if status != 200:
+        return None
+    try:
+        data = json.loads(text)
+        loaded = data["loaded"]
+        out = {"active_requests": int(data["active_requests"]), "background_requests": int(data.get("background_requests") or 0), "loaded": [str(m) for m in loaded],
+               "last_foreground_at": None if data.get("last_foreground_at") is None else float(data["last_foreground_at"]), "now": float(data["now"])}
+    except (ValueError, KeyError, TypeError):
+        return None
+    return out
+
+
+async def gateway_load(model: str) -> bool:
+    """POST {ゲートウェイ}/models/{model}/load（載るまで待って {"ready": true}）。載ったら True。"""
+    from urllib.parse import quote
+
+    try:
+        gw = _gateway_cfg()
+        status, text = await _request_gateway("POST", f"/models/{quote(model, safe='')}/load", {}, await _gateway_key(), float(max(gw["timeout_seconds"], 600)), gw["base_url"])
+    except (LlmNotAllowed, LlmUnavailable) as exc:
+        logger.info("モデルを載せられませんでした: %s", exc)
+        return False
+    if status >= 400:
+        return False
+    try:
+        return bool(json.loads(text).get("ready"))
+    except (ValueError, AttributeError):
+        return False
+
+
+async def analysis_complete(model: str, messages: list[dict], *, max_tokens: int, thinking: bool = False, temperature: float = 0.2) -> str:
+    """分析用の 1 回の生成（ゲートウェイの model へ。名前は "gateway:" なしの素の名前）。1 分の上限・同時 1 本・OpenRouter の台帳には掛けない
+    （同時数は analysis.py の parallel で抑え、要求には X-LLM-Priority: background が付くので ControlDeck の前景を数えない）。
+    thinking が偽なら思考を切る本文を足す。失敗は LlmUnavailable・使えなければ LlmNotAllowed。呼び出しの入口は complete・trial_complete・この関数だけ。"""
+    _refuse_vault(messages)
+    gw = _gateway_cfg()
+    key = await _gateway_key()
+    body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    if not thinking:
+        body.update(THINKING_OFF)
+    name = f"{GATEWAY_PREFIX}{model}"
+    started = _clock()
+    try:
+        status, text = await _post_gateway(gw["base_url"], body, key, gw["timeout_seconds"])
+    except LlmUnavailable:
+        note_model(name, ok=False, ms=int((_clock() - started) * 1000))
+        raise
+    await asyncio.to_thread(_count_gateway)
+    ms = int((_clock() - started) * 1000)
+    if status >= 400:
+        note_model(name, ok=False, status=status, ms=ms)
+        raise LlmUnavailable(_error_message(status, text).replace(key, "[鍵]") if key else _error_message(status, text))
+    note_model(name, ok=True, status=status, ms=ms)
+    note_finish(name, text)
+    return _content_from(name, text)

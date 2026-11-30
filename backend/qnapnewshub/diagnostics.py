@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import and_, func, select, text
 
-from qnapnewshub import filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from qnapnewshub import analysis, filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.config import data_dir
 from qnapnewshub.db import NewsFetchLog, NewsItem
@@ -147,6 +147,13 @@ def _streaks(db) -> dict[str, int]:
     return out
 
 
+def analysis_diag(cfg: dict) -> dict:
+    """分析用の取り出し（analysis.py）。働く設定か・今日の回数（走った・見送った・譲った・載せ替えた・呼び出し・取り出せた記事）・待っている記事の数・直近の回の結果。"""
+    a = cfg["analysis"]
+    return {"enabled": a["enabled"], "active": prep.analysis_active(cfg), "model": a["model"], "waiting": analysis.waiting(),
+            **{k: llm.extra_today(f"analysis_{k}") for k in ("runs", "skip", "yield", "loaded", "calls", "done")}, "last": dict(analysis.LAST)}
+
+
 def llm_section(db) -> dict:
     cfg = settings.load()["llm"]
     st = llm.stats(cfg["daily_limit"], cfg["minute_limit"])
@@ -169,6 +176,7 @@ def llm_section(db) -> dict:
             "chain": llm_models.status(), "daily_models": llm_models.load_daily(), "extract_enabled": cfg["extract_enabled"],
             "gateway": {"enabled": cfg["gateway"]["enabled"], "base_set": bool(cfg["gateway"]["base_url"]), "key_set": st["gateway_key_set"], "calls": st["gateway_calls"],
                         "model": cfg["gateway"]["model"], "batch": cfg["gateway"]["batch"]},
+            "analysis": analysis_diag(cfg),
             "knowledge": entities_mod.summary(db), "cards": kg_job.diag(db), "resolve": auto_resolve.diag(db), "extract_waiting": int(extract_waiting), "events": events_mod.diag(db)}
 
 
