@@ -15,6 +15,7 @@ from qnapnewshub.knowledge import guard, pool, registry, shardstore
 from qnapnewshub.knowledge.registry import Shard, ShardError
 
 SEARCH_LIMIT_MAX = 100
+MANIFEST_LIMIT_MAX = 500
 
 
 def vault_permitted(user: AuthUser) -> bool:
@@ -141,6 +142,16 @@ def get_document(scope: pool.Scope, shard_id: str, doc_id: int, *, body: bool = 
         if body and d["store_fulltext"] and bodyc is not None:
             d["body"] = shardstore.read_body(bodyc, d["id"])
     return {"shard": sh.id, "doc": _mark(sh, d)}
+
+
+def manifest(scope: pool.Scope, shard_id: str, *, after_id: int = 0, limit: int = MANIFEST_LIMIT_MAX) -> dict:
+    """分野の文書の目録（件数・中身の指紋）。ControlDeck の移行の照合・再開に使う（N4）。金庫はスコープが要る（pool.acquire）。休止は 409。"""
+    sh = registry.get(shard_id)
+    limit = max(1, min(int(limit or MANIFEST_LIMIT_MAX), MANIFEST_LIMIT_MAX))
+    with pool.acquire(shard_id, scope, body=True) as (idx, bodyc):
+        total = shardstore.counts(idx)["docs"]
+        docs = shardstore.manifest(idx, bodyc, int(after_id), limit)
+    return {"shard": sh.id, "total": total, "after_id": int(after_id), "next_after": docs[-1]["id"] if len(docs) == limit else None, "docs": _mark(sh, docs)}
 
 
 def feed(scope: pool.Scope, shard_id: str, *, cursor: int = 0, limit: int = shardstore.CHANGE_LIMIT_DEFAULT, with_body: bool = True) -> dict:

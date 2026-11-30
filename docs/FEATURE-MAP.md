@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 23 件、画面: 13 本、API: 192 本、ファイル: 206 件、資料: 11 件、ルートマップのルート: 31 本
+- 機能: 23 件、画面: 13 本、API: 193 本、ファイル: 206 件、資料: 11 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -23,7 +23,7 @@
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 14 | 3 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
-| 知識の分野（`knowledge-shards`） | - | 8 | 9 | 2 | 0 | 1 | 3 |
+| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 2 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 1 | 0 | 0 | 2 |
 
 ## 整える
@@ -133,7 +133,7 @@
 
 調べる。知識（ニュース以外の資料）の分野ごとの DB・金庫・入口 intake・スコープつき API
 
-- API（8 本）: `/knowledge/documents`（3）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
+- API（9 本）: `/knowledge/documents`（3）、`/knowledge/manifest`（1）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
 - ファイル（9 件）: `backend/qnapnewshub/`（1）、`backend/qnapnewshub/knowledge/`（7）、`frontend/src/api/`（1）
 - 試験（backend 2 件）: `test_knowledge_shards.py`、`test_route_map.py`
 - 資料: `docs/KNOWLEDGE.md`

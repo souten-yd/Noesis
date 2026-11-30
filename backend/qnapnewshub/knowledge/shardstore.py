@@ -249,6 +249,34 @@ def read_body(body: sqlite3.Connection, doc_id: int) -> dict:
     return {"text": t["text"] if t else None, "chunks": chunks}
 
 
+def doc_fingerprint(kind: str, title: str, url: str, source: str, body: str | None, chunks: list[dict]) -> str:
+    """文書の中身の指紋（sha256）。**ControlDeck の移行（knowledge/noesis_migrate.py）と同じ作り**で、元と Noesis の中身を突き合わせる（N4 の照合）。
+    対象は種類・題・URL・出どころ・本文・チャンク（text と locator）。区分・policy・埋め込みは入れない（別に照合する）。"""
+    payload = {"k": kind, "t": title, "u": url, "s": source, "b": body or "", "c": [{"x": c["text"], "l": c.get("locator") or {}} for c in chunks]}
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def meta_fingerprint(meta: dict) -> str:
+    return hashlib.sha256(json.dumps(meta or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def manifest(idx: sqlite3.Connection, body: sqlite3.Connection | None, after_id: int, limit: int) -> list[dict]:
+    """文書の目録（id の順・after_id より後 limit 件）。件数と中身の指紋（fp）・meta の指紋・埋め込みの数・区分。本体を開けないとき（body が None）は fp が空。
+    移行の照合と、途中から再開するときの「もう同じ内容が入っている」の判定に使う（読むだけ）。"""
+    out = []
+    rows = idx.execute("SELECT * FROM docs WHERE id > ? ORDER BY id LIMIT ?", (int(after_id), int(limit))).fetchall()
+    for r in rows:
+        d = doc_row(r)
+        fp = ""
+        if body is not None:
+            data = read_body(body, d["id"])
+            fp = doc_fingerprint(d["kind"], d["title"], d["url"], d["source"], data["text"], data["chunks"])
+        n_vecs = idx.execute("SELECT COUNT(*) FROM vecs WHERE doc_id = ?", (d["id"],)).fetchone()[0]
+        out.append({"id": d["id"], "ident": d["ident"], "fp": fp, "meta_fp": meta_fingerprint(d["meta"]), "n_chunks": d["n_chunks"], "n_vecs": n_vecs, "body_chars": d["body_chars"],
+                    "store_fulltext": d["store_fulltext"], "sensitivity": d["sensitivity"], "ai_use": d["ai_use"], "updated_at": d["updated_at"]})
+    return out
+
+
 def latest_seq(idx: sqlite3.Connection) -> int:
     r = idx.execute("SELECT seq FROM sqlite_sequence WHERE name = 'change_log'").fetchone()
     return int(r[0]) if r else 0

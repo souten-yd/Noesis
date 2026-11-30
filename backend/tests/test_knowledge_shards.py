@@ -393,3 +393,37 @@ def test_shard_list_hides_details_unless_asked_and_reports_sizes(client):
     assert rows["papers"]["docs"] == 1 and "index_bytes" not in rows["papers"] and "ideas_vault" not in rows
     d = {s["id"]: s for s in client.get(f"{K}/shards?detail=true&include_vault=true").json()["shards"]}
     assert d["papers"]["index_bytes"] > 0 and d["papers"]["kinds"] == {"note": 1} and d["ideas_vault"]["docs"] == 0
+
+
+# ---- 目録（N4: ControlDeck の移行の照合） ----
+
+GOLDEN_FP = "93af4ba8c0f943115008d7a9373b9bb0ae433053e8766a740f8fbde768680bbb"      # ControlDeck 側の試験（test_noesis_migrate.py）と同じ値。作りが片方だけ変わったら両方が落ちる
+GOLDEN_META_FP = "042c33cdea1b5cfdebda7b690e7063b9fab2fcd764c19559c40fe742d3dcbe75"
+
+
+def test_manifest_fingerprints_match_the_controldeck_spec_and_page(client):
+    """目的: 文書の目録（GET /knowledge/manifest/{分野}）が、中身の指紋・meta の指紋・埋め込みの数・区分を返し、ページで続きを読める。指紋の作りは ControlDeck の移行と同じ（固定値で縛る）。
+    根拠: 2026-11-30 N4（一般の知識の移行）。件数と中身の sha256 で元と照らし合わせる（計画 1.6 の「件数と中身の照合」）。"""
+    assert shardstore.doc_fingerprint("other", "題", "", "s", "本文", [{"text": "a", "locator": {"page": 1}}, {"text": "b"}]) == GOLDEN_FP
+    assert shardstore.meta_fingerprint({"controldeck": {"a": 1, "b": [1, "日"]}}) == GOLDEN_META_FP
+    chunks = [{"text": "a", "locator": {"page": 1}}, {"text": "b"}]
+    for n in (1, 2, 3):
+        intake.intake("general", pool.PUBLIC, {"ident": f"note:m-{n}", "kind": "other", "title": "題", "source": "s", "meta": {"n": n}}, body="本文", chunks=chunks, vectors=[[1.0, 0.0], [0.0, 1.0]] if n == 2 else None)
+    api = link_client(client, "public")
+    first = api.get(f"{K}/manifest/general?limit=2").json()
+    assert first["total"] == 3 and len(first["docs"]) == 2 and first["next_after"] == first["docs"][-1]["id"]
+    rest = api.get(f"{K}/manifest/general?after_id={first['next_after']}&limit=2").json()
+    assert len(rest["docs"]) == 1 and rest["next_after"] is None
+    docs = first["docs"] + rest["docs"]
+    assert {d["fp"] for d in docs} == {GOLDEN_FP} and [d["n_vecs"] for d in docs] == [0, 2, 0]
+    assert all(d["sensitivity"] == "public" and d["meta_fp"] == shardstore.meta_fingerprint({"n": i + 1}) for i, d in enumerate(docs))
+
+
+def test_manifest_follows_the_vault_scope(client):
+    """目的: 金庫の分野の目録はスコープ（本人のログインか vault の鍵）が無ければ 403。公開の鍵では金庫の指紋も件数も見えない。根拠: 公開と金庫の分離（1.6）。"""
+    put("ideas_vault", 1)
+    plain, cdv = link_client(client, "public"), link_client(client, "public,vault")
+    assert plain.get(f"{K}/manifest/ideas_vault").status_code == 403
+    assert plain.get(f"{K}/manifest/ideas_vault?include_vault=true").status_code == 403
+    assert cdv.get(f"{K}/manifest/ideas_vault").status_code == 403      # 名指ししても include_vault が無ければ断る
+    assert cdv.get(f"{K}/manifest/ideas_vault?include_vault=true").json()["total"] == 1
