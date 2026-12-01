@@ -89,6 +89,7 @@ VERIFY_V = "rv1"              # 判定の版。関係の activity_version に `e
 VERIFY_ADD_MAX = 6
 REL_CAP = 14                  # 1 記事の関係の上限（①＋②＋足した分）
 NEW_ENTITY_MAX = 4
+ENUM_PROMPT = False           # ①の指示文: 列挙は全部・型 other を許す（other は③が yes にしたものだけ残す）。2026-12-01 の実測では R が増えるが事実 P が下がる（新しい関係の事実 P 75%）ので既定は切。評価では差し替えて前後を測る
 VERDICTS = ("yes", "partial", "no")
 JUDGE_DEF = ("述語の意味: made_by＝主語（製品・モデル・ソフト）を目的語（組織・人）が作った・提供する／develops＝主語（組織・人）が目的語を作っている・手がけている／"
              "uses＝主語が目的語を使う・採用・搭載・依存する／part_of＝主語が目的語の一部・機能・シリーズ・同梱、または人が組織に所属する／supports＝主語が目的語に対応する／"
@@ -338,7 +339,7 @@ async def _extract_part(a: dict, part: list[dict], res: dict) -> None:
     model = f"{llm.GATEWAY_PREFIX}{a['model']}"
     pending = part
     for attempt in range(2):
-        prompt = prep.build_prompt(pending, strict=attempt > 0, extract_only=True)
+        prompt = prep.build_prompt(pending, strict=attempt > 0, extract_only=True, enum_rel=ENUM_PROMPT)
         messages = [{"role": "system", "content": prep.SYSTEM}, {"role": "user", "content": prompt}]
         started = time.monotonic()
         try:
@@ -347,8 +348,11 @@ async def _extract_part(a: dict, part: list[dict], res: dict) -> None:
             _tick(res, "1", started)
         res["calls"] += 1
         llm.count_extra("analysis_calls")
-        got = prep._parse_or_empty(text, len(pending), [prep.source_text(i) for i in pending], True)
+        got = prep._parse_or_empty(text, len(pending), [prep.source_text(i) for i in pending], True, relation_heavy=ENUM_PROMPT)      # relation_heavy＝other を許し 8 本まで（①の指示文に合わせる）
         good = {n: rec for n, rec in got.items() if rec["extract"] is not None}
+        if ENUM_PROMPT and not a["verify"]:      # ③が無ければ other は確かめられないので残さない
+            for rec in good.values():
+                rec["extract"]["relations"] = [r for r in rec["extract"]["relations"] if r["type"] != "other"]
         llm.note_quality(model, ja_ok=0, ja_total=0, batch_ok=len(good) * 2 >= len(pending))
         if good and (a["relation_pass"] or a["verify"]):
             await _enrich(a, pending, good, res)

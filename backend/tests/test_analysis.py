@@ -663,3 +663,40 @@ def test_body_candidates_prefer_articles_waiting_for_analysis_and_defaults():
     assert [c["id"] for c in got] == [waiting, done] and got[0]["score"] - got[1]["score"] >= bodies.ANALYSIS_BONUS - 0.01
     cfg = settings.load()["body"]
     assert cfg == {"enabled": True, "per_day": 2000, "per_minute": 6, "analysis_wait_hours": 6} and bodies.HOST_PACE == 3.0
+
+
+# ---- ①の関係の指示文（列挙は全部・other を許す。既定は切） ----
+
+ENUM_REL = [{"subject": "Qwen 3.5", "type": "made_by", "object": "Alibaba", "quote": ""}, {"subject": "Alibaba", "type": "other", "object": "Tencent", "quote": "Alibaba partners with Tencent"}]
+
+
+def _enum_reply(body, n):
+    text = body["messages"][1]["content"]
+    if "照合" in body["messages"][0]["content"]:
+        rows = _re.findall(r"^(\d+)\. 主語「(.*?)」 述語 (\w+) 目的語「(.*?)」", text, _re.M)
+        return json.dumps({k: "yes" for k, *_ in rows})
+    return json.dumps({str(i): {"entities": ENTS + [{"name": "Tencent", "type": "org"}], "facts": [], "relations": ENUM_REL} for i in range(1, _count(body["messages"]) + 1)})
+
+
+def test_enum_prompt_is_off_by_default_and_changes_only_the_relation_rule():
+    """目的: ①の関係の指示文（列挙は 1 つずつ全部・型 other を許す）は既定では使わない。使うとき（enum_rel）は relations の行だけが変わり、物・fact の指示は同じ。
+    根拠: 2026-12-01 の実測（~/ControlDeck-評価/2026-12-01-関係の取り出しの改善（列挙・other・物の補い）.md）で、R は増えるが新しい関係の事実 P が約 75% と元（約 90%）より下がったため既定は切。"""
+    items = [{"id": 1, "title": "t", "source": "s", "summary": "x"}]
+    base, enum = prep.build_prompt(items, extract_only=True), prep.build_prompt(items, extract_only=True, enum_rel=True)
+    assert analysis.ENUM_PROMPT is False
+    assert "other は使わない" in base and "1 つずつ全部書く" not in base
+    assert "1 つずつ全部書く" in enum and "other＝協業" in enum and "other は使わない" not in enum
+    keep = lambda t: [ln for ln in t.splitlines() if not ln.startswith("- relations:")]
+    assert keep(base) == keep(enum)
+
+
+@pytest.mark.parametrize("verify,expect_other", [(True, True), (False, False)])
+def test_enum_prompt_keeps_other_only_when_the_judge_says_yes(monkeypatch, verify, expect_other):
+    """目的: 指示文を入にしたとき、型 other は③が yes にしたものだけ残る。③が無い設定では other を残さない（確かめられないため）。"""
+    monkeypatch.setattr(analysis, "ENUM_PROMPT", True)
+    FakeGateway(monkeypatch, reply=_enum_reply)
+    configure({"verify": verify, "verify_add": False})
+    rows_of(1)
+    assert run(analysis.run())["state"] == "done"
+    types = {k[1] for k in rel_rows()}
+    assert ("other" in types) is expect_other and "made_by" in types
