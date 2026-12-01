@@ -169,27 +169,28 @@ async def aget_conditional(url: str, *, etag: str = "", last_modified: str = "",
     return status, head, body
 
 
+def _wait_turn(host: str, pace: float) -> None:
+    """同じホストへは pace 秒あける（同期の取得の順番取り。予約してから待つので、同時に来ても間が詰まらない）。
+    時計の巻き戻りに影響されないよう monotonic で測る。待つのは最大 10 秒。"""
+    with _pace_lock:
+        now = time.monotonic()
+        wait = pace - (now - _last_call.get(host, -1e9))
+        _last_call[host] = now + max(wait, 0)
+    if wait > 0:
+        time.sleep(min(wait, 10))
+
+
 def http_get_conditional(url: str, *, etag: str = "", last_modified: str = "", pace: float = 1.0, timeout: int = 30) -> tuple[int, dict, bytes]:
     """同期の条件付き取得（呼び出し側は asyncio.to_thread）。同じホストへは pace 秒あける。"""
     _check_url(url, https_only=True)
-    host = urlsplit(url).hostname or ""
-    with _pace_lock:
-        wait = pace - (time.time() - _last_call.get(host, 0))
-        _last_call[host] = time.time() + max(wait, 0)
-    if wait > 0:
-        time.sleep(min(wait, 10))
+    _wait_turn(urlsplit(url).hostname or "", pace)
     return asyncio.run(aget_conditional(url, etag=etag, last_modified=last_modified, timeout=timeout))
 
 
 def http_get(url: str, *, pace: float = 1.0, timeout: int = 30) -> bytes:
     """同期の取得（呼び出し側は asyncio.to_thread）。同じホストへは pace 秒あけて取る。"""
     _check_url(url, https_only=True)
-    host = urlsplit(url).hostname or ""
-    with _pace_lock:
-        wait = pace - (time.time() - _last_call.get(host, 0))
-        _last_call[host] = time.time() + max(wait, 0)
-    if wait > 0:
-        time.sleep(min(wait, 10))
+    _wait_turn(urlsplit(url).hostname or "", pace)
     return asyncio.run(aget_bytes(url, timeout=timeout))
 
 
