@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockApi, newState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
-import { countOverlaps, layoutMilkyway, radiusOf, sizeCap } from "../src/features/knowledge/mapLayout";
+import { MW_LANES, countOverlaps, layoutMilkyway, radiusOf, sizeCap } from "../src/features/knowledge/mapLayout";
 
 /** 決まった乱数で、銀河の座標の見本を作る（円形に散らばる 14 のまとまり・重要度は少数が大きい）。 */
 function galaxySample(n: number) {
@@ -45,6 +45,27 @@ test.describe("天の川の配置の関数（単体）", () => {
     expect(ms, `${ms}ms`).toBeLessThan(150);      // 目標は 50ms 級（実測は数十 ms）。機械の負荷でぶれるので試験の上限は緩く見る
     const again = layoutMilkyway(ns).pos;
     expect(ns.every((n) => again.get(n.id)!.x === pos.get(n.id)!.x && again.get(n.id)!.y === pos.get(n.id)!.y)).toBe(true);
+  });
+
+  test("厚み方向の密度はガウス型（中心が濃く縁が淡い）・暗い筋は周りより疎・格子に見えない（点 5,000）", () => {
+    const ns = galaxySample(5000), { z } = layoutMilkyway(ns, { separate: false });
+    const zs = ns.map((n) => z.get(n.id)!);
+    const dens = (a: number, b: number) => zs.filter((v) => Math.abs(v) >= a && Math.abs(v) < b).length / (2 * (b - a));      // 厚み方向の単位あたりの点の数
+    const ratio = dens(0, 0.5) / dens(1.5, 2);
+    expect(ratio, `中心の帯 ÷ 縁の帯 ${ratio}`).toBeGreaterThanOrEqual(2);
+    const near = (z0: number, w: number) => zs.filter((v) => Math.abs(v - z0) < w).length / (2 * w);
+    for (const L of MW_LANES) {
+      const lane = near(L.z, 0.1), around = (near(L.z - 0.6, 0.1) + near(L.z + 0.6, 0.1)) / 2;
+      expect(lane, `暗い筋 z=${L.z}: 筋 ${lane} / 周り ${around}`).toBeLessThan(around * 0.85);
+    }
+    // 格子に見えない: 最近接の点までの距離のばらつき（変動係数）が、六角格子（≒0）よりはっきり大きい
+    const { pos } = layoutMilkyway(ns), pts = ns.map((n) => pos.get(n.id)!);
+    const cell = new Map<string, number[]>(), C = 60;
+    pts.forEach((p, i) => { const k = `${Math.floor(p.x / C)},${Math.floor(p.y / C)}`; (cell.get(k) ?? cell.set(k, []).get(k)!).push(i); });
+    const nn: number[] = [];
+    pts.forEach((p, i) => { let best = Infinity; for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) for (const j of cell.get(`${Math.floor(p.x / C) + a},${Math.floor(p.y / C) + b}`) ?? []) if (j !== i) best = Math.min(best, Math.hypot(p.x - pts[j].x, p.y - pts[j].y)); if (Number.isFinite(best)) nn.push(best); });
+    const m = nn.reduce((a, b) => a + b, 0) / nn.length, cv = Math.sqrt(nn.reduce((a, b) => a + (b - m) ** 2, 0) / nn.length) / m;
+    expect(cv, `最近接距離の変動係数 ${cv}`).toBeGreaterThan(0.3);
   });
 
   test("重要な点ほど中心線に近い（core が大きい）・少ない点・空でも落ちない", () => {
