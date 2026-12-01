@@ -81,10 +81,13 @@ def test_follower_token_is_read_only_and_primary_is_unchanged(duo):
             assert r.status_code in (401, 403), (method, path, r.status_code)
         assert c.get("/api/v1/diagnostics", headers=h).status_code == 403      # 管理の読み取りも通らない
     assert primary.api("GET", "/changes", headers=h).json()["latest"] == before
-    # follower の同期の道具は GET だけ（書き込みの道具が無い）
+    # follower の同期の道具は GET と、写しの操作を送る post（R2。/replication/ops だけ）。put・delete・patch は無い
+    import inspect
+
     from noesis import peer
 
-    assert [m for m in dir(peer._Client) if m in ("post", "put", "delete", "patch")] == []  # noqa: SLF001
+    assert [m for m in dir(peer._Client) if m in ("post", "put", "delete", "patch")] == ["post"]  # noqa: SLF001
+    assert [c for c in __import__("re").findall(r"\.post\(\s*\"([^\"]+)\"", inspect.getsource(__import__("noesis.outbox", fromlist=["x"])))] == ["/api/v1/replication/ops"]      # post を呼ぶのは送り箱の 1 か所だけ
 
 
 def test_incremental_delete_and_reset(duo):

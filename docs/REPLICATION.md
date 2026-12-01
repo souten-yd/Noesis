@@ -197,3 +197,47 @@
 **落とし穴（HANDOFF にも）**
 - trigger の中の `INSERT OR REPLACE` は、引き金の文に `ON CONFLICT DO UPDATE`・`OR IGNORE` などがあると**上書きされ**、UNIQUE で元の書き込みごと落ちる・記録が落ちる（SQLite の trigger の決まり）。repl_log の trigger は DELETE → INSERT にした。**既存の `change_log` の trigger（`changes.install`）は `INSERT OR REPLACE` のまま**で、記事・物・辺・イベントへ upsert を使うコードが入ると同じ不具合になる（今は使っていない。写しの取り込みは UPDATE → INSERT で避けた）。
 - 別のプロセスが認証 DB を書き換えている間は、起きているサーバーの接続が 1 回だけ `disk I/O error` になることがある（試験の準備は、サーバーを起こす前に利用者を作る）。
+
+---
+
+## 14. R2 の実装の状況（2026-12-01・feat/replication-r2）
+
+**入った物**: `replication_ops.py`（送る操作の表・写しの ASGI の層・正本で当てる側）・`outbox.py`（写しの送り箱）・`replication_router.py` に `POST /replication/ops`（正本）と `GET /replication/outbox`・`DELETE /replication/outbox/{id}`（写しの管理者）。
+
+**仕組み**
+- 写し（role=replica）で、表にある書き込みの要求が来ると（ログイン・同じオリジンを確かめたうえで）、(1) 送り箱 `data_dir/replication_outbox.sqlite3` に `staged` で書く → (2) 写し自身の API が**仮に当てる**（画面にすぐ見える・検査は同じ）→ (3) 2xx なら、利用者に答える前に `pending`（送る待ち）にする（応答に `X-Noesis-Queued: <id>`）。通らなければ答える前に取り消す。`staged` のまま落ちた操作は、次の起動で `pending` にする（正本が同じ検査で受ける・断る＝失われない）。
+- 送り箱は news の DB の**外**（全部の取り直しで DB が差し替わっても消えない。取り直しで手元の仮の反映が消えても、送る待ちは正本へ届いて次の取り込みで戻る）。WAL・synchronous=FULL。
+- 送るのは `peer._flush_then_sync`（15 秒の見張りと手動の同期の両方）。古い順に最大 20 件を `POST /api/v1/replication/ops` へ。**正本の答え（applied・duplicate・rejected）を確かめてから消す**。届かない・正本の内部の失敗（error）・同時の処理（busy）はそこで止めて順番を守り、次の回に再送する。
+- 正本は `repl_applied_ops(id, at, kind, user_id, state, status, detail)`（news DB・同期しない・180 日で消す）に id を**先に**書き（`applying`）、**通常の書き込みと同じ API を、プロセスの中で（ASGI を直接呼ぶ）通して**から `applied`／`rejected` にする。同じ id は結果を返すだけ（`duplicate`）。5xx は覚えを消して再試行できるようにする。`applying` のまま止まった id は、同じ結果になる操作（idem）なら当て直し、作る・確定する操作（merge 確定・kg 追加・昇格）は当たったものとして扱う（二重より安全。detail に印）。
+- 正本で消えた記事への操作・権限の無い操作は `rejected` → 写しの送り箱に `failed` として**残す**。診断の要対応に 1 行（「正本へ送れなかった操作が N 件あります」）。利用者が確かめて `DELETE /replication/outbox/{id}` で消せる（送る待ちは消せない）。
+- 状態: `GET /peer` の `replication.outbox = {pending, failed, oldest_at, last_error, last_ok}`（R4 の画面が「正本へ送る待ち N 件」に使う）。
+
+**鍵と scope の決め方**: 新しい scope `peer_write` は**足さなかった**。理由: ①前の peer のつなぎは「つなぎ直しなし」で新しい同期へ移る決まりで、新しい scope は既存の鍵では使えず再びつなぐ番号が要る ②scope=peer の鍵は「つないだ Noesis（追う側）の機械の鍵」としてすでに機械ごとに 1 つで、`peer_user` が session・read・link の鍵を 403 にする（写しの機械の鍵でだけ受ける）。代わりに、書ける範囲を**道の側**で絞った: 鍵の持ち主が書けるのは `POST /replication/ops` だけで、そこから先は送る操作の表（下）にある操作だけ。鍵・トークン・更新・取得の実行・この機械の設定は表に無く、鍵が正しくても 403 で断る。cluster_id が違えば 409。内部へ通すときの利用者は、操作を押した利用者の id（users は同じ id で同期済み）で、無効・不在なら 401 → `rejected`。内部の入口は `auth` のプロセスごとの乱数の合言葉（保存しない・外からは偽造できない）。**残る前提**: 写しの鍵の持ち主は、表の範囲で任意の利用者として書ける（読む側ですでに users の hash まで渡している信頼と同じ）。公開だけを許した鍵でも、id を知っていれば機密の物へ書ける（R1 では機密の行は写しに来ないので、id を知る経路が無い）。
+
+**送る操作の一覧（`replication_ops.OPS`）**
+
+| 種類 | 道 | 書き先 | 当て直し |
+|---|---|---|---|
+| news.item.action | POST /news/items/{id}/action | DB（news_actions） | 可 |
+| news.profile.mute | PUT /news/profile/mute | news/profile の語（ファイル） | 可 |
+| news.sources.save / bulk / add / import | PUT /news/sources・POST /news/sources/manage/bulk（check 以外）・manage/add・import/commit | sources.json | 可 |
+| news.channels.save | PUT /news/channels | channels.json | 可 |
+| news.prefs.save | PUT /news/prefs | prefs.json（利用者ごと） | 可 |
+| watch.add / remove / seen | POST /watch・DELETE /watch/{id}・POST /watch/seen | DB（見張り） | 可 |
+| things.merge.confirm / undo | POST /things/merge-candidates/{id}/confirm・/things/merges/{id}/undo | DB（名寄せ） | 不可 |
+| things.merge.dismiss・mention.confirm・mention.dismiss | POST /things/merge-candidates/{id}/dismiss・/things/{id}/mentions/{aid}/confirm・dismiss | DB | 可 |
+| kg.note | PUT /kg/entities/{id}/note | DB（物のメモ） | 可 |
+| kg.document.add / claim.add / relationship.add | POST /kg/documents・claims・relationships | DB（知識） | 不可 |
+| station.config | PUT /station/config | station.json | 可 |
+| connectors.save / promotion | PUT /connectors/{cid}・/connectors/promotion | connectors.json | 可 |
+| documents.promote | POST /documents/{id}/promote | DB | 不可 |
+
+送らない（写しの機械だけのもの・正本の仕事）: 鍵（OpenRouter・gateway・つなぎ口の key）・`PUT /news/settings`（settings.json は R1 でも同期の対象外）・更新・取得の実行（refresh・connectors run・sources discover/check/generate・bulk の check）・翻訳・分析の作り直し・つなぐ操作・トークン・知識の分野（`/knowledge/*`。既存の分野ごとの同期のまま）。
+
+**試験**: `backend/tests/test_replication_outbox.py`（2 つのプロセス・本物の通信）。正本に 1 回だけ当たる／正本を止めて写しで操作 → 画面にすぐ見える・古い順に溜まる → 正本を戻すと 1 回だけ／正本が受けた直後に写しを kill -9 → 再開しても当て直さない（正本で外した星が戻らない）／準備中のまま kill → 起動で送る待ち → 当たる／正本で消えた記事への操作 → 送れなかった操作に残り診断に出る／読み取りのトークン・鍵なし・偽の合言葉・別の組・表に無い操作は断る。
+
+**確かめていないこと**
+- 送りの最中（HTTP の途中）に写しや正本のプロセスを撃つ試験は無い。「正本は受けたが写しは答えを見ていない」状態を、同じ操作を直接 `/replication/ops` へ送って作った（結果は同じ）。正本が `applying` のまま落ちる窓は、`_claim` の読み取りだけ（実プロセスでは撃っていない）。
+- 画面（R4）は未実装。操作した利用者への「正本へ送る待ち」の表示は API の件数だけ。
+- 正本に当たった結果が写しの手元の仮の反映と食い違う場合（正本が別の値を返す）は、次の取り込みで正本の値に揃う（設定の文書は版が新しいとき）。写しの手元にだけある `profile`（語の抑制）・`station.json` は同期の対象外なので、正本に当たった後も写しの手元の値は仮のまま。
+- 役割が替わる（R3）ときの送り箱の空にする手順・`repl_applied_ops` の引き継ぎは R3。

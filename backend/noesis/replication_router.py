@@ -6,6 +6,8 @@
 - GET /replication/snapshot: 全部の取り直しの写真（流して返す。seq・sha256・大きさ・表ごとの件数を見出しに付ける）。
 - GET /replication/configs: 設定の文書（sources・connectors・channels・prefs・users）の全部。
 写しの Noesis はここを配らない（409）。
+- POST /replication/ops（段 R2）: 写しが送ってきた操作を当てる（scope=peer のトークンだけ。正本のみ）。
+- GET・DELETE /replication/outbox（段 R2）: 写しの送り箱（管理者の session）。
 """
 from __future__ import annotations
 
@@ -14,12 +16,12 @@ import json
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
-from noesis import auth, replication
-from noesis.auth import AuthUser, peer_user
+from noesis import auth, outbox, replication, replication_ops
+from noesis.auth import AuthUser, peer_user, require_admin
 
 logger = logging.getLogger("noesis.replication")
 router = APIRouter(prefix="/replication", tags=["replication"])
@@ -60,3 +62,30 @@ async def snapshot(user: AuthUser = Depends(peer_user)):
     headers = {"Content-Length": str(snap["bytes"]), "X-Repl-Seq": str(snap["seq"]), "X-Repl-Sha256": snap["sha256"], "X-Repl-Bytes": str(snap["bytes"]),
                "X-Repl-Counts": json.dumps(snap["counts"], separators=(",", ":")), "X-Repl-Cluster": snap["cluster_id"], "X-Repl-Epoch": str(snap["epoch"]), "Cache-Control": "no-store"}
     return StreamingResponse(_stream(snap["path"]), media_type="application/octet-stream", headers=headers, background=BackgroundTask(lambda: snap["path"].unlink(missing_ok=True)))
+
+
+@router.post("/ops")
+async def ops(body: dict, request: Request, user: AuthUser = Depends(peer_user)):
+    """段 R2: 写しが送ってきた操作を当てる（正本だけ）。写しの機械の鍵（scope=peer）でだけ受ける。ほかの鍵・session は peer_user が 403。
+    送る操作の表（replication_ops.OPS）にあるものだけ、**通常の書き込みと同じ API**（検査・権限・形）へ通す。同じ id は 2 回当てない。"""
+    items = body.get("ops")
+    if not isinstance(items, list) or not isinstance(body.get("cluster_id"), str):
+        raise HTTPException(status_code=422, detail="cluster_id と ops（配列）が要ります")
+    try:
+        return await replication_ops.apply_batch(request.app, body["cluster_id"], items)
+    except replication.ReplicationError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from None
+
+
+@router.get("/outbox")
+async def get_outbox(user: AuthUser = Depends(require_admin)):
+    """写しの送り箱（送る待ち・送れなかった操作）。設定 → 同期の「正本へ送る待ち N 件」が読む。"""
+    return {"counts": await asyncio.to_thread(outbox.counts), "ops": await asyncio.to_thread(outbox.listing)}
+
+
+@router.delete("/outbox/{op_id}")
+async def dismiss_outbox(op_id: str, user: AuthUser = Depends(require_admin)):
+    """送れなかった操作を、確かめたうえで消す（送る待ちは消せない）。"""
+    if not await asyncio.to_thread(outbox.dismiss, op_id):
+        raise HTTPException(status_code=404, detail="送れなかった操作に、その id はありません")
+    return {"dismissed": True}

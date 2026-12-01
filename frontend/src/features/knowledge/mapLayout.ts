@@ -142,42 +142,53 @@ export function separateCircles(discs: Disc[], gap = OVERLAP_GAP, passes = 40, r
   return grown;
 }
 
-/** 天の川（2026-12-01）: 銀河の座標（夜に計算して保存した配置）を、斜めに伸びた細長い帯へ写す。画面で毎回計算する（夜の仕事は増やさない）。
- *  ① 帯の形: 中央が膨らみ両端が細い帯・中ほどに暗い筋（中心線の切れ目）・ゆるい波・少しの傾き。この帯の中へ、丸の大きさに合わせた間隔の六角の格子の席を作る（席は帯の面積に一様＝重なりにくい）。
- *  ② 席への割り当て: 銀河の x の順位で列に分け（近い点は同じ列・隣の列）、列の中は「銀河の y の順位」を保って上下へ並べる。重要な点ほど列の中央（中心線）へ寄り、周辺の点は上下へ薄く広がる。
- *  ③ 返す core（0〜1）は、帯の中心線への近さ（1＝中心）。画面が点の明るさ・光に使う（中心は明るく、縁は淡く）。
- *  ④ 席の間隔は大きい丸の一部しか見込まないので、残った重なりだけ separateCircles で離す。決まった式（同じ入力は同じ結果）。点 5,000 で約 20ms（試験が測る）。 */
-export const MW_ASPECT = 4.5;        // 帯の長さ / 厚みの最大
+/** 天の川（2026-12-01 改・霧のように溶ける帯）: 銀河の座標（夜に計算して保存した配置）を、斜めに伸びた細長い帯へ写す。画面で毎回計算する（夜の仕事は増やさない）。
+ *  ① 帯の形: 中央が膨らみ（バルジ）両端が細い。長さ方向にゆるいうねり（2 つの波）と少しの傾き。
+ *  ② 厚みの方向の密度はガウス型: 帯の中心線の近くは濃く、縁ほどまばらに溶ける。さらに中心線の脇に暗い筋（点の少ない帯）が 2 本（片方はちぎれる）。密度の式は p(z|u) = N(z) × (1 − d1(u)·g(z−z1) − d2(u)·g(z−z2))。z は厚み方向の位置（σ 単位）・u は長さ方向（−0.5〜0.5）。
+ *  ③ 席の格子は作らない。長さ方向は「銀河の x の順位」で細い列に分け（近い点は同じ列・隣の列＝まとまりが帯に沿って並ぶ）、列の中は「銀河の y の順位」を保ったまま、上の密度の逆累積で厚み方向へ置く（層化＝重なりにくい）。位置には点ごとの小さなゆらぎ（id から決まる。同じ入力は同じ結果）。
+ *  ④ 帯の厚みの大きさ S は、中心の点の詰まり（面積の充填率）が一定になるように式で決める（点が多いほど太る）。残った重なりだけ separateCircles で離す。点 5,000 で数十 ms（試験が測る）。
+ *  ⑤ 返す core（0〜1）は中心線への近さ・z は厚み方向の位置（σ 単位）・scale は S（画面が「近い点どうしの線だけ出す」長さの基準に使う）。 */
 export const MW_TILT = -0.26;        // 傾き（rad。右上がり）
-const MW_PROFILE = (u: number) => 0.3 + 0.7 * Math.exp(-((u / 0.28) ** 2));      // 帯の厚みの形（u は -0.5〜0.5・中央が膨らむ）
-const MW_LANE = (u: number) => 0.12 * Math.exp(-(((u - 0.16) / 0.1) ** 2));     // 暗い筋の幅（厚みに対する割合）
+export const MW_LANES = [{ z: -0.75, w: 0.26 }, { z: 1.15, w: 0.2 }] as const;      // 暗い筋の位置（σ 単位）と幅
+const MW_K = 24;                     // 帯の長さ / 厚みの単位 S
+const MW_FILL = 0.32;                // 中心の充填率（丸の面積の合計 / 面積）
+const MW_ZMAX = 3;
+const MW_SIGMA = (u: number) => 0.45 + 0.95 * Math.exp(-((u / 0.2) ** 2));      // 帯の厚み（σ の倍率）。中央が膨らむ
+const MW_DENS = (u: number) => 0.55 + 0.45 * Math.exp(-((u / 0.22) ** 2));      // 面積の濃さ（バルジは濃い）
+const mwDepth1 = (u: number) => 0.97 * Math.min(1, Math.max(0, 1.5 * (0.5 + 0.5 * Math.sin(u * 2 * Math.PI * 2.3 + 0.8)) - 0.15));      // 1 本目はちぎれる
+const mwDepth2 = (u: number) => 0.55 + 0.25 * Math.sin(u * 2 * Math.PI * 1.7 + 2.1);
+const mwWave = (u: number) => 0.9 * Math.sin(u * 2 * Math.PI * 1.25 + 0.6) + 0.35 * Math.sin(u * 2 * Math.PI * 3.1 + 1.9);      // 中心線のうねり（S 単位）
 export interface MilkyNode { id: number; x: number; y: number; r: number; importance?: number }
-export function layoutMilkyway(nodes: MilkyNode[], opts: { gap?: number; separate?: boolean } = {}): { pos: Map<number, Pos>; core: Map<number, number> } {
-  const out = new Map<number, Pos>(), core = new Map<number, number>();
+export function layoutMilkyway(nodes: MilkyNode[], opts: { gap?: number; separate?: boolean } = {}): { pos: Map<number, Pos>; core: Map<number, number>; z: Map<number, number>; scale: number } {
+  const out = new Map<number, Pos>(), core = new Map<number, number>(), zmap = new Map<number, number>();
   const n = nodes.length;
-  if (n === 0) return { pos: out, core };
+  if (n === 0) return { pos: out, core, z: zmap, scale: 1 };
   const gap = opts.gap ?? OVERLAP_GAP;
-  // 席の間隔: 丸の半径の 85 パーセンタイル（大きい少数の丸は、あとで離す）
-  const rs = nodes.map((d) => d.r).sort((a, b) => a - b);
-  const pitch = 2 * rs[Math.min(n - 1, Math.floor(n * 0.92))] + gap + 1, dx = pitch * 0.87;
-  const makeSites = (H: number) => {
-    const W = H * MW_ASPECT, nc = Math.max(1, Math.round(W / dx)), cols: number[][] = [];
-    for (let i = 0; i < nc; i += 1) {
-      const u = (i + 0.5) / nc - 0.5, th = H * MW_PROFILE(u), lane = th * MW_LANE(u), ys: number[] = [];
-      for (let k = -Math.ceil(th / pitch) - 1; k <= Math.ceil(th / pitch) + 1; k += 1) {
-        const y = (k + (i % 2 ? 0.5 : 0)) * pitch;
-        if (Math.abs(y) <= th / 2 && Math.abs(y) >= lane / 2) ys.push(y);
-      }
-      cols.push(ys);
+  const nc = Math.min(200, Math.max(1, Math.round(n / 14)));
+  const us = Array.from({ length: nc }, (_, i) => (i + 0.5) / nc - 0.5);
+  const lam = us.map((u) => MW_SIGMA(u) * MW_DENS(u)), Lam = lam.reduce((a, b) => a + b, 0) / nc;      // Λ = ∫λ du
+  // 厚みの単位 S: 中心（z≈0・バルジ）の丸の面積の合計が面積の MW_FILL になるように
+  const rs = nodes.map((d) => d.r).sort((a, b) => a - b), rr = rs[Math.min(n - 1, Math.floor(n * 0.9))] + gap / 2;
+  const A = Math.PI * rr * rr * 0.8;
+  const S = Math.sqrt((n * A) / (MW_FILL * Lam * MW_K * Math.sqrt(2 * Math.PI)));
+  const W = MW_K * S;
+  const NB = 96, zs = Array.from({ length: NB + 1 }, (_, k) => -MW_ZMAX + (2 * MW_ZMAX * k) / NB);
+  const cdfOf = (u: number) => {      // 列ごとの厚み方向の累積分布（表）
+    const d1 = mwDepth1(u), d2 = mwDepth2(u), cum = new Float64Array(NB + 1);
+    for (let k = 0; k < NB; k += 1) {
+      const z = (zs[k] + zs[k + 1]) / 2;
+      const p = Math.exp(-0.5 * z * z) * (1 - d1 * Math.exp(-(((z - MW_LANES[0].z) / MW_LANES[0].w) ** 2)) - d2 * Math.exp(-(((z - MW_LANES[1].z) / MW_LANES[1].w) ** 2)));
+      cum[k + 1] = cum[k] + Math.max(0.002, p);
     }
-    return { cols, nc, W };
+    for (let k = 1; k <= NB; k += 1) cum[k] /= cum[NB];
+    return cum;
   };
-  const count = (H: number) => makeSites(H).cols.reduce((s, c) => s + c.length, 0);
-  let lo = pitch, hi = pitch * 4;
-  while (count(hi) < n * 1.04) hi *= 1.6;
-  for (let it = 0; it < 14; it += 1) { const mid = (lo + hi) / 2; if (count(mid) >= n * 1.04) hi = mid; else lo = mid; }
-  const { cols, nc, W } = makeSites(hi);
-  const total = cols.reduce((s, c) => s + c.length, 0);
+  const invCdf = (cum: Float64Array, q: number) => {
+    let lo = 0, hi = NB;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= q) lo = mid; else hi = mid; }
+    const f = (q - cum[lo]) / Math.max(1e-12, cum[hi] - cum[lo]);
+    return zs[lo] + f * (zs[hi] - zs[lo]);
+  };
   const rankOf = (key: (d: MilkyNode) => number) => {
     const idx = nodes.map((_, i) => i).sort((a, b) => key(nodes[a]) - key(nodes[b]) || nodes[a].id - nodes[b].id);
     const rk = new Float64Array(n);
@@ -185,24 +196,28 @@ export function layoutMilkyway(nodes: MilkyNode[], opts: { gap?: number; separat
     return { idx, rk };
   };
   const { idx: byX } = rankOf((d) => d.x), { rk: ry } = rankOf((d) => d.y);
-  const key = nodes.map((d, i) => { const t = 2 * ry[i] - 1, imp = Math.min(1, Math.max(0, d.importance ?? 0)); return Math.sign(t) * Math.abs(t) * (1 - 0.5 * Math.sqrt(imp)) + t * 1e-6; });
+  const key = nodes.map((d, i) => ry[i] + (d.id % 997) * 1e-9);
   const cs = Math.cos(MW_TILT), sn = Math.sin(MW_TILT);
   let from = 0, acc = 0;
   for (let i = 0; i < nc; i += 1) {
-    acc += (cols[i].length * n) / total;
+    acc += (lam[i] * n) / (Lam * nc);
     const to = i === nc - 1 ? n : Math.min(n, Math.round(acc)), chunk = byX.slice(from, to).sort((a, b) => key[a] - key[b] || nodes[a].id - nodes[b].id);
     from = to;
-    const m = cols[i].length, c = chunk.length, u = (i + 0.5) / nc - 0.5, wave = 0.035 * W * Math.sin(u * 2 * Math.PI * 1.25 + 0.6);
+    const u = us[i], c = chunk.length, cum = cdfOf(u), sg = S * MW_SIGMA(u), wave = S * mwWave(u);
     chunk.forEach((ni, j) => {
-      const d = nodes[ni], h = Math.imul(d.id, 2654435761) >>> 0;
-      const px = u * W + ((h % 1000) / 1000 - 0.5) * 0.55 * dx, py = cols[i][Math.min(m - 1, Math.floor(((j + 0.5) * m) / c))] + wave + (((h >>> 10) % 1000) / 1000 - 0.5) * 0.45 * pitch;
+      const d = nodes[ni], h = Math.imul(d.id, 2654435761) >>> 0, h2 = Math.imul(d.id ^ 0x9e3779b9, 2246822519) >>> 0;
+      const imp = Math.min(1, Math.max(0, d.importance ?? 0));
+      let z = invCdf(cum, (j + 0.5 + (((h2 >>> 8) % 1000) / 1000 - 0.5) * 0.95) / c);      // 層の中でも位置をゆらす（縁の点が線状に並ばない）
+      z *= 1 - 0.35 * Math.sqrt(imp);      // 重要な点ほど中心線へ寄る
+      const px = (u + (((h % 1000) / 1000 - 0.5) / nc)) * W, py = z * sg + wave;
       out.set(d.id, { x: px * cs - py * sn, y: px * sn + py * cs });
-      core.set(d.id, Math.max(0, 1 - Math.abs(cols[i][Math.min(m - 1, Math.floor(((j + 0.5) * m) / c))]) / Math.max(1, (hi * MW_PROFILE(u)) / 2)));      // 1＝帯の中心線・0＝縁
+      core.set(d.id, Math.max(0, 1 - Math.abs(z) / 2.6));      // 1＝帯の中心線・0＝縁
+      zmap.set(d.id, z);
     });
   }
-  if (opts.separate === false) return { pos: out, core };
+  if (opts.separate === false) return { pos: out, core, z: zmap, scale: S };
   const discs = nodes.map((d) => ({ ...out.get(d.id)!, r: d.r }));
-  if (countOverlaps(discs, 0) > 0) separateCircles(discs, gap, 5, 2);      // 少数の残りだけ（全体の再配置はしない）
+  if (countOverlaps(discs, 0) > 0) separateCircles(discs, gap, 5, 2);      // 残りの重なりだけ離す（全体の再配置はしない）
   nodes.forEach((d, i) => out.set(d.id, { x: discs[i].x, y: discs[i].y }));
-  return { pos: out, core };
+  return { pos: out, core, z: zmap, scale: S };
 }
