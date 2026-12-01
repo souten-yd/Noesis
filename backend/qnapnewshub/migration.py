@@ -27,10 +27,10 @@ import tarfile
 import tempfile
 import time
 import zlib
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from qnapnewshub import timeutil
 from qnapnewshub import __version__
 from qnapnewshub.config import data_dir
 
@@ -87,8 +87,7 @@ class MigrationError(ValueError):
     """断る理由（利用者に見せてよい文）。"""
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+_now = timeutil.utcnow
 
 
 def classify_top(name: str) -> tuple[bool, str]:

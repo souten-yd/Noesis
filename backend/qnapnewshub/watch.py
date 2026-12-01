@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import bench, changepoint, kg, things
 from qnapnewshub.db import Claim, Document, Entity, Evidence, Event, MetricPoint, Relationship, WatchItem
 from qnapnewshub.extract import normalize_key
@@ -31,8 +32,7 @@ def _aware(d: datetime | None) -> datetime | None:
     return None if d is None else (d if d.tzinfo else d.replace(tzinfo=_UTC))
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC)
+_now = timeutil.utcnow
 
 
 def parse_since(raw: str, default: datetime | None, now: datetime) -> datetime | None:

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import writer
 from qnapnewshub.db import NewsFetchLog, NewsItem
 
@@ -53,10 +54,7 @@ def history(db: Session, key: str, limit: int = HISTORY_DEFAULT) -> list[dict]:
     return (pend + saved)[:limit]
 
 
-def _iso(value: datetime | None) -> str:
-    if value is None:
-        return ""
-    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_iso = timeutil.iso
 
 
 def week_bars(db: Session, now: datetime | None = None) -> dict[str, list[int | None]]:

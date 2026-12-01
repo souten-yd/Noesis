@@ -23,6 +23,7 @@ from pathlib import Path
 
 import httpx
 
+from qnapnewshub import timeutil
 from qnapnewshub import egress, loadlog, secretbox, settings
 from qnapnewshub.config import data_dir
 from qnapnewshub.peer import PeerError, _Client, normalize_url
@@ -40,8 +41,7 @@ _run_lock = threading.Lock()
 _wake = threading.Event()
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now = timeutil.now_iso
 
 
 def _dir() -> Path:

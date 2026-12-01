@@ -32,6 +32,7 @@ from urllib.parse import urljoin, urlsplit
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from qnapnewshub import timeutil
 from qnapnewshub import db as news_db
 from qnapnewshub import egress, settings, writer
 from qnapnewshub.config import data_dir
@@ -653,8 +654,7 @@ def translate_units(texts: list[str], ctx: Ctx, engine: Engine, cache_out: dict[
     return units
 
 
-def _now_iso() -> str:
-    return datetime.now(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now_iso = timeutil.now_iso
 
 
 def translate_text(text: str, ctx: Ctx, engine: Engine, cache_out: dict[str, str]) -> tuple[str, int, int]:
@@ -741,8 +741,7 @@ def apply(db, translations: dict[int, dict], trcache: dict[str, str]) -> int:
     return done
 
 
-def _iso(value: datetime | None) -> str:
-    return value.replace(tzinfo=_UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if value else ""
+_iso = timeutil.iso
 
 
 def get_row(db, item_id: int) -> dict | None:

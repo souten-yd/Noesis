@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import funnel
 from qnapnewshub.db import Document, DocumentAlias, DocumentLink, DocumentPromotion, MetricPoint
 
@@ -40,8 +41,7 @@ SUBJECT_KINDS = {"repo": "GitHub のリポジトリ", "indicator": "指標（日
 _ARXIV_ID = re.compile(r"^(\d{4}\.\d{4,5}|[a-z\-]+(?:\.[a-z]{2})?/\d{7})(v\d+)?$", re.I)
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC).replace(tzinfo=None)
+_now = timeutil.utcnow_naive
 
 
 def _naive(value: datetime | None) -> datetime | None:

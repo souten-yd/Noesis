@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import and_, func, select, text
 
+from qnapnewshub import timeutil
 from qnapnewshub import analysis, filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.config import data_dir
@@ -58,12 +59,7 @@ def reason_of(error: str) -> str:
     return "other" if error else ""
 
 
-def _iso(value) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return value
-    return (value if value.tzinfo else value.replace(tzinfo=_UTC)).astimezone(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+_iso = timeutil.iso
 
 
 def _size(path: Path) -> int:
