@@ -108,6 +108,7 @@ export const DIGEST_WEEKLY: Digest = { ...DIGEST_DAILY, id: 2, period: "weekly",
 export const PREFS: NewsPrefs = {
   display: { design: "broadcast", accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: true, home_items: 5 },
   taste: { strength: 0.5, use_chat: false, half_life_days: 30, mute_terms: [], mute_sources: [], dim_read: true },
+  ui: { expert: false, nav_style: "menu" },
 };
 
 export const SETTINGS: NewsRuntimeSettings = {

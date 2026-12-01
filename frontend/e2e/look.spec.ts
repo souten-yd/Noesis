@@ -161,3 +161,134 @@ test.describe("動き", () => {
     });
   });
 });
+
+/** 新しい部品（段 0 の土台: ListRow・Sheet・Menu・Attention・エキスパート・移動の仕方。見本は /parts）。
+ *  目的: (1) 一覧の行は 52px 以上・板は携帯で下から・PC で右の欄・Esc で閉じて元の所へ focus が戻る。
+ *        (2) メニューの行は 44px・画面の外へ出ない・危ない操作が赤で線の下・Esc で閉じる。
+ *        (3) 要対応の印は、あるときだけ出て、押すと板に項目が並び、項目を押すとその画面へ行く（板は閉じる）。0 件なら何も出さない。
+ *        (4) エキスパート・移動の仕方は /news/prefs の ui へ保存され、読み直しても残る。
+ *  根拠: docs/UI-REDESIGN.md 5.4（部品）・2.3（エキスパート）・2.4（要対応）・6 の段 0。段 1 以降が全部この部品に乗るので、先に形を固定する。API は模擬。 */
+for (const vp of VIEWPORTS) {
+  for (const scheme of SCHEMES) {
+    test.describe(`新しい部品 ${vp.name}px ${scheme}`, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, colorScheme: scheme, hasTouch: vp.width < 768 });
+
+      test("一覧の行・板・メニューの形と操作", async ({ page }) => {
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/parts");
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText("部品の見本");
+        await expectNoHorizontalOverflow(page);
+        const rows = page.getByTestId("parts-list").locator(".nh-row");
+        await expect(rows).toHaveCount(3);
+        for (const h of await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(52);
+        await page.getByTestId("parts-list").getByText("失敗している行").click();
+        await expect(page.getByTestId("parts-picked")).toContainText("失敗");
+        await shot(page, `parts-list-${vp.name}-${scheme}`);
+
+        // 板: 携帯は下から（下端が画面の下）・PC は右の欄（右端が画面の右）。Esc で閉じ、押した所へ戻る
+        const open = page.getByTestId("parts-sheet-open");
+        await open.click();
+        const sheet = page.getByTestId("sheet");
+        await expect(sheet).toBeVisible();
+        await expect(sheet).toBeFocused();
+        await page.waitForTimeout(350);      // 入る動きが終わるのを待つ（位置を測る）
+        const box = (await sheet.boundingBox())!;
+        if (vp.width < 768) expect(Math.round(box.y + box.height)).toBe(vp.height);
+        else { expect(Math.round(box.x + box.width)).toBe(vp.width); expect(box.height).toBeGreaterThanOrEqual(vp.height - 1); }
+        await shot(page, `parts-sheet-${vp.name}-${scheme}`);
+        await page.keyboard.press("Escape");
+        await expect(sheet).toHaveCount(0);
+        await expect(open).toBeFocused();
+        await open.click();
+        await page.getByTestId("sheet-scrim").click({ position: { x: 4, y: 4 } });      // 背景を押しても閉じる
+        await expect(sheet).toHaveCount(0);
+
+        // メニュー: 行 44px・画面の中・危ない操作は赤で線の下
+        await page.getByTestId("menu-button").click();
+        const menu = page.getByTestId("menu");
+        await expect(menu).toBeVisible();
+        const mb = (await menu.boundingBox())!;
+        expect(mb.x).toBeGreaterThanOrEqual(0); expect(mb.x + mb.width).toBeLessThanOrEqual(vp.width + 1);
+        for (const h of await menu.getByRole("menuitem").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44);
+        const color = (id: string) => page.getByTestId(id).evaluate((el) => getComputedStyle(el).color);
+        expect(await color("menu-hide")).not.toBe(await color("menu-save"));      // 危ない操作だけ赤（計算後の色の表記は環境で変わるので、ふつうの行との違いで見る）
+        await expect(page.getByTestId("menu").locator("hr")).toHaveCount(1);      // 線で分ける
+        await shot(page, `parts-menu-${vp.name}-${scheme}`);
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0);
+        await page.getByTestId("menu-button").click();
+        await page.getByTestId("menu-copy").click();
+        await expect(page.getByTestId("parts-picked")).toContainText("リンクを写す");
+        await expect(menu).toHaveCount(0);
+        expect(state.unhandled).toEqual([]);
+      });
+
+      test("要対応の印: 項目の板・押すとその画面へ", async ({ page }) => {
+        const state = newState({ diagProblems: true });
+        await mockApi(page, state);
+        await page.goto("/parts");
+        const attn = page.getByTestId("attention");
+        await expect(attn).toBeVisible();
+        expect(await attn.evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
+        await expect(attn).toContainText("要対応");
+        await attn.click();
+        const items = page.getByTestId("attention-item");
+        await expect(page.getByTestId("attention-sheet")).toBeVisible();
+        await expect(items.filter({ hasText: "取得が止まった可能性のある取得先が 1 件あります" })).toContainText("確認");      // 色だけでなく言葉でも
+        await shot(page, `parts-attention-${vp.name}-${scheme}`);
+        await items.filter({ hasText: "取得が止まった可能性" }).click();
+        await expect(page).toHaveURL(/\/sources$/);      // 取得先の問題は取得先の管理へ
+        await expect(page.getByTestId("attention-sheet")).toHaveCount(0);
+        expect(state.unhandled).toEqual([]);
+      });
+    });
+  }
+}
+
+test.describe("要対応の集め方・エキスパート・移動の仕方", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("何も無ければ印は出ない。承認待ち・移行・診断の知らせが集まり、赤・橙・青の順に並ぶ", async ({ page }) => {
+    const state = newState();
+    await mockApi(page, state);
+    // 取得を休んでいる取得先（模擬のデータにある）を空にして、「要対応が 0 件」の状態を作る
+    await page.route("**/api/v1/news/sources", async (route) => route.request().method() === "GET"
+      ? route.fulfill({ contentType: "application/json", body: JSON.stringify({ config: { sources: [] }, kinds: {}, reddit_key: false, limit: 100, sources: [], last: { finished: null, new: 0 }, running: false }) })
+      : route.fallback());
+    await page.goto("/parts");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("部品の見本");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByTestId("attention")).toHaveCount(0);      // 0 件なら何も出さない
+    state.link.pairing = { expires_at: new Date(Date.now() + 600_000).toISOString(), wrong: 0 };
+    state.migPending = true;
+    state.diagProblems = true;
+    await page.reload();
+    await page.getByTestId("attention").click();
+    const titles = await page.getByTestId("attention-item").allInnerTexts();
+    expect(titles.length).toBeGreaterThanOrEqual(3);
+    expect(titles.some((t) => t.includes("つなぐ相手の承認を待っています"))).toBe(true);
+    expect(titles.some((t) => t.includes("データの移行が途中です"))).toBe(true);
+    const rank = (t: string) => (t.includes("【失敗】") ? 0 : t.includes("【確認】") ? 1 : 2);
+    expect(titles.map(rank)).toEqual([...titles.map(rank)].sort());      // 赤 → 橙 → 青
+    expect(state.unhandled).toEqual([]);
+  });
+
+  test("エキスパート・移動の仕方は利用者ごとに /news/prefs の ui へ保存され、読み直しても残る", async ({ page }) => {
+    const state = newState();
+    await mockApi(page, state);
+    await page.goto("/parts");
+    const expert = page.getByTestId("parts-expert");
+    await expect(expert.getByRole("radio", { name: "切" })).toHaveAttribute("aria-checked", "true");      // 既定は切
+    await expect(page.getByTestId("parts-nav").getByRole("radio", { name: "メニュー" })).toHaveAttribute("aria-checked", "true");      // 既定はメニュー
+    await expert.getByRole("radio", { name: "入" }).click();
+    await page.getByTestId("parts-nav").getByRole("radio", { name: "下のタブ" }).click();
+    await expect.poll(() => state.prefs.ui).toEqual({ expert: true, nav_style: "tabs" });
+    expect(state.prefs.display.design).toBe("broadcast");      // 保存で display・taste を壊さない
+    await page.reload();
+    await expect(page.getByTestId("parts-expert").getByRole("radio", { name: "入" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("parts-nav").getByRole("radio", { name: "下のタブ" })).toHaveAttribute("aria-checked", "true");
+    expect(state.unhandled).toEqual([]);
+  });
+});

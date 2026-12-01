@@ -66,7 +66,8 @@ export interface SelfCheck { at: string; ok: boolean; checks: { name: string; ok
 export interface DiagNotice { message: string | null; level: "error" | "warn" | null; count: number }
 
 const key = ["diag"] as const;
-export const useDiagnostics = () => useQuery({ queryKey: [...key, "all"], queryFn: () => api<Diagnostics>("/diagnostics"), refetchInterval: 30_000 });
+/** 診断の全部。要対応の印のように常に開いている所は refetchMs を長くする（共有の query なので、いちばん短い間隔で読まれる）。 */
+export const useDiagnostics = (refetchMs = 30_000) => useQuery({ queryKey: [...key, "all"], queryFn: () => api<Diagnostics>("/diagnostics"), refetchInterval: refetchMs });
 export const useDiagNotice = () => useQuery({ queryKey: [...key, "notice"], queryFn: () => api<DiagNotice>("/diagnostics/notice"), staleTime: 60_000, retry: false });
 export const useSelfCheck = () => useMutation({ mutationFn: () => api<SelfCheck>("/diagnostics/selfcheck", { method: "POST" }) });
 export function useRebuildSearch() {

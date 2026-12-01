@@ -51,10 +51,14 @@ export interface NewsDisplay {
 export interface NewsTaste {
   strength: number; use_chat: boolean; half_life_days: number; mute_terms: string[]; mute_sources: string[]; dim_read: boolean;
 }
-export interface NewsPrefs { display: NewsDisplay; taste: NewsTaste }
+/** 画面の作り（利用者ごと）。expert = エキスパートモード、nav_style = 移動の仕方（menu＝メニュー＋下の入力欄・tabs＝下のタブ）。docs/UI-REDESIGN.md 2.3・7 章。 */
+export interface NewsUi { expert: boolean; nav_style: "menu" | "tabs" }
+export const DEFAULT_UI: NewsUi = { expert: false, nav_style: "menu" };
+export interface NewsPrefs { display: NewsDisplay; taste: NewsTaste; ui: NewsUi }
 export const DEFAULT_PREFS: NewsPrefs = {
   display: { design: "broadcast", accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: false, home_items: 5 },
   taste: { strength: 0.5, use_chat: true, half_life_days: 30, mute_terms: [], mute_sources: [], dim_read: true },
+  ui: DEFAULT_UI,
 };
 
 /** GET /news/home: 放送局の画面が 1 回で読み込む内容。 */

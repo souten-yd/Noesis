@@ -15,6 +15,13 @@
   --color-accent-800: #1e40af;
   --color-accent-900: #1e3a8a;
   --color-accent-950: #172554;
+  /* 段 0 の土台（docs/UI-REDESIGN.md 5 章・ui-mock/mock.css と同じ値）。既存の色は変えず、足りない役目だけ足す。 */
+  --color-star: #f5c518;                /* 星（地図の光・しるし）。news.css の --nw-accent と同じ */
+  --color-scrim: rgb(9 9 11 / 0.38);    /* 板の後ろを暗くする。ダークは .dark で濃くする（下） */
+  --radius-field: 10px;                 /* 入力 */
+  --radius-card: 16px;                  /* カード・一覧 */
+  --radius-sheet: 24px;                 /* 板 */
+  --shadow-float: 0 10px 30px -12px rgb(24 24 27 / 0.30), 0 2px 6px -2px rgb(24 24 27 / 0.10);   /* 浮いているもの（板・メニュー）だけ */
   --font-family-sans: "system-ui", "-apple-system", "Segoe UI", "Roboto", "Hiragino Sans", "Noto Sans CJK JP", sans-serif;
 }
 
@@ -42,6 +49,7 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100; -web
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea { font-size: 16px !important; }
 }
 
+:root.dark { --color-scrim: rgb(0 0 0 / 0.55); --shadow-float: 0 12px 34px -12px rgb(0 0 0 / 0.70), 0 0 0 1px rgb(255 255 255 / 0.06); }
 :root.dark { --color-zinc-500: #8c8c96; }
 :root:not(.dark) { --color-zinc-400: #85858f; }
 
@@ -92,6 +100,19 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100; -web
 .dark .nh-skel::after { background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent); }
 @keyframes nh-shimmer { to { transform: translateX(100%); } }
 
+/* 板（Sheet）: 下から上がる。PC（md 以上）は右の欄として右から入る。0.26 秒・transform と opacity だけ */
+@keyframes nh-sheet-up { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes nh-sheet-in { from { transform: translate3d(100%, 0, 0); } to { transform: none; } }
+.nh-sheet { animation: nh-sheet-up 0.26s var(--nh-ease) both; }
+@media (min-width: 768px) { .nh-sheet { animation-name: nh-sheet-in; } }
+.nh-scrim { animation: nh-fade 0.26s ease-out both; }
+.nh-menu { animation: nh-fade 0.14s ease-out both; }
+
+/* 一覧（ListRow）: 行の上の線は、字の頭（左の 16px）から右端まで */
+.nh-row { position: relative; }
+.nh-row + .nh-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: #e4e4e7; }
+.dark .nh-row + .nh-row::before { background: #2a2a2f; }
+
 /* 小さなグラフ: 線は左から描かれ、棒は下から伸びる */
 .nh-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: nh-draw 0.9s var(--nh-ease) 0.15s forwards; }
 @keyframes nh-draw { to { stroke-dashoffset: 0; } }
@@ -119,4 +140,5 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100; -web
   .nh-draw { animation: none !important; stroke-dashoffset: 0; }
   .nh-grow { animation: nh-fade 0.2s ease-out both !important; }
   .nh-twinkle { animation: none !important; }
+  .nh-sheet { animation: nh-fade 0.2s ease-out both !important; }
 }

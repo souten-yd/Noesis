@@ -62,6 +62,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("router.py", "store.py", "home.py", "digest.py", "gist.py", "prep.py", "analysis.py", "dedup.py", "topics.py", "channels.py", "presets.py",
                               "prefs.py", "profile.py", "catalog.json")]
              + [_F + "pages/News.tsx", _F + "api/news.ts", _F + "styles/news.css"]
+             + [_F + "pages/Parts.tsx", _F + "features/ui/**"]      # 画面の作り直しの土台（部品の見本・エキスパート・要対応。docs/UI-REDESIGN.md 段 0）
              + [_N + n for n in ("ArticleLink.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
