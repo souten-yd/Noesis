@@ -1,11 +1,12 @@
 """検索の道具の API（v0.6。ControlDeck の MPKR が使う。MPKR 本体は ControlDeck）: /retrieve/seeds・/retrieve/evidence・/graph/ppr・GET /research。
 読むだけ。session か Bearer トークン（read・link。POST も通る＝auth.read_user）。区分は scopes_for（既定 public。トークンはつないだときに許された範囲だけ）。
+GET /items/{id} は記事 1 件を読む（本文つき。retrieval.read_item。ControlDeck のアシスタントの「読む」道具）。
 応答は DB の版つきでキャッシュ（rcache）。時間（budget_ms）・件数の上限つき。POST /graph/neighbors は kg_router。"""
 from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -147,3 +148,14 @@ def get_research(topic: str = Query(min_length=1, max_length=200), limit: int = 
     scopes = scopes_for(user, confidential)
     return rcache.cached("research", scopes, {"topic": topic, "limit": limit, "ms": min_similarity, "full": full},
                          lambda: retrieval.research(db, topic, scopes=scopes, limit=limit, min_similarity=min_similarity, full=full))
+
+
+@router.get("/items/{item_id}")
+def get_item(item_id: int, body: bool = True, max_chars: int = 4000, confidential: bool = False, user: User = Depends(read_user), db: Session = Depends(get_news_db)):
+    """記事 1 件を読む: 題・訳・概要・要点・本文（max_chars で切る。500〜20000 に丸める）・物・出来事・主張。1 回の読み取りだけ（LLM・外への取得なし）。
+    無い・見られない（区分の範囲の外・出来事の行・宛先つき）は同じ 404。金庫の分野の文書は対象外（記事だけ）。"""
+    scopes = scopes_for(user, confidential)
+    out = retrieval.read_item(db, item_id, scopes=scopes, body=body, max_chars=max(500, min(20000, max_chars)))
+    if out is None:
+        raise HTTPException(status_code=404, detail="記事が見つかりません")
+    return out

@@ -18,7 +18,7 @@ from noesis import docstore, kg, kg_view, searchindex, things
 from noesis.db import Claim, Document, Entity, EntityAlias, Event, EventArticle, Evidence, NewsDocument, NewsItem, Relationship, ResearchRecord
 from noesis.entities import normalize_key
 from noesis.rcache import Budget
-from noesis.store import visible
+from noesis.store import hydrate, visible
 
 SEED_KINDS = ("document", "entity", "event", "claim")
 TERMS_MAX = 12
@@ -747,3 +747,54 @@ def research(db: Session, topic: str, *, scopes: list[str], limit: int = 10, min
     last = max([r["created_at"] for r in ex], default="")
     return {"topic": topic, "exact": ex, "similar": si, "last_at": last, "previous": ex[0] if ex else None,
             "last_any_at": max([r["created_at"] for r in ex + si], default=""), "scanned": len(rows)}
+
+
+# ---- 記事 1 件を読む（GET /items/{id}） ----
+
+ITEM_ENTITIES_MAX = 30
+ITEM_CLAIMS_MAX = 30
+
+
+def _lang(text: str) -> str:
+    from noesis import translate
+
+    if translate.is_english(text):
+        return "en"
+    return "ja" if re.search(r"[぀-ヿ一-鿿]", text) else ""
+
+
+def read_item(db: Session, item_id: int, *, scopes: list[str], body: bool = True, max_chars: int = 4000) -> dict | None:
+    """記事 1 件を、読んでよい区分の範囲（scopes）で返す。無い・範囲の外・出来事の行・宛先つきの記事・隠すソースは None（区別しない）。
+    読み取りだけ（索引の引き当て数回と本文 1 件の展開。LLM・外への取得なし）。物・主張も、その区分が scopes の中のものだけ。"""
+    from noesis import bodies, sources, translate
+    from noesis.db import ArticleEntity
+
+    n = db.get(NewsItem, item_id)
+    if n is None or n.kind == "event" or n.user_id is not None or any(n.source_key.startswith(p) for p in sources.HIDDEN_SOURCE_PREFIXES):
+        return None
+    did = db.scalar(select(NewsDocument.document_id).where(NewsDocument.news_item_id == n.id))
+    sens = "public"
+    if did:
+        sens = db.scalar(select(Document.sensitivity).where(Document.id == did)) or "public"
+    if sens not in scopes:
+        return None
+    n = hydrate(db, [n])[0]
+    tr = translate.get_row(db, n.id) or {}
+    tr_ok = tr.get("kind") != "ja"
+    text = bodies.get_body(db, n.id)
+    entities = [{"id": e.id, "name": e.name, "type": e.type} for e in db.scalars(
+        select(Entity).join(ArticleEntity, ArticleEntity.entity_id == Entity.id).where(ArticleEntity.article_id == n.id, Entity.sensitivity.in_(scopes))
+        .order_by(Entity.article_count.desc(), Entity.id).limit(ITEM_ENTITIES_MAX))]
+    ev = db.execute(select(Event.id, Event.title).join(EventArticle, EventArticle.event_id == Event.id).where(EventArticle.article_id == n.id)).all()
+    claims = [{"id": c.id, "text": c.text, "stated_at": kg.iso(c.stated_at or n.published_at)} for c in db.scalars(
+        select(Claim).where(Claim.article_id == n.id, Claim.sensitivity.in_(scopes)).order_by(Claim.id).limit(ITEM_CLAIMS_MAX))]
+    try:
+        topics = [str(t) for t in json.loads(n.topics or "[]")]
+    except ValueError:
+        topics = []
+    return {"id": n.id, "ref": f"d{did}" if did else f"a{n.id}", "url": n.url, "title": n.title, "title_ja": (tr.get("title_ja") or None) if tr_ok else None,
+            "source": n.source, "kind": n.kind, "published_at": kg.iso(n.published_at), "fetched_at": kg.iso(n.fetched_at),
+            "summary": n.summary or "", "summary_ja": n.summary_ja or ((tr.get("summary_ja") or "") if tr_ok else ""), "gist": n.gist or "",
+            "body": (text[:max_chars] if text else None) if body else None, "body_chars": len(text), "truncated": bool(body and len(text) > max_chars),
+            "lang": _lang(f"{n.title} {n.summary}"), "topics": topics, "entities": entities,
+            "events": [{"id": i, "title": t} for i, t in ev], "claims": claims, "dup_of": n.dup_of, "sensitivity": sens}
