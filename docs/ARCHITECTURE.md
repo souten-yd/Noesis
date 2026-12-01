@@ -651,7 +651,8 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 | `updates/` | 移さない | 更新の作業の置き場（この機械の版のもの） |
 | `logs/` | 移さない | この機械のログ |
 | `qnap/` | 移さない | QNAP の機械（QnapAssistant。`qnap_machine.py`）の写し（`load.sqlite3`・`export.json`・`state.json`）。QNAP から取り直せる。token は secretbox（`qnap_token`）で、移した先ではつなぎ直す |
-| `peer/` | 移さない | 追う側（follower）の写し（`mirror.sqlite3`・`load.sqlite3`）と、相手とのつなぎの状態。相手から取り直せる（移した先では、つなぎ直す） |
+| `peer/` | 移さない | 追う側の分野の対応表・履歴・つなぎの状態（`mirror.sqlite3`）と相手の負荷（`load.sqlite3`）。ニュースの DB の写しは R1 から手元の `news.sqlite3` 自体（同じ id）。相手から取り直せる（移した先では、つなぎ直す） |
+| `replication.json`・`replication/` | 移さない | 正本・写しの役割・世代・相手の URL（機械ごと）と、写しの取り直しの作業の置き場（受け取りの途中・差し替え前の DB 1 世代・配る写真）。移した先は役割 none から始める |
 | `models/` | 移さない | 翻訳モデル。大きく、取得し直せる（移した先の設定の「翻訳」で取得） |
 | `restore-pending/`・`restore-work/`・`restore-last.json`・`restore.lock`・`restore-backup-*`・`restore-failed-*` | 移さない | 移行の作業用・退避 |
 
@@ -673,7 +674,7 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 
 ### 14.7 Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link）
 
-> 2026-12-01: 正本と写しの同期（両方向の切り替え・自動の昇格・同じ DB）へ置き換える。設計は `docs/REPLICATION.md`（段 R1〜R5）。この節の一方向の写し（`peer/mirror.sqlite3`）は R1 でやめる。
+> 2026-12-01（段 R1）: ニュースの DB は、一方向の写し（`peer/mirror.sqlite3` の rows）をやめ、**正本と同じ DB・同じ id の写し**として取り込む（`replication.py`・`replica.py`・`replication_router.py`）。設計は `docs/REPLICATION.md`（段 R1〜R5・「R1 の実装の状況」）。この節の表のうち、取り込み先・`/peer/rows`・自分の取得の止め方はその書き換えが正。知識の分野・負荷の記録・つなぐ番号・鍵の受け渡しは、この節のまま。
 
 利用者の依頼: 「ある程度できてきたら Noesis を QNAP にインストールして運用を始める。推論 PC で開発を続けるが、Noesis 同士でデータリンクできる機能を。QNAP の負荷・メモリ使用量・読み書き頻度と量など負荷計測に十分なデータを QNAP で取得しつつ、推論 PC 側でそのデータを同期取得して改善に役立てる」。
 
@@ -683,10 +684,10 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 |---|---|
 | `link.py`・`link_router.py`（広げた） | つなぐ番号（6 桁・10 分・1 回）で `POST /link/pair` に `kind=noesis` を送ると、primary は **scope=`peer` の読み取りだけのトークン**を返す（`link_user`＝仕事を借りる・鍵を受ける・画像を送る・知識へ書く API は 403）。`link_peers.kind` に相手の種類を残し、画面の一覧に「Noesis（追う側）」と出る。新しい認証は作っていない。機密・金庫の範囲は、つなぐときの primary の設定（`link.allow_confidential`・`link.allow_vault`）が決める（既定は公開だけ。金庫は許可が無ければ 403） |
 | `changes.py`（広げた） | `/changes` に `kinds=rels`（物どうしの辺）を足した。既定の kinds は従来のまま（ControlDeck の同期の形は変えない）。辺は trigger で変更の番号を付け、前の版の DB にも起動時に一度だけ足す。**機密の物・辺は、トークンが許された区分の外なら出さない**（cursor は進む） |
-| `peer.py`・`peer_router.py`（follower） | `POST /peer/pair`（URL＋番号）・`/peer/sync`・`/peer/enabled`（止める・再開）・`/peer/resync`・`DELETE /peer`・`/peer/load`・`/peer/load/export`・`/peer/rows`。トークンは secretbox（`peer_token`）に暗号化して置き、状態・ログ・画面には出さない。1 回の同期は時間の枠 25 秒（残りは次の回）で、段（news・shard:<分野>・load）ごとに成否を履歴へ残し、1 つの段の失敗で他を止めない。間隔は設定 `peer.interval_minutes`（既定 15 分）、失敗したら倍々（最大 1 時間）。お休み中は動かない |
+| `peer.py`・`peer_router.py`（follower） | `POST /peer/pair`（URL＋番号）・`/peer/sync`・`/peer/enabled`（止める・再開）・`/peer/resync`・`DELETE /peer`・`/peer/load`・`/peer/load/export`（`/peer/rows` は R1 でやめた）。トークンは secretbox（`peer_token`）に暗号化して置き、状態・ログ・画面には出さない。1 回の同期は時間の枠 25 秒（残りは次の回）で、段（news・shard:<分野>・load）ごとに成否を履歴へ残し、1 つの段の失敗で他を止めない。間隔は設定 `peer.interval_minutes`（既定 15 分）、失敗したら倍々（最大 1 時間）。お休み中は動かない |
 | `qnap_machine.py`・`qnap_router.py`（QNAP の機械） | `/qnap`（状態）・`/qnap/pair`（URL＋QNAP の画面の 6 桁）・`/qnap/sync`・`/qnap/enabled`・`DELETE /qnap`・`/qnap/load`・`/qnap/load/export`・`/qnap/data`・`/qnap/update`（QNAP の版と最新）・`POST /qnap/update`（confirm=true が要る）。QnapAssistant の `/api/remote/*`（token・LAN のみ）を呼ぶ。通信は peer の `_Client`（GET だけ）と egress.lan_sync_client、負荷は loadlog の Store・summarize を再利用。書く道はつなぐ POST と更新の POST の 2 つだけ。15 分ごと（失敗で倍々・最大 1 時間）。QNAP 側が無効なら「QNAP 側で遠隔の操作が無効です」と出す |
-| 取り込み先 | **ニュース・物・イベント・辺**は手元の `peer/mirror.sqlite3`（rows）へ。**自分の記事の DB には混ぜない**（id が衝突する・開発用の自分のデータを壊さない）。**知識の分野**（設定 `peer.shards` の分野だけ）は `GET /changes?shard=` を **入口 `knowledge/intake.py` を通して**手元の同じ名前の分野へ（索引・全文検索がそのまま使える。墓標は `docmap` で手元の文書へ引き当てて消す。reset なら取り直し、相手に無くなった文書は消す）。埋め込みは配られないので手元で作る。金庫の分野は相手の許可が無ければ 403 で来ない（段の失敗として履歴に出る） |
-| 自分の取得 | つないで有効の間は、自動のニュース取得・connector を止める（設定 `peer.stop_own_fetch`・既定 true。`service.news_loop` が `peer.fetch_paused()` を見る）。同じ記事を 2 回取りに行かない。手動の「更新」は止めない。「止める」にすると自分の取得も戻る |
+| 取り込み先 | **ニュースの DB の全部（記事・物・辺・イベント・分析など）**は、R1 から正本と同じ DB・同じ id の写し（1 ページ = 1 トランザクション。最初のつなぎで手元の DB は正本の写しに置き換わり、前の DB は `replication/before-<時刻>` に 1 世代残る）。**知識の分野**（設定 `peer.shards` の分野だけ）は `GET /changes?shard=` を **入口 `knowledge/intake.py` を通して**手元の同じ名前の分野へ（索引・全文検索がそのまま使える。墓標は `docmap` で手元の文書へ引き当てて消す。reset なら取り直し、相手に無くなった文書は消す）。埋め込みは配られないので手元で作る。金庫の分野は相手の許可が無ければ 403 で来ない（段の失敗として履歴に出る） |
+| 自分の取得・分析 | 写し（`replication.json` の role=replica）の間は、取得・分析・保守・集計の作成をしない（`rest.blocks_fetch`・`blocks_analysis`・`service.news_loop`・`maintenance`・`analysis`。手動の「更新」も止まる）。設定 `peer.stop_own_fetch` は使わない（写しは常に止める）。「止める」「つなぎを解く」で独立に戻り、取得も戻る |
 
 **負荷の計測（`loadlog.py`。primary で常に・軽く）**
 - 1 分に 1 点（`NOESIS_LOAD_INTERVAL` は試験用）。項目: CPU（プロセス＝1 コア 100%・機械全体 `/proc/stat`）・メモリ（RSS・機械の総量と空き）・ディスク（プロセス `/proc/self/io` の量と回数・機械全体 `/proc/diskstats` の物理ディスクの量と回数）・DB の大きさ（news.sqlite3＋WAL・知識の分野）・SQLite の問い合わせ（ニュース DB の engine のフックで回数・合計の時間・遅いものの上位 3。値は記録せず、IN の並び・リテラルは丸める）・処理ごとの時間と回数（`@loadlog.timed("…")`: fetch・body・prep・prep_backfill・extract・cards・index・compact・translate・connectors・digest・shard_state・peer_sync）・取得の件数（`funnel.today_totals()` の 1 分ごとの増え）・待ち行列（未保存の数）。

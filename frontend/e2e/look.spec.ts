@@ -16,9 +16,9 @@ const PAGES: [string, string, string][] = [
   ["moc", "/moc", "主題の入口"], ["sources", "/sources", "取得先の管理"], ["diagnostics", "/diagnostics", "診断"], ["settings", "/settings", "設定"], ["map", "/map", "知識の地図"],
 ];
 
-/** main の中の見えている選ぶボタン・札の高さの最小（px）。 */
+/** main の中の見えている選ぶボタン・札の高さの最小（px）。細い帯（data-slim: 選ぶ並び・地図の型。利用者の指示 2026-12-01 で 36px 以下）は見た目が低く、押せる範囲は上下 4px ずつ広げてある（after）ので数えない。 */
 const minTapHeight = (page: Page) => page.evaluate(() => {
-  const els = [...document.querySelectorAll<HTMLElement>("[data-shell-main] [role=radio], [data-shell-main] [role=tab], [data-shell-main] a.nh-press, [data-shell-main] button.nh-press")];
+  const els = [...document.querySelectorAll<HTMLElement>("[data-shell-main] [role=radio], [data-shell-main] [role=tab], [data-shell-main] a.nh-press, [data-shell-main] button.nh-press")].filter((el) => !el.closest("[data-slim]"));
   const hs = els.filter((el) => el.offsetParent !== null).map((el) => el.getBoundingClientRect().height);
   return hs.length ? Math.round(Math.min(...hs) * 10) / 10 : 44;      // 小数の誤差（43.99998）を丸める
 });

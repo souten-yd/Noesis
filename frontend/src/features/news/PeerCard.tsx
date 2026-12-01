@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useShards } from "../../api/knowledge";
 import { useNewsSettings, useSaveNewsSettings, type NewsRuntimeSettings } from "../../api/news";
+import { platformLabel } from "../../api/link";
 import { usePeer, usePeerEnabled, usePeerPair, usePeerResync, usePeerSync, usePeerUnpair, type PeerSettings } from "../../api/peer";
 import { useToasts } from "../../stores";
 import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
@@ -44,6 +45,7 @@ export function PeerCard() {
         <>
           <div className="rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid="peer-status" role="status">
             <p className="break-words font-semibold" data-testid="peer-state">{p.enabled ? "つながっています" : "止めています"} <span className="font-normal text-zinc-500">· {p.name || "この PC"} → {p.url}</span></p>
+            <p className="mt-1 text-zinc-600 dark:text-zinc-300" data-testid="peer-platform">この Noesis: {platformLabel(p.my_platform) || "不明"} · 相手: {platformLabel(p.peer_platform) || "まだ分かりません（同期すると分かります）"}</p>
             <p className="num mt-1 text-zinc-500" data-testid="peer-last">最後の同期 {when(p.last_ok)}{p.running ? "（同期中…）" : ""} · 遅れ {num(p.lag.news)} 件 · 相手の鍵 <span className="font-mono">{p.peer_fingerprint}</span></p>
             <p className="num text-zinc-500">写した件数: 記事 {num(p.counts.items)} · 物 {num(p.counts.entities)} · 辺 {num(p.counts.rels)} · 文書 {num(p.counts.docs)} · 負荷の記録 {num(p.load.samples)} 点</p>
             <p className="mt-1" data-testid="peer-fetch">{p.fetch_paused ? "自分の取得（ニュース・connector）は止めています（同じ記事を 2 回取りに行きません）" : "自分の取得は続けています"}</p>

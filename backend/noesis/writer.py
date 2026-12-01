@@ -581,6 +581,9 @@ class Coordinator:
                         from noesis import changes
 
                         changes.trim(db)      # 古い削除の印（同期の tombstone）を片付ける
+                        from noesis import replication
+
+                        replication.trim(db)      # 正本の変更の記録の墓標（90 日）。floor より古い写しは全部の取り直し
                         from noesis import jobs
 
                         jobs.trim(db)      # 終わって 30 日たった仕事

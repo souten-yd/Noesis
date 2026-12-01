@@ -4,6 +4,7 @@ import type Graph from "graphology";
 import type Sigma from "sigma";
 import { REL_COLOR, REL_LABEL, REL_TYPES, exportZip, neighbors, type GraphEdge, type GraphNode, type RelType } from "../api/kg";
 import { Sheet } from "../components/ui";
+import { IconSettings } from "../layouts/nav";
 import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMapSearch } from "../stores";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
@@ -16,7 +17,7 @@ import { Card, field, ghost, primary } from "../features/news/settingsUi";
  *    保存が無い（まだ夜の計算が済んでいない）ときは、まとまりごとの塊（mapLayout.layoutOverview）で出す。あとから足す点は、つながる点の近くへ置く。
  *  - 銀河の見た目（2026-11-25）: 点の半径は 2〜9（重要度を平方根で縮め上位 5% で頭打ち）。色＝既定はまとまりごと（Nebula のパレット）・設定で種類ごと。背景はダークが深い紺・ライトが白に近い灰。
  *    線は 1 色の灰青・半透明で細く、背景の canvas に描く（sigma は透明度を無視するため）。触れた点（ホバー・タップ）と選んだ点は、つながる点と線を明るく（線は関係の型の色）・ほかを薄く。
- *    重要度の高い点はやわらかく光る（canvas・加算の合成）。上の「つまみ」の板（段 5。型の 3 つのボタンは地図の上にいつも出す）: 表示の型（銀河・関係を読む・自分で保存）・表示・色・絞り込み・力（変えると画面で短く再配置）。型・設定は端末の localStorage。
+ *    重要度の高い点はやわらかく光る（canvas・加算の合成）。右上の歯車の板（段 5。地図の上に残るのは歯車だけ）: 見え方（銀河・星座・恒星系の絵つきカード・自分で保存）・表示・色・絞り込み・力（変えると画面で短く再配置）。型・設定は端末の localStorage。
  *  - 検索: 殻の下の入力欄「地図で探す」（FindBox・useMapSearch）に語を入れると「強調」（一致は大きく・ほかは薄く）か「絞る」（一致と近傍だけ）を選べ、一致した点へ寄る。全体に無い一致は近傍ごと足す。
  *  - ローカル: 選んだ点の周りを、深さ 1〜3 のつまみで（点を押す → 「ローカルで見る」）。小さな絵なので、画面側で ForceAtlas2 を回して置く。「全体へ戻る」で最初の絵へ。
  *  - 名前の出し方: 重要度の大きい 24 点はいつも、ほかは大きな点から順に、拡大するほど細かく（sigma の名前の間引き）。
@@ -45,7 +46,26 @@ interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: 
 const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1, layout: "galaxy" };
 const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
-const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["関係を読む", READING], ["流星", METEOR]];
+const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["星座", READING], ["恒星系", METEOR]];
+/** 見え方の 1 行の説明。中身（MapCfg・mapgrav の meteor_layout）と合わせる: 銀河＝重要度が主・まとまりの色、星座＝線を関係の型で色分け・名前を多く、恒星系＝関係の数が主（多い点が中心・小さい点は親の周り）。 */
+const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものが中心、周りに集まる" };
+/** 見え方の小さな絵（点と線だけの SVG。外の画像は使わない）。 */
+const PresetArt = ({ name }: { name: string }) => (
+  <svg viewBox="0 0 48 32" aria-hidden="true" className="h-8 w-full">
+    {name === "銀河" && (<g>
+      {[[24,16,3.2],[30,12,1.6],[35,8,1.2],[40,5,1],[18,20,1.6],[13,24,1.2],[8,27,1],[27,22,1.4],[33,26,1.1],[21,10,1.4],[15,6,1.1],[37,16,1]].map(([x,y,r],i) => <circle key={i} cx={x} cy={y} r={r} className={i % 3 === 0 ? "fill-accent-600" : i % 3 === 1 ? "fill-sky-500" : "fill-amber-500"} />)}
+    </g>)}
+    {name === "星座" && (<g strokeWidth="1.4" strokeLinecap="round">
+      <line x1="8" y1="22" x2="20" y2="9" stroke="#0ea5e9" /><line x1="20" y1="9" x2="34" y2="14" stroke="#f59e0b" /><line x1="34" y1="14" x2="40" y2="26" stroke="#10b981" /><line x1="20" y1="9" x2="26" y2="26" stroke="#ec4899" />
+      {[[8,22],[20,9],[34,14],[40,26],[26,26]].map(([x,y],i) => <circle key={i} cx={x} cy={y} r="2.2" className="fill-zinc-700 dark:fill-zinc-200" stroke="none" />)}
+      <line x1="2" y1="29" x2="5" y2="29" className="stroke-zinc-400" strokeWidth="1" /><line x1="43" y1="6" x2="46" y2="6" className="stroke-zinc-400" strokeWidth="1" />
+    </g>)}
+    {name === "恒星系" && (<g fill="none">
+      <circle cx="24" cy="16" r="7" className="stroke-zinc-400" strokeWidth="0.8" /><circle cx="24" cy="16" r="13" className="stroke-zinc-400" strokeWidth="0.8" />
+      <circle cx="24" cy="16" r="4" className="fill-amber-500" stroke="none" /><circle cx="31" cy="16" r="1.5" className="fill-sky-500" stroke="none" /><circle cx="15" cy="9" r="1.6" className="fill-accent-600" stroke="none" /><circle cx="35" cy="24" r="1.4" className="fill-sky-500" stroke="none" />
+    </g>)}
+  </svg>
+);
 const LS_CFG = "noesis.map.cfg", LS_PRESETS = "noesis.map.presets";
 const loadJson = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; } };
 const saveJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
@@ -776,7 +796,8 @@ export default function KnowledgeMapPage() {
   const used = useMemo(() => [...new Set([...nodes.current.values()].map((n) => n.type))], [counts.n, view]);
 
   const sameCfg = (a: MapCfg, b: MapCfg) => (Object.keys(a) as (keyof MapCfg)[]).every((k) => a[k] === b[k]);
-  const knob = "min-h-11 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
+  const curName = [...BUILTIN, ...presets].find(([, c]) => sameCfg(cfg, c))?.[0];
+  const knob = "grid size-9 place-items-center rounded-full border border-zinc-300 bg-white/90 text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
   const pill = "pointer-events-auto max-w-full rounded-xl border border-zinc-300 bg-white/90 px-2.5 py-1.5 text-[11px] leading-snug text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
 
   return (
@@ -784,27 +805,34 @@ export default function KnowledgeMapPage() {
       <h1 className="sr-only">知識の地図</h1>      {/* 見える題は選ぶ並びの「地図」。読み上げ用に残す */}
       <div ref={box} data-testid="map-canvas" data-no-swipe data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="absolute inset-0 touch-none" />
 
-      {/* 上: 型の 3 つのボタン（いつも見える）とつまみ。地図の上に浮かべる（押せる所だけ pointer-events を受ける） */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-2">
-        <div role="radiogroup" aria-label="表示の型" data-testid="map-preset" className="pointer-events-auto flex min-w-0 flex-1 gap-1 rounded-xl border border-zinc-300 bg-white/90 p-0.5 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 md:max-w-sm">
-          {BUILTIN.map(([n, c]) => {
-            const on = sameCfg(cfg, c);
-            return (
-              <button key={n} type="button" role="radio" aria-checked={on} onClick={() => applyCfg(c)}
-                className={`nh-press min-h-11 min-w-0 flex-1 whitespace-nowrap rounded-lg px-1.5 text-xs ${on ? "bg-accent-600 font-semibold text-white dark:bg-accent-500" : "text-zinc-700 dark:text-zinc-300"}`}>{n}</button>
-            );
-          })}
-        </div>
-        <button type="button" data-testid="map-settings-toggle" aria-expanded={panel} onClick={() => setPanel((v) => !v)} className={`pointer-events-auto shrink-0 ${knob}`}>{panel ? "閉じる" : "つまみ"}</button>
+      {/* 上: つまみ（歯車の丸いボタンだけ）。見え方の 3 つは歯車の板の中。地図の上に浮かべる（押せる所だけ pointer-events を受ける） */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-1.5">
+        <span className="flex-1" />
+        <button type="button" data-testid="map-settings-toggle" aria-label="地図の設定" aria-expanded={panel} onClick={() => setPanel((v) => !v)} className={`pointer-events-auto relative shrink-0 after:absolute after:-inset-1 after:content-[''] ${knob} ${panel ? "border-accent-600 text-accent-700 dark:text-accent-300" : ""}`}><IconSettings /></button>
       </div>
 
       {panel && (
-        <div data-testid="map-settings" className="absolute left-2 right-2 top-[3.75rem] z-20 max-h-[calc(100%-4.5rem)] space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 shadow-float backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200 md:left-auto md:w-96">
+        <div data-testid="map-settings" className="absolute left-2 right-2 top-[3.25rem] z-20 max-h-[calc(100%-4rem)] space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 shadow-float backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200 md:left-auto md:w-96">
+          <div className="space-y-1.5"><p className="font-semibold">見え方</p>
+            <div role="radiogroup" aria-label="見え方" data-testid="map-preset" className="grid grid-cols-3 gap-1.5">
+              {BUILTIN.map(([n, c]) => {
+                const on = sameCfg(cfg, c);
+                return (
+                  <button key={n} type="button" role="radio" aria-checked={on} aria-label={n} onClick={() => applyCfg(c)}
+                    className={`nh-press flex min-w-0 flex-col items-center gap-1 rounded-xl border p-1.5 text-center ${on ? "border-accent-600 bg-accent-600/10" : "border-zinc-300 dark:border-zinc-700"}`}>
+                    <PresetArt name={n} />
+                    <span className={`text-[13px] ${on ? "font-semibold text-accent-700 dark:text-accent-300" : ""}`}>{n}</span>
+                    <span className="text-[10.5px] leading-tight text-zinc-500 dark:text-zinc-400" data-testid="map-preset-note">{PRESET_NOTE[n]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {/* 長い説明は畳む。最初に開いたときの案内はここ（見かた） */}
           <details className="text-xs text-zinc-500" data-testid="map-howto">
             <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
             <p className="leading-relaxed">銀河のように、関係のある物が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（下の「色」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。下の入力欄「地図で探す」に語を入れると一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
-            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。上の型で「流星」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（銀河は重要度が主）。</p>
+            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。見え方で「恒星系」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（「銀河」は重要度が主、「星座」は線の色で関係の種類を読みます）。</p>
           </details>
           {view === "overview" && (o?.communities.length ?? 0) > 0 && (
             <div className="space-y-1" data-testid="map-groups"><p className="font-semibold">まとまりで見る</p>
@@ -880,9 +908,12 @@ export default function KnowledgeMapPage() {
       )}
 
       {overview.isLoading && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-loading">全体の地図を読み込み中…</p>}
-      {o && o.nodes.length === 0 && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-empty">まだ関係がありません。記事から物と関係が取り出されると、ここに全体の地図が出ます。</p>}
+      {o && o.nodes.length === 0 && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-empty">{o.totals.edges > 0
+        ? `関係は ${o.totals.edges} 件ありますが、いまの範囲（機密の設定など）で見られる点がありません。`
+        : "まだ関係がありません。記事から物と関係が取り出されると、ここに全体の地図が出ます。"}</p>}
+      {o && o.nodes.length > 0 && view === "overview" && counts.n === 0 && ready && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-filtered-empty">いまの絞り込み（期間・種類・確かさ）に合う点がありません。条件をゆるめてください。</p>}
       {overview.isError && <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm" data-testid="map-error">全体の地図を読み込めませんでした。</p>}
-      {busy && <span role="status" className="absolute right-3 top-16 rounded-md bg-zinc-100 px-2 py-1 text-[11px] dark:bg-zinc-800">読み込み中…</span>}
+      {busy && <span role="status" className="absolute right-3 top-14 rounded-md bg-zinc-100 px-2 py-1 text-[11px] dark:bg-zinc-800">読み込み中…</span>}
 
       {/* 下: 探した結果・ローカルの戻る／深さ・件数。地図の上に浮かべる */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-start gap-1.5 p-2">
@@ -912,7 +943,7 @@ export default function KnowledgeMapPage() {
               onChange={(e) => { const d = Number(e.target.value); void enterLocal(localRoot.current, d); }} className="w-28" /><span className="num w-4">{depth}</span></label>
           </div>
         )}
-        <p className={`num ${pill}`} data-testid="map-count" role="status">点 {counts.n} · 線 {counts.e}{counts.hidden ? `（絞り込みで ${counts.hidden} 本を隠しています）` : ""}
+        <p className={`num ${pill}`} data-testid="map-count" role="status">{curName && <span data-testid="map-preset-current" className="font-semibold text-zinc-500 dark:text-zinc-400">{curName} · </span>}点 {counts.n} · 線 {counts.e}{counts.hidden ? `（絞り込みで ${counts.hidden} 本を隠しています）` : ""}
           {view === "overview" && o ? ` · 関係のある物 ${o.totals.with_relations} 件のうち、主要な ${o.totals.shown_nodes} 点${o.truncated ? "（上限で切っています。まとまり・検索で中を開けます）" : ""}` : ""}</p>
       </div>
 

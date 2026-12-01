@@ -172,15 +172,18 @@ ROUTES: tuple[Route, ...] = (
     Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8790。LAN に出しているときだけ起こす）", ("loopback", "approval"),
           _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),
     Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
-          _o("peer.py", "peer_router.py"), "lan",
-          "出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない。トークンは secretbox（peer_token）。取り込みは knowledge/intake.py を通す。"
+          _o("peer.py", "peer_router.py", "replica.py"), "lan",
+          "出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。向きは一方向で primary へ書かない（R1。写しの操作を正本へ送るのは R2）。トークンは secretbox（peer_token）。知識の分野の取り込みは knowledge/intake.py を通す。"
+          "ニュースの DB は replica.py が同じ DB・同じ id で取り込む（1 ページ = 1 トランザクション・全部の取り直しは受け取り→確かめ→差し替え）。"
           "2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした"),
     Route("qnap-machine", "backend", "qnap_machine", "egress", "QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。token の要る書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ。ほかにベンチマーク・モデル取得の口 /api/remote/bench*・/models* は QNAP 側が token 不要・LAN だけ・遠隔のスイッチで閉じる）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
           _o("qnap_machine.py", "qnap_bench.py", "qnap_router.py"), "lan",
           "出口は egress.lan_sync_client（LAN の関所）。token は secretbox（qnap_token）で画面・ログに出さない。更新の取得先・SHA-256 の検証は QNAP 側（固定のリポジトリの Release だけ）。"
           "負荷の保存・要約は loadlog の Store を再利用。ベンチマークの記事は公開のニュース（news_items）だけで、知識の金庫は触らない（qnap_bench.py は knowledge を import しない）。結果の記録は QNAP が持つ。2026-11-30 に feat/qnap-machine・feat/qnap-bench で追加"),
-    Route("peer-serve", "noesis_peer", "news", "api", "primary 側: 追う側の Noesis への読み取り（/changes・/load/samples。scope=peer のトークン。書き込みの API は通さない）", ("read_token", "auth"),
-          _o("load_router.py", "link_router.py"), "lan", "つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない"),
+    Route("peer-serve", "noesis_peer", "news", "api", "primary 側: 追う側の Noesis への読み取り（/changes・/load/samples・/replication/*。scope=peer のトークン。書き込みの API は通さない）", ("read_token", "auth"),
+          _o("load_router.py", "link_router.py", "replication_router.py", "replication.py"), "lan",
+          "つなぐ番号は ControlDeck と同じ仕組み（link.py）。点には URL・記事の中身・鍵を含めない。/replication/* は peer_user（scope=peer の GET だけ）。許された区分の外の行・それを指す行は中身を出さず delete で渡し、"
+          "全部の取り直しの写真は同じ決まりで消した版（replication.build_snapshot）。写しには配らない（409）"),
     Route("store-load", "backend", "data_files", "file", "負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）。1 時間あたりの書き込み・読み込みの量と回数も集計する（io_hourly）", ("path_check",),
           _o("loadlog.py", "load_router.py"), "store", "記事の DB は読まない。要約・書き出しは管理者の画面だけ"),
 )

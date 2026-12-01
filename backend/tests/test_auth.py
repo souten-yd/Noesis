@@ -225,3 +225,12 @@ def json_dump(logbuf_module) -> str:
         return json.dumps(logbuf_module.recent(500), ensure_ascii=False)
     except AttributeError:
         raise
+
+
+def test_health_reports_platform(anon_client, monkeypatch):
+    """目的: 認証なしの /health が platform（QNAP_QPKG があれば qnap、無ければ linux）を返す。中身（鍵・件数）は出さない。
+    根拠: 利用者の指示（2026-12-01 QNAP か Linux かを画面に出す）。"""
+    monkeypatch.delenv("QNAP_QPKG", raising=False)
+    assert anon_client.get("/api/v1/health").json() == {"status": "ok", "version": anon_client.get("/api/v1/health").json()["version"], "platform": "linux"}
+    monkeypatch.setenv("QNAP_QPKG", "Noesis")
+    assert anon_client.get("/api/v1/health").json()["platform"] == "qnap"

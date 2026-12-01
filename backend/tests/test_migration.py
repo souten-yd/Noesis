@@ -136,7 +136,7 @@ def test_verify_reports_mismatch(tmp_path, monkeypatch):
     (a / "news" / "settings.json").write_text("{}")
     report = migration.verify(out, a)
     bad = {r["name"] for r in report["rows"] if not r["ok"]}
-    assert bad == {"news/news.sqlite3:entities", "news/news.sqlite3:change_log", "news/settings.json"}, bad      # change_log は表の更新の記録（トリガー）
+    assert bad == {"news/news.sqlite3:entities", "news/news.sqlite3:change_log", "news/news.sqlite3:repl_log", "news/settings.json"}, bad      # change_log・repl_log は表の更新の記録（トリガー）
 
 
 def test_export_flushes_writer_and_does_not_touch_source(tmp_path, monkeypatch):

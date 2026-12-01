@@ -135,15 +135,16 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-color-cluster").click();
         const preset = page.getByTestId("map-preset");
-        await expect(preset.getByRole("radio")).toHaveText(["銀河", "関係を読む", "流星"]);
-        await expect(preset.getByRole("radio", { name: "銀河" })).toHaveAttribute("aria-checked", "true");      // 既定は銀河
+        await expect(preset.getByRole("radio")).toHaveCount(3);
+        await expect(preset.getByRole("radio", { name: "銀河" })).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByTestId("map-count")).toContainText("銀河 · 点");      // 既定は銀河
         await page.getByTestId("map-preset-name").fill("試しの型");
         await page.getByTestId("map-preset-save").click();
         await expect(page.getByTestId("map-preset-apply")).toHaveText(["試しの型"]);      // 自分で保存した型は、つまみの中
-        await preset.getByRole("radio", { name: "流星" }).click();      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
+        await preset.getByRole("radio", { name: "恒星系" }).click();      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
-        await expect(page.getByTestId("map-howto-meteor")).toContainText("流星");
-        await preset.getByRole("radio", { name: "関係を読む" }).click();
+        await expect(page.getByTestId("map-howto-meteor")).toContainText("恒星系");
+        await preset.getByRole("radio", { name: "星座" }).click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await preset.getByRole("radio", { name: "銀河" }).click();
         await expect(page.getByTestId("map-color-cluster")).toHaveAttribute("aria-checked", "true");

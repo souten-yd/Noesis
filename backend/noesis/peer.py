@@ -6,10 +6,10 @@
   primary のデータへ書き戻す機能は作らない（開発中の不具合で本番のデータを壊さない）。
 - **連携は既存の鍵つきの仕組み**: つなぐ番号（link.py）で POST /link/pair に `kind=noesis` を送ると、primary が **読み取りだけ**のトークン（scope=peer。link_user・書き込みの API は通さない）を返す。
   トークンは secretbox（`peer_token`）に暗号化して置き、設定・ログ・画面には出さない。機密・金庫の範囲は、つなぐときの primary の設定（link.allow_confidential・link.allow_vault）で決まる（無ければ primary が 403）。
-- **何を取り込むか**: ①ニュース・物（Things）・イベント・辺: `GET /changes?kinds=items,entities,events,rels`（cursor の続き。reset なら取り直す）→ 手元の `peer/mirror.sqlite3` の rows へ。
-  自分の記事の DB には**混ぜない**（id が衝突する・開発用の自分のデータを壊さない）。 ②知識の分野（settings.peer.shards の分野だけ）: `GET /changes?shard=`（分野ごとの cursor・墓標・reset）→
+- **何を取り込むか**: ①ニュース・物（Things）・イベント・辺・分析など**ニュースの DB の全部**: 正本と同じ DB・同じ id の写しとして取り込む（replica.py・replication.py。段 R1。2026-12-01）。
+  つないだ最初の取り直しで手元の DB は正本の写しになる（前の DB は replication/before-<時刻> に 1 世代残る）。mirror.sqlite3 は、分野の対応表・履歴・状態だけに縮めた。 ②知識の分野（settings.peer.shards の分野だけ）: `GET /changes?shard=`（分野ごとの cursor・墓標・reset）→
   **入口 intake.py を通して**手元の同じ名前の分野へ（索引・全文検索が使える）。埋め込みは配られないので手元で作る。 ③負荷の記録: `GET /load/samples` → `peer/load.sqlite3`（loadlog.Store と同じ形）。
-- **取得の重複を避ける**: つないで有効の間、自分の自動の取得（ニュース・connector）は止める（settings.peer.stop_own_fetch の既定 true。service.news_loop が `fetch_paused()` を見る）。
+- **取得の重複を避ける**: 写し（replication.json の role=replica）の間、自分の取得・分析は止める（`fetch_paused()`・rest.blocks_fetch・blocks_analysis）。settings.peer.stop_own_fetch は使わない（写しは常に止める）。
 - 同期は 1 回ごとに時間の枠（BUDGET_SECONDS）。残りは次の回で続ける。失敗は握りつぶさず、段ごとに履歴へ残す（片方が失敗しても他の段は進める）。
 """
 from __future__ import annotations
@@ -29,6 +29,7 @@ import httpx
 
 from noesis import timeutil
 from noesis import egress, link, loadlog, secretbox, settings, writer
+from noesis import config
 from noesis.config import data_dir
 from noesis.knowledge import intake, pool, registry
 from noesis.knowledge.registry import ShardError
@@ -71,7 +72,6 @@ def _conn() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.executescript("""
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS rows (kind TEXT NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id));
 CREATE TABLE IF NOT EXISTS docmap (shard TEXT NOT NULL, remote_id INTEGER NOT NULL, ident TEXT NOT NULL, PRIMARY KEY (shard, remote_id));
 CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, step TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT NOT NULL);
 """)
@@ -144,11 +144,10 @@ def enabled() -> bool:
 
 
 def fetch_paused() -> bool:
-    """自分の自動の取得（ニュース・connector）を止めるか: つないで有効、かつ設定 peer.stop_own_fetch。"""
-    try:
-        return enabled() and bool(settings.load()["peer"]["stop_own_fetch"])
-    except Exception:  # noqa: BLE001 - 判定できなければ止めない（従来どおり）
-        return False
+    """自分の自動の取得（ニュース・connector）を止めるか: 写し（replication.json の role=replica）のとき。止めるのは常に（設計 1 章）。"""
+    from noesis import replication
+
+    return replication.is_replica()
 
 
 def normalize_url(raw: str) -> str:
@@ -193,8 +192,49 @@ class _Client:
         except httpx.HTTPError as exc:
             raise PeerError(f"相手につながりません（{type(exc).__name__}）。URL と、相手が起きているかを確かめてください", 502) from None
 
+    def stream(self, path: str, **params):
+        """大きな応答（全部の取り直しの写真）を流して受け取る GET。使い方: `with cl.stream(path) as resp:`（resp.headers・resp.iter_bytes）。"""
+        import contextlib
+
+        @contextlib.contextmanager
+        def ctx():
+            try:
+                with self._http.stream("GET", path, params={k: v for k, v in params.items() if v is not None}, timeout=httpx.Timeout(HTTP_TIMEOUT, read=300.0)) as r:
+                    if r.status_code >= 400:
+                        detail = ""
+                        try:
+                            detail = str(json.loads(r.read()).get("detail", ""))[:200]
+                        except (ValueError, AttributeError):
+                            pass
+                        raise PeerError(f"相手が {r.status_code} を返しました{('：' + detail) if detail else ''}", r.status_code)
+                    yield r
+            except egress.EgressRejected as exc:
+                raise PeerError(f"相手へは接続しませんでした（{exc}）", 502) from None
+            except httpx.HTTPError as exc:
+                raise PeerError(f"相手につながりません（{type(exc).__name__}）。URL と、相手が起きているかを確かめてください", 502) from None
+        return ctx()
+
     def close(self) -> None:
         self._http.close()
+
+
+def make_client() -> _Client:
+    st = _state()
+    token = secretbox.get_secret(TOKEN_NAME)
+    if not st.get("url") or not token:
+        raise PeerError("まだ相手とつないでいません", 409)
+    return _Client(st["url"], token)
+
+
+def sync_news_step(deadline: float) -> dict:
+    """ニュースの DB の写し（replica.sync）を 1 回。replica.loop（15 秒ごと）と peer.sync_once の news の段が使う。"""
+    from noesis import replica
+
+    cl = make_client()
+    try:
+        return replica.sync(cl, deadline)
+    finally:
+        cl.close()
 
 
 def pair(url: str, code: str, name: str = "") -> dict:
@@ -202,6 +242,10 @@ def pair(url: str, code: str, name: str = "") -> dict:
     base = normalize_url(url)
     if not (code or "").isdigit() or len(code) != 6:
         raise PeerError("つなぐ番号は 6 桁の数字です")
+    from noesis import replication
+
+    if replication.load()["role"] == "primary":      # 番号を使う前に断る（番号は 1 回だけ使える）
+        raise PeerError("この Noesis は他の Noesis の正本になっています。つなぎ先を確かめてください（正本のままでは写しにしません）", 409)
     me = link.hub_identity()
     label = " ".join((name or socket.gethostname() or "follower").split())[:60]
     try:
@@ -226,21 +270,49 @@ def pair(url: str, code: str, name: str = "") -> dict:
     st = _save_state({"url": base, "name": label, "peer_fingerprint": str(body.get("fingerprint", "")), "my_fingerprint": me["fingerprint"], "paired_at": _now(),
                       "sensitivities": body.get("sensitivities") or ["public"], "enabled": True, "last_error": ""})
     _write("reset_cursors", lambda c: c.execute("DELETE FROM kv WHERE key LIKE 'cur:%'"))
+    _become_replica(base, label)
     logger.info("相手の Noesis とつなぎました（追う側）")
     _wake.set()
     return public_status(st)
 
 
+def _become_replica(url: str, name: str, *, mark: bool = True) -> None:
+    """この Noesis を、相手（正本）の写しにする（役割の設定・手元の DB の取り直しの印）。正本のままの機械は断る。
+    mark=True は DB の applied_seq を消す＝次の同期で必ず全部の取り直し（別の組へつなぎ直しても、古い続きを当てない）。"""
+    from noesis import replica, replication
+
+    if replication.load()["role"] == "primary":
+        raise PeerError("この Noesis は他の Noesis の正本になっています。つなぎ先を確かめてください（正本のままでは写しにしません）", 409)
+    replication.save({"role": "replica", "peer": {"url": url, "name": name, "enabled": True}, "cluster_id": "", "epoch": 0, "applied_seq": 0})
+    if mark:
+        _clear_applied()
+    replica.wake()
+
+
+def _clear_applied() -> None:
+    from noesis import db as news_db
+
+    def do() -> None:
+        with news_db.engine().begin() as conn:
+            conn.exec_driver_sql("DELETE FROM repl_meta WHERE k IN ('applied_seq', 'cluster_id', 'epoch')")
+    writer.run("news.replication.mark", do, user=False)
+
+
 def unpair(purge: bool = False) -> dict:
-    """つなぎを解く（トークンを消す。相手側のトークンの取り消しは相手の画面で）。purge なら取り込んだ写しも消す。"""
+    """つなぎを解く（トークンを消す。相手側のトークンの取り消しは相手の画面で）。手元の DB は、いまの中身のまま独立した Noesis になる（役割 none。取得・分析も戻る）。
+    purge なら分野の対応表と取り込んだ負荷の記録も消す。"""
+    from noesis import replication
+
     secretbox.delete_secret(TOKEN_NAME)
 
     def do(c: sqlite3.Connection) -> None:
         c.execute("DELETE FROM kv WHERE key IN ('state') OR key LIKE 'cur:%'")
         if purge:
-            c.execute("DELETE FROM rows")
             c.execute("DELETE FROM docmap")
     _write("unpair", do)
+    if replication.load()["role"] == "replica":
+        replication.save({"role": "none", "peer": {"url": "", "name": "", "enabled": True}, "cluster_id": "", "epoch": 0, "applied_seq": 0})
+        _clear_applied()
     if purge:
         for p in (_dir() / "load.sqlite3",):
             p.unlink(missing_ok=True)
@@ -248,11 +320,18 @@ def unpair(purge: bool = False) -> dict:
 
 
 def set_enabled(on: bool) -> dict:
-    if not _state().get("url"):
+    """止める＝写しをやめて独立に戻る（役割 none。手元の DB はそのまま・取得も戻る）。再開＝また写しになる（次の同期で必ず全部の取り直し。止めている間の手元の書き込みと混ぜない）。"""
+    from noesis import replication
+
+    st0 = _state()
+    if not st0.get("url"):
         raise PeerError("まだ相手とつないでいません", 409)
     st = _save_state({"enabled": bool(on)})
     if on:
+        _become_replica(st0["url"], st0.get("name", ""))
         _wake.set()
+    elif replication.load()["role"] == "replica":
+        replication.save({"role": "none", "peer": {"enabled": False}})
     return public_status(st)
 
 
@@ -263,41 +342,6 @@ def _log(step: str, ok: bool, detail: str) -> None:
         c.execute("INSERT INTO history (at, step, ok, detail) VALUES (?, ?, ?, ?)", (_now(), step, 1 if ok else 0, detail[:300]))
         c.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT ?)", (HISTORY_KEEP,))
     _write("history", do)
-
-
-def _apply_news(changes: list[dict]) -> int:
-    def do(c: sqlite3.Connection) -> int:
-        n = 0
-        for ch in changes:
-            kind, rid = ch["kind"], int(ch["id"])
-            if ch["op"] == "upsert" and ch.get("data") is not None:
-                c.execute("INSERT OR REPLACE INTO rows (kind, id, data) VALUES (?, ?, ?)", (kind, rid, json.dumps(ch["data"], ensure_ascii=False, separators=(",", ":"))))
-            else:      # delete・archive（重複として畳まれた記事）は写しからも外す
-                c.execute("DELETE FROM rows WHERE kind = ? AND id = ?", (kind, rid))
-            n += 1
-        return n
-    return _write("news", do)
-
-
-def _sync_news(cl: _Client, deadline: float, cfg: dict) -> dict:
-    cur = int(_kv("cur:news", "0"))
-    kinds = ",".join(k for k, on in (("items", cfg["sync_news"]), ("entities", cfg["sync_things"] or cfg["sync_news"]), ("events", cfg["sync_news"]), ("rels", cfg["sync_things"])) if on)
-    if not kinds:
-        return {"applied": 0, "skipped": True}
-    total = 0
-    while True:
-        r = cl.get("/api/v1/changes", cursor=cur, limit=PAGE, kinds=kinds)
-        if r.get("reset"):      # 相手のデータが作り直された: 写しを空にして最初から
-            _write("reset_news", lambda c: (c.execute("DELETE FROM rows"), _kv_set(c, "cur:news", "0")))
-            cur = 0
-            _log("news", True, "相手のデータが作り直されたので、写しを取り直します")
-            continue
-        total += _apply_news(r["changes"])
-        cur = int(r["cursor"])
-        _write("cur_news", lambda c, v=cur: _kv_set(c, "cur:news", str(v)))
-        _write("latest_news", lambda c, v=int(r["latest"]): _kv_set(c, "latest:news", str(v)))
-        if not r.get("has_more") or time.monotonic() > deadline:
-            return {"applied": total, "cursor": cur, "latest": int(r["latest"]), "more": bool(r.get("has_more"))}
 
 
 def _ensure_local_shard(cl: _Client, sid: str) -> registry.Shard:
@@ -397,9 +441,15 @@ def sync_once(*, only: str = "") -> dict:
         deadline = t0 + BUDGET_SECONDS
         cl = _Client(st["url"], token)
         try:
+            try:      # 相手が QNAP か Linux か（health は認証なし。取れなくても同期は続ける）
+                plat = str(cl.get("/api/v1/health").get("platform", ""))
+                if plat in ("qnap", "linux") and plat != st.get("peer_platform"):
+                    st = _save_state({"peer_platform": plat})
+            except PeerError:
+                pass
             steps: list[tuple[str, object]] = []
-            if cfg["peer"]["sync_news"] or cfg["peer"]["sync_things"]:
-                steps.append(("news", lambda: _sync_news(cl, deadline, cfg["peer"])))
+            if (cfg["peer"]["sync_news"] or cfg["peer"]["sync_things"]) and replication_active():
+                steps.append(("news", lambda: _news_step(cl, deadline)))
             for sid in cfg["peer"]["shards"]:
                 steps.append((f"shard:{sid}", lambda sid=sid: _sync_shard(cl, sid, deadline)))
             if cfg["peer"]["sync_load"]:
@@ -422,7 +472,8 @@ def sync_once(*, only: str = "") -> dict:
         finally:
             cl.close()
         failed = [k for k, v in out["steps"].items() if not v["ok"]]
-        _save_state({"last_attempt": _now(), "last_ok": _now() if not failed else st.get("last_ok", ""), "last_error": "; ".join(f"{k}: {out['steps'][k]['error']}" for k in failed)[:300],
+        hard = [k for k in failed if k != "news"]      # ニュースの DB の写しは自動で再試行する（自分で直せないときだけ replica の attention が要対応に出る）
+        _save_state({"last_attempt": _now(), "last_ok": _now() if not failed else st.get("last_ok", ""), "last_error": "; ".join(f"{k}: {out['steps'][k]['error']}" for k in hard)[:300],
                      "last_seconds": round(time.monotonic() - t0, 2)})
         out["ok"] = not failed
         return out
@@ -432,6 +483,21 @@ def sync_once(*, only: str = "") -> dict:
         raise
     finally:
         _run_lock.release()
+
+
+def replication_active() -> bool:
+    from noesis import replication
+
+    return replication.is_replica()
+
+
+def _news_step(cl: _Client, deadline: float) -> dict:
+    from noesis import replica
+
+    res = replica.sync(cl, deadline)
+    if not res.get("ok", True):
+        raise PeerError(res.get("error", "写しの取り込みに失敗しました"), 502)
+    return res
 
 
 def _sync_load(cl: _Client, deadline: float, load_cfg: dict) -> dict:
@@ -455,33 +521,47 @@ def _sync_load(cl: _Client, deadline: float, load_cfg: dict) -> dict:
 
 
 def resync() -> None:
-    """全部取り直す（カーソルを戻す。取り込み済みの文書は同じ内容なら何もしない）。"""
-    _write("resync", lambda c: (c.execute("DELETE FROM kv WHERE key LIKE 'cur:%'"), c.execute("DELETE FROM rows")))
+    """全部取り直す（分野の続きを戻し、ニュースの DB も次の同期で全部の取り直し。前の DB は 1 世代残る）。"""
+    from noesis import replica
+
+    _write("resync", lambda c: c.execute("DELETE FROM kv WHERE key LIKE 'cur:%'"))
+    replica._rt["force_reset"] = True  # noqa: SLF001
+    replica.wake()
     _wake.set()
 
 
 # ---- 状態の表示 ----
 
 def counts() -> dict:
-    path = _dir() / "mirror.sqlite3"
-    if not path.exists():
-        return {"items": 0, "entities": 0, "events": 0, "rels": 0, "docs": 0}
-    c = _conn()
-    try:
-        out = {k: 0 for k in ("items", "entities", "events", "rels")}
-        for r in c.execute("SELECT kind, COUNT(*) AS n FROM rows GROUP BY kind"):
-            out[r["kind"]] = r["n"]
-        out["docs"] = c.execute("SELECT COUNT(*) FROM docmap").fetchone()[0]
+    """写した件数（手元の DB の中の数。写しでなければ 0）。"""
+    from noesis import replica
+
+    out = {"items": 0, "entities": 0, "events": 0, "rels": 0, "docs": 0}
+    if not replication_active():
         return out
-    finally:
-        c.close()
+    try:
+        out.update(replica.db_counts())
+    except Exception:  # noqa: BLE001 - 数えられなくても状態は返す
+        logger.exception("写した件数を数えられませんでした")
+    path = _dir() / "mirror.sqlite3"
+    if path.exists():
+        c = _conn()
+        try:
+            out["docs"] = c.execute("SELECT COUNT(*) FROM docmap").fetchone()[0]
+        finally:
+            c.close()
+    return out
 
 
 def public_status(st: dict | None = None) -> dict:
     st = _state() if st is None else st
     ok = bool(st.get("url")) and secretbox.has_secret(TOKEN_NAME)
     cfg = settings.load()
-    cur, latest = int(_kv("cur:news", "0")), int(_kv("latest:news", "0"))
+    from noesis import replica, replication
+
+    rt = replica.runtime()
+    cur = (replica.applied_seq() or 0) if replication_active() else 0
+    latest = int(rt["latest"]) if replication_active() else 0
     hist: list[dict] = []
     if (_dir() / "mirror.sqlite3").exists():
         c = _conn()
@@ -491,10 +571,13 @@ def public_status(st: dict | None = None) -> dict:
             c.close()
     store = load_store()
     return {"paired": ok, "enabled": ok and bool(st.get("enabled", True)), "url": st.get("url", "") if ok else "", "name": st.get("name", ""), "peer_fingerprint": st.get("peer_fingerprint", ""),
-            "my_fingerprint": st.get("my_fingerprint", ""), "paired_at": st.get("paired_at", ""), "sensitivities": st.get("sensitivities") or [], "last_ok": st.get("last_ok", ""),
+            "my_fingerprint": st.get("my_fingerprint", ""), "peer_platform": st.get("peer_platform", ""), "my_platform": config.platform(), "paired_at": st.get("paired_at", ""), "sensitivities": st.get("sensitivities") or [], "last_ok": st.get("last_ok", ""),
             "last_attempt": st.get("last_attempt", ""), "last_error": st.get("last_error", ""), "last_seconds": st.get("last_seconds"), "running": _run_lock.locked(),
-            "stop_own_fetch": bool(cfg["peer"]["stop_own_fetch"]), "fetch_paused": ok and bool(st.get("enabled", True)) and bool(cfg["peer"]["stop_own_fetch"]),
+            "stop_own_fetch": bool(cfg["peer"]["stop_own_fetch"]), "fetch_paused": fetch_paused(), "attention": rt["attention"],
             "lag": {"news": max(0, latest - cur)}, "cursors": {"news": cur, "load": int(_kv("cur:load", "0"))}, "counts": counts(),
+            "replication": {"role": replication.load()["role"], "epoch": replication.load()["epoch"], "cluster_id": replication.load()["cluster_id"][:8], "attention": rt["attention"], "error": rt["error"], "fails": rt["fails"],
+                            "last_ok": rt["last_ok"], "caught_up_at": rt["caught_up_at"], "pages": rt["pages"], "rows": rt["rows"], "resets": rt["resets"], "reset_seconds": rt["reset_seconds"],
+                            "fk_violations": rt["fk_violations"], "fk_checked_at": rt["fk_checked_at"], "page_ms": rt["page_ms"]},
             "load": {"samples": store.count(), "latest": store.latest()}, "history": hist, "settings": cfg["peer"]}
 
 
@@ -523,14 +606,3 @@ async def loop() -> None:
         except Exception:  # noqa: BLE001
             logger.exception("相手との同期の見張りが失敗しました")
         await asyncio.sleep(wait)
-
-
-def sample_rows(kind: str, limit: int) -> dict:
-    """写した物・辺・記事の新しい順の見本（開発の確かめ用）。"""
-    if not (_dir() / "mirror.sqlite3").exists():
-        return {"kind": kind, "rows": []}
-    c = _conn()
-    try:
-        return {"kind": kind, "rows": [json.loads(r["data"]) for r in c.execute("SELECT data FROM rows WHERE kind = ? ORDER BY id DESC LIMIT ?", (kind, limit))]}
-    finally:
-        c.close()

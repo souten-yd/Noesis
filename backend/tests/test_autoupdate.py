@@ -581,3 +581,23 @@ def test_auto_update_bad_signature_is_held_not_installed(tmp_path, monkeypatch):
     assert r["state"] == "failed" and "署名" in r["message"] and seen == []
     assert autoupdate.held()["version"] == "0.1.1"
     assert asyncio.run(autoupdate.tick())["state"] == "held"
+
+
+def test_peer_info_reads_replication_role_and_waits_until_replica_caught_up(monkeypatch, tmp_path):
+    """目的: 自動更新は同期の写しが最初の取り直し・差し替えの最中は入れない（R1 の replication の状態を読む）。
+    根拠: docs/REPLICATION.md・UPDATE.md「同期との関係」（2026-12-01）。写しが追いつく前に再起動すると取り直しをやり直すことになる。"""
+    from noesis import replica, replication
+
+    monkeypatch.setattr(replica, "rep_dir", lambda: tmp_path)
+    monkeypatch.setattr(replication, "role", lambda: "replica")
+    monkeypatch.setattr(replica, "runtime", lambda: {"caught_up_at": ""})
+    info = autoupdate.peer_info()
+    assert info["role"] == "replica" and info["switching"] is True
+    assert autoupdate.sync_blocker(info)
+    monkeypatch.setattr(replica, "runtime", lambda: {"caught_up_at": "2026-12-01T00:00:00Z"})
+    assert autoupdate.peer_info()["switching"] is False
+    (tmp_path / "swap.json").write_text("{}")
+    assert autoupdate.peer_info()["switching"] is True
+    monkeypatch.setattr(replication, "role", lambda: "none")
+    (tmp_path / "swap.json").unlink()
+    assert autoupdate.peer_info() == {"role": "none", "switching": False, "peer_version": None, "peer_silent_hours": None}

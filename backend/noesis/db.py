@@ -1053,6 +1053,9 @@ def _open(file: Path) -> Engine:
         from noesis import changes
 
         changes.install(conn)
+        from noesis import replication
+
+        replication.install(conn)      # 同期する全部の表の変更の記録（repl_log）。古い DB にも冪等に足す
         from noesis import docstore
 
         docstore.ensure(conn)
