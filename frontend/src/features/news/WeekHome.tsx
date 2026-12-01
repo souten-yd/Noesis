@@ -39,11 +39,6 @@ export function WeekBar({ tab, onTab, week, onWeek, onRefresh, refreshing, searc
           ]}
           buttonClassName="wk-weekbtn" trigger={<>{current ? weekLabel(current) : "週"}<span aria-hidden className="ml-1 text-[11px]">▾</span></>} />
         <span className="flex-1" />
-        {!open && (
-          <button type="button" className="wk-iconbtn" aria-label="検索を開く" title="検索" aria-expanded={false} onClick={() => onSearchOpen(true)}>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          </button>
-        )}
       </div>
       {open && (
         <div className="wk-search">

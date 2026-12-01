@@ -680,6 +680,14 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       { domain: "a.example.test", url: "https://a.example.test/", sources: 2, has_feed: true, added: false },
       { domain: "b.example.test", url: "https://b.example.test/", sources: 1, has_feed: false, added: false }] });
     if (is("POST", "/connectors/sitemap/probe")) return json(route, (body as { url: string }).url.includes("b.example") ? { host: "b.example.test", roots: [{ url: "https://b.example.test/news-sitemap.xml", kind: "urlset", urls: 48, newest: "2026-11-29", news: true }], notes: [] } : { host: "a.example.test", roots: [], notes: ["a.example.test: sitemap が取れません（HTTP 403）"] });
+    if (is("POST", "/knowledge/search")) {      // 探す: 資料の検索（読むだけ）。見本は一般 1 件・守る資料 1 件
+      const q = String((body as { q?: string }).q ?? "").toLowerCase();
+      const docs = [
+        { shard: "general", snippet: "llama.cpp の導入メモ", doc: { id: 1, ident: "memo-1", kind: "note", title: "llama.cpp の導入の覚え書き", url: "https://docs.example.test/llama", source: "自分のメモ", published_at: null, abstract: "", sensitivity: "public" } },
+        { shard: "ideas_vault", snippet: "llama の量子化の案", doc: { id: 2, ident: "idea-1", kind: "idea", title: "量子化の案（llama）", url: "", source: "案件", published_at: null, abstract: "", sensitivity: "confidential" } },
+      ].filter((h) => h.doc.title.toLowerCase().includes(q) || h.snippet.toLowerCase().includes(q));
+      return json(route, { hits: docs, skipped: [], shards: ["general", "ideas_vault"] });
+    }
     if (is("GET", "/knowledge/shards")) {
       const detail = url.searchParams.get("detail") === "true";
       return json(route, { ...state.shards, shards: state.shards.shards.map((x) => (detail ? { ...x, index_bytes: x.docs ? 40_000 + x.docs * 900 : 0, body_bytes: x.docs ? x.docs * 20_000 : 0, index_open: x.state !== "dormant", body_open: x.state === "resident", vectors: (x.docs ?? 0) * 6, kinds: { note: x.docs ?? 0 } } : x)) });

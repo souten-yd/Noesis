@@ -7,16 +7,17 @@ import { Attention, Menu } from "../components/ui";
 import { useAttention } from "../features/ui/useAttention";
 import { useNavStyle } from "../features/ui/useUiPrefs";
 import { DESTINATIONS, IconMenu, LEGACY_NAV, destinationOf } from "./nav";
+import { FindBox } from "./FindBox";
 import { SectionSwitch } from "./SectionSwitch";
 import { useDrawerDrag } from "./useDrawerDrag";
 import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
 import { useShellMetrics } from "./useShellMetrics";
 
 /** 画面の殻（docs/UI-REDESIGN.md 2.2・7 章 1）。
- *  案 A（nav_style="menu"・既定）: 上の行（☰・題・要対応の印）＋主の領域。メニューは左から指に付いて出る。下のタブは置かない。
- *  案 B（nav_style="tabs"）: 下のタブ（行き先 4 つ）＋上の行（☰・要対応の印。メニューも残す）。
- *  PC（md 以上）は案に関係なく左の帯（折りたためる）。
- *  高さ: 殻は innerHeight 基準の縦の flex（#root）。下のタブは fixed にせず flex の最後の段。 */
+ *  案 A（nav_style="menu"・既定）: 上の行（☰・題・要対応の印）＋主の領域＋下の入力欄「探す」。メニューは左から指に付いて出る。下のタブは置かない。
+ *  案 B（nav_style="tabs"）: 下のタブ（行き先 5 つ）＋上の行（☰・要対応の印。メニューも残す）。入力欄はタブの上の段。
+ *  PC（md 以上）は案に関係なく左の帯（折りたためる）と、上の検索欄（Ctrl+K / ⌘K で focus）。
+ *  高さ: 殻は innerHeight（キーボードが出ているときは visualViewport）基準の縦の flex（#root）。入力欄・下のタブは fixed にせず flex の最後の段。 */
 const SIDEBAR_KEY = "nh-sidebar";
 function readCollapsed(): boolean {
   try { return localStorage.getItem(SIDEBAR_KEY) === "min"; } catch { return false; }
@@ -77,6 +78,14 @@ export function AppLayout({ username }: { username: string }) {
   const drawerRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   useShellMetrics();
+  const findInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {      // Ctrl+K / ⌘K で探す欄へ
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); findInput.current?.focus(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useDrawerDrag({ open: drawer, setOpen: setDrawer, enabled: !desktop, drawer: drawerRef, scrim: scrimRef });
 
   const toggleSidebar = () => {
@@ -120,14 +129,19 @@ export function AppLayout({ username }: { username: string }) {
             {!desktop && <Attention items={attention.items} />}
           </div>
         </header>
-        {/* PC: 要対応があるときだけ右上に印を出す（無いときは場所を取らない） */}
-        {desktop && attention.items.length > 0 && (
-          <div data-shell-pcbar className="flex h-11 shrink-0 items-center justify-end border-b border-zinc-200/80 px-7 dark:border-zinc-800/80"><Attention items={attention.items} /></div>
+        {/* PC: 上の検索欄（Ctrl+K）と要対応の印 */}
+        {desktop && (
+          <div data-shell-pcbar className="flex h-14 shrink-0 items-center gap-4 border-b border-zinc-200/80 px-7 dark:border-zinc-800/80">
+            <FindBox variant="top" inputRef={findInput} />
+            <Attention items={attention.items} />
+          </div>
         )}
-        <main data-shell-main style={panY} className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain ${tabs ? "" : "safe-bottom"}`}>
+        <main data-shell-main style={panY} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
           <SectionSwitch />
           <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
         </main>
+        {/* 携帯: 下の入力欄「探す」。flex の最後の段（fixed にしない）。案 A は下の Safe Area を自分で持つ。案 B ではタブの上の段 */}
+        {!desktop && <div data-shell-dock className={tabs ? "" : "safe-bottom"}><FindBox variant="dock" inputRef={findInput} /></div>}
         {/* 案 B: 下のタブ。fixed にせず、縦の flex の最後の段（WebView が短くても切れない）。下の Safe Area は --cd-safe-area-bottom の分だけ */}
         {tabs && (
           <nav aria-label="行き先" data-testid="bottom-tabs" className="safe-bottom flex shrink-0 border-t border-zinc-200/80 bg-zinc-50 dark:border-zinc-800/80 dark:bg-zinc-950 md:hidden">

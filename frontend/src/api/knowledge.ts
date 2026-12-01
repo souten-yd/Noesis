@@ -37,3 +37,17 @@ export function useSetShardOptions() {
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }
+
+/** 資料の検索（POST だが読むだけ）。探す画面が使う。画面は本人のログインなので、守る資料の分野（金庫）も含める（鍵の印つきで出す）。 */
+export interface KnowledgeHit {
+  shard: string; snippet?: string; score?: number;
+  doc: { id: number; ident: string; kind: string; title: string; url: string; source: string; published_at: string | null; abstract: string; sensitivity: string };
+}
+export const useKnowledgeSearch = (q: string, limit = 8) =>
+  useQuery({
+    queryKey: ["knowledge-search", q, limit],
+    enabled: q.trim() !== "",
+    queryFn: () => api<{ hits: KnowledgeHit[]; skipped: unknown[]; shards: string[] }>("/knowledge/search", { method: "POST", json: { q: q.trim(), limit, include_vault: true } }),
+    staleTime: 30_000,
+    retry: false,
+  });

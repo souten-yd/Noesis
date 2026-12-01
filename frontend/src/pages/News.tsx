@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useSwipe } from "../components/useSwipe";
 import { relativeTime, DEFAULT_PREFS, LEGACY_DESIGNS, useNewsAction, useNewsChannels, useNewsHome, useNewsItems, useNewsPrefs, useNewsSources, useRefreshNews, type NewsDesign, type NewsItem, type NewsView } from "../api/news";
 import { useToasts } from "../stores";
@@ -26,12 +26,12 @@ export default function NewsPage() {
   const prefsQuery = useNewsPrefs();
   const prefs = prefsQuery.data ?? DEFAULT_PREFS;
   const [params] = useSearchParams();
-  const initialQ = (params.get("q") ?? "").slice(0, 200);      // 分析のホットトピックから来たとき
-  const [tab, setTab] = useState<Tab>(initialQ ? "latest" : "home");
+  const oldQ = (params.get("q") ?? "").slice(0, 100);      // 古い道（/?q=）。探すは /find?q= へ移った（段 4）
+  const [tab, setTab] = useState<Tab>("home");
   const [kinds, setKinds] = useState("");
   const [channel, setChannel] = useState("");
-  const [draft, setDraft] = useState(initialQ);
-  const [q, setQ] = useState(initialQ);
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
   const [date, setDate] = useState("");
   const [topic, setTopic] = useState("");
   const [starred, setStarred] = useState(false);
@@ -79,6 +79,7 @@ export default function NewsPage() {
   const listSwipe = useSwipe<HTMLDivElement>({ index: Math.max(0, chOrder.indexOf(channel)), count: chOrder.length, onIndex: (n) => setChannel(chOrder[n]), mode: "swap", disabled: showHome || archiveList });
   const filtered = Boolean(searching || topic || date || starred || kinds || channel);
 
+  if (oldQ.trim()) return <Navigate to={`/find?q=${encodeURIComponent(oldQ.trim())}`} replace />;
   return (
     <div className={isWeek ? "mx-auto max-w-6xl px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
       <div {...root} data-testid="news-root" data-news-root>
@@ -96,9 +97,6 @@ export default function NewsPage() {
             <button type="button" className="nw-icon" aria-label="取り直す" title="取り直す" onClick={runRefresh} disabled={refresh.isPending}>
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={refresh.isPending ? "nw-spin" : undefined}><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
             </button>
-            <button type="button" className="nw-icon nw-bar-searchbtn" aria-label="検索を開く" title="検索" aria-expanded={searchOpen} onClick={() => setSearchOpen(true)}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          </button>
             <Link to="/sources" className="nw-icon" aria-label="取得先の管理" title="取得先の管理" data-testid="news-sources-link">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 11a9 9 0 0 1 9 9" /><path d="M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1" /></svg>
             </Link>

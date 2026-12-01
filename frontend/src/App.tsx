@@ -9,6 +9,7 @@ import { LoginPage, SetupPage } from "./pages/Auth";
 import NewsPage from "./pages/News";
 import PartsPage from "./pages/Parts";
 import AnalyticsPage from "./pages/Analytics";
+import FindPage from "./pages/Find";
 import KnowledgeMapPage from "./pages/KnowledgeMap";
 import EntitiesPage, { EntityPage } from "./pages/Entities";
 import { MocIndexPage, MocPage } from "./pages/Moc";
@@ -47,6 +48,7 @@ export default function App() {
     <Routes>
       <Route element={<AppLayout username={status.data.username ?? ""} />}>
         <Route path="/" element={<NewsPage />} />
+        <Route path="/find" element={<FindPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/:id" element={<EventPage />} />

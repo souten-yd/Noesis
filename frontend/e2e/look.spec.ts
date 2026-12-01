@@ -12,7 +12,7 @@ import { mockApi, newState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
 
 const PAGES: [string, string, string][] = [
-  ["analytics", "/analytics", "話題の動き"], ["events", "/events", "出来事"], ["entities", "/entities", "物"], ["watch", "/watch", "見張り"],
+  ["find", "/find", "探す"], ["analytics", "/analytics", "話題の動き"], ["events", "/events", "出来事"], ["entities", "/entities", "物"], ["watch", "/watch", "見張り"],
   ["moc", "/moc", "主題の入口"], ["sources", "/sources", "取得先の管理"], ["diagnostics", "/diagnostics", "診断"], ["settings", "/settings", "設定"], ["map", "/map", "知識の地図"],
 ];
 

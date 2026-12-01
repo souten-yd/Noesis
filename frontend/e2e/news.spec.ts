@@ -136,11 +136,15 @@ test.describe("新着・アーカイブ・検索・好み", () => {
     await first.getByRole("button", { name: /もっと/ }).click();
     await first.getByRole("button", { name: /保存/ }).click();
     expect(state.calls.filter((c) => /action$/.test(c.path)).map((c) => (c.body as { action: string }).action)).toEqual(expect.arrayContaining(["hide", "like", "star"]));
-    // 検索
-    await page.getByRole("button", { name: "検索を開く" }).click();
-    await page.getByRole("searchbox", { name: "アーカイブ全体を検索" }).fill("GGUF");
+    // 検索は段 4 で「探す」（/find）へ移った。ニュースの上の「検索を開く」は無い。ここでは下の入力欄から探す
+    await expect(page.getByRole("button", { name: "検索を開く" })).toHaveCount(0);
+    const dock = page.locator("[data-shell-dock] input");      // 押す（focus）と /find へ移り、名前が「アーカイブ全体を検索」に変わる（同じ入力欄のまま）
+    await dock.fill("GGUF");
+    await dock.press("Enter");      // 送ると /find?q=
+    await expect(page).toHaveURL(/\/find\?q=GGUF/);
+    await expect(page.getByRole("searchbox", { name: "アーカイブ全体を検索" })).toHaveValue("GGUF");
     await expect(page.getByText("「GGUF」の検索結果")).toBeVisible();
-    await expect(page.locator("[data-news-card]")).toHaveCount(1);
+    await expect(page.getByTestId("find-articles").getByTestId("article-row")).toHaveCount(1);
     await shot(page, "news-search-390");
   });
 

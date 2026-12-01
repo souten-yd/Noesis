@@ -66,6 +66,8 @@ FEATURES: tuple[Feature, ...] = (
              + [_N + n for n in ("ArticleLink.tsx", "ArticleSheet.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
+    _f("find", "探す", "read", "記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う",
+       code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx"]),
     _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics", "/metrics"],
        code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py", "bench.py", "watch_router.py")]
              + [_F + "pages/Analytics.tsx", _F + "api/analytics.ts", _F + "features/analytics/**"]),

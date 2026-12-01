@@ -1,0 +1,124 @@
+/** 探す（/find）。記事・物・資料をまとめて探し、種類ごと（find-group-*）に少しずつ並べる（docs/UI-REDESIGN.md 3.3・ui-mock/find.html）。
+ *  入力欄は殻（layouts/FindBox.tsx。携帯は下の入力欄・PC は上の検索欄）にあり、語は URL の ?q= に載る。この画面は q を読んで結果を出すだけ。
+ *  使う既存の API: 記事＝GET /news/items?q=（アーカイブ全体）・物＝GET /entities?q=・資料＝POST /knowledge/search。新しい API は作らない。
+ *  出来事は backend に語の条件が無いので出さない。「たずねる」は段 8（準備中）。 */
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ENTITY_TYPE_LABEL, useEntities, useNewsChannels, useNewsItems, useNewsPrefs, DEFAULT_PREFS, type EntityRow, type NewsItem } from "../api/news";
+import { useKnowledgeSearch, useShards, type KnowledgeHit } from "../api/knowledge";
+import { ArticleRow, ArticleSheetHost } from "../features/news/ArticleSheet";
+import { EmptyState, ErrorNote, List, ListRow, LoadingRows, PageHeader, Segmented } from "../components/ui";
+import "../styles/news.css";
+
+type Kind = "all" | "articles" | "things" | "docs";
+const KINDS: readonly (readonly [Kind, string])[] = [["all", "すべて"], ["articles", "記事"], ["things", "物"], ["docs", "資料"]];
+const SHOW = { articles: 5, things: 12, docs: 5 } as const;      // 「すべて」のとき種類ごとに出す数。1 つの種類を選ぶと全部（読み込んだ分）
+
+function Group({ id, title, count, children, more }: { id: string; title: string; count?: string; children: React.ReactNode; more?: React.ReactNode }) {
+  return (
+    <section data-testid={`find-group-${id}`} aria-labelledby={`fg-${id}`} className="mt-6 min-w-0">
+      <div className="mb-2 flex items-baseline gap-2"><h2 id={`fg-${id}`} className="text-lg font-bold">{title}</h2>{count && <span className="num text-xs text-zinc-500">{count}</span>}</div>
+      {children}
+      {more && <div className="mt-2">{more}</div>}
+    </section>
+  );
+}
+const moreBtn = "nh-press flex min-h-11 w-full items-center justify-center rounded-xl border border-zinc-300 px-4 text-[13px] font-semibold text-accent-700 dark:border-zinc-700 dark:text-accent-300";
+
+function Articles({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
+  const prefs = useNewsPrefs().data ?? DEFAULT_PREFS;
+  const channels = useNewsChannels().data?.channels ?? [];
+  const items = useNewsItems({ view: "latest", kinds: "", q, date: "", topic: "", source: "", channel: "" });
+  const list: NewsItem[] = useMemo(() => items.data?.pages.flatMap((p) => p.items) ?? [], [items.data]);
+  const fields = channels.map((c) => ({ id: c.id, name: c.name, color: c.color }));
+  const shown = all ? list.slice(0, SHOW.articles) : list;
+  const hasMore = items.hasNextPage || shown.length < list.length;
+  return (
+    <Group id="articles" title="記事" count={items.isSuccess ? `${list.length}${items.hasNextPage ? " 件以上" : " 件"}` : undefined}
+      more={hasMore && (all
+        ? <button type="button" className={moreBtn} onClick={() => onPick("articles")}>記事をすべて見る</button>
+        : <button type="button" className={moreBtn} disabled={items.isFetchingNextPage || !items.hasNextPage} onClick={() => items.fetchNextPage()}>{items.isFetchingNextPage ? "読み込み中" : "もっと見る"}</button>)}>
+      {items.isLoading ? <LoadingRows rows={3} /> : items.isError ? <ErrorNote onRetry={() => void items.refetch()}>記事を探せませんでした。</ErrorNote>
+        : list.length === 0 ? <p className="rounded-2xl border border-dashed border-zinc-300 px-4 py-5 text-center text-sm text-zinc-500 dark:border-zinc-700">この語の記事は見つかりませんでした。</p>
+        : <List testId="find-articles">{shown.map((item) => <ArticleRow key={item.id} item={item} field={fields.find((f) => f.id === item.channel)} dimRead={prefs.taste.dim_read} />)}</List>}
+    </Group>
+  );
+}
+
+function ThingChip({ e }: { e: EntityRow }) {
+  return (
+    <Link to={`/entities/${e.id}`} data-testid="find-thing" className="nh-press inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-zinc-300 bg-white px-3.5 text-[13px] hover:border-accent-600 dark:border-zinc-700 dark:bg-zinc-900">
+      <span className="min-w-0 truncate font-semibold">{e.name}</span>
+      <span className="shrink-0 text-[11px] text-zinc-500">{ENTITY_TYPE_LABEL[e.type] ?? e.type}</span>
+      <span className="num shrink-0 text-[11px] text-zinc-500">記事 {e.article_count}</span>
+    </Link>
+  );
+}
+
+function Things({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
+  const found = useEntities({ q, type: "", days: 0, sort: "count" });
+  const rows = found.data?.items ?? [];
+  const shown = all ? rows.slice(0, SHOW.things) : rows;
+  return (
+    <Group id="things" title="物" count={found.isSuccess ? `${found.data.total} 件` : undefined}
+      more={found.isSuccess && (all && rows.length > shown.length
+        ? <button type="button" className={moreBtn} onClick={() => onPick("things")}>物をすべて見る（{found.data.total} 件）</button>
+        : <Link to={`/entities`} className={moreBtn}>物の一覧へ</Link>)}>
+      {found.isLoading ? <LoadingRows rows={1} className="h-11" /> : found.isError ? <ErrorNote onRetry={() => void found.refetch()}>物を探せませんでした。</ErrorNote>
+        : rows.length === 0 ? <p className="rounded-2xl border border-dashed border-zinc-300 px-4 py-5 text-center text-sm text-zinc-500 dark:border-zinc-700">この語の物は見つかりませんでした。</p>
+        : <div className="flex flex-wrap gap-1.5">{shown.map((e) => <ThingChip key={e.id} e={e} />)}</div>}
+    </Group>
+  );
+}
+
+function Docs({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
+  const found = useKnowledgeSearch(q, all ? SHOW.docs + 1 : 30);
+  const shards = useShards(false).data?.shards ?? [];
+  const label = (id: string) => shards.find((s) => s.id === id);
+  const hits: KnowledgeHit[] = found.data?.hits ?? [];
+  const shown = all ? hits.slice(0, SHOW.docs) : hits;
+  return (
+    <Group id="docs" title="資料" more={all && hits.length > shown.length && <button type="button" className={moreBtn} onClick={() => onPick("docs")}>資料をすべて見る</button>}>
+      {found.isLoading ? <LoadingRows rows={2} /> : found.isError ? <ErrorNote onRetry={() => void found.refetch()}>資料を探せませんでした。</ErrorNote>
+        : hits.length === 0 ? <p className="rounded-2xl border border-dashed border-zinc-300 px-4 py-5 text-center text-sm text-zinc-500 dark:border-zinc-700">この語の資料は見つかりませんでした。</p>
+        : <List testId="find-docs">{shown.map((h) => {
+          const sh = label(h.shard);
+          const vault = sh?.vault === true;
+          const hint = <>{sh?.label ?? h.shard}{h.doc.source && <> · {h.doc.source}</>}{vault && <> · ローカルだけ</>}{h.snippet && <span className="mt-0.5 block line-clamp-2">{h.snippet}</span>}</>;
+          return <ListRow key={`${h.shard}-${h.doc.id}`} testId="find-doc" title={h.doc.title || h.doc.ident} hint={hint}
+            value={vault ? <span role="img" aria-label="守る資料（ローカルだけ）" title="守る資料（ローカルだけ）">🔒</span> : undefined}
+            to={undefined} onClick={h.doc.url ? () => window.open(h.doc.url, "_blank", "noopener,noreferrer") : undefined} chevron={Boolean(h.doc.url)} />;
+        })}</List>}
+    </Group>
+  );
+}
+
+export default function FindPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const q = (params.get("q") ?? "").trim().slice(0, 100);
+  const [kind, setKind] = useState<Kind>("all");
+  const channels = useNewsChannels().data?.channels ?? [];
+  const all = kind === "all";
+  return (
+    <div data-testid="find-page" className="mx-auto max-w-3xl px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6">
+      <PageHeader title="探す" lead="記事・物・資料を、アーカイブ全体からまとめて探します。" />
+      <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
+        <span aria-current="true" className="grid min-h-11 place-items-center rounded-full bg-zinc-900 px-4 text-[13px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">探す</span>
+        <span aria-disabled="true" className="grid min-h-11 place-items-center rounded-full border border-dashed border-zinc-300 px-4 text-[13px] text-zinc-500 dark:border-zinc-700">たずねる（準備中）</span>
+      </div>
+      {q === "" ? (
+        <div className="mt-6"><EmptyState testId="find-empty" title="探す語を入れてください" hint="入力欄に語を入れると、記事・物・資料をまとめて探します。" /></div>
+      ) : (
+        <>
+          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="find-title">「{q}」の検索結果</p>
+          <div className="mt-2"><Segmented value={kind} onChange={setKind} items={KINDS} label="種類" testId="find-kind" rail /></div>
+          {(all || kind === "articles") && <Articles q={q} all={all} onPick={setKind} />}
+          {(all || kind === "things") && <Things q={q} all={all} onPick={setKind} />}
+          {(all || kind === "docs") && <Docs q={q} all={all} onPick={setKind} />}
+          <ArticleSheetHost fields={channels.map((c) => ({ id: c.id, name: c.name, color: c.color }))} onTopic={(t) => navigate(`/find?q=${encodeURIComponent(t)}`)} />
+        </>
+      )}
+    </div>
+  );
+}
