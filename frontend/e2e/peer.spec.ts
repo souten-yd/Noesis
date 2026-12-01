@@ -4,7 +4,7 @@
  *  根拠: 2026-11-30 利用者の依頼（QNAP を primary・推論 PC を follower に。相手の負荷を診断で見る。普段は要約・詳細はエキスパート）、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { PEER_PAIRED, mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -16,7 +16,8 @@ for (const vp of SIZES) {
       test("つなぐ → 状態 → エキスパート → 止める・再開 → つなぎを解く", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);
+        await openSetting(page, "peer");
         const card = page.locator("section", { has: page.locator("#peer-follow") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("peer-pair-form")).toBeVisible();
@@ -33,7 +34,7 @@ for (const vp of SIZES) {
         await expect(card.getByTestId("peer-last")).toContainText("遅れ 12 件");
         await expectNoHorizontalOverflow(page);
         await shot(page, `peer-status-${vp.name}-${scheme}`);
-        await card.getByTestId("peer-expert").locator("summary").click();
+        await expect(card.getByTestId("peer-expert")).toBeVisible();
         await expect(card.getByTestId("peer-history")).toContainText("403");
         await expect(card.getByTestId("peer-shards")).toBeVisible();
         await expectNoHorizontalOverflow(page);
@@ -61,10 +62,12 @@ for (const vp of SIZES) {
         await expect(card.getByTestId("peer-load-line")).toContainText("CPU 平均 4.1%");
         await expect(card.getByTestId("peer-load-cpu")).toBeVisible();
         await expect(card.getByTestId("peer-load-slow-top")).toContainText("SELECT news_items.id");
-        await expect(card.getByTestId("peer-load-daily")).toBeHidden();      // 詳細は閉じている
+        await expect(card.getByTestId("peer-load-daily")).toHaveCount(0);      // 詳細はエキスパートのときだけ
         await expectNoHorizontalOverflow(page);
         await shot(page, `peer-load-${vp.name}-${scheme}`);
-        await card.getByTestId("peer-load-expert").locator("summary").click();
+        await expertOn(page);
+        await page.goto("/diagnostics");
+        await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("peer-load-daily")).toBeVisible();
         await expect(card.getByTestId("peer-load-ops")).toContainText("fetch");
         await expect(card.getByTestId("peer-load-cost")).toContainText("計測の重さ");

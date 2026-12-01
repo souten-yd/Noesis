@@ -4,7 +4,7 @@
  *  根拠: 2026-11-24 利用者の構想（ControlDeck との連携）、docs/DESIGN.md 3.1、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { ITEMS, LINK_PEERS, mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 const SECRET = "sk-or-v1-" + "z".repeat(24);
@@ -17,7 +17,7 @@ for (const vp of SIZES) {
       test("番号を出す → 指紋と番号と残り時間 → つながると一覧に出る", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "link");
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("link-fingerprint")).toHaveText("1a2b-3c4d-5e6f-7a8b-9c0d");
@@ -43,10 +43,11 @@ for (const vp of SIZES) {
         // 目的: ControlDeck の機密の文書を Noesis の金庫へ移す前に、利用者が画面だけで金庫の範囲を許せること（2026-12-01 利用者「Noesis へ移す」）。根拠: 設定 link はつなぐときの鍵に入る（docs/HANDOFF.md の落とし穴）。
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);
+        await openSetting(page, "link");
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
-        await card.getByTestId("link-scope").locator("summary").click();
+        await expect(card.getByTestId("link-scope")).toBeVisible();
         await card.getByTestId("link-allow-vault").click();      // 保存してから読み直して印が付く（画面は保存した値を出す）
         await expect.poll(() => (state.settings as { link?: { allow_vault: boolean } }).link?.allow_vault).toBe(true);
         expect((state.settings as { link?: { allow_confidential: boolean } }).link?.allow_confidential).toBe(false);
@@ -59,7 +60,7 @@ for (const vp of SIZES) {
       test("LAN の URL の候補が写せる形で出る（127.0.0.1 待ち受けなら出ない）", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "link");
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("link-lan-url")).toHaveText(["http://192.0.2.10:8790", "http://198.51.100.7:8790"]);
@@ -78,7 +79,7 @@ for (const vp of SIZES) {
           secrets: [{ name: "openrouter", received_at: new Date().toISOString(), peer_id: 2, peer: "見本の ControlDeck", present: true }],
           jobs: { queued: 4, leased: 2, expired: 1, dead: 0, done_24h: 37, queued_by_kind: { image: 4 } }, lan: { lan: false, discovery_port: 8790, answering: false, urls: [] } } });
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "link");
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("link-peers").locator("li")).toHaveCount(2);
