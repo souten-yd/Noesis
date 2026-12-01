@@ -46,7 +46,7 @@ interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: 
 const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1, layout: "galaxy" };
 const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
-const MILKY: MapCfg = { ...GALAXY, edgeAlpha: 0.06, layout: "milkyway" };
+const MILKY: MapCfg = { ...GALAXY, edgeAlpha: 0.04, layout: "milkyway" };
 const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["星座", READING], ["恒星系", METEOR], ["天の川", MILKY]];
 /** 見え方の 1 行の説明。中身（MapCfg・mapgrav の meteor_layout）と合わせる: 銀河＝重要度が主・まとまりの色、星座＝線を関係の型で色分け・名前を多く、恒星系＝関係の数が主（多い点が中心・小さい点は親の周り）。 */
 const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものが中心、周りに集まる", "天の川": "帯のように広く散らばる。まとまりが川の流れに並ぶ" };
@@ -289,13 +289,14 @@ export default function KnowledgeMapPage() {
     const at = (k: string): [number, number] => { let v = vp.get(k); if (!v) { const na = g.getNodeAttributes(k); const p = sg.graphToViewport({ x: na.x as number, y: na.y as number }); v = [p.x, p.y]; vp.set(k, v); } return v; };
     const norm = new Path2D(), faint = new Path2D();
     let drawn = 0;
-    const heavy = g.order > BIG_N;
+    const heavy = g.order > BIG_N, link = cfgRef.current.layout === "milkyway" ? milkyLink.current : 0;
     const skipEdges = heavy && moving.current;      // 動かしている間は線を描かない（止まったら描く）
     g.forEachEdge((key, a, s, t) => {
       if (a.local || skipEdges || drawn >= EDGE_DRAW_MAX) return;
       const f = edgeFlags.current.get(key);
       if (f?.off || nodeFlags.current.get(s)?.off || nodeFlags.current.get(t)?.off) return;
       if (fo.key && fo.edges.has(key)) return;
+      if (link > 0) { const sa = g.getNodeAttributes(s), ta = g.getNodeAttributes(t); if (Math.hypot((sa.x as number) - (ta.x as number), (sa.y as number) - (ta.y as number)) > link) return; }      // 天の川: 近い点どうしの線だけ（長い線は点に触れたときに sigma が描く）
       const path = fo.key || f?.dim ? faint : norm;
       const [x1, y1] = at(s), [x2, y2] = at(t);
       if (heavy && ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > w && x2 > w) || (y1 > h && y2 > h))) return;      // 画面の外の線は描かない
@@ -604,6 +605,7 @@ export default function KnowledgeMapPage() {
 
   // 全体の地図: サーバーの応答が来て sigma の準備ができたら、保存した配置（無ければまとまりごとの塊）で描く。型（銀河・流星）を切り替えたら、その型の座標で描き直す
   const drawn = useRef<MapCfg["layout"] | null>(null);
+  const milkyLink = useRef(0);      // 天の川: この長さ（世界の座標）より長い線は、点に触れたときだけ出す（0＝制限なし）
   const core = useRef(new Map<number, number>());      // 天の川: 帯の中心線への近さ（1＝中心・0＝縁。明るさと光に使う）
   const buildWorld = (o: NonNullable<typeof overview.data>, layout: MapCfg["layout"]) => {
     const ns = o.nodes.map((n) => toRec(n, false, layout));
@@ -611,6 +613,7 @@ export default function KnowledgeMapPage() {
     const saved = ns.filter((n) => n.x !== undefined && n.y !== undefined);
     const all = new Map<number, Pos>();
     core.current = new Map();
+    milkyLink.current = 0;
     if (saved.length > 0) {
       for (const n of saved) all.set(n.id, { x: n.x!, y: n.y! });
       centers.current = new Map();
@@ -630,6 +633,7 @@ export default function KnowledgeMapPage() {
       const band = layoutMilkyway(ns.map((n, i) => ({ id: n.id, x: all.get(n.id)!.x, y: all.get(n.id)!.y, r: radiusOf(imps[i], cap), importance: imps[i] })));
       for (const [id, p] of band.pos) all.set(id, p);
       core.current = band.core;
+      milkyLink.current = band.scale * 0.9;
       const reach = maxOf([...band.pos.values()].map((p) => Math.hypot(p.x, p.y)), 200);
       for (const [id, p] of scatterOutside(iso.map((n) => n.id), reach)) all.set(id, p);
     }
