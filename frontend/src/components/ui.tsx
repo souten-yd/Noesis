@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, type EntityType } from "../api/news";
@@ -193,9 +193,12 @@ export function List({ children, className = "", testId }: { children: ReactNode
   return <div data-testid={testId} className={`overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>{children}</div>;
 }
 /** 一覧の 1 行（52px 以上）。左に絵（任意）・題・ひとこと・右に値・矢印。to なら Link（onClick は押したときの追加の処理）、onClick だけなら button、どちらも無ければ表示だけ。
- *  tone: alert＝失敗（赤い題）・caution＝注意（橙の題）。色だけに頼らないよう、意味は題の言葉で書く。 */
-export function ListRow({ title, hint, lead, value, to, onClick, tone, chevron, testId }: {
+ *  tone: alert＝失敗（赤い題）・caution＝注意（橙の題）。色だけに頼らないよう、意味は題の言葉で書く。
+ *  action: 行の右に置く別のボタン（保存の星など）。入れ子の button にならないよう、行の本体の外（兄弟）に置く。
+ *  bind: 本体に足す手の操作（長押しのメニューなど。useLongPress の結果）。 */
+export function ListRow({ title, hint, lead, value, to, onClick, tone, chevron, testId, action, bind }: {
   title: ReactNode; hint?: ReactNode; lead?: ReactNode; value?: ReactNode; to?: string; onClick?: () => void; tone?: "alert" | "caution"; chevron?: boolean; testId?: string;
+  action?: ReactNode; bind?: HTMLAttributes<HTMLElement>;
 }) {
   const body = (
     <>
@@ -205,18 +208,23 @@ export function ListRow({ title, hint, lead, value, to, onClick, tone, chevron, 
         {hint && <span className="mt-0.5 block break-words text-xs leading-snug text-zinc-500">{hint}</span>}
       </span>
       {value != null && <span className="num flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-zinc-500">{value}</span>}
-      {(chevron ?? Boolean(to || onClick)) && <span aria-hidden className="shrink-0 text-zinc-300 dark:text-zinc-600">›</span>}
+      {(chevron ?? Boolean(!action && (to || onClick))) && <span aria-hidden className="shrink-0 text-zinc-300 dark:text-zinc-600">›</span>}
     </>
   );
-  const cls = "nh-row flex min-h-[52px] w-full items-center gap-3 py-2.5 pl-4 pr-3.5 text-left";
-  if (to) return <Link to={to} onClick={onClick} data-testid={testId} className={`${cls} nh-press hover:bg-zinc-50 dark:hover:bg-zinc-800/60`}>{body}</Link>;
-  if (onClick) return <button type="button" onClick={onClick} data-testid={testId} className={`${cls} nh-press hover:bg-zinc-50 dark:hover:bg-zinc-800/60`}>{body}</button>;
-  return <div data-testid={testId} className={cls}>{body}</div>;
+  const main = "flex min-h-[52px] w-full items-center gap-3 py-2.5 pl-4 pr-3.5 text-left";
+  const press = "nh-press hover:bg-zinc-50 dark:hover:bg-zinc-800/60";
+  const pick = (extra: string) => {
+    if (to) return <Link to={to} onClick={onClick} {...(bind as object)} data-testid={action ? undefined : testId} className={`${main} ${press} ${extra}`}>{body}</Link>;
+    if (onClick) return <button type="button" onClick={onClick} {...bind as object} data-testid={action ? undefined : testId} className={`${main} ${press} ${extra}`}>{body}</button>;
+    return <div data-testid={action ? undefined : testId} className={`${main} ${extra}`}>{body}</div>;
+  };
+  if (action) return <div data-testid={testId} className="nh-row flex items-center">{pick("min-w-0 flex-1")}{action}</div>;
+  return pick("nh-row");
 }
 
 // ---- 板（下から出る。PC は右の欄）----
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
-/** 開いている間だけ中身を描く。背景（scrim）・Esc・つまみを下へ引く・× で閉じる。md 以上は右の欄（幅 420px）。
+/** 開いている間だけ中身を描く。背景（scrim）・Esc・つまみを下へ引く・× で閉じる。md 以上は右の欄（幅 440px）。
  *  開いたら板の中へ focus を移し、閉じたら元の所へ戻す（キーボード・読み上げ）。Tab は板の中で回る。 */
 export function Sheet({ open, onClose, title, children, footer, testId = "sheet" }: {
   open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; testId?: string;
@@ -252,7 +260,7 @@ export function Sheet({ open, onClose, title, children, footer, testId = "sheet"
       <div className="nh-scrim absolute inset-0 bg-scrim" onClick={onClose} data-testid={`${testId}-scrim`} />
       <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKey} data-testid={testId}
         style={drag ? { transform: `translate3d(0, ${drag}px, 0)` } : undefined}
-        className="nh-sheet safe-bottom absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-3xl bg-white shadow-float outline-none dark:bg-zinc-900 md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[420px] md:rounded-none md:rounded-l-3xl">
+        className="nh-sheet safe-bottom absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-3xl bg-white shadow-float outline-none dark:bg-zinc-900 md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[440px] md:rounded-none md:rounded-l-3xl">
         <div className="grid h-[22px] shrink-0 touch-none place-items-center md:hidden" {...grab} aria-hidden><span className="h-[5px] w-[38px] rounded-full bg-zinc-300 dark:bg-zinc-700" /></div>
         <div className="flex shrink-0 items-center gap-2 px-5 pb-2 pt-1 md:pt-4">
           <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-bold leading-tight">{title}</h2>
@@ -268,57 +276,74 @@ export function Sheet({ open, onClose, title, children, footer, testId = "sheet"
 
 // ---- 「…」のメニュー ----
 export interface MenuItem { id: string; label: string; onSelect?: () => void; to?: string; danger?: boolean; /** この項目の前に線を引く（危ない操作を分ける） */ divider?: boolean }
-/** 「…」のボタンと、その下に出るメニュー（角丸 16・行 44・影）。画面の端では内側へ寄せる。↑↓・Esc・外を押すと閉じる。
+/** メニューの出す位置。rect＝「…」のボタンの下。point＝指（マウス）の位置の少し上（長押し・右クリック）。 */
+export type MenuAnchor = { rect: DOMRect } | { x: number; y: number };
+
+/** 出ているメニューの本体（角丸 16・行 44・影）。画面の端では内側へ寄せる。↑↓・Esc・外を押すと閉じる。
+ *  「…」のボタン（Menu）と、長押し・右クリックで指の位置に出すメニューの両方がこれを使う。ignore の要素への pointerdown は「外」とみなさない（開閉のボタン）。
  *  危ない操作は danger で赤く、divider で線を挟んで分ける。 */
-export function Menu({ label, items, testId = "menu", trigger, buttonClassName }: { label: string; items: MenuItem[]; testId?: string; trigger?: ReactNode; buttonClassName?: string }) {
-  const [open, setOpen] = useState(false);
+export function MenuPanel({ label, items, testId = "menu", anchor, onClose, ignore }: {
+  label: string; items: MenuItem[]; testId?: string; anchor: MenuAnchor; onClose: (refocus: boolean) => void; ignore?: RefObject<HTMLElement | null>;
+}) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const close = useCallback((refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); }, []);
   useLayoutEffect(() => {
-    if (!open || !btn.current || !box.current) return;
-    const r = btn.current.getBoundingClientRect(), m = box.current.getBoundingClientRect();
-    const left = Math.min(Math.max(8, r.right - m.width), window.innerWidth - m.width - 8);
-    const below = r.bottom + 4;
-    setPos({ left, top: below + m.height > window.innerHeight - 8 ? Math.max(8, r.top - m.height - 4) : below });
-  }, [open, items.length]);
+    if (!box.current) return;
+    const m = box.current.getBoundingClientRect();
+    const maxLeft = window.innerWidth - m.width - 8, maxTop = window.innerHeight - m.height - 8;
+    if ("rect" in anchor) {
+      const r = anchor.rect;
+      const below = r.bottom + 4;
+      setPos({ left: Math.min(Math.max(8, r.right - m.width), maxLeft), top: below + m.height > window.innerHeight - 8 ? Math.max(8, r.top - m.height - 4) : below });
+    } else {
+      const above = anchor.y - 12 - m.height;      // 指の少し上。入らなければ下
+      setPos({ left: Math.min(Math.max(8, anchor.x - m.width / 2), maxLeft), top: above >= 8 ? above : Math.max(8, Math.min(anchor.y + 12, maxTop)) });
+    }
+  }, [anchor, items.length]);
   useEffect(() => {
-    if (!open) { setPos(null); return; }
-    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) close(false); };
+    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !ignore?.current?.contains(e.target as Node)) onClose(false); };
     document.addEventListener("pointerdown", down);
     return () => document.removeEventListener("pointerdown", down);
-  }, [open, close]);
+  }, [onClose, ignore]);
   const placed = pos !== null;
-  useEffect(() => { if (open && placed) box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }, [open, placed]);      // 位置が決まってから（見えない間は focus できない）
+  useEffect(() => { if (placed) box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }, [placed]);      // 位置が決まってから（見えない間は focus できない）
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+    if (e.key === "Escape") { e.stopPropagation(); onClose(true); return; }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const els = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
     const i = els.indexOf(document.activeElement as HTMLElement);
     els[(i + (e.key === "ArrowDown" ? 1 : -1) + els.length) % els.length]?.focus();
   };
-  const pick = (it: MenuItem) => { close(false); if (it.to) navigate(it.to); else it.onSelect?.(); };
+  const pick = (it: MenuItem) => { onClose(false); if (it.to) navigate(it.to); else it.onSelect?.(); };
+  return createPortal(
+    <div ref={box} role="menu" aria-label={label} data-testid={testId} onKeyDown={onKey}
+      style={{ position: "fixed", top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}
+      className="nh-menu z-[55] min-w-52 max-w-[calc(100vw-16px)] rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-float dark:border-zinc-800 dark:bg-zinc-900">
+      {items.map((it) => (
+        <div key={it.id}>
+          {it.divider && <hr className="mx-1.5 my-1 border-0 border-t border-zinc-200 dark:border-zinc-800" />}
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => pick(it)} data-testid={`${testId}-${it.id}`}
+            className={`flex h-11 w-full items-center rounded-[10px] px-3 text-left text-[15px] hover:bg-zinc-100 dark:hover:bg-zinc-800 ${it.danger ? "text-red-600 dark:text-red-400" : ""}`}>{it.label}</button>
+        </div>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
+/** 「…」のボタンと、その下に出るメニュー。 */
+export function Menu({ label, items, testId = "menu", trigger, buttonClassName }: { label: string; items: MenuItem[]; testId?: string; trigger?: ReactNode; buttonClassName?: string }) {
+  const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const close = useCallback((refocus = true) => { setAnchor(null); if (refocus) btn.current?.focus(); }, []);
   return (
     <>
-      <button ref={btn} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} data-testid={`${testId}-button`} onClick={() => setOpen((v) => !v)}
+      <button ref={btn} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={anchor !== null} data-testid={`${testId}-button`}
+        onClick={() => setAnchor((a) => (a || !btn.current ? null : { rect: btn.current.getBoundingClientRect() }))}
         className={buttonClassName ?? "nh-press grid min-h-11 min-w-11 place-items-center rounded-xl text-lg leading-none text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"}>{trigger ?? "…"}</button>
-      {open && createPortal(
-        <div ref={box} role="menu" aria-label={label} data-testid={testId} onKeyDown={onKey}
-          style={{ position: "fixed", top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}
-          className="nh-menu z-50 min-w-52 max-w-[calc(100vw-16px)] rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-float dark:border-zinc-800 dark:bg-zinc-900">
-          {items.map((it) => (
-            <div key={it.id}>
-              {it.divider && <hr className="mx-1.5 my-1 border-0 border-t border-zinc-200 dark:border-zinc-800" />}
-              <button type="button" role="menuitem" tabIndex={-1} onClick={() => pick(it)} data-testid={`${testId}-${it.id}`}
-                className={`flex h-11 w-full items-center rounded-[10px] px-3 text-left text-[15px] hover:bg-zinc-100 dark:hover:bg-zinc-800 ${it.danger ? "text-red-600 dark:text-red-400" : ""}`}>{it.label}</button>
-            </div>
-          ))}
-        </div>,
-        document.body,
-      )}
+      {anchor && <MenuPanel label={label} items={items} testId={testId} anchor={anchor} onClose={close} ignore={btn} />}
     </>
   );
 }

@@ -1,17 +1,16 @@
 /** 新しい「今週」（トップ）。docs/UI-REDESIGN.md 3.1・ui-mock/home.html。
  *  上の行（題「今週」・週と取り直しのメニュー・検索・選ぶ並び）と、ステーション中心の本体（まとめ・新着・動き・急に増えた語）。
  *  色は news.css の `.nw[data-design="week"]` が殻の色（Tailwind の zinc・accent）に合わせる。 */
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 import { Menu, EmptyState, List, ListRow } from "../../components/ui";
-import { relativeTime, useNewsAction, useNewsItems, useNewsPrefs, useSavePrefs, type NewsItem } from "../../api/news";
+import { useNewsItems, useNewsPrefs, useSavePrefs } from "../../api/news";
 import { useExpertOn } from "../ui/useUiPrefs";
 import { useStation } from "../../api/station";
 import { useWatchChanges } from "../../api/watch";
 import { HotMini } from "../analytics/HotMini";
-import { ArticleLink } from "./ArticleLink";
+import { ArticleRow } from "./ArticleSheet";
 import { DigestCards } from "./DigestCards";
 import { NewsStation, weekLabel } from "./NewsStation";
-import { shownTitle } from "./TranslatedMark";
 
 export type WeekTab = "home" | "latest" | "archive";
 export const WEEK_TABS = [["home", "今週"], ["latest", "新着"], ["archive", "アーカイブ"]] as const;
@@ -59,21 +58,6 @@ export function WeekBar({ tab, onTab, week, onWeek, onRefresh, refreshing, searc
         ))}
       </div>
     </header>
-  );
-}
-
-/** 新着の 1 行: 分野の点・分野名・出どころ・時刻・題・保存。 */
-function WeekItem({ item, field }: { item: NewsItem; field?: Field }) {
-  const act = useNewsAction();
-  return (
-    <article className="wk-item" data-testid="week-item" style={field ? ({ "--ch": field.color } as CSSProperties) : undefined}>
-      <div className="min-w-0 flex-1">
-        <p className="wk-kicker"><span className="wk-dot" aria-hidden />{field && <span>{field.name} · </span>}<span className="truncate">{item.source}</span><span> · {relativeTime(item.published_at)}</span></p>
-        <h3 className="wk-item-title"><ArticleLink item={item} onOpen={() => act.mutate({ id: item.id, action: "open" })}>{shownTitle(item)}</ArticleLink></h3>
-      </div>
-      <button type="button" className="wk-iconbtn" aria-pressed={item.state.star} aria-label={item.state.star ? "保存を外す" : "保存"} title="保存"
-        onClick={() => act.mutate({ id: item.id, action: "star", on: !item.state.star })}>{item.state.star ? "★" : "☆"}</button>
-    </article>
   );
 }
 
@@ -135,7 +119,7 @@ export function WeekHome({ week, onWeek, channels, onTopic, onChannel, onLatest,
         ) : rows.length === 0 ? (
           <EmptyState title="まだ記事がありません" hint="取得すると、ここに新着が並びます。" action={<button type="button" className="nw-btn on" onClick={onRefresh} disabled={refreshing}>今すぐ取得する</button>} />
         ) : (
-          <div className="wk-items">{rows.map((it) => <WeekItem key={it.id} item={it} field={it.channel ? byId.get(it.channel) : undefined} />)}</div>
+          <List>{rows.map((it) => <ArticleRow key={it.id} testId="week-item" item={it} field={it.channel ? byId.get(it.channel) : undefined} dimRead />)}</List>
         )}
       </section>
       <BackToOldTop />

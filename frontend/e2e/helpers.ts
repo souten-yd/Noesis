@@ -51,3 +51,11 @@ export async function touchSession(page: Page) {
     up: () => send("touchEnd"),
   };
 }
+
+/** 新着・アーカイブの記事の行を押して、記事の板（article-sheet）を開く。板の中に移った部品（物・出来事・翻訳）は、これで開いてから探す。 */
+export async function openArticle(page: Page, text: string) {
+  await page.getByTestId("article-row").filter({ hasText: text }).first().click();
+  const sheet = page.getByTestId("article-sheet");
+  await expect(sheet).toBeVisible();
+  return sheet;
+}

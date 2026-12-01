@@ -107,6 +107,7 @@ for (const vp of SIZES) {
           link: { fingerprint: "1a2b-3c4d-5e6f-7a8b-9c0d", peers: structuredClone(LINK_PEERS), pairing: null, allowed_secrets: ["openrouter"],
             secrets: [{ name: "openrouter", received_at: new Date().toISOString(), peer_id: 2, peer: "見本", present: true }],
             jobs: { queued: 0, leased: 2, expired: 1, dead: 0, done_24h: 5, queued_by_kind: {} }, lan: { lan: false, discovery_port: 8790, answering: false, urls: [] } } });
+        state.prefs.display.design = "broadcast";      // 「AI 生成のイメージ」の印は画像を出す古いデザインのカードの部品。新しい今週の行・板には画像が無い（段 3）ので、古いデザインで見る
         await mockApi(page, state);
         await page.goto("/diagnostics");
         const diag = page.getByTestId("diag-link");

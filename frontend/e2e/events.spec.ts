@@ -3,7 +3,7 @@
  *  根拠: ARCHITECTURE 4 章（イベント）・7.5 章（新着の傾向）、利用者 2026-11-24 の指定、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, openArticle, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -64,7 +64,8 @@ for (const vp of SIZES) {
         await page.goto("/");
         await expect(page.getByTestId("news-root")).toBeVisible();
         await page.getByRole("tab", { name: "新着" }).click();
-        const link = page.getByTestId("news-event");
+        const sheet = await openArticle(page, "b9000");      // 「ほか N 件」は行を押して開く記事の板の中（段 3）
+        const link = sheet.getByTestId("news-event");
         await expect(link).toHaveCount(1);
         await expect(link).toContainText("ほか 3 件");
         await expect(link).toContainText("一次情報あり");
