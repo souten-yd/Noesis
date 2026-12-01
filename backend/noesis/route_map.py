@@ -153,10 +153,12 @@ ROUTES: tuple[Route, ...] = (
     Route("llm-trial", "cli", "llm_core", "llm", "評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない", ("vault", "budget", "no_secrets"),
           _o("llm_try.py", "numeric_try.py", "cli.py"), "llm", "入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NOESIS_LLM_TRY_KEY だけ"),
     # ------------------------------------------------------------ update
-    Route("update-check", "github", "backend", "egress", "新しい Release の確認（GitHub API・1 日 1 回と手動）と、署名つきの取得", ("ssrf_guard", "signature", "budget", "path_check"),
+    Route("update-check", "github", "backend", "egress", "新しい Release の確認（GitHub API・1 時間に 1 回〔ETag〕と手動）と、署名つきの取得", ("ssrf_guard", "signature", "budget", "path_check"),
           _o("updater.py", "release_key.py"), "update", "https・github.com と配布のホストだけ・300MB まで・リダイレクトは各段を検査。manifest を Ed25519 で検査してから入れる"),
     Route("update-install", "backend", "installer", "subprocess", "QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す）", ("admin", "signature", "path_check", "approval"),
-          _o("proc.py", "updater.py", "update_router.py"), "update", "subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない"),
+          _o("proc.py", "updater.py", "update_router.py", "autoupdate.py"), "update", "subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない。自動更新（暇なときだけ・同じ版は 1 回・失敗は戻して保留）も同じ道を通る"),
+    Route("update-auto-linux", "github", "backend", "subprocess", "Linux（git の checkout）の自動更新: git fetch --tags → タグへ detach → pip（オフライン）→ npm run build → 切り離した見張りで再起動・health の確認・失敗なら戻す", ("path_check", "approval"),
+          _o("proc.py", "autoupdate.py"), "update", "命令は proc.run_allowed の決まった形だけ（git・pip・npm・systemd-run。shell=True なし）。外への取得は git fetch（origin）だけ。手元に変更・作業ブランチ・未 push があれば何もしない"),
     # ------------------------------------------------------------ store
     Route("store-writer", "backend", "data_files", "file", "記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手）", ("path_check",),
           _o("writer.py", "db.py", "config.py", "filecache.py"), "store", "データの置き場は NOESIS_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py）"),

@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from noesis import replication
-from noesis import __version__, config, analysis, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import __version__, config, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -72,6 +72,7 @@ async def lifespan(app: FastAPI):
     if os.environ.get("NOESIS_AUTO") != "0":
         tasks.append(asyncio.create_task(service.news_loop()))
         tasks.append(asyncio.create_task(updater.loop()))
+        tasks.append(asyncio.create_task(autoupdate.loop()))      # 新しい版を、暇なときに自動で入れる（docs/UPDATE.md）
         tasks.append(asyncio.create_task(maintenance.loop()))
         tasks.append(asyncio.create_task(analysis.loop()))      # 推論 PC のモデルが空いたとき、取り出しをまとめて（ゲートウェイが使える環境だけ動く）
     if os.environ.get("NOESIS_AUTO") != "0" or os.environ.get("NOESIS_PEER_LOOPS") == "1":      # 負荷の計測と相手との同期（試験では動かさない。2 つ起こす実機の確かめだけ NOESIS_PEER_LOOPS=1）
@@ -134,6 +135,7 @@ def _mount_web(app: FastAPI, root: Path) -> None:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Noesis", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(autoupdate.ActivityMiddleware)      # 画面の操作の印（自動更新が暇かどうかを見る）
     api = APIRouter(prefix="/api/v1")
 
     @api.get("/health")

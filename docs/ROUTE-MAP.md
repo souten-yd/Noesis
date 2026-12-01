@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 31 本（作成中 0 本）、ノード: 19 個
+- ルート: 32 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 417 件: 合格 417・既知の不合格 0・新しい不合格 0
+- 検査 423 件: 合格 423・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 196 | 0 | 0 |
+| `api_auth` | 197 | 0 | 0 |
 | `api_auth_public` | 6 | 0 | 0 |
 | `egress_guarded` | 10 | 0 | 0 |
-| `guard` | 81 | 0 | 0 |
+| `guard` | 83 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 103 | 0 | 0 |
+| `owner_exists` | 106 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -141,7 +141,7 @@ flowchart LR
 | `llm-gateway` | LLM の入口（llm.py） | ControlDeck の LLM ゲートウェイ（LAN） | egress | ControlDeck のゲートウェイ（OpenAI 互換。設定の URL・モデル名 gateway:<名前>） | `lan_only` `budget` `vault` `no_secrets` | `backend/noesis/llm.py`<br>`backend/noesis/llm_models.py` | 出口は egress.lan_client（私的・ループバックは通し、メタデータは通さない。URL は設定の値だけ）。1 分の上限・同時 1 本・つながらないと順番から外す。要求にはすべて X-LLM-Priority: background を付ける。分析用の取り出し（analysis.py）は /status（GET）と /models/<名前>/load（POST）も同じ出口で呼び、1 分の上限・同時 1 本の外で自分の同時数（既定 8）を持つ。前景が来たら新しい塊を送らず譲る |
 | `llm-trial` | CLI（hub.sh） | LLM の入口（llm.py） | llm | 評価の CLI（llm-try・numeric-try）。台帳に数えず・何も書かない | `vault` `budget` `no_secrets` | `backend/noesis/llm_try.py`<br>`backend/noesis/numeric_try.py`<br>`backend/noesis/cli.py` | 入口は llm.trial_complete（金庫の検査・1 プロセス 400 回の上限）。鍵は環境変数 NOESIS_LLM_TRY_KEY だけ |
 
-### 更新・外部プロセス（2 本）
+### 更新・外部プロセス（3 本）
 
 ```mermaid
 flowchart LR
@@ -150,12 +150,14 @@ flowchart LR
   installer["QPKG のインストーラー（ホストの sh）"]
   github -->|"update-check (egress)"| backend
   backend -->|"update-install (subprocess)"| installer
+  github -->|"update-auto-linux (subprocess)"| backend
 ```
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `update-check` | GitHub（Release・API） | Noesis の API（FastAPI） | egress | 新しい Release の確認（GitHub API・1 日 1 回と手動）と、署名つきの取得 | `ssrf_guard` `signature` `budget` `path_check` | `backend/noesis/updater.py`<br>`backend/noesis/release_key.py` | https・github.com と配布のホストだけ・300MB まで・リダイレクトは各段を検査。manifest を Ed25519 で検査してから入れる |
-| `update-install` | Noesis の API（FastAPI） | QPKG のインストーラー（ホストの sh） | subprocess | QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す） | `admin` `signature` `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/updater.py`<br>`backend/noesis/update_router.py` | subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない |
+| `update-check` | GitHub（Release・API） | Noesis の API（FastAPI） | egress | 新しい Release の確認（GitHub API・1 時間に 1 回〔ETag〕と手動）と、署名つきの取得 | `ssrf_guard` `signature` `budget` `path_check` | `backend/noesis/updater.py`<br>`backend/noesis/release_key.py` | https・github.com と配布のホストだけ・300MB まで・リダイレクトは各段を検査。manifest を Ed25519 で検査してから入れる |
+| `update-install` | Noesis の API（FastAPI） | QPKG のインストーラー（ホストの sh） | subprocess | QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す） | `admin` `signature` `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/updater.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/autoupdate.py` | subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない。自動更新（暇なときだけ・同じ版は 1 回・失敗は戻して保留）も同じ道を通る |
+| `update-auto-linux` | GitHub（Release・API） | Noesis の API（FastAPI） | subprocess | Linux（git の checkout）の自動更新: git fetch --tags → タグへ detach → pip（オフライン）→ npm run build → 切り離した見張りで再起動・health の確認・失敗なら戻す | `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/autoupdate.py` | 命令は proc.run_allowed の決まった形だけ（git・pip・npm・systemd-run。shell=True なし）。外への取得は git fetch（origin）だけ。手元に変更・作業ブランチ・未 push があれば何もしない |
 
 ### 保存・移行・秘密（5 本）
 

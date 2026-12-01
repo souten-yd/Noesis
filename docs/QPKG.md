@@ -70,7 +70,7 @@ QNAP（x86_64。例: TS-253Be の Celeron J3455）向けの QPKG の作り方・
 - 測る道具: 負荷の記録（loadlog）に、**1 時間あたりの書き込み・読み込みのバイト数と回数**（プロセス `/proc/self/io` と機械全体 `/proc/diskstats`）・まとめ書きの回数を足した（`loadlog.io_hourly`。`GET /api/v1/load/summary` の `io`。診断の負荷の詳細に表）。QNAP の記録を推論 PC の Noesis が写すので、PC の画面から QNAP の 1 時間あたりの書き込みが見える。
 
 ## 更新（アプリの中から）
-0.1.1 から、設定の「アプリの更新」で、GitHub の Release の署名つきの .qpkg を確かめて入れられる（docs/UPDATE.md）。起動台本は `NOESIS_INSTALL=qpkg`（QPKG で動いている印）と `NOESIS_QPKG_ROOT`（QPKG の置き場）を渡す。取得物はデータの置き場の `updates/`（QPKG の更新でも消えない）。模擬: `packaging/qpkg/test/run-sim.sh update`。
+0.1.1 から、設定の「アプリの更新」で、GitHub の Release の署名つきの .qpkg を確かめて入れられる（docs/UPDATE.md）。起動台本は `NOESIS_INSTALL=qpkg`（QPKG で動いている印）と `NOESIS_QPKG_ROOT`（QPKG の置き場）を渡す。取得物はデータの置き場の `updates/`（QPKG の更新でも消えない）。自動更新（既定 入）も同じ道で、入れたあとの起動を確かめ、だめなら残してある前の版へ戻す（docs/UPDATE.md「自動更新」）。模擬: `packaging/qpkg/test/run-sim.sh update`。
 
 ## QNAP を primary にして、推論 PC を follower にする（2026-11-30・Noesis 同士のデータリンク）
 QNAP で運用を始めたあとも、推論 PC の開発用 Noesis で QNAP の記事・知識・**負荷**を見て改善できる（一方向。PC から QNAP へ書き戻さない。設計は ARCHITECTURE 14.7）。

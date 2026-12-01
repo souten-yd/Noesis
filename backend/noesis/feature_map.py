@@ -107,8 +107,8 @@ FEATURES: tuple[Feature, ...] = (
     _f("diagnostics", "診断", "manage", "診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面", api=["/diagnostics"],
        code=[_B + n for n in ("diagnostics.py", "diag_router.py", "metrics.py", "logbuf.py", "rest.py", "maintenance.py", "route_map_api.py")]
              + [_F + "pages/Diagnostics.tsx", _F + "api/diag.ts", _F + "features/maps/**", _F + "api/maps.ts"]),
-    _f("update", "更新", "manage", "Release の確認・署名つきの取得・QPKG の入れ替え・戻し", api=["/update"],
-       code=[_B + n for n in ("updater.py", "update_router.py", "release_key.py", "proc.py")] + [_F + "api/update.ts", _N + "UpdateCard.tsx"], docs=["UPDATE.md", "QPKG.md"]),
+    _f("update", "更新", "manage", "Release の確認（1 時間に 1 回）・署名つきの取得・QPKG の入れ替え・戻し・暇なときの自動更新（QPKG と Linux の git）", api=["/update"],
+       code=[_B + n for n in ("updater.py", "update_router.py", "release_key.py", "proc.py", "autoupdate.py")] + [_F + "api/update.ts", _N + "UpdateCard.tsx"], docs=["UPDATE.md", "QPKG.md"]),
     _f("migration", "データの移行", "manage", "データの書き出し・取り込み（別の機械へ）", api=["/migration"],
        code=[_B + n for n in ("migration.py", "migration_router.py", "portability.py")] + [_F + "api/migration.ts", _N + "MigrationCard.tsx"]),
     # ---------------------------------------------------------------- つなぐ

@@ -6,7 +6,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from noesis import updater
+from noesis import autoupdate, updater
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
 from noesis.auth import require_admin
@@ -16,6 +16,11 @@ router = APIRouter(prefix="/update", tags=["update"])
 
 class SettingsBody(BaseModel):
     include_prerelease: bool
+
+
+class AutoBody(BaseModel):
+    enabled: bool | None = None
+    idle_minutes: int | None = Field(default=None, ge=1, le=240)
 
 
 class VersionBody(BaseModel):
@@ -40,6 +45,12 @@ async def check_now(user: User = Depends(require_admin)):
 @router.put("/settings")
 async def put_settings(body: SettingsBody, user: User = Depends(require_admin)):
     await asyncio.to_thread(updater.set_include_prerelease, body.include_prerelease)
+    return updater.status()
+
+
+@router.put("/auto")
+async def put_auto(body: AutoBody, user: User = Depends(require_admin)):
+    await asyncio.to_thread(autoupdate.save_settings, enabled_=body.enabled, idle=body.idle_minutes)
     return updater.status()
 
 

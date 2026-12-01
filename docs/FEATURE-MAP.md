@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 16 本、API: 201 本、ファイル: 234 件、資料: 13 件、ルートマップのルート: 31 本
+- 機能: 25 件、画面: 16 本、API: 202 本、ファイル: 235 件、資料: 13 件、ルートマップのルート: 32 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 2・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -36,7 +36,7 @@
 | LLM の入口（`llm`） | - | 1 | 6 | 7 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 9 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 7 | 9 | 0 | 1 |
-| 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
+| 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 1 | 0 | 2 |
 
 ## つなぐ
@@ -44,7 +44,7 @@
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 4 | 0 | 0 | 6 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 15 | 10 | 5 | 0 | 1 | 4 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 15 | 10 | 6 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -211,13 +211,13 @@
 
 ### 更新（`update`）
 
-整える。Release の確認・署名つきの取得・QPKG の入れ替え・戻し
+整える。Release の確認（1 時間に 1 回）・署名つきの取得・QPKG の入れ替え・戻し・暇なときの自動更新（QPKG と Linux の git）
 
-- API（6 本）: `/update`（1）、`/update/check`（1）、`/update/install`（1）、`/update/notice`（1）、`/update/rollback`（1）、`/update/settings`（1）
-- ファイル（6 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 1 件）: `test_updater.py`
+- API（7 本）: `/update`（1）、`/update/auto`（1）、`/update/check`（1）、`/update/install`（1）、`/update/notice`（1）、`/update/rollback`（1）、`/update/settings`（1）
+- ファイル（7 件）: `backend/noesis/`（5）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 2 件）: `test_autoupdate.py`、`test_updater.py`
 - 資料: `docs/QPKG.md`、`docs/UPDATE.md`
-- ルートマップ（3 本）: `ui-api-admin`、`update-check`、`update-install`
+- ルートマップ（4 本）: `ui-api-admin`、`update-check`、`update-install`、`update-auto-linux`
 
 ### データの移行（`migration`）
 
@@ -244,7 +244,7 @@
 
 - API（15 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/sync`（1）、`/replication/changes`（1）、`/replication/configs`（1）、`/replication/snapshot`（1）、`/replication/status`（1）
 - ファイル（10 件）: `backend/noesis/`（7）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
-- 試験（backend 5 件）: `test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`
+- 試験（backend 6 件）: `test_autoupdate.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`
 - 資料: `docs/REPLICATION.md`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 
