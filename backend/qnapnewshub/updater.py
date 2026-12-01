@@ -23,7 +23,6 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -31,6 +30,7 @@ import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from qnapnewshub import timeutil
 from qnapnewshub import __version__, egress, proc, release_key, writer
 from qnapnewshub.config import data_dir
 
@@ -156,8 +156,7 @@ def _idle() -> dict:
 reset()
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now_iso = timeutil.now_iso
 
 
 # ---- 通信（https・ホストの許可・リダイレクトの各段・大きさの上限） ----

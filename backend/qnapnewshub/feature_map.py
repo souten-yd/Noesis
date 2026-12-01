@@ -120,7 +120,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + "auth.py", _B + "auth_router.py", _F + "pages/Auth.tsx", _F + "api/auth.ts"]),
     _f("web-egress", "外への通信の関所", "core", "外への HTTP の関所（egress・SSRF の守り）と subprocess の関所", code=[_B + "egress.py"]),
     _f("platform", "土台", "core", "アプリの起動・設定（小さな設定ファイルはメモリから読む）・DB・Write Coordinator（まとめ書きの間隔は選択制）・秘密の保存・CLI", api=["/health"],
-       code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "filecache.py", "secretbox.py", "hubconf.py", "cli.py")],
+       code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "filecache.py", "timeutil.py", "secretbox.py", "hubconf.py", "cli.py")],
        docs=["ARCHITECTURE.md", "PLAN.md", "HANDOFF.md"]),
     _f("shell", "画面の土台", "core", "画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）",
        code=[_F + "App.tsx", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "styles/index.css", _F + "api/client.ts",

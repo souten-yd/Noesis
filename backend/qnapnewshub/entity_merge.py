@@ -22,16 +22,16 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import kg
 from qnapnewshub.db import (ArticleEntity, Claim, Entity, EntityAlias, EntityCard, EntityWikidata, EntityCommunity, EntityMerge, EntityNote, EventArticle, Evidence,
                             MentionCandidate, MergeCandidate, NewsItem, Relationship)
 
-_UTC = timezone.utc
 MAX_AUTO_PER_RUN = 500
 MAX_CANDIDATES = 400
 _CORP = re.compile(r"[\s,]+(inc|corp|corporation|llc|ltd|co|company|gmbh|plc)\.?$")
@@ -105,8 +105,7 @@ def _load(cls, data: dict) -> dict:
     return out
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC)
+_now = timeutil.utcnow
 
 
 # ---- 寄せた後の表記の向け先 ----

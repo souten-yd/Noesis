@@ -4,8 +4,8 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 24 件、画面: 13 本、API: 198 本、ファイル: 213 件、資料: 11 件、ルートマップのルート: 31 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 0・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
+- 機能: 24 件、画面: 13 本、API: 198 本、ファイル: 214 件、資料: 12 件、ルートマップのルート: 31 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -25,7 +25,7 @@
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 0 | 1 | 3 |
-| 翻訳（`translate`） | - | 6 | 5 | 1 | 0 | 0 | 2 |
+| 翻訳（`translate`） | - | 6 | 5 | 2 | 0 | 0 | 2 |
 
 ## 整える
 
@@ -34,7 +34,7 @@
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 21 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 7 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings` | 2 | 5 | 10 | 11 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 5 | 9 | 0 | 1 |
+| 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 6 | 9 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
 
@@ -42,7 +42,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 3 | 0 | 0 | 6 |
+| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 4 | 0 | 0 | 6 |
 | Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 3 | 0 | 0 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
@@ -52,7 +52,7 @@
 |---|---|---|---|---|---|---|---|
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
-| 土台（`platform`） | - | 1 | 9 | 4 | 0 | 3 | 6 |
+| 土台（`platform`） | - | 1 | 10 | 4 | 0 | 3 | 6 |
 | 画面の土台（`shell`） | - | 0 | 11 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
@@ -155,7 +155,7 @@
 
 - API（6 本）: `/translate/articles`（2）、`/translate/model`（2）、`/translate/status`（1）、`/translate/try`（1）
 - ファイル（5 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 1 件）: `test_translate.py`
+- 試験（backend 2 件）: `test_timeutil.py`、`test_translate.py`
 - ルートマップ（2 本）: `ui-api-news`、`fetch-translate-model`
 
 ### 収集と取得先の管理（`collect`）
@@ -195,7 +195,7 @@
 - 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
 - API（8 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）、`/diagnostics/write-status`（1）
 - ファイル（11 件）: `backend/qnapnewshub/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 5 件）: `test_auth.py`、`test_search_storage.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
+- 試験（backend 6 件）: `test_auth.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
 - E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - ルートマップ（1 本）: `ui-api-admin`
 
@@ -224,7 +224,7 @@
 
 - API（8 本）: `/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
 - ファイル（6 件）: `backend/qnapnewshub/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 3 件）: `test_discovery.py`、`test_link.py`、`test_translate.py`
+- 試験（backend 4 件）: `test_discovery.py`、`test_link.py`、`test_timeutil.py`、`test_translate.py`
 - ルートマップ（6 本）: `link-pair`、`link-read`、`link-write`、`link-secret`、`lan-discovery`、`peer-serve`
 
 ### Noesis 同士のデータリンクと負荷の記録（`peer-link`）
@@ -264,7 +264,7 @@
 基盤。アプリの起動・設定（小さな設定ファイルはメモリから読む）・DB・Write Coordinator（まとめ書きの間隔は選択制）・秘密の保存・CLI
 
 - API（1 本）: `/health`（1）
-- ファイル（9 件）: `backend/qnapnewshub/`（9）
+- ファイル（10 件）: `backend/qnapnewshub/`（10）
 - 試験（backend 4 件）: `test_eval_replies.py`、`test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
 - 資料: `docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`docs/PLAN.md`
 - ルートマップ（6 本）: `ui-browser`、`link-secret`、`llm-trial`、`store-writer`、`store-secrets`、`lan-discovery`
@@ -286,6 +286,6 @@
 
 ## 持ち主が決まらないもの（不合格にはしない）
 
-- 資料（0）: なし
+- 資料（1）: `docs/UI-REDESIGN.md`
 - backend の試験（`qnapnewshub` を import していない）（1）: `test_qpkg_ram_stage.py`
 - E2E（画面を開かず、名前でも決まらない）（0）: なし

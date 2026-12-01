@@ -14,10 +14,10 @@ import json
 import re
 import sqlite3
 import unicodedata
-from datetime import datetime, timezone
 
 import numpy as np
 
+from qnapnewshub import timeutil
 from qnapnewshub import searchindex
 
 # 日本語の全文検索は bigram（CJK の連なりを Python で 2 文字ずつに切り、空白で区切って unicode61 に入れる）。実測（ニュースの写し 13,302 件・2026-11-30）で trigram より
@@ -57,8 +57,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now = timeutil.now_iso
 
 
 def connect(path, schema: str) -> sqlite3.Connection:

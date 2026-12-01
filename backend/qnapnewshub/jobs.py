@@ -26,6 +26,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import db as news_db
 from qnapnewshub import extract, store, writer
 from qnapnewshub.db import Artifact, Embedding, Event, EventArticle, Job, NewsItem
@@ -47,12 +48,10 @@ EMBED_MAX_DIM = 8192
 _UTC = timezone.utc
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC).replace(tzinfo=None)
+_now = timeutil.utcnow_naive
 
 
-def _iso(value: datetime | None) -> str:
-    return value.replace(tzinfo=_UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if value else ""
+_iso = timeutil.iso
 
 
 def dedup_key(kind: str, ref_id: int, input_v: str) -> str:
