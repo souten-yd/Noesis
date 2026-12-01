@@ -292,6 +292,8 @@ def check_api(routes, api: list[dict], public: dict[str, str] | None = None) -> 
             out.append(Finding(key, "api_auth", True, "認証の依存: " + "・".join(sorted(AUTH_DEPS & set(row["deps"])))))
         elif key in public:
             seen_public.add(key)
+            if key in PUBLIC_OPTIONAL:
+                continue      # 画面の配信は build があるときだけ登録される。数えると地図の件数が環境で 5↔6 と揺れた（2026-12-02）ので、検査の件数に入れない
             out.append(Finding(key, "api_auth_public", True, f"認証なしを許した: {public[key]}"))
         else:
             out.append(Finding(key, "api_auth", False, f"認証の依存が無い（意図した公開なら PUBLIC_ROUTES に理由つきで載せる）。実装 {row['file']}", row["file"]))
