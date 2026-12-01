@@ -4,6 +4,7 @@ import { api } from "./client";
 /** 追う側（follower）の API（backend/noesis/peer_router.py）と、負荷の記録（loadlog.py）。管理者だけ。トークンは出てこない。 */
 export interface PeerSettings { stop_own_fetch: boolean; interval_minutes: number; sync_news: boolean; sync_things: boolean; sync_load: boolean; shards: string[] }
 export interface PeerStatus {
+  peer_platform: string; my_platform: string;
   paired: boolean; enabled: boolean; url: string; name: string; peer_fingerprint: string; my_fingerprint: string; paired_at: string; sensitivities: string[];
   last_ok: string; last_attempt: string; last_error: string; last_seconds: number | null; running: boolean; stop_own_fetch: boolean; fetch_paused: boolean;
   lag: { news: number }; cursors: { news: number; load: number }; counts: { items: number; entities: number; events: number; rels: number; docs: number };

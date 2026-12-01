@@ -62,7 +62,7 @@ def test_reply_never_contains_secrets(monkeypatch, tmp_path):
     r, t = responder()
     r.datagram_received(QUERY, ("192.0.2.5", 1))
     raw = t.sent[0][0].decode()
-    assert set(json.loads(raw)) == {"q", "v", "name", "version", "urls", "fingerprint"}
+    assert set(json.loads(raw)) == {"q", "v", "name", "version", "urls", "fingerprint", "platform"}
     assert "sk-or-v1" not in raw and str(tmp_path) not in raw and "token" not in raw.lower()
     link.cancel_pairing()
 
@@ -164,3 +164,13 @@ def test_link_screen_shows_lan_urls(admin_client, monkeypatch):
     monkeypatch.setattr(discovery, "interface_addresses", lambda: ["192.0.2.10"])
     lan = admin.get("/api/v1/link").json()["lan"]
     assert lan["urls"] == ["http://192.0.2.10:8790"] and lan["answering"] is True and lan["discovery_port"] == 8790
+
+
+def test_reply_has_platform(monkeypatch):
+    """目的: 発見の応答に platform（qnap | linux）が足され、既存の約束の文字列（q・v）は変わらない。
+    根拠: 利用者の指示（2026-12-01 QNAP か Linux かを画面に出す）。"""
+    monkeypatch.delenv("QNAP_QPKG", raising=False)
+    body = json.loads(discovery.build_reply(["http://192.0.2.1:8790"], "fp"))
+    assert body["platform"] == "linux" and body["q"] == "qnapnewshub-here" and body["v"] == 1
+    monkeypatch.setenv("QNAP_QPKG", "Noesis")
+    assert json.loads(discovery.build_reply(["http://192.0.2.1:8790"], "fp"))["platform"] == "qnap"

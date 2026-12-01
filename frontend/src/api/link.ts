@@ -13,6 +13,12 @@ export interface LinkStatus {
 }
 export interface PairingStart { code: string; expires_at: string; expires_in: number; fingerprint: string; public_key: string }
 
+export type Platform = "qnap" | "linux";
+/** 「QNAP」「Linux」の表示（相手や自分の platform。空・知らない値は出さない）。 */
+export const platformLabel = (p: string | undefined): string => (p === "qnap" ? "QNAP" : p === "linux" ? "Linux" : "");
+/** この Noesis が動いている場所（/health。認証なし）。 */
+export const useOwnPlatform = () => useQuery({ queryKey: ["health"], queryFn: () => api<{ platform?: string }>("/health"), staleTime: 300_000 });
+
 const KEY = ["link"] as const;
 
 /** つなぐ番号を出している間・相手が来るのを待つ間は 3 秒ごとに読む（つながったら一覧に出る）。 */

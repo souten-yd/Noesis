@@ -29,6 +29,7 @@ import httpx
 
 from noesis import timeutil
 from noesis import egress, link, loadlog, secretbox, settings, writer
+from noesis import config
 from noesis.config import data_dir
 from noesis.knowledge import intake, pool, registry
 from noesis.knowledge.registry import ShardError
@@ -440,6 +441,12 @@ def sync_once(*, only: str = "") -> dict:
         deadline = t0 + BUDGET_SECONDS
         cl = _Client(st["url"], token)
         try:
+            try:      # 相手が QNAP か Linux か（health は認証なし。取れなくても同期は続ける）
+                plat = str(cl.get("/api/v1/health").get("platform", ""))
+                if plat in ("qnap", "linux") and plat != st.get("peer_platform"):
+                    st = _save_state({"peer_platform": plat})
+            except PeerError:
+                pass
             steps: list[tuple[str, object]] = []
             if (cfg["peer"]["sync_news"] or cfg["peer"]["sync_things"]) and replication_active():
                 steps.append(("news", lambda: _news_step(cl, deadline)))
@@ -564,7 +571,7 @@ def public_status(st: dict | None = None) -> dict:
             c.close()
     store = load_store()
     return {"paired": ok, "enabled": ok and bool(st.get("enabled", True)), "url": st.get("url", "") if ok else "", "name": st.get("name", ""), "peer_fingerprint": st.get("peer_fingerprint", ""),
-            "my_fingerprint": st.get("my_fingerprint", ""), "paired_at": st.get("paired_at", ""), "sensitivities": st.get("sensitivities") or [], "last_ok": st.get("last_ok", ""),
+            "my_fingerprint": st.get("my_fingerprint", ""), "peer_platform": st.get("peer_platform", ""), "my_platform": config.platform(), "paired_at": st.get("paired_at", ""), "sensitivities": st.get("sensitivities") or [], "last_ok": st.get("last_ok", ""),
             "last_attempt": st.get("last_attempt", ""), "last_error": st.get("last_error", ""), "last_seconds": st.get("last_seconds"), "running": _run_lock.locked(),
             "stop_own_fetch": bool(cfg["peer"]["stop_own_fetch"]), "fetch_paused": fetch_paused(), "attention": rt["attention"],
             "lag": {"news": max(0, latest - cur)}, "cursors": {"news": cur, "load": int(_kv("cur:load", "0"))}, "counts": counts(),
