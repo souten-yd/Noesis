@@ -1,6 +1,6 @@
 """更新の機能（docs/UPDATE.md）: 新しい Release の確認・署名つきの取得と検査・QPKG の入れ替え・前の版への戻し。
 
-- 確認: GitHub の API（Release の一覧）を 1 日 1 回（と、手動の「今すぐ確認」）。結果はメモリだけ（ディスクへ書かない）。ETag で制限を節約する。
+- 確認: GitHub の API（Release の一覧）を 1 時間に 1 回（と、手動の「今すぐ確認」）。新しい版は、暇なとき自動で入れる（autoupdate.py。既定 入）。結果はメモリだけ（ディスクへ書かない）。ETag で制限を節約する。
   試験版（prerelease）を含めるかは設定（既定は含めない。`update-settings.json`）。
 - 取得: https だけ・github.com と GitHub の配布のホスト（objects / release-assets）だけ・大きさ 300MB まで・リダイレクトは各段を検査する。
 - 検査: Release の `.manifest.json` を Ed25519 の署名（`release_key.PUBLIC_KEY_B64`）で確かめ、名前・版・大きさ・sha256 が .qpkg と合うときだけ入れる。
@@ -45,10 +45,12 @@ MAX_SMALL = 64 * 1024                  # manifest・署名の大きさの上限
 MAX_LIST = 2 * 1024 * 1024             # Release の一覧の大きさの上限
 MAX_REDIRECTS = 5
 NOTES_MAX = 20000
-CHECK_EVERY = 24 * 3600
+CHECK_EVERY = 3600                     # 1 時間に 1 回（ETag で 304 なら軽い。結果はメモリだけで、ディスクへは書かない）
 FIRST_CHECK_DELAY = 120
 PACKAGE = "Noesis"
 INSTALL_OK_CODES = (0, 10)             # QDK の QPKG は成功で 10 を返す
+HEALTH_FAILED_RC = 90                  # 自動更新: 入れたあとの起動を health で確かめられず、前の版へ戻した（proc.INSTALLER_SCRIPT）
+HEALTH_WAIT = 150                      # 新しい版が health に出るのを待つ秒数
 UA = "Noesis-updater"
 
 _VERSION = re.compile(r"^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z][0-9A-Za-z.-]{0,40}))?$")
@@ -126,15 +128,28 @@ def _settings_path() -> Path:
     return data_dir() / "update-settings.json"
 
 
-def include_prerelease() -> bool:
+def read_settings() -> dict:
     try:
-        return bool(json.loads(_settings_path().read_text(encoding="utf-8")).get("include_prerelease"))
-    except (OSError, ValueError, AttributeError):
-        return False
+        raw = json.loads(_settings_path().read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(patch: dict) -> dict:
+    """update-settings.json へ、変わった項目だけ混ぜて書く（機械ごとの設定。同期しない）。"""
+    cur = {**read_settings(), **patch}
+    if cur != read_settings():
+        writer.write_file(_settings_path(), json.dumps(cur, ensure_ascii=False), name="update.settings")
+    return cur
+
+
+def include_prerelease() -> bool:
+    return bool(read_settings().get("include_prerelease"))
 
 
 def set_include_prerelease(value: bool) -> bool:
-    writer.write_file(_settings_path(), json.dumps({"include_prerelease": bool(value)}), name="update.settings")
+    save_settings({"include_prerelease": bool(value)})
     return bool(value)
 
 
@@ -319,7 +334,7 @@ async def check(*, manual: bool = False) -> dict:
 
 
 async def loop() -> None:
-    """起動の少しあとと、その後 1 日 1 回、自動で確認する（お休みモードの間は通信しない）。"""
+    """起動の少しあとと、その後 1 時間に 1 回、自動で確認する（お休みモードの間は通信しない）。"""
     from noesis import rest
 
     await asyncio.sleep(FIRST_CHECK_DELAY)
@@ -523,7 +538,15 @@ def _qpkg_root() -> str:
     return str(Path(raw).resolve()) if raw and Path(raw).is_absolute() else ""
 
 
-def _launch(qpkg: Path, kind: str, from_v: str, to_v: str) -> None:
+def _health_url() -> str:
+    from noesis import config
+
+    host, port = config.listen()
+    return f"http://{'127.0.0.1' if host in ('0.0.0.0', '::', '') else host}:{port}/api/v1/health"
+
+
+def _launch(qpkg: Path, kind: str, from_v: str, to_v: str, *, safety_net: Path | None = None) -> None:
+    """safety_net = 自動更新のとき、入れたあとの起動を確かめられなければ入れ直す前の版の .qpkg（確かめ直したもの）。"""
     d = updates_dir()
     if not (_PLAIN_VERSION.match(from_v) and _PLAIN_VERSION.match(to_v) and kind in ("update", "rollback")):
         raise UpdateError("版の形が正しくありません")
@@ -535,7 +558,11 @@ def _launch(qpkg: Path, kind: str, from_v: str, to_v: str) -> None:
     if install_mode() == "qpkg-sim":      # 模擬では、入れ直したあとの起動台本（Noesis.sh）にも同じ試験用の差し替えを渡す
         env.update(QNH_INSTALL="qpkg-sim", QNH_UPDATE_TEST_FEED=os.environ.get("NOESIS_UPDATE_TEST_FEED", ""),
                    QNH_UPDATE_TEST_PUBKEY=os.environ.get("NOESIS_UPDATE_TEST_PUBKEY", ""))
-    _spawn(["/bin/sh", "-c", _CHILD, "sh", str(qpkg), str(d / "install.log"), str(d / "last.json"), kind, from_v, to_v, _qpkg_root()], env, d)
+    net = safety_net.resolve() if safety_net is not None else None
+    if net is not None and d.resolve() not in net.parents:
+        raise UpdateError("取得物の置き場の外は使えません")
+    _spawn(["/bin/sh", "-c", _CHILD, "sh", str(qpkg), str(d / "install.log"), str(d / "last.json"), kind, from_v, to_v, _qpkg_root(),
+            str(net) if net else "", _health_url() if net else "", str(HEALTH_WAIT)], env, d)
 
 
 def last_result() -> dict | None:
@@ -554,6 +581,8 @@ def last_result() -> dict | None:
     label = "前の版に戻しました" if kind == "rollback" else "更新しました"
     if ok:
         message = f"{label}（{from_v} → {to_v}）"
+    elif raw["rc"] == HEALTH_FAILED_RC:
+        message = f"{to_v} に更新しましたが、起動を確かめられなかったので前の版（{from_v}）に戻しました"
     elif raw["rc"] in INSTALL_OK_CODES:
         message = f"インストーラーは終わりましたが、版が {to_v} になっていません（いまは {current_version()}）"
     else:
@@ -582,7 +611,7 @@ def _guard_start(kind: str) -> None:
     from noesis import rest
 
     if not can_install():
-        raise UpdateError("この環境では自動で入れられません（QNAP の QPKG だけ）。手順に従って更新してください")
+        raise UpdateError("この環境では QPKG を入れられません（QNAP の QPKG だけ）。Linux は自動更新か、手順に従って更新してください")
     if rest.active():
         ends = rest.state().get("ends_at") or ""
         raise UpdateError("お休みモードの間は更新しません。明けてからにしてください" + (f"（{ends[11:16]} に明けます）" if ends else ""))
@@ -590,13 +619,15 @@ def _guard_start(kind: str) -> None:
         raise UpdateError("いま更新の途中です")
 
 
-def start_update(version: str) -> dict:
-    """「更新する」: 確認ずみの最新の版を取得・検査して入れる。裏で進め、進み具合は status() の job に出る。"""
+def start_update(version: str, *, auto: bool = False) -> dict:
+    """「更新する」: 確認ずみの最新の版を取得・検査して入れる。裏で進め、進み具合は status() の job に出る。
+    auto（自動更新）のときは、入れたあとの起動を確かめ、だめなら手元に残っている前の版へ自分で戻す。"""
     _guard_start("update")
     target = latest()
     if target is None or target["version"] != version:
         raise UpdateError("新しい版の情報が変わりました。もう一度確かめてください")
     _begin("update", target["version"])
+    _set_job(auto=auto)
     _S["task"] = asyncio.get_running_loop().create_task(_run_update(target))
     return status()
 
@@ -625,7 +656,12 @@ async def _finish(qpkg: Path, kind: str, target: str) -> None:
     await _w("update.prune", lambda: _prune(target))
     _set_job(phase="installing", message="インストーラーを起動しました。サーバーが入れ替わります（数十秒）")
     logger.warning("更新を始めます: %s → %s（%s）", current_version(), target, kind)
-    await asyncio.to_thread(_launch, qpkg, kind, current_version(), target)
+    net = None
+    if _S["job"].get("auto") and kind == "update":      # 自動更新: 前の版が手元に残っていれば、確かめ直して安全網にする（無ければ戻せないまま入れる）
+        older = rollback_candidate()
+        if older:
+            net = await asyncio.to_thread(verify_stored, older)
+    await asyncio.to_thread(_launch, qpkg, kind, current_version(), target, safety_net=net)
 
 
 async def _run_update(release: dict) -> None:
@@ -705,8 +741,11 @@ def status() -> dict:
            "checking": _S["checking"], "error": _S["error"], "latest": _public(target), "update_available": target is not None,
            "rollback": rollback_candidate() if can_install() else None, "job": dict(_S["job"]), "last": last_result(),
            "rest": {"active": rs["active"], "ends_at": rs["ends_at"]}, "etag_hits": _S["etag_hits"], "checks": _S["checks"], "manual_steps": []}
+    from noesis import autoupdate
+
+    out["auto"] = autoupdate.public()
     if not can_install():
-        out["manual_steps"] = ["リポジトリを git で取り直す（git pull）", "./hub.sh setup && ./hub.sh build", "サービスを再起動する（systemctl --user restart noesis.service）"]
+        out["manual_steps"] = ["リポジトリを git で取り直す（git fetch --tags && git checkout --detach v<版>）", "./hub.sh setup && ./hub.sh build", "サービスを再起動する（systemctl --user restart noesis.service）"]
     return out
 
 
@@ -723,4 +762,4 @@ def summary() -> dict:
     s = status()
     return {"version": s["version"], "install": s["install"], "can_install": s["can_install"], "checked_at": s["checked_at"], "error": s["error"],
             "latest": s["latest"]["version"] if s["latest"] else "", "include_prerelease": s["include_prerelease"], "etag_hits": s["etag_hits"],
-            "checks": s["checks"], "job": s["job"]["phase"], "last": s["last"], "rollback": s["rollback"]}
+            "checks": s["checks"], "job": s["job"]["phase"], "last": s["last"], "rollback": s["rollback"], "auto": s["auto"]}

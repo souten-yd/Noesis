@@ -148,6 +148,7 @@ export const UPDATE_LATEST: UpdateRelease = { version: "0.2.0", tag: "v0.2.0", p
 export const UPDATE_BASE: UpdateStatus = {
   version: "0.1.1", install: "qpkg", can_install: true, include_prerelease: false, checked_at: ago(2), checking: false, error: "", latest: null, update_available: false, rollback: null,
   job: { phase: "idle", kind: "", target: "", message: "", percent: 0, started_at: "" }, last: null, rest: { active: false, ends_at: null }, etag_hits: 2, checks: 3, manual_steps: [],
+  auto: { enabled: true, idle_minutes: 10, held: null, last_auto: null, waiting: [], tick_at: ago(1), attempted: [], pending: false, mode: "qpkg", linux_skip: "" },
 };
 
 // ---- 分析（見本の数字。実データではない） ----
@@ -445,7 +446,7 @@ const diagnostics = (state: MockState) => ({
   },
   machine: { cpu_pct: 0.2, load: [0.1, 0.2, 0.2], rss: 126_000_000, uptime_seconds: 93_000, version: "0.1.1", python: "3.12", cpus: 2 },
   update: { version: state.update.version, install: state.update.install, can_install: state.update.can_install, checked_at: state.update.checked_at, error: state.update.error, latest: state.update.latest?.version ?? "",
-    include_prerelease: state.update.include_prerelease, etag_hits: state.update.etag_hits, checks: state.update.checks, job: state.update.job.phase, last: state.update.last, rollback: state.update.rollback },
+    include_prerelease: state.update.include_prerelease, etag_hits: state.update.etag_hits, checks: state.update.checks, job: state.update.job.phase, last: state.update.last, rollback: state.update.rollback, auto: state.update.auto },
   search: { index: { available: true, building: false, cursor: 0, hi: 0, articles: 4210, docs: { tri: 4210, word: 4210 } },
     body: { enabled: true, per_day: 200, per_minute: 6, today: 38, ok: 120, failed: 31, reasons: { robots: 12, paywall: 8, short: 7, blocked: 4 },
       reason_labels: { robots: "robots.txt が許していません", paywall: "有料の記事です", short: "本文を取り出せませんでした（短い・空）", blocked: "アクセスが制限されています（ログイン・有料・拒否）" },
@@ -655,6 +656,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("GET", "/update")) return json(route, state.update);
     if (is("GET", "/update/notice")) return json(route, state.update.update_available && state.update.latest ? { available: true, version: state.update.latest.version, message: `新しい版 ${state.update.latest.version} があります（いまは ${state.update.version}）` } : { available: false, version: "", message: null });
     if (is("POST", "/update/check")) { state.update.checked_at = new Date().toISOString(); return json(route, state.update); }
+    if (is("PUT", "/update/auto")) { const b = body as { enabled?: boolean; idle_minutes?: number }; if (b.enabled !== undefined) state.update.auto.enabled = b.enabled; if (b.idle_minutes !== undefined) state.update.auto.idle_minutes = b.idle_minutes; return json(route, state.update); }
     if (is("PUT", "/update/settings")) { state.update.include_prerelease = (body as { include_prerelease: boolean }).include_prerelease; return json(route, state.update); }
     if (is("POST", "/update/install") || is("POST", "/update/rollback")) {
       const kind = path.endsWith("rollback") ? "rollback" : "update";

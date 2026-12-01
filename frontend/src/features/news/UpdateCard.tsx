@@ -1,13 +1,24 @@
 import { useEffect, useState } from "react";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Toggle } from "../models/formControls";
-import { BUSY, useCheckUpdate, useInstallUpdate, useRollbackUpdate, useSaveUpdateSettings, useUpdate } from "../../api/update";
+import type { UpdateStatus } from "../../api/update";
+import { BUSY, useCheckUpdate, useInstallUpdate, useRollbackUpdate, useSaveAutoUpdate, useSaveUpdateSettings, useUpdate } from "../../api/update";
 import { useToasts } from "../../stores";
-import { Card, ghost, primary } from "./settingsUi";
+import { Card, ExpertBlock, ghost, primary } from "./settingsUi";
 
 const PHASES: Record<string, string> = { downloading: "取得しています", verifying: "署名と sha256 を確かめています", flushing: "メモリの記事を書き切っています", installing: "インストールしています。サーバーが入れ替わります" };
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 const mb = (n: number) => (n ? `${(n / 1048576).toFixed(0)} MB` : "");
+
+/** 自動更新の 1 行の状態（普段はこれだけ。細かい所はエキスパート）。 */
+function autoLine(s: UpdateStatus): string {
+  if (!s.auto.enabled) return "切です。新しい版は「更新する」で入れます";
+  if (s.auto.held) return `版 ${s.auto.held.version} は保留中（前の版で動いています）`;
+  if (s.auto.pending) return "入れ替えの結果を確かめています";
+  if (s.auto.linux_skip) return `${s.auto.linux_skip}`;
+  if (s.update_available) return "暇になったら入れます（画面の操作が止まって少したったとき）";
+  return "新しい版が出たら、暇なときに自動で入れます";
+}
 
 /** 設定 → 更新。QPKG では「更新する」で、署名を確かめた新しい版を入れる。Linux では新しい版があることと手順だけを出す。 */
 export function UpdateCard() {
@@ -17,7 +28,7 @@ export function UpdateCard() {
   const q = useUpdate(waiting !== null);
   const s = q.data;
   const busy = Boolean(s && BUSY.includes(s.job.phase)) || waiting !== null;
-  const check = useCheckUpdate(), save = useSaveUpdateSettings(), install = useInstallUpdate(), rollback = useRollbackUpdate();
+  const auto = useSaveAutoUpdate(), check = useCheckUpdate(), save = useSaveUpdateSettings(), install = useInstallUpdate(), rollback = useRollbackUpdate();
   useEffect(() => {
     if (waiting !== null && s?.version === waiting) { setWaiting(null); window.location.reload(); }      // 画面も新しい版にする
     if (waiting !== null && s?.job.phase === "error") setWaiting(null);
@@ -32,7 +43,7 @@ export function UpdateCard() {
   };
   const job = s.job;
   return (
-    <Card id="app-update" title="アプリの更新" hint="新しい版を GitHub の Release で確かめます（1 日 1 回と、ここの「今すぐ確認」）。入れる前に、署名・sha256・大きさ・名前・版を確かめ、合わないものは入れません。">
+    <Card id="app-update" title="アプリの更新" hint="新しい版を GitHub の Release で確かめます（1 時間に 1 回と、ここの「今すぐ確認」）。入れる前に、署名・sha256・大きさ・名前・版を確かめ、合わないものは入れません。">
       <dl className="text-xs" data-testid="update-state">
         <div className="flex flex-wrap justify-between gap-x-4 border-b border-zinc-100 py-1.5 dark:border-zinc-800"><dt className="text-zinc-500">今の版</dt><dd className="num font-medium" data-testid="update-current">{s.version}</dd></div>
         <div className="flex flex-wrap justify-between gap-x-4 border-b border-zinc-100 py-1.5 dark:border-zinc-800"><dt className="text-zinc-500">新しい版</dt>
@@ -54,6 +65,19 @@ export function UpdateCard() {
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{s.manual_steps.map((m) => <li key={m}><code className="font-mono">{m}</code></li>)}</ol>
         </div>
       )}
+      <Toggle label="自動で更新する" hint={autoLine(s)} value={s.auto.enabled} disabled={auto.isPending || busy} onChange={(v) => auto.mutate({ enabled: v }, { onError: err })} />
+      {s.auto.held && <p role="alert" data-testid="update-held" className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-300">版 {s.auto.held.version} は自動では入れません（保留）: {s.auto.held.reason}</p>}
+      <ExpertBlock testId="update-auto-expert">
+        <label className="flex items-center justify-between gap-3 text-xs"><span>暇とみなす時間（画面の操作が無い分数）</span>
+          <input type="number" min={1} max={240} defaultValue={s.auto.idle_minutes} key={s.auto.idle_minutes} disabled={auto.isPending} aria-label="暇とみなす分数" data-testid="update-idle-minutes" className="num w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            onBlur={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 240 && n !== s.auto.idle_minutes) auto.mutate({ idle_minutes: n }, { onError: err }); }} /></label>
+        <dl className="text-xs" data-testid="update-auto-detail">
+          <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">最後の自動の判断</dt><dd className="num">{when(s.auto.tick_at)}</dd></div>
+          <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">最後の自動の更新</dt><dd className="num">{s.auto.last_auto ? `${s.auto.last_auto.from} → ${s.auto.last_auto.version}（${s.auto.last_auto.ok ? "成功" : "戻した"}）` : "—"}</dd></div>
+          <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">待っている理由</dt><dd className="text-right">{s.auto.waiting.length ? s.auto.waiting.join("・") : "—"}</dd></div>
+          {s.auto.linux_skip && <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">Linux の checkout</dt><dd className="text-right">{s.auto.linux_skip}</dd></div>}
+        </dl>
+      </ExpertBlock>
       <Toggle label="試験版（prerelease）も対象にする" hint="既定は含めません。試験版は動作の確かめが足りないことがあります" value={s.include_prerelease} disabled={save.isPending || busy} onChange={(v) => save.mutate(v, { onError: err })} />
       {s.rest.active && <p data-testid="update-rest" className="text-xs text-amber-800 dark:text-amber-300">お休みモードの間は更新しません{s.rest.ends_at ? `（${s.rest.ends_at.slice(11, 16)} に明けます）` : ""}。</p>}
 
