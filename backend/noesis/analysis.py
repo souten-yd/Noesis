@@ -20,7 +20,7 @@
   - 型 other は③が yes にしたものだけ残す。rq2（rel_quality）の関門より判定が優先（rel_quality.verdict_conf）。型の定義域・値域と述語の選び直しは判定の前に効く。
   - ②③で出た関係の端が①の物に無いとき: yes のものだけ、その名前を物の候補（種類は②が書いた種類・無ければ other）として足す（1 記事 4 個まで。物の整形・除外は取り込み側の thing_filter が通常どおり行う）。partial・no は端が無ければ捨てる。理由: 物を①のまま保つ（物 P・R を守る）と、判定で原文が述べていると確かめた関係を失わないことの折り合い。
 - **本文を待つ（2026-12-01 利用者の許可）**: 分析の対象は「本文の取得を試し終えた（body_state≠0）・取得の対象外（本文を取らない種類・news.google.com・重複・URL が http でない）・公開から body.analysis_wait_hours（既定 6）時間たった」記事だけ（`bodies.analysis_ready_clause`）。
-  本文の取得が切・1 日の上限 0・待ち時間 0 のときは待たない。本文がある記事は本文（lead_chars まで）、無い記事は今までどおり題＋抜粋。本文の取得の順番は分析を待つ記事を優先（bodies.ANALYSIS_BONUS）。診断 `body_use` に、直近 24 時間の分析の記事のうち本文を使えた割合。
+  本文の取得が切・1 日の上限 0・待ち時間 0 のときは待たない。本文がある記事は本文（lead_chars まで）、無い記事は今までどおり題＋抜粋。本文の取得の順番は分析を待つ記事を優先（bodies.ANALYSIS_BONUS）。診断 `body_use` に、今日の分析の記事のうち本文を使えた割合（日ごとの数で再起動で消えない）。
 - 診断: 走った回・見送った回・譲った回・載せ替えた回・呼び出し・取り出せた記事を llm.count_extra（analysis_*）と loadlog.timed("analysis")・funnel の extracted に出す。
 """
 from __future__ import annotations
@@ -47,21 +47,17 @@ GAVE_UP_MAX = 5000
 _gave_up: set[int] = set()      # やり直しても合格しなかった記事（プロセスの間だけ。メモリだけ）
 _running = [False]
 LAST: dict = {}                 # 直近の回の結果（診断用。メモリだけ）
-_body_use: list[tuple[float, int, int]] = []      # 診断用: (時刻, 送った記事数, うち本文ありの数)。直近 24 時間だけ（メモリだけ）
-BODY_USE_WINDOW = 24 * 3600
 
 
-def note_body_use(total: int, with_body: int, now: float | None = None) -> None:
-    now = time.time() if now is None else now
-    _body_use.append((now, total, with_body))
-    del _body_use[:next((i for i, r in enumerate(_body_use) if r[0] >= now - BODY_USE_WINDOW), len(_body_use))]
+def note_body_use(total: int, with_body: int) -> None:
+    """診断用: 送った記事数と、うち本文ありの数を今日の数に足す（llm-calls.json。再起動で消えない）。"""
+    llm.count_extra("analysis_articles", total)
+    llm.count_extra("analysis_with_body", with_body)
 
 
-def body_use(now: float | None = None) -> dict:
-    """診断: 直近 24 時間に分析へ送った記事のうち、本文を使えた割合（記事が 0 なら ratio は None）。このプロセスが起きてからの分だけ。"""
-    now = time.time() if now is None else now
-    rows = [r for r in _body_use if r[0] >= now - BODY_USE_WINDOW]
-    total, withb = sum(r[1] for r in rows), sum(r[2] for r in rows)
+def body_use() -> dict:
+    """診断: 今日に分析へ送った記事のうち、本文を使えた割合（記事が 0 なら ratio は None）。再起動をまたいで数える（以前はメモリだけで、再起動のたびに 0 件に見えた）。"""
+    total, withb = llm.extra_today("analysis_articles"), llm.extra_today("analysis_with_body")
     return {"articles": total, "with_body": withb, "ratio": round(withb / total, 3) if total else None}
 
 

@@ -381,7 +381,6 @@ def test_diagnostics_show_analysis_counts(admin_client, monkeypatch):
     configure()
     FakeGateway(monkeypatch)
     rows_of(3)
-    analysis._body_use.clear()      # プロセスの中の記録（ほかの試験の分を除く）
     run(analysis.run())
     sec = admin_client.get("/api/v1/diagnostics").json()["llm"]["analysis"]
     assert sec["active"] and sec["model"] == MODEL and sec["runs"] == 1 and sec["done"] == 3 and sec["calls"] == 2 and sec["last"]["state"] == "done" and sec["waiting"] == 3 and sec["body_use"] == {"articles": 3, "with_body": 0, "ratio": 0.0}
@@ -637,13 +636,12 @@ def test_analysis_uses_body_when_present_and_excerpt_otherwise(monkeypatch):
     b = _item("https://w.test/b", published=datetime.now(timezone.utc) - timedelta(hours=8), title="NOBODY")
     _item("https://w.test/c")                                                               # 待つ記事は送らない
     monkeypatch.setattr(bodies, "leads", lambda ids, chars: {a: "本文のみにある語ZZZ"})
-    analysis._body_use.clear()
     out = run(analysis.run())
     assert out["state"] == "done" and extracted_ids([a, b]) == {a, b}
     sent = "\n".join(c["messages"][1]["content"] for c in gw.chats)
     assert "本文のみにある語ZZZ" in sent and "NOBODY" in sent and "https://w.test/c" not in sent
     assert analysis.body_use() == {"articles": 2, "with_body": 1, "ratio": 0.5}
-    assert analysis.body_use(now=__import__("time").time() + 25 * 3600) == {"articles": 0, "with_body": 0, "ratio": None}
+    assert llm.extra_today("analysis_with_body") == 1      # 再起動をまたぐ数（メモリだけの記録だと再起動で 0 件に見えた）
 
 
 def test_body_candidates_prefer_articles_waiting_for_analysis_and_defaults():
