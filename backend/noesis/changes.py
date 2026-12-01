@@ -45,6 +45,9 @@ def install(conn) -> None:
         conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS trg_chg_{table}_ins AFTER INSERT ON {table} WHEN {cond.format(r='NEW')} BEGIN {put.format(r='NEW', op='upsert')} END"))
         conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS trg_chg_{table}_upd AFTER UPDATE ON {table} WHEN ({cond.format(r='NEW')}) AND ({changed}) BEGIN {put.format(r='NEW', op='upsert')} END"))
         conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS trg_chg_{table}_del AFTER DELETE ON {table} WHEN {cond.format(r='OLD')} BEGIN {put.format(r='OLD', op='delete')} END"))
+    # 題の日本語訳が付く・変わると、その記事を「変更あり」にする（記事の行に title_ja を載せるため）
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS trg_chg_tr_title_ins AFTER INSERT ON news_translation WHEN NEW.title_ja <> '' BEGIN INSERT OR REPLACE INTO change_log (kind, ref_id, op, at) VALUES ('items', NEW.item_id, 'upsert', {_NOW}); END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS trg_chg_tr_title_upd AFTER UPDATE ON news_translation WHEN OLD.title_ja IS NOT NEW.title_ja OR OLD.kind IS NOT NEW.kind BEGIN INSERT OR REPLACE INTO change_log (kind, ref_id, op, at) VALUES ('items', NEW.item_id, 'upsert', {_NOW}); END"))
     if conn.execute(text("SELECT 1 FROM change_log LIMIT 1")).first() is None:
         for table, kind, _columns, cond in _WATCH:
             conn.execute(text(f"INSERT OR IGNORE INTO change_log (kind, ref_id, op, at) SELECT '{kind}', id, 'upsert', {_NOW} FROM {table} WHERE {cond.format(r=table)} ORDER BY id"))
@@ -70,8 +73,8 @@ def latest_seq(db: Session) -> int:
     return int(row[0]) if row else 0
 
 
-def _item_row(r: NewsItem, tags: dict[int, list[str]]) -> dict:
-    return {**store.item_dict(r), "image_url": store.safe_url(r.image_url) or (r.image_url if r.image_ai else None), "image_ai": bool(r.image_ai),
+def _item_row(r: NewsItem, tags: dict[int, list[str]], titles_ja: dict[int, str] | None = None) -> dict:
+    return {**store.item_dict(r), "title_ja": (titles_ja or {}).get(r.id, ""), "image_url": store.safe_url(r.image_url) or (r.image_url if r.image_ai else None), "image_ai": bool(r.image_ai),
             "img_prompt": r.img_prompt or "", "extract_v": int(r.extract_v or 0), "dup_of": r.dup_of, "fetched_at": store.iso(r.fetched_at),
             "entities": tags.get(r.id, [])}
 
@@ -94,6 +97,16 @@ def _rel_row(r: Relationship) -> dict:
     return {"id": r.id, "subject_id": r.subject_id, "object_id": r.object_id, "type": r.type, "directed": bool(r.directed), "confidence": r.confidence, "status": r.status,
             "evidence_count": int(r.evidence_count or 0), "stat_n": int(r.stat_n or 0), "stat_ratio": r.stat_ratio, "first_at": store.iso(r.first_at) if r.first_at else None, "last_at": store.iso(r.last_at) if r.last_at else None,
             "sensitivity": r.sensitivity, "ai_use": r.ai_use}
+
+
+def _titles_ja(db: Session, ids: list[int]) -> dict[int, str]:
+    """題の日本語訳（news_translation.title_ja。日本語の記事・未訳は空）。"""
+    from noesis.db import NewsTr
+
+    out: dict[int, str] = {}
+    for i in range(0, len(ids), 400):
+        out.update({a: t for a, t in db.execute(select(NewsTr.item_id, NewsTr.title_ja).where(NewsTr.item_id.in_(ids[i:i + 400]), NewsTr.kind != "ja", NewsTr.title_ja != ""))})
+    return out
 
 
 def _tags(db: Session, ids: list[int]) -> dict[int, list[str]]:
@@ -137,6 +150,7 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
         for eid, aid in db.execute(select(EventArticle.event_id, EventArticle.article_id).where(EventArticle.event_id.in_(list(evs)[i:i + 400])).order_by(EventArticle.article_id)):
             members.setdefault(eid, []).append(aid)
     tags = _tags(db, list(items))
+    titles_ja = _titles_ja(db, list(items))
     chans = [c for c in channels_mod.load()["channels"] if c["id"] in set(channels or [])] if channels else []
     cats = set(categories or [])
     out: list[dict] = []
@@ -154,7 +168,7 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
             if r.dup_of is not None:
                 out.append({"seq": seq, "kind": kind, "id": ref, "op": "archive", "data": {"id": r.id, "dup_of": r.dup_of}})
             else:
-                out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _item_row(r, tags)})
+                out.append({"seq": seq, "kind": kind, "id": ref, "op": "upsert", "data": _item_row(r, tags, titles_ja)})
         elif kind == "entities" and ref in ents:
             if sens is not None and ents[ref].sensitivity not in sens:      # 許された区分の外の物は出さない（cursor は進む）
                 continue
