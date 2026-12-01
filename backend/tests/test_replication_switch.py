@@ -198,3 +198,22 @@ def test_preferred_auto_picks_the_qpkg_machine_as_qnap(isolated_data, monkeypatc
     assert sw.i_am_preferred(cfg, {"platform": "qnap"}) is False      # 相手も QNAP なら決めない（指定が要る）
     monkeypatch.delenv("NOESIS_INSTALL")
     assert sw.i_am_preferred(cfg, {"platform": "qnap"}) is False      # Linux 側は、相手が QNAP でも自分を好みとは見ない
+
+
+def test_back_token_carries_the_link_sensitivities_and_follows_setting_changes(isolated_data):
+    """目的: 戻りの鍵（peer_back_token）の区分に、正本として配る側の link.allow_confidential を足す。足さないと元の正本（QNAP）へ戻る
+    取り直しで機密の行が落ち、QNAP が正本に戻れなかった（R5 の予行演習・2026-12-02）。設定を変えたら鍵も作り直す。"""
+    from noesis import peer, settings
+
+    auth.create_user("admin", "pw-long-enough-123")
+    cfg = settings.load()
+    cfg["link"]["allow_confidential"] = True
+    settings.save(cfg)
+    first = peer.mint_back_token("qnap")
+    assert set(auth.token_user(first).sens.split(",")) >= {"public", "confidential"}
+    assert peer.mint_back_token("qnap") == first                          # 変わらなければ使い回す
+    cfg["link"]["allow_confidential"] = False
+    settings.save(cfg)
+    second = peer.mint_back_token("qnap")
+    assert second != first and auth.token_user(first) is None             # 古い区分の鍵は取り消す
+    assert auth.token_user(second).sens == "public"

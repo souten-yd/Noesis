@@ -131,6 +131,9 @@ def attention() -> list[str]:
         out.append(f"正本の Noesis に {n_un // 60} 分届いていません。" + (f"あと約 {max(1, left // 60)} 分続くと、この Noesis が自動で正本になります" if left else "まもなくこの Noesis が自動で正本になります"))
     if _rt["merge_error"]:
         out.append(f"分かれていたデータの突き合わせが止まっています: {_rt['merge_error'][:100]}（自動で再試行します）")
+    sw = _rt["switch"]
+    if sw.get("error") and not busy():      # 切り替えが断られたまま（例: 機密の行を写しへ渡せない設定）。switch.error にだけ残ると気づけなかった（R5 の予行演習・2026-12-02）
+        out.append(f"正本の切り替えができていません: {str(sw['error'])[:110]}")
     return out
 
 
