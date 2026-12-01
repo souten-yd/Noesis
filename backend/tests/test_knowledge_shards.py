@@ -67,6 +67,23 @@ def test_builtin_shards_and_vault_flags_cannot_be_downgraded(client):
         registry.add("biology", "again")
 
 
+def test_registry_writes_go_through_writer(client):
+    """分野の設定（knowledge.json）の書き込みは書き手（writer.write_file）を通る。
+
+    根拠: 設定の書き込みを 1 か所に寄せる（重複の整理・2026-12-01）。書き手を通らないと、QNAP の
+    書き込みの記録・休止中の書き込みの数え・設定の覚えの破棄から漏れる。
+    """
+    from qnapnewshub import writer
+
+    coord = writer.get()
+    before = coord.writes["knowledge.registry"]
+    registry.add("chemistry", "化学")
+    registry.set_state("chemistry", "dormant")
+    assert coord.writes["knowledge.registry"] == before + 2
+    assert registry.get("chemistry").state == "dormant"
+    assert not list(registry._conf_path().parent.glob("*.tmp"))  # noqa: SLF001
+
+
 def test_state_switch_dormant_blocks_and_resume_keeps_data(client):
     """目的: 休止の分野は開かず 409、戻すと中身がそのまま。常駐・索引のみ・休止の切り替えが API で働く。根拠: 分野の状態（調査 3 章）。"""
     put("general", 1)

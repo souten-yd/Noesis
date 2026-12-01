@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -85,12 +84,10 @@ def _read() -> dict:
 
 
 def _write(conf: dict) -> None:
-    path = _conf_path()
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(conf, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    """設定の書き込みは書き手（writer.write_file）へ寄せる。tmp→置き換え・設定の覚えの破棄・書き込みの記録を 1 か所で持つ。"""
+    from qnapnewshub import writer
+
+    writer.write_file(_conf_path(), json.dumps(conf, ensure_ascii=False, indent=1), name="knowledge.registry")
 
 
 def _make(sid: str, raw: dict) -> Shard | None:
