@@ -17,6 +17,7 @@ import EventsPage, { EventPage } from "./pages/Events";
 import WatchPage from "./pages/Watch";
 import NewsSourcesPage from "./pages/NewsSources";
 import SettingsPage from "./pages/Settings";
+import SettingsItemPage from "./pages/SettingsItem";
 import DiagnosticsPage from "./pages/Diagnostics";
 
 /** /things/:id は /entities/:id の別名（画面の名前を Things にしたので、そう打っても開く）。 */
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/diagnostics" element={<DiagnosticsPage />} />
         <Route path="/parts" element={<PartsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/settings/:item" element={<SettingsItemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

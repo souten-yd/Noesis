@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useBench, useBenchAddress, useBenchCancel, useBenchDownload, useBenchModelDownload, useBenchRun, useBenchStart, type BenchRow, type BenchRun } from "../../api/qnap";
 import { useToasts } from "../../stores";
-import { Card, field, ghost, primary } from "./settingsUi";
+import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 
 const fmt = (n: number | null | undefined, d = 1) => (n == null ? "—" : n.toLocaleString("ja-JP", { maximumFractionDigits: d }));
 const when = (sec: number) => (sec ? new Date(sec * 1000).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -71,8 +71,7 @@ export function QnapBenchCard() {
             <button type="button" className={primary} disabled={!!running || start.isPending} onClick={go} data-testid="bench-go">{start.isPending ? "送っています…" : "いまのモデルで測る"}</button>
             {running && <button type="button" className={ghost} disabled={cancel.isPending} onClick={() => cancel.mutate(running.id, { onSuccess: () => toast("取り消しました。もとに戻しています", "success"), onError: fail })}>取り消す</button>}
           </div>
-          <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="bench-expert">
-            <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+          <ExpertBlock testId="bench-expert">
             <div className="space-y-3 pt-2 text-xs">
               <p className="num text-zinc-500">QNAP: {o.address}{o.paired ? "（ペアリング済み）" : "（鍵なし）"}</p>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -125,7 +124,7 @@ export function QnapBenchCard() {
                 {dls.data && dls.data.status && dls.data.status !== "idle" && <p className="num text-zinc-500" data-testid="bench-dl-state">{dls.data.name}: {dls.data.status}{dls.data.total_bytes ? `（${gb(dls.data.written_bytes)} / ${gb(dls.data.total_bytes)}）` : ""}{dls.data.error ? ` — ${dls.data.error}` : ""}</p>}
               </form>
             </div>
-          </details>
+          </ExpertBlock>
         </>
       )}
     </Card>

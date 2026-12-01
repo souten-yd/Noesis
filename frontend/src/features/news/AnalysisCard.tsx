@@ -1,7 +1,7 @@
 import { Toggle } from "../models/formControls";
 import { useDiagnostics } from "../../api/diag";
 import type { AnalysisSettings } from "../../api/news";
-import { Card, field, primary } from "./settingsUi";
+import { Card, field, primary, ExpertBlock } from "./settingsUi";
 
 const label = "block text-xs text-zinc-500";
 const num = (v: string, low: number, high: number, fallback: number) => Math.max(low, Math.min(high, Number(v) || fallback));
@@ -24,8 +24,7 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
           {` · 呼び出し ①${info.calls1 ?? 0}回/${Math.round((info.ms1 ?? 0) / 1000)}秒${info.relation_pass ? ` ②${info.calls2 ?? 0}回/${Math.round((info.ms2 ?? 0) / 1000)}秒` : ""}${info.verify ? ` ③${info.calls3 ?? 0}回/${Math.round((info.ms3 ?? 0) / 1000)}秒` : ""}`}
         </p>
       )}
-      <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="analysis-expert">
-        <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+      <ExpertBlock testId="analysis-expert">
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <label className={`${label} sm:col-span-2`}>モデル（ゲートウェイのモデル名）
             <input aria-label="分析のモデル" value={value.model} disabled={disabled} spellCheck={false} autoComplete="off" onChange={(e) => set({ model: e.target.value })} className={`${field} mt-1 w-full font-mono text-xs`} /></label>
@@ -45,7 +44,7 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
           <Toggle label="関係を重く見た追加の取り出し" hint="切（既定）: 関係だけをもう 1 回取り出して増やします。58 記事で約 2 分と重いので、足すモードで足りなければ入にします" value={value.relation_pass} disabled={disabled} onChange={(on) => set({ relation_pass: on })} />
           <Toggle label="モデルの思考を使う" hint="切（既定）が実測で最良です" value={value.thinking} disabled={disabled} onChange={(on) => set({ thinking: on })} />
         </div>
-      </details>
+      </ExpertBlock>
       <button type="button" onClick={onSave} disabled={!canSave} className={primary}>保存</button>
     </Card>
   );

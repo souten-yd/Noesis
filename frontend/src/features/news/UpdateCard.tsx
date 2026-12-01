@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { SafeMarkdown } from "../../components/SafeMarkdown";
 import { Toggle } from "../models/formControls";
 import { BUSY, useCheckUpdate, useInstallUpdate, useRollbackUpdate, useSaveUpdateSettings, useUpdate } from "../../api/update";
@@ -18,8 +17,6 @@ export function UpdateCard() {
   const q = useUpdate(waiting !== null);
   const s = q.data;
   const busy = Boolean(s && BUSY.includes(s.job.phase)) || waiting !== null;
-  const { hash } = useLocation();
-  useEffect(() => { if (hash === "#app-update" && s) document.getElementById("app-update")?.scrollIntoView({ block: "start" }); }, [hash, Boolean(s)]);  // eslint-disable-line react-hooks/exhaustive-deps
   const check = useCheckUpdate(), save = useSaveUpdateSettings(), install = useInstallUpdate(), rollback = useRollbackUpdate();
   useEffect(() => {
     if (waiting !== null && s?.version === waiting) { setWaiting(null); window.location.reload(); }      // 画面も新しい版にする

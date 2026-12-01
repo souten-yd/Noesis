@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Toggle } from "../models/formControls";
 import { useDeleteOpenRouterKey, useNewsChannels, useNewsSettings, useOpenRouterKey, useRunDigest, useSaveChannels, useSaveNewsSettings, useSaveOpenRouterKey, type NewsRuntimeSettings } from "../../api/news";
 import { useToasts } from "../../stores";
-import { Card, field, ghost, primary } from "./settingsUi";
+import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 import { GatewayCard } from "./GatewayCard";
 import { AnalysisCard } from "./AnalysisCard";
 
@@ -52,7 +52,9 @@ function KeyCard() {
   );
 }
 
-export function NewsRuntimeCards() {
+/** 実行時の設定のカード。show に出すカードの id を渡す（項目の画面ごとに必要なカードだけ。保存の下書きは同じ）。 */
+export function NewsRuntimeCards({ show }: { show: string[] }) {
+  const on = (id: string) => show.includes(id);
   const { data } = useNewsSettings();
   const channels = useNewsChannels();
   const save = useSaveNewsSettings();
@@ -86,6 +88,7 @@ export function NewsRuntimeCards() {
   const num = (v: string, low: number, high: number, fallback: number) => Math.max(low, Math.min(high, Number(v) || fallback));
   return (
     <>
+      {on("news-update") && (
       <Card id="news-update" title="更新のタイミング" hint={`ニュースのページの取得・ホームのフィード・日刊と週刊のまとめを、別々に決めます。時刻はサーバーの地域の時刻です。$`}>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={label}>ニュースのページの取得の間隔（分。15〜360）
@@ -129,7 +132,9 @@ export function NewsRuntimeCards() {
           {runDigest.isPending && <span role="status" className="text-xs text-zinc-500">作っています…</span>}
         </div>
       </Card>
+      )}
 
+      {on("news-rest") && (
       <Card id="news-rest" title="お休みモード" hint="決めた時間帯は、ディスクへの書き込みを止めて機器を休ませます。既定は切です。">
         <Toggle label="お休みモードを使う" value={draft.rest.enabled} disabled={dis} onChange={(on) => set({ rest: { ...draft.rest, enabled: on } })} />
         {data.rest_state?.active && <p role="status" data-testid="rest-active" className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300">いまお休み中です{data.rest_state.ends_at ? `（${data.rest_state.ends_at.slice(11, 16)} まで）` : ""}</p>}
@@ -178,12 +183,13 @@ export function NewsRuntimeCards() {
         <Toggle label="アクセスのログを出す（再起動で効く）" hint="既定は切" value={draft.storage.access_log} disabled={dis} onChange={(on) => set({ storage: { ...draft.storage, access_log: on } })} />
         {saveButton}
       </Card>
+      )}
 
+      {on("news-body") && (
       <Card id="news-body" title="本文の取り出し" hint="重要な記事から、記事のページの本文を取り出して圧縮して保存します（robots.txt を守り、有料・ロボット確認・ログインの記事は取りません。取れなかった記事は二度と試しません）。本文はここでは表示せず、下ごしらえ（LLM）の入力と検索の質に使います。">
         <Toggle label="本文を取り出す" hint="切にすると、取り出しを止めます（保存済みの本文は残ります）" value={draft.body.enabled} disabled={dis} onChange={(on) => set({ body: { ...draft.body, enabled: on } })} />
         <p className="text-xs text-zinc-500" data-testid="body-limits-now">いまの上限: 1 日 {draft.body.per_day.toLocaleString()} 件・1 分 {draft.body.per_minute} 件まで</p>
-        <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="body-limits-expert">
-          <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+        <ExpertBlock testId="body-limits-expert">
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <label className={label}>1 日の件数の上限（件。取れなかった試行も数えます）
               <input type="number" min={0} max={5000} aria-label="本文の取り出しの 1 日の件数" data-testid="body-per-day" value={draft.body.per_day} disabled={dis}
@@ -193,14 +199,14 @@ export function NewsRuntimeCards() {
                 onChange={(e) => set({ body: { ...draft.body, per_minute: num(e.target.value, 1, 60, 6) } })} className={`${field} mt-1 w-full`} /></label>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">既定は 1 日 600 件（新着は 1 日 約 800 件で、重要なものから先に取ります）・1 分 6 件（同じサイトへは 3 秒あけます）。増やすほど取得先のサイトへの通信が増えます。</p>
-        </details>
+        </ExpertBlock>
         {saveButton}
       </Card>
+      )}
 
-      {draft.map && <Card id="news-map" title="知識の地図" hint="地図に出す点・線の数の上限です。普段は既定のままで構いません（画面が重いときは下げ、点が切れているときは上げます）。">
+      {on("news-map") && draft.map && <Card id="news-map" title="知識の地図" hint="地図に出す点・線の数の上限です。普段は既定のままで構いません（画面が重いときは下げ、点が切れているときは上げます）。">
         <p className="text-xs text-zinc-500" data-testid="map-limits-now">いまの上限: 点 {draft.map.limits.nodes.toLocaleString()}・線 {draft.map.limits.edges.toLocaleString()}</p>
-        <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="map-limits-expert">
-          <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+        <ExpertBlock testId="map-limits-expert">
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
             {([["nodes", "全体の地図の点", 10, 100000], ["edges", "全体の地図の線", 10, 300000], ["isolated", "孤立した点（表示を選んだとき）", 0, 20000],
                ["community_nodes", "まとまりの中の点", 1, 100000], ["community_edges", "まとまりの中の線", 1, 300000]] as const).map(([k, name, lo, hi]) => (
@@ -210,12 +216,13 @@ export function NewsRuntimeCards() {
             ))}
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">数が多いほど、読み込み・描画・操作が重くなります。目安は <code>./hub.sh map-bench</code> の実測（docs/ARCHITECTURE.md「地図の上限」）。点が 4,000 を超えると、動かしている間は線と名前を省きます。</p>
-        </details>
+        </ExpertBlock>
         {saveButton}
       </Card>}
 
-      <KeyCard />
+      {on("news-key") && <KeyCard />}
 
+      {on("news-llm") && (
       <Card id="news-llm" title="使う LLM" hint="用途ごとに OpenRouter のモデルを選べます。ニュースは公開情報なので、無料のモデル（名前が :free で終わる）をおすすめします。LLM に送るのは記事の題・抜粋・出どころだけです。">
         <label className={label}>日刊・週刊のまとめのモデル
           <ModelInput name="まとめのモデル" value={draft.llm.digest_model} disabled={dis} onChange={(v) => set({ llm: { ...draft.llm, digest_model: v } })} /></label>
@@ -273,11 +280,17 @@ export function NewsRuntimeCards() {
         <p className="text-[11px] text-zinc-500">LLM が使えないときは、まとめを作りません（鍵が未設定のときも同じです）。</p>
         {saveButton}
       </Card>
+      )}
 
+      {on("news-gateway") && (
       <GatewayCard value={draft.llm.gateway} onChange={(g) => set({ llm: { ...draft.llm, gateway: g } })} chain={data.model_chain} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
+      )}
 
+      {on("news-analysis") && (
       <AnalysisCard value={draft.llm.analysis} onChange={(a) => set({ llm: { ...draft.llm, analysis: a } })} gatewayReady={draft.llm.gateway.enabled && draft.llm.gateway.base_url.trim() !== ""} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
+      )}
 
+      {on("news-budget") && (
       <Card id="news-budget" title="無料 LLM の予算と割り当て" hint="1 日の上限を、用途ごとに分けます。自分の割り当てを使い切った用途は予備から借り、予備も尽きたら翌日まで待ちます。割り当ての合計は 1 日の上限を超えられません。">
         <div className="grid gap-2 sm:grid-cols-2" data-testid="quota-grid">
           {QUOTA_ORDER.map((k) => (
@@ -301,6 +314,7 @@ export function NewsRuntimeCards() {
         <p className="num text-xs text-zinc-500" data-testid="budget-leftover">今日使える後回しの残り {stats.leftover} 回（{stats.night_from} 時以降に使います。今日はすでに {stats.calls.backfill ?? 0} 回）</p>
         <button type="button" onClick={commit} disabled={!dirty || save.isPending || saveChannels.isPending || Object.values(draft.llm.quota).reduce((a, b) => a + b, 0) > draft.llm.daily_limit} className={primary}>保存</button>
       </Card>
+      )}
     </>
   );
 }

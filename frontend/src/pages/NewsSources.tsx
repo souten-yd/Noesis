@@ -129,7 +129,8 @@ export default function NewsSourcesPage() {
   const { bulk, add } = useManageMutations();
   const toast = useToasts((s) => s.show);
   const canEdit = true;      // Noesisの利用者はすべて管理者
-  const [tab, setTab] = useState<"list" | "add" | "io" | "connector">("list");
+  // 設定から ?tab=connector で来ると、つなぎ口のタブから開く
+  const [tab, setTab] = useState<"list" | "add" | "io" | "connector">(() => (new URLSearchParams(window.location.search).get("tab") === "connector" ? "connector" : "list"));
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState<"" | SourceState>("");

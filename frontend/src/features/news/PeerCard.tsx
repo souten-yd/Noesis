@@ -3,7 +3,7 @@ import { useShards } from "../../api/knowledge";
 import { useNewsSettings, useSaveNewsSettings, type NewsRuntimeSettings } from "../../api/news";
 import { usePeer, usePeerEnabled, usePeerPair, usePeerResync, usePeerSync, usePeerUnpair, type PeerSettings } from "../../api/peer";
 import { useToasts } from "../../stores";
-import { Card, field, ghost, primary } from "./settingsUi";
+import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだありません");
 const num = (n: number) => n.toLocaleString("ja-JP");
@@ -54,8 +54,7 @@ export function PeerCard() {
             <button type="button" className={ghost} disabled={enable.isPending} onClick={() => enable.mutate(!p.enabled, { onError: fail })}>{p.enabled ? "止める" : "再開する"}</button>
             <button type="button" className={ghost} onClick={() => setConfirm(true)}>つなぎを解く</button>
           </div>
-          <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="peer-expert">
-            <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+          <ExpertBlock testId="peer-expert">
             <div className="space-y-3 pt-2 text-xs">
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={ps.stop_own_fetch} onChange={(e) => patch({ stop_own_fetch: e.target.checked })} data-testid="peer-stop-fetch" />つないでいる間は自分の取得を止める（既定）</label>
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={ps.sync_news} onChange={(e) => patch({ sync_news: e.target.checked })} />記事・イベントを写す</label>
@@ -76,7 +75,7 @@ export function PeerCard() {
               )}
               <button type="button" className={ghost} disabled={resync.isPending} onClick={() => resync.mutate(undefined, { onSuccess: () => toast("次の同期で全部取り直します", "success"), onError: fail })}>全部取り直す</button>
             </div>
-          </details>
+          </ExpertBlock>
         </>
       )}
       {confirm && (
