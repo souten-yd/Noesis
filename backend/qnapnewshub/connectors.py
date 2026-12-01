@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from qnapnewshub import timeutil
 from qnapnewshub import funnel, net, secretbox, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.connector_terms import TERMS
@@ -503,8 +504,7 @@ def note_usage(cid: str, *, items: int = 0, nbytes: int = 0, requests: int = 0) 
     return u
 
 
-def _iso_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_iso_now = timeutil.now_iso
 
 
 def record_result(cid: str, *, ok: bool, count: int = 0, error: str = "", skipped: str = "", ms: int = 0, extra: dict | None = None) -> None:

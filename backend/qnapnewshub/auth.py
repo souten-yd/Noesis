@@ -19,12 +19,13 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from qnapnewshub import timeutil
 from qnapnewshub import writer
 from qnapnewshub.config import data_dir
 
@@ -56,12 +57,10 @@ class AuthUser:
     sens: str = "public"      # トークンに許した機密の区分（カンマ区切り。既定 public だけ。link ではつないだときに設定で明示した場合だけ confidential を足す）。session は全部
 
 
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+_now = timeutil.utcnow
 
 
-def _iso(value: datetime) -> str:
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+_iso = timeutil.iso
 
 
 def _db() -> sqlite3.Connection:

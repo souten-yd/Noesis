@@ -21,17 +21,17 @@ import math
 import re
 import time
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from sqlalchemy import delete, func, insert, or_, select, text
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import kg, kg_view, searchindex, settings
 from qnapnewshub.db import (ArticleEntity, Claim, Community, Document, Entity, EntityAlias, EntityCard, EntityCommunity, Event, EventArticle, Evidence, MapLayout, MentionCandidate, MetricPoint,
                             NewsDocument, NewsItem, NewsMeta, Relationship)
 from qnapnewshub.extract import normalize_key
 
-_UTC = timezone.utc
 STATES = {"official": "正式公開", "experimental": "実験的", "deprecated": "廃止", "unknown": "不明"}
 GROUPS: list[tuple[str, str]] = [("upper", "上位"), ("lower", "下位"), ("peers", "仲間"), ("uses", "使う"), ("used_by", "使われる"), ("replaces", "置き換える"),
                                  ("replaced_by", "置き換えられる"), ("contradicts", "矛盾"), ("other", "その他")]
@@ -52,8 +52,7 @@ MENTION_DAYS = 180
 DEF_CHARS = 80
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC)
+_now = timeutil.utcnow
 
 
 def confidence_of(n_docs: int) -> float:

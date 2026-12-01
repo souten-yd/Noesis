@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.orm import Session
 
+from qnapnewshub import timeutil
 from qnapnewshub import bench, extract
 from qnapnewshub.db import Claim, Document, Entity, Evidence, NewsDocument, NewsItem, NewsMeta, Relationship
 
@@ -64,8 +65,7 @@ def iso(value: datetime | None) -> str:
     return v.strftime("%Y-%m-%dT%H:%M:%SZ") if v else ""
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC).replace(tzinfo=None)
+_now = timeutil.utcnow_naive
 
 
 def _sql_dt(value: datetime) -> str:

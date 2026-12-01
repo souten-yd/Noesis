@@ -21,6 +21,7 @@ from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, 
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
+from qnapnewshub import timeutil
 from qnapnewshub.config import data_dir
 
 logger = logging.getLogger("qnapnewshub.db")
@@ -30,8 +31,7 @@ class Base(DeclarativeBase):
     pass
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+utcnow = timeutil.utcnow
 
 
 class NewsItem(Base):

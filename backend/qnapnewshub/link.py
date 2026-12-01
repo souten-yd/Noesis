@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from qnapnewshub import timeutil
 from qnapnewshub import auth, llm, secretbox, writer
 
 logger = logging.getLogger("qnapnewshub.link")
@@ -56,8 +57,7 @@ class LinkError(Exception):
         self.message = message
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now = timeutil.now_iso
 
 
 # ---- Noesisの鍵 ----

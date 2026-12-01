@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
+from qnapnewshub import timeutil
 from qnapnewshub import bodies, rest, settings, translate, writer
 from qnapnewshub import db as news_db
 from qnapnewshub.db import NewsItem, NewsTr
@@ -37,8 +38,7 @@ _TAGS = re.compile(r"<[^>]+>")
 _ctx_cache: dict = {"at": 0.0, "ctx": None}
 
 
-def _now() -> datetime:
-    return datetime.now(_UTC).replace(tzinfo=None)
+_now = timeutil.utcnow_naive
 
 
 def body_text(db, item_id: int, limit: int) -> str:

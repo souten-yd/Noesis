@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from qnapnewshub import timeutil
 from qnapnewshub import egress, link, loadlog, secretbox, settings, writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.knowledge import intake, pool, registry
@@ -54,8 +55,7 @@ class PeerError(Exception):
         self.status = status
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+_now = timeutil.now_iso
 
 
 def _dir() -> Path:
