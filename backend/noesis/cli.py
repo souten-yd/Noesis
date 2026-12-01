@@ -22,6 +22,31 @@ def _create_admin(args: argparse.Namespace) -> int:
     print(f"管理者 {username} を作りました")
     return 0
 
+def _reset_password(args: argparse.Namespace) -> int:
+    """利用者のパスワードを付け直す（その場で入力・画面にもログにも出さない）。ログイン中のセッションは消す。API の鍵（つなぎ）は残す。"""
+    from noesis import auth
+
+    users = [r[0] for r in auth._db().execute("SELECT username FROM users WHERE active = 1 ORDER BY id")]  # noqa: SLF001
+    if not users:
+        print("利用者がいません（最初は create-admin）", file=sys.stderr)
+        return 1
+    name = args.username or input(f"利用者名（{'・'.join(users)}）: ").strip()
+    if name not in users:
+        print("その利用者はいません", file=sys.stderr)
+        return 1
+    password = getpass.getpass(f"新しいパスワード（{auth.MIN_PASSWORD} 文字以上）: ")
+    if password != getpass.getpass("もう一度: "):
+        print("パスワードが一致しません", file=sys.stderr)
+        return 2
+    try:
+        n = auth.reset_password(name, password)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"{name} のパスワードを付け直しました（ログイン中のセッション {n} 件を消しました）")
+    return 0
+
+
 
 def _set_key(args: argparse.Namespace) -> int:
     from noesis import llm
@@ -272,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     admin = sub.add_parser("create-admin", help="最初の管理者を作る")
     admin.add_argument("--username", default="")
     admin.set_defaults(func=_create_admin)
+    rp = sub.add_parser("reset-password", help="利用者のパスワードを付け直す（忘れたとき。ログイン中のセッションは消す）")
+    rp.add_argument("--username", default="")
+    rp.set_defaults(func=_reset_password)
     sub.add_parser("set-openrouter-key", help="OpenRouter の鍵を暗号化して保存する").set_defaults(func=_set_key)
     try_p = sub.add_parser("llm-try", help="取り出しを 1 回だけ流す（本物の LLM の評価用。鍵は環境変数 NOESIS_LLM_TRY_KEY）")
     try_p.add_argument("--provider", choices=("gateway", "openrouter"), default="gateway")

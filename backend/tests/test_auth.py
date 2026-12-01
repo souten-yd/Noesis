@@ -245,3 +245,20 @@ def test_platform_is_qnap_when_started_by_the_qpkg_script(monkeypatch):
     assert config.platform() == "qnap"
     monkeypatch.setenv("NOESIS_INSTALL", "git")
     assert config.platform() == "linux"
+
+
+def test_reset_password_replaces_the_hash_and_drops_sessions(isolated_data):
+    """目的: パスワードを忘れたときに付け直せる（2026-12-02 利用者「推論 PC の管理者のパスワードをリセットできるか」）。
+    評価: 新しいパスワードで入れ、古いパスワードでは入れない。ログイン中のセッションは消える。短いパスワードは断る。"""
+    import pytest as _pytest
+
+    from noesis import auth
+
+    auth.create_admin("admin", "old-password-123")
+    auth.login("admin", "old-password-123", "127.0.0.1")
+    assert auth.reset_password("admin", "new-password-456") >= 1
+    auth.login("admin", "new-password-456", "127.0.0.1")
+    with _pytest.raises(Exception):
+        auth.login("admin", "old-password-123", "127.0.0.1")
+    with _pytest.raises(ValueError):
+        auth.reset_password("admin", "short")
