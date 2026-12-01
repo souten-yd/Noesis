@@ -10,13 +10,13 @@ export function SectionSwitch({ compact = false }: { compact?: boolean }) {
   if (!dest.sections || legacy) return null;
   const cur = sectionOf(pathname);
   return (
-    <div className={`mx-auto w-full min-w-0 shrink-0 px-3 pt-3 md:px-7 md:pt-5 ${compact ? "pb-2" : cur?.max ?? "max-w-3xl"}`}>
-      <nav aria-label={`${dest.label}の中`} data-testid="section-switch" className="flex w-full gap-0.5 rounded-xl bg-zinc-100 p-0 dark:bg-zinc-800 md:inline-flex md:w-auto">
+    <div className={`mx-auto w-full min-w-0 shrink-0 px-3 pt-1.5 md:px-7 md:pt-3 ${compact ? "pb-1.5" : cur?.max ?? "max-w-3xl"}`}>
+      <nav aria-label={`${dest.label}の中`} data-testid="section-switch" data-slim className="flex w-full gap-0.5 rounded-xl bg-zinc-100 p-0 dark:bg-zinc-800 md:inline-flex md:w-auto">
         {dest.sections.map((s) => {
           const on = s === cur;
           return (
             <Link key={s.to} to={s.to} aria-current={on ? "page" : undefined}
-              className={`nh-press grid min-h-11 min-w-0 flex-1 place-items-center whitespace-nowrap rounded-xl px-2 text-[13px] md:flex-none md:px-5 ${on ? "border border-zinc-200 bg-white font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" : "border border-transparent text-zinc-600 dark:text-zinc-400"}`}>{s.label}</Link>
+              className={`nh-press relative after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] grid h-9 min-w-0 flex-1 place-items-center whitespace-nowrap rounded-xl px-2 text-[13px] md:flex-none md:px-5 ${on ? "border border-zinc-200 bg-white font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" : "border border-transparent text-zinc-600 dark:text-zinc-400"}`}>{s.label}</Link>
           );
         })}
       </nav>

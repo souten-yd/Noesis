@@ -5,7 +5,7 @@
 - **答えるのは、LAN に出しているときだけ**: 待ち受けが 127.0.0.1 なら起こさない（LAN には何も出ない）。0.0.0.0 か 127.0.0.1 以外のアドレスなら、UDP の既定 8790 で待つ。
   ポートは hub.json の discovery_port か NOESIS_DISCOVERY_PORT で変える。0（か off）で切。
 - **問いの形**: UTF-8 の JSON `{"q": "qnapnewshub-discover", "v": 1}`（256 バイトまで。ほかの鍵は無視）。形が違えば**何も返さない**（ポートスキャンに「いる」と教えない）。
-- **答え**: `{"q":"qnapnewshub-here","v":1,"name","version","urls":[…],"fingerprint"}`。urls は自分の LAN のアドレス × 待ち受けのポート（0.0.0.0 なら各インターフェース。
+- **答え**: `{"q":"qnapnewshub-here","v":1,"name","version","urls":[…],"fingerprint","platform"}`。urls は自分の LAN のアドレス × 待ち受けのポート（0.0.0.0 なら各インターフェース。
   問いの送り元へ向かう道のアドレスを先頭に）。fingerprint は link の X25519 公開鍵の指紋（公開してよい）。**秘密・トークン・番号・ユーザー名は一切入れない**。
   ControlDeck は答えの URL のうち、送り元の IP と一致するものだけを採る（なりすまし・SSRF の誘導を防ぐ）。発見は情報だけで、つなぐには番号と指紋の見比べが要る。
 - **悪用の防止**: 送り元の IP を偽った UDP を使った増幅攻撃を防ぐため、答えは MAX_REPLY（512 バイト）まで（urls は 6 個まで）、全体で 1 秒に 5 通・同じ送り元から 1 秒に 1 通まで。超えた問いは黙って捨てる。
@@ -116,7 +116,7 @@ def candidate_urls(host: str | None = None, port: int | None = None, peer: str =
 
 
 def build_reply(urls: list[str], fingerprint: str) -> bytes:
-    body = {"q": MAGIC_A, "v": PROTOCOL, "name": NAME, "version": __version__, "urls": urls[:MAX_URLS], "fingerprint": fingerprint}
+    body = {"q": MAGIC_A, "v": PROTOCOL, "name": NAME, "version": __version__, "urls": urls[:MAX_URLS], "fingerprint": fingerprint, "platform": config.platform()}
     data = json.dumps(body, separators=(",", ":")).encode("utf-8")
     while len(data) > MAX_REPLY and body["urls"]:
         body["urls"].pop()

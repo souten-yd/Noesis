@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useCancelPairing, useLink, useRevokePeer, useStartPairing, type PairingStart } from "../../api/link";
+import { platformLabel, useCancelPairing, useLink, useOwnPlatform, useRevokePeer, useStartPairing, type PairingStart } from "../../api/link";
 import { useNewsSettings, useSaveNewsSettings } from "../../api/news";
 import { useToasts } from "../../stores";
 import { Card, ExpertBlock, ghost, primary } from "./settingsUi";
@@ -49,6 +49,7 @@ export function LinkCard() {
   const [started, setStarted] = useState<PairingStart | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
   const q = useLink(started !== null);
+  const own = useOwnPlatform();
   const start = useStartPairing(), cancel = useCancelPairing(), revoke = useRevokePeer();
   const s = q.data;
   const left = useRemaining(started?.expires_at);
@@ -62,6 +63,7 @@ export function LinkCard() {
       {!s && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {s && (
         <>
+          {platformLabel(own.data?.platform) && <p className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="link-platform">この Noesis は {platformLabel(own.data?.platform)} で動いています。</p>}
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
             <p className="text-xs text-zinc-500">Noesisの公開鍵の指紋（ControlDeck の画面に出る指紋と同じか、目で確かめてください）</p>
             <p data-testid="link-fingerprint" className="num mt-1 break-all font-mono text-base font-semibold tracking-wide">{s.fingerprint}</p>

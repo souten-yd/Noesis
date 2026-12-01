@@ -223,12 +223,12 @@ export const SHARDS_BASE: ShardList = {
 };
 
 export const PEER_BASE: PeerStatus = {
-  paired: false, enabled: false, url: "", name: "", peer_fingerprint: "", my_fingerprint: "", paired_at: "", sensitivities: [], last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false,
+  peer_platform: "", my_platform: "linux", paired: false, enabled: false, url: "", name: "", peer_fingerprint: "", my_fingerprint: "", paired_at: "", sensitivities: [], last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false,
   stop_own_fetch: true, fetch_paused: false, lag: { news: 0 }, cursors: { news: 0, load: 0 }, counts: { items: 0, entities: 0, events: 0, rels: 0, docs: 0 }, load: { samples: 0, latest: 0 }, history: [],
   settings: { stop_own_fetch: true, interval_minutes: 15, sync_news: true, sync_things: true, sync_load: true, shards: [] },
 };
 export const PEER_PAIRED: PeerStatus = {
-  ...PEER_BASE, paired: true, enabled: true, url: "http://qnap.example.test:8790", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",
+  ...PEER_BASE, peer_platform: "qnap", paired: true, enabled: true, url: "http://qnap.example.test:8790", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",
   sensitivities: ["public"], last_ok: "2026-11-30T01:20:00Z", last_attempt: "2026-11-30T01:20:00Z", last_seconds: 1.4, fetch_paused: true, lag: { news: 12 }, cursors: { news: 4210, load: 1795000000 },
   counts: { items: 4210, entities: 380, events: 41, rels: 920, docs: 64 }, load: { samples: 4300, latest: 1795000000 },
   history: [{ at: "2026-11-30T01:20:00Z", step: "news", ok: 1, detail: "取り込み 31 件・削除 0 件" }, { at: "2026-11-30T01:05:00Z", step: "shard:ideas_vault", ok: 0, detail: "相手が 403 を返しました：守る資料（金庫）を読む権限がありません" }],
@@ -471,6 +471,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     state.calls.push({ method, path, body });
     const is = (m: string, p: string | RegExp) => method === m && (typeof p === "string" ? path === p : p.test(path));
 
+    if (is("GET", "/health")) return json(route, { status: "ok", version: "test", platform: "linux" });
     if (is("GET", "/auth/status")) return json(route, { setup_needed: state.setupNeeded, setup_token_required: Boolean(state.setupNeeded && state.setupTokenRequired), authenticated: state.authenticated, username: state.authenticated ? state.username : null });
     if (is("POST", "/auth/login")) {
       const b = body as { username: string; password: string };

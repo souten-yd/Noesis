@@ -32,15 +32,20 @@ for (const vp of VIEWPORTS) {
         expect(scroll, "地図の画面が縦にスクロールする").toBeLessThanOrEqual(1);
         // ②型の 3 つのボタンが最初から見え、地図の上に収まっている
         const radios = page.getByTestId("map-preset").getByRole("radio");
-        await expect(radios).toHaveText(["銀河", "関係を読む", "流星"]);
+        await expect(radios).toHaveText(["全体", "関係", "つながり"]);
         for (let i = 0; i < 3; i++) {
           await expect(radios.nth(i)).toBeVisible();
           const b = (await radios.nth(i).boundingBox())!;
           expect(b.x).toBeGreaterThanOrEqual(map.x - 1);
           expect(b.x + b.width).toBeLessThanOrEqual(map.x + map.width + 1);
           expect(b.y).toBeGreaterThanOrEqual(map.y - 1);
-          expect(b.height).toBeGreaterThanOrEqual(43);      // 押せる高さ
+          expect(b.height, "帯が太い").toBeLessThanOrEqual(36);      // 細い帯（2026-12-01）
         }
+        const gear = page.getByRole("button", { name: "地図の設定" });
+        await expect(gear).toHaveAttribute("data-testid", "map-settings-toggle");
+        expect((await gear.boundingBox())!.height, "設定の丸ボタンが太い").toBeLessThanOrEqual(36);
+        const sw = page.getByTestId("section-switch");
+        expect((await sw.boundingBox())!.height, "選ぶ並びが太い").toBeLessThanOrEqual(36);
         await radios.nth(1).click();
         await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
         await radios.nth(0).click();
