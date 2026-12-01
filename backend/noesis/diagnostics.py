@@ -146,7 +146,7 @@ def _streaks(db) -> dict[str, int]:
 def analysis_diag(cfg: dict) -> dict:
     """分析用の取り出し（analysis.py）。働く設定か・今日の回数（走った・見送った・譲った・載せ替えた・呼び出し・取り出せた記事）・待っている記事の数・直近の回の結果。"""
     a = cfg["analysis"]
-    return {"enabled": a["enabled"], "active": prep.analysis_active(cfg), "model": a["model"], "waiting": analysis.waiting(),
+    return {"enabled": a["enabled"], "active": prep.analysis_active(cfg), "model": a["model"], "waiting": analysis.waiting(), "body_use": analysis.body_use(),
             **{k: llm.extra_today(f"analysis_{k}") for k in ("runs", "skip", "yield", "loaded", "calls", "done")},
             "relation_pass": a["relation_pass"], "verify": a["verify"], "verify_add": a["verify_add"],      # 塊ごとの呼び出し数と時間（ミリ秒の合計）。①取り出し・②関係を重く見た取り出し・③全文の判定
             **{k: llm.extra_today(f"analysis_{k}") for k in ("calls1", "calls2", "calls3", "ms1", "ms2", "ms3", "verdict_yes", "verdict_partial", "verdict_no", "rel_added", "verify_fail", "rel_fail")},

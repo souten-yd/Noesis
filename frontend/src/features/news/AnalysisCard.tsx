@@ -20,6 +20,7 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
       {info && (
         <p className="num text-xs text-zinc-500" role="status" data-testid="analysis-status">
           {info.active ? "働いています" : "働いていません"} · 待っている記事 {info.waiting} 件 · 今日 走った {info.runs} 回・見送った {info.skip} 回・譲った {info.yield} 回・載せ替えた {info.loaded} 回・取り出せた記事 {info.done} 件
+          {info.body_use && ` · 直近 24 時間の分析 ${info.body_use.articles} 件のうち本文あり ${info.body_use.ratio == null ? "—" : `${Math.round(info.body_use.ratio * 100)}%`}`}
           {info.verify && ` · 判定 yes ${info.verdict_yes ?? 0}・partial ${info.verdict_partial ?? 0}・no ${info.verdict_no ?? 0}・足した関係 ${info.rel_added ?? 0}`}
           {` · 呼び出し ①${info.calls1 ?? 0}回/${Math.round((info.ms1 ?? 0) / 1000)}秒${info.relation_pass ? ` ②${info.calls2 ?? 0}回/${Math.round((info.ms2 ?? 0) / 1000)}秒` : ""}${info.verify ? ` ③${info.calls3 ?? 0}回/${Math.round((info.ms3 ?? 0) / 1000)}秒` : ""}`}
         </p>

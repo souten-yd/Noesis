@@ -17,6 +17,7 @@ export interface Diagnostics {
     gateway: { enabled: boolean; base_set: boolean; key_set: boolean; calls: number; model: string; batch: number };
     analysis?: { enabled: boolean; active: boolean; model: string; waiting: number; runs: number; skip: number; yield: number; loaded: number; calls: number; done: number; relation_pass?: boolean; verify?: boolean; verify_add?: boolean;
       calls1?: number; calls2?: number; calls3?: number; ms1?: number; ms2?: number; ms3?: number; verdict_yes?: number; verdict_partial?: number; verdict_no?: number; rel_added?: number; verify_fail?: number; rel_fail?: number;
+      body_use?: { articles: number; with_body: number; ratio: number | null };
       last: Record<string, unknown> };
     resolve?: { merged_by_stage: { auto: number; wikidata: number; llm: number; confirmed: number }; undone: number; wikidata: { linked: number; none: number; ambiguous: number }; pending_pairs: number;
       tonight: { wd_requests: number; wd_max: number; llm_calls: number; llm_max: number }; last: { wikidata?: { error?: string } | null; llm?: { error?: string } | null } | null };

@@ -19,6 +19,8 @@
   - 判定が失敗した（通信・返事が壊れた・時間切れ）・番号が欠けたときは、①の関係をそのまま（判定なしで）保存する。②③だけで増えた関係は判定が無ければ捨てる（安全側）。
   - 型 other は③が yes にしたものだけ残す。rq2（rel_quality）の関門より判定が優先（rel_quality.verdict_conf）。型の定義域・値域と述語の選び直しは判定の前に効く。
   - ②③で出た関係の端が①の物に無いとき: yes のものだけ、その名前を物の候補（種類は②が書いた種類・無ければ other）として足す（1 記事 4 個まで。物の整形・除外は取り込み側の thing_filter が通常どおり行う）。partial・no は端が無ければ捨てる。理由: 物を①のまま保つ（物 P・R を守る）と、判定で原文が述べていると確かめた関係を失わないことの折り合い。
+- **本文を待つ（2026-12-01 利用者の許可）**: 分析の対象は「本文の取得を試し終えた（body_state≠0）・取得の対象外（本文を取らない種類・news.google.com・重複・URL が http でない）・公開から body.analysis_wait_hours（既定 6）時間たった」記事だけ（`bodies.analysis_ready_clause`）。
+  本文の取得が切・1 日の上限 0・待ち時間 0 のときは待たない。本文がある記事は本文（lead_chars まで）、無い記事は今までどおり題＋抜粋。本文の取得の順番は分析を待つ記事を優先（bodies.ANALYSIS_BONUS）。診断 `body_use` に、直近 24 時間の分析の記事のうち本文を使えた割合。
 - 診断: 走った回・見送った回・譲った回・載せ替えた回・呼び出し・取り出せた記事を llm.count_extra（analysis_*）と loadlog.timed("analysis")・funnel の extracted に出す。
 """
 from __future__ import annotations
@@ -33,7 +35,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from noesis import db as news_db
-from noesis import extract, funnel, llm, loadlog, prep, rest, settings, writer
+from noesis import bodies, extract, funnel, llm, loadlog, prep, rest, settings, writer
 from noesis.db import NewsItem
 
 logger = logging.getLogger("noesis.analysis")
@@ -45,6 +47,22 @@ GAVE_UP_MAX = 5000
 _gave_up: set[int] = set()      # やり直しても合格しなかった記事（プロセスの間だけ。メモリだけ）
 _running = [False]
 LAST: dict = {}                 # 直近の回の結果（診断用。メモリだけ）
+_body_use: list[tuple[float, int, int]] = []      # 診断用: (時刻, 送った記事数, うち本文ありの数)。直近 24 時間だけ（メモリだけ）
+BODY_USE_WINDOW = 24 * 3600
+
+
+def note_body_use(total: int, with_body: int, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    _body_use.append((now, total, with_body))
+    del _body_use[:next((i for i, r in enumerate(_body_use) if r[0] >= now - BODY_USE_WINDOW), len(_body_use))]
+
+
+def body_use(now: float | None = None) -> dict:
+    """診断: 直近 24 時間に分析へ送った記事のうち、本文を使えた割合（記事が 0 なら ratio は None）。このプロセスが起きてからの分だけ。"""
+    now = time.time() if now is None else now
+    rows = [r for r in _body_use if r[0] >= now - BODY_USE_WINDOW]
+    total, withb = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    return {"articles": total, "with_body": withb, "ratio": round(withb / total, 3) if total else None}
 
 
 def decide(a: dict, st: dict | None) -> str:
@@ -289,9 +307,13 @@ def _candidates(limit: int) -> list[dict]:
 
     with news_db.session() as db:
         coord = writer.get()
-        rows = db.scalars(select(NewsItem).where(NewsItem.extract_v == 0, NewsItem.kind != "event").order_by(NewsItem.published_at.desc()).limit(limit + len(_gave_up) + 200))
+        cond = [NewsItem.extract_v == 0, NewsItem.kind != "event"]
+        ready = bodies.analysis_ready_clause()      # 本文の取得を待つ（試し終えた・対象外・待ち時間が過ぎた記事だけ）。待たない設定なら None
+        if ready is not None:
+            cond.append(ready)
+        rows = db.scalars(select(NewsItem).where(*cond).order_by(NewsItem.published_at.desc()).limit(limit + len(_gave_up) + 200))
         eff = [coord.effective(r) for r in rows]
-        pend = [p for p in coord.pending_items() if p.kind != "event" and not (p.extract_v or 0)]
+        pend = [p for p in coord.pending_items() if p.kind != "event" and not (p.extract_v or 0) and bodies.analysis_ready(p)]
         merged = sorted([*[r for r in eff if not (r.extract_v or 0)], *pend], key=lambda r: prep.utc_n(r.published_at), reverse=True)
         seen: set[int] = set()
         out = []
@@ -389,6 +411,7 @@ async def _run(a: dict, res: dict) -> dict:
             return {**res, "state": "skipped"}
     started_now = st["now"]
     await prep.attach_leads(todo, a["lead_chars"])      # 取り出しは本文をほぼ全部（D1 の実測: 頭 1500 字だと記事の後半の物を拾えない）
+    note_body_use(len(todo), sum(1 for i in todo if i.get("lead")))
     llm.count_extra("analysis_runs")
     sem = asyncio.Semaphore(a["parallel"])
     stop = asyncio.Event()
