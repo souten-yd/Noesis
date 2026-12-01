@@ -365,3 +365,57 @@ def test_truncated_reply_is_counted_in_diagnostics(monkeypatch, keyed):
     assert out["done"] == 0                                    # 切れた返事は使わない
     assert llm.MODEL_STATS[llm.DEFAULT_MODEL]["truncated"] >= 1
     assert llm.finish_reason(chat("x")[1]) == "" and llm.finish_reason("壊れた") == ""
+
+
+def test_prep_returns_title_ja_for_non_japanese_titles_only_and_changes_carries_it(monkeypatch, keyed):
+    """目的: 下ごしらえの同じ 1 回の呼び出しで、日本語でない題の日本語訳（tj）を受け、訳の表（news_translation）へ保存し、/changes の記事の行に title_ja で載せる。
+    日本語の題は訳さない（tj を捨てる）・すでに題の訳（QuickMT・高品質）があれば上書きしない・日本語でない tj は捨てる。呼び出しは増やさない。
+    根拠: 2026-12-01 利用者の iPhone の写真（ホームのニュースにインドネシア語・アラビア語・英語の題がそのまま出る）。ControlDeck #824 は title_ja があれば出す。"""
+    from noesis import changes
+    from noesis.db import NewsTr
+
+    ids = [add("https://tj.test/en", title="Llama quantization update", summary="This is an English excerpt about quantization and models in detail.", published=datetime.now(timezone.utc)),
+           add("https://tj.test/id", title="Pembaruan model baru untuk pengguna", summary="Ini adalah kutipan bahasa Indonesia tentang model baru dan pengguna.", published=datetime.now(timezone.utc)),
+           add("https://tj.test/ja", title="新しいモデルの発表", summary="日本語の抜粋です。新しいモデルが発表されました。", published=datetime.now(timezone.utc)),
+           add("https://tj.test/had", title="Already translated title", summary="This is an English excerpt about something already translated here.", published=datetime.now(timezone.utc)),
+           add("https://tj.test/bad", title="Another English title here", summary="This is an English excerpt about another thing entirely here.", published=datetime.now(timezone.utc))]
+    writer.get().stage_translation(ids[3], {"kind": "mt", "engine": "quickmt@1", "title_ja": "先にあった訳", "at": datetime.now(timezone.utc)})
+    writer.flush("test")
+    with news_db.session() as db:
+        rows = [store.item_dict(r) for r in db.scalars(select(NewsItem).where(NewsItem.id.in_(ids)).order_by(NewsItem.id))]
+    tjs = {1: "ラマの量子化の更新", 2: "新しいモデルの更新", 3: "訳してはいけない", 4: "上書きしてはいけない", 5: "english only"}
+
+    def fn(messages, n):
+        body = {str(k): {"ja": f"日本語の概要です {k}", "tj": tjs[k], "img": "a graphics card on a desk", "topics": ["GPU"]} for k in range(1, 6)}
+        return chat(json.dumps(body, ensure_ascii=False))
+
+    server = Server(fn)
+    monkeypatch.setattr(llm, "_post", server)
+    out = run(prep.run(rows))
+    assert out["calls"] == 1 and len(server.calls) == 1 and '"tj"' in server.calls[0]["messages"][1]["content"]
+    writer.flush("test")
+    with news_db.session() as db:
+        tr = {i: db.get(NewsTr, i) for i in ids}
+        assert tr[ids[0]].title_ja == "ラマの量子化の更新" and tr[ids[0]].kind == "mt" and tr[ids[0]].engine.startswith("prep:")
+        assert tr[ids[1]].title_ja == "新しいモデルの更新"
+        assert tr[ids[2]] is None                                  # 日本語の題は訳さない
+        assert tr[ids[3]].title_ja == "先にあった訳" and tr[ids[3]].engine == "quickmt@1"
+        assert tr[ids[4]] is None                                  # 日本語でない tj は捨てる
+        feed = changes.feed(db, cursor=0, kinds=["items"])
+    got = {c["id"]: c["data"]["title_ja"] for c in feed["changes"] if c["op"] == "upsert"}
+    assert got[ids[0]] == "ラマの量子化の更新" and got[ids[1]] == "新しいモデルの更新" and got[ids[2]] == "" and got[ids[3]] == "先にあった訳"
+
+
+def test_changes_row_gets_a_new_seq_when_title_ja_arrives_later():
+    """目的: 題の訳が後から付いた記事は、/changes に出し直される（記事の行は変わらないので、news_translation の trigger が変更番号を進める）。
+    根拠: ControlDeck は cursor の続きしか取らない。訳が届いても行が出なければ、画面に訳が出ない。"""
+    from noesis import changes
+
+    i = add("https://tj.test/later", title="Later title", summary="An English excerpt that will be translated later on here.", published=datetime.now(timezone.utc))
+    with news_db.session() as db:
+        before = changes.latest_seq(db)
+    writer.get().stage_translation(i, {"kind": "mt", "engine": "quickmt@1", "title_ja": "後から付いた訳", "at": datetime.now(timezone.utc)})
+    writer.flush("test")
+    with news_db.session() as db:
+        feed = changes.feed(db, cursor=before, kinds=["items"])
+    assert [(c["id"], c["data"]["title_ja"]) for c in feed["changes"]] == [(i, "後から付いた訳")]

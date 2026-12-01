@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|---|---|
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 16 | 6 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
-| 検索・取得の道具（`retrieval`） | - | 7 | 8 | 11 | 0 | 0 | 2 |
+| 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 1 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 2 | 0 | 0 | 2 |
 
@@ -145,7 +145,7 @@
 
 - API（7 本）: `/artifacts/images`（1）、`/artifacts/items`（1）、`/changes`（1）、`/research`（2）、`/retrieve/evidence`（1）、`/retrieve/seeds`（1）
 - ファイル（8 件）: `backend/noesis/`（8）
-- 試験（backend 11 件）: `test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_link.py`、`test_measure_store.py`、`test_migration.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
+- 試験（backend 12 件）: `test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_link.py`、`test_measure_store.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
 - ルートマップ（2 本）: `ui-api-retrieval`、`link-read`
 
 ### 知識の分野（`knowledge-shards`）
