@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from noesis import replication, timeutil, writer
+from noesis import outbox, replication, timeutil, writer
 from noesis.config import data_dir
 from noesis.replication import ReplicationError, dec
 
@@ -101,6 +101,12 @@ def boot() -> None:
         migrate_legacy_peer()
     except Exception:  # noqa: BLE001
         logger.exception("前の版の peer のつなぎを新しい同期へ移せませんでした")
+    try:
+        n = outbox.promote_staged()      # 送り箱で準備中のまま止まった操作を、送る待ちにする（失われない。正本が同じ検査で受ける）
+        if n:
+            logger.info("送り箱の準備中だった操作 %s 件を送る待ちにしました", n)
+    except Exception:  # noqa: BLE001
+        logger.exception("送り箱を開けませんでした")
     for stale in ("incoming", "serving"):      # 受け取りの途中の残り・配り終えた写真
         shutil.rmtree(rep_dir() / stale, ignore_errors=True)
 
@@ -614,7 +620,7 @@ async def loop() -> None:
                 res = await asyncio.to_thread(peer.sync_news_step, time.monotonic() + BUDGET_SECONDS)
                 if not res.get("ok", True):
                     delay = min(BACKOFF_MAX, BACKOFF_MIN * 2 ** min(_rt["fails"], 4))
-                elif res.get("more"):
+                elif res.get("more") or res.get("sent"):
                     delay = 0.2
         except Exception:  # noqa: BLE001
             logger.exception("写しの見張りが失敗しました")

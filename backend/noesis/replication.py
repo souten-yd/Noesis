@@ -34,10 +34,11 @@ logger = logging.getLogger("noesis.replication")
 CONFIG_NAME = "replication.json"
 ROLES = ("none", "primary", "replica")
 TOMBSTONE_DAYS = 90
+APPLIED_OPS_DAYS = 180      # 正本が受けた写しの操作の id を覚えておく日数（同じ id を 2 回当てない）
 PAGE_DEFAULT, PAGE_MAX = 500, 2000
 PAGE_BYTES = 8 * 1024 * 1024      # 1 ページの中身の大きさの目安（記事の本文が大きいとき件数より先にここで切る）
 # 同期しない表（設計 2 章）。全文検索の影の表は名前で見分ける（_FTS と仮想表の接頭辞）
-EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "jobs", "news_tr_cache", "sqlite_sequence"})
+EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "sqlite_sequence"})
 _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}
@@ -174,6 +175,7 @@ def install(conn) -> None:
     古い DB にも同じ作りで足す。claims の作り直し（db._rebuild_claims）で消えた trigger も、ここで戻る。"""
     conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS repl_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, pk TEXT NOT NULL, op TEXT NOT NULL, at TEXT NOT NULL, UNIQUE (tbl, pk))")
     conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS repl_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+    conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS repl_applied_ops (id TEXT PRIMARY KEY, at TEXT NOT NULL, kind TEXT NOT NULL, user_id INTEGER NOT NULL, state TEXT NOT NULL, status INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '')")
     conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS repl_docs (name TEXT PRIMARY KEY, ver INTEGER NOT NULL, sha TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL)")
     if conn.exec_driver_sql("SELECT 1 FROM repl_meta WHERE k = 'floor'").first() is None:
         # 記録の始まり: seq 1 の印（op='origin'。配らない・消さない）。これより前の変更は記録が無いので、since がこれ未満の写しは全部の取り直し
@@ -205,6 +207,7 @@ def trim(db) -> int:
     from sqlalchemy import text
 
     cut = (datetime.now(timezone.utc) - timedelta(days=TOMBSTONE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    db.execute(text("DELETE FROM repl_applied_ops WHERE at < :cut AND state != 'applying'"), {"cut": (datetime.now(timezone.utc) - timedelta(days=APPLIED_OPS_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")})      # 送り箱の id の覚え（R2）。写しが 180 日より古い操作を送ることは無い
     top = db.execute(text("SELECT MAX(seq) FROM repl_log WHERE op = 'delete' AND at < :cut"), {"cut": cut}).scalar()
     if not top:
         return 0

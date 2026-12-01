@@ -329,10 +329,36 @@ def _bearer(request: Request) -> str:
     return head[7:].strip() if head.lower().startswith("bearer ") else ""
 
 
+INTERNAL_HEADER = "x-noesis-internal"
+INTERNAL_USER_HEADER = "x-noesis-as-user"
+_INTERNAL_SECRET = secrets.token_hex(32)      # このプロセスだけの合言葉（起動のたびに作り直す。外へ出さない・保存しない）
+
+
+def internal_secret() -> str:
+    return _INTERNAL_SECRET
+
+
+def _internal_user(request: Request) -> AuthUser | None:
+    """正本が、写しから届いた操作（replication_ops）を**自分の API へそのまま通す**ための入口。
+    プロセスの中の呼び出し（ASGI を直接呼ぶ）だけが合言葉を持つ。外からの要求が付けても合言葉が合わず無視される（通常の認証へ進み、無ければ 401）。"""
+    given = request.headers.get(INTERNAL_HEADER, "")
+    if not given or not hmac.compare_digest(given, _INTERNAL_SECRET):
+        return None
+    try:
+        uid = int(request.headers.get(INTERNAL_USER_HEADER, ""))
+    except ValueError:
+        return None
+    row = _db().execute("SELECT id, username FROM users WHERE id = ? AND active = 1", (uid,)).fetchone()
+    return AuthUser(row[0], row[1], "session") if row else None
+
+
 async def current_user(request: Request) -> AuthUser:
     """session か Bearer トークン。トークンは読み取り（GET・HEAD）だけ。"""
     import asyncio
 
+    inner = await asyncio.to_thread(_internal_user, request) if INTERNAL_HEADER in request.headers else None
+    if inner is not None:
+        return inner
     token = _bearer(request)
     if token:
         user = await asyncio.to_thread(token_user, token)
@@ -394,7 +420,7 @@ async def link_user(request: Request) -> AuthUser:
 
 
 async def peer_user(request: Request) -> AuthUser:
-    """追う側の Noesis（scope=peer のトークン）だけ。正本と写しの同期の API（/replication/*）が使う。読み取りだけ（GET）。session・ほかの権限は 403。"""
+    """追う側の Noesis（scope=peer のトークン）だけ。正本と写しの同期の API（/replication/*）が使う。基本は読み取り（GET）。写しの操作を送る POST /replication/ops だけが書く（段 R2。送れる操作は replication_ops.OPS の表だけ）。session・ほかの権限は 403。"""
     import asyncio
 
     token = _bearer(request)

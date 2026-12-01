@@ -341,6 +341,9 @@ def problems(section: dict) -> list[dict]:
     p = section.get("peer") or {}
     if p.get("attention"):      # 自分で直せない（自動の再試行が続けて失敗・ディスクの空き・別の組）ときだけ。何が起きたか・どうなるかを 1 行で
         out.append({"area": "peer", "level": "warn", "text": f"正本の Noesis の写しを取り込めません: {p['attention'][:110]}"})
+    ob = (p.get("replication") or {}).get("outbox") or {}
+    if ob.get("failed"):      # 正本が断った操作（消えた記事への操作・権限の無い操作）。捨てずに残してある
+        out.append({"area": "peer", "level": "warn", "text": f"正本へ送れなかった操作が {ob['failed']} 件あります（捨てずに残しています。設定 → 同期で確かめて消せます）"})
     if p.get("enabled") and p.get("last_error"):
         out.append({"area": "peer", "level": "warn", "text": f"相手の Noesis との同期に失敗しています（{p['last_error'][:80]}）"})
     q = section.get("qnap") or {}

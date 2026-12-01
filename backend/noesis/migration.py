@@ -70,6 +70,7 @@ TOP: dict[str, tuple[bool, str]] = {
     "logs": (False, "この機械のログ"),
     "peer": (False, "追う側（follower）の写し（相手から取り直せる。相手とのつなぎの状態もここなので、移した先では、つなぎ直す）"),
     "replication.json": (False, "正本・写しの役割・世代・相手の URL（機械ごと。移した先では役割 none から始める）"),
+    "replication_outbox.sqlite3": (False, "写しの送り箱（正本へ送る待ちの操作・送れなかった操作。機械ごと。移さない）"),
     "replication": (False, "写しの取り直しの作業の置き場（受け取りの途中・差し替え前の DB 1 世代・配る写真。機械ごと）"),
     "qnap": (False, "QNAP の機械（QnapAssistant）の写し（負荷の記録・設定の写し。QNAP から取り直せる。token は secrets にあるが、移した先ではつなぎ直す）"),
     "models": (False, "翻訳モデル（大きい・取得し直せる。移したあと設定の「翻訳」で取得する）"),

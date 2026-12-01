@@ -12,7 +12,7 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from noesis import replication
-from noesis import __version__, config, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import __version__, config, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -135,6 +135,7 @@ def _mount_web(app: FastAPI, root: Path) -> None:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Noesis", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(replication_ops.ReplicaOutbox)      # 写しの書き込み操作を送り箱へ（写しでなければ素通し）
     app.add_middleware(autoupdate.ActivityMiddleware)      # 画面の操作の印（自動更新が暇かどうかを見る）
     api = APIRouter(prefix="/api/v1")
 

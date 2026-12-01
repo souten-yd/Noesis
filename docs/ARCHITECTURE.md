@@ -653,6 +653,7 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 | `qnap/` | 移さない | QNAP の機械（QnapAssistant。`qnap_machine.py`）の写し（`load.sqlite3`・`export.json`・`state.json`）。QNAP から取り直せる。token は secretbox（`qnap_token`）で、移した先ではつなぎ直す |
 | `peer/` | 移さない | 追う側の分野の対応表・履歴・つなぎの状態（`mirror.sqlite3`）と相手の負荷（`load.sqlite3`）。ニュースの DB の写しは R1 から手元の `news.sqlite3` 自体（同じ id）。相手から取り直せる（移した先では、つなぎ直す） |
 | `replication.json`・`replication/` | 移さない | 正本・写しの役割・世代・相手の URL（機械ごと）と、写しの取り直しの作業の置き場（受け取りの途中・差し替え前の DB 1 世代・配る写真）。移した先は役割 none から始める |
+| `replication_outbox.sqlite3` | 移さない | 写しの送り箱（正本へ送る待ちの操作・送れなかった操作。機械ごと） |
 | `models/` | 移さない | 翻訳モデル。大きく、取得し直せる（移した先の設定の「翻訳」で取得） |
 | `restore-pending/`・`restore-work/`・`restore-last.json`・`restore.lock`・`restore-backup-*`・`restore-failed-*` | 移さない | 移行の作業用・退避 |
 
