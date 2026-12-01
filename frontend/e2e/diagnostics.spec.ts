@@ -1,5 +1,5 @@
 /** 診断の画面・お休みモードの設定。E2E の目的: 診断の 4 区分と自己点検・診断の束・お休みの節が、320 と 1280・ライト／ダークではみ出さず、
- *  お休みの説明（停電で消えうる）・未保存の件数・ホームの一行の知らせが出ること。根拠: ARCHITECTURE 9・9.5、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
+ *  お休みの説明（停電で消えうる）・未保存の件数・要対応の印が出ること。根拠: ARCHITECTURE 9・9.5、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
 import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
@@ -89,30 +89,37 @@ for (const vp of SIZES) {
   }
 }
 
-test.describe("ホームの一行の知らせ", () => {
+test.describe("要対応の印（診断の知らせ）", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("問題のあるときだけ出て、押すと診断へ行く。無ければ出ない", async ({ page }) => {
-    const quiet = newState();
+  // 目的: ニュースの上の帯 diag-notice をやめ、どの画面でも上の行の「要対応 N」に集めた（docs/UI-REDESIGN.md 2.4・段 1）。
+  // 問題があるときだけ印が出て、押すと板、項目を押すとその画面へ行く。無ければ出ない。
+  test("問題のあるときだけ出て、板の項目を押すとその画面へ行く。無ければ出ない", async ({ page }) => {
+    const quiet = newState({ noSkipped: true });
     await mockApi(page, quiet);
     await page.goto("/");
     await expect(page.getByTestId("news-root")).toBeVisible();
-    await expect(page.getByTestId("diag-notice")).toHaveCount(0);
-    const bad = newState({ diagProblems: true });
+    await expect(page.getByTestId("attention")).toHaveCount(0);
+    await expect(page.getByTestId("diag-notice")).toHaveCount(0);      // 古い帯は無い
+    const bad = newState({ diagProblems: true, noSkipped: true });
     const p2 = await page.context().newPage();
     await mockApi(p2, bad);
     await p2.goto("/");
-    await expect(p2.getByTestId("diag-notice")).toContainText("止まった可能性");
-    await shot(p2, "home-notice-390");
-    await p2.getByTestId("diag-notice").click();
-    await expect(p2.getByTestId("diag-page")).toBeVisible();
+    await expect(p2.getByTestId("attention")).toBeVisible();
+    await expect(p2.getByTestId("attention")).toContainText("要対応");
+    await expectNoHorizontalOverflow(p2);
+    await p2.getByTestId("attention").click();
+    await expect(p2.getByTestId("attention-item").first()).toContainText("止まった可能性");
+    await shot(p2, "attention-sheet-390");
+    await p2.getByTestId("attention-item").first().click();
+    await expect(p2).toHaveURL(/\/sources$/);      // 取得先の問題は取得先の管理へ
+    await expect(p2.getByTestId("attention")).toBeVisible();      // どの画面でも出る
   });
 
-  test("メニュー（☰）に「診断」がある", async ({ page }) => {
+  test("設定の「診断」へは、選ぶ並びから行ける", async ({ page }) => {
     await mockApi(page, newState());
-    await page.goto("/");
-    await page.getByRole("button", { name: "メニューを開く" }).click();
-    await page.getByTestId("nav-drawer").getByRole("link", { name: "診断" }).click();
+    await page.goto("/settings");
+    await page.getByTestId("section-switch").getByRole("link", { name: "診断" }).click();
     await expect(page.getByTestId("diag-page")).toBeVisible();
   });
 });

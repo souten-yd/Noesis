@@ -326,7 +326,7 @@ export default function AnalyticsPage() {
   const f: Filters = { kind, lang };
   return (
     <div className="nh-page mx-auto min-w-0 max-w-6xl space-y-4 p-2 md:p-6" data-testid="analytics-page">
-      <PageHeader title="分析" lead="1 日に集まる記事を、数字とグラフで見ます（LLM は使いません。保存した記事の集計だけ）。" />
+      <PageHeader title="話題の動き" lead="1 日に集まる記事を、数字とグラフで見ます（LLM は使いません。保存した記事の集計だけ）。" />
       <div className="flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" data-testid="filters">
         <Seg label="期間" value={range} onChange={setRange} items={RANGES} testId="filter-range" rail />
         <Seg label="分類" value={kind} onChange={setKind} items={[["", "すべての分類"], ...((flt.data?.kinds ?? []).map((k) => [k.id, k.label] as [string, string]))]} testId="filter-kind" rail />

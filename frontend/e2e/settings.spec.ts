@@ -100,7 +100,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     await page.goto("/settings");
     await page.locator("[data-design-option=newspaper]").click();
     await expect.poll(() => state.prefs.display.design).toBe("newspaper");
-    await page.getByRole("link", { name: "ニュース" }).first().click();
+    await page.getByRole("link", { name: "今週" }).first().click();
     await expect(page.getByTestId("news-root")).toHaveAttribute("data-design", "newspaper");
   });
 

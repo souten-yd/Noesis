@@ -76,7 +76,7 @@ export default function EntitiesPage() {
   const filtered = Boolean(q.trim() || type || days);
   return (
     <div className="nh-page mx-auto max-w-4xl space-y-4 p-3 md:p-6" data-testid="entities-page">
-      <PageHeader title="Things" lead={<>記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</>}>
+      <PageHeader title="物" lead={<>記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</>}>
         <p className="mt-3 flex flex-wrap gap-2">
           <ChipLink to="/moc" testId="things-moc-link">主題の入口</ChipLink>
           <ChipLink to="/map" testId="things-map-link">知識の地図</ChipLink>

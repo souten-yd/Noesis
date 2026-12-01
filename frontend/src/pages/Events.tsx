@@ -53,7 +53,7 @@ export default function EventsPage() {
   const q = useEvents({ sort, days, primary });
   return (
     <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="events-page">
-      <PageHeader title="イベント" lead="同じ出来事を報じる記事のまとまりです（言語をまたいで、題の近さ・取り出したThingsの重なりで粗くまとめます。別の出来事が混ざることも、同じ出来事が分かれることもあります）。" />
+      <PageHeader title="出来事" lead="同じ出来事を報じる記事のまとまりです（言語をまたいで、題の近さ・取り出したThingsの重なりで粗くまとめます。別の出来事が混ざることも、同じ出来事が分かれることもあります）。" />
       <div className="flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
         <Segmented label="期間" value={days} onChange={setDays} items={DAYS} testId="event-days" rail />
         <Segmented label="並び" value={sort} onChange={setSort} items={SORTS} testId="event-sort" rail />

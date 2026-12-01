@@ -195,9 +195,9 @@ def test_stale_known_gap_and_stale_patterns_fail(monkeypatch):
 
 
 def test_screens_come_from_the_route_table():
-    # 目的: 画面は App.tsx の route 表から作る（手で並べない）。ナビゲーションの名前を添える
+    # 目的: 画面は App.tsx の route 表から作る（手で並べない）。行き先・選ぶ並びの名前（layouts/nav.tsx。段 1 で AppLayout の NAV から移した）を添える
     screens = {s["path"]: s for s in fm.collect_screens()}
-    assert screens["/diagnostics"]["file"].endswith("pages/Diagnostics.tsx") and screens["/"]["label"] == "ニュース"
+    assert screens["/diagnostics"]["file"].endswith("pages/Diagnostics.tsx") and screens["/"]["label"] == "今週" and screens["/entities"]["label"] == "物"
     assert "/entities/:id" in screens
 
 

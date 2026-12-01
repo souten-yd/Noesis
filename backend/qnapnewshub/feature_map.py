@@ -4,7 +4,7 @@
 ルートマップ（route_map.py）が「情報の流れ」の地図なのに対し、これは「機能の置き場」の地図。ControlDeck の app/feature_map.py と同じ作り。
 
 作り方（手で並べない）: 結びつきは**コードから**作る。
-- 画面: frontend/src/App.tsx の route 表 → ページのファイル（layouts/AppLayout.tsx の NAV の名前を添える）
+- 画面: frontend/src/App.tsx の route 表 → ページのファイル（layouts/nav.tsx の行き先・選ぶ並びの名前を添える）
 - API: FastAPI に登録された実際の経路（メソッド・パス・実装のファイル）
 - backend のモジュール・frontend のファイル: ファイルの置き場所（FEATURES の `code`）
 - 試験: backend は import しているモジュールの持ち主、E2E は開く画面の持ち主
@@ -265,11 +265,13 @@ def _app_components(text: str) -> dict[str, str]:
 
 
 def collect_screens() -> list[dict]:
-    """画面（App.tsx の route 表）。パス・ページのファイル。AppLayout.tsx の NAV の名前を添える。"""
+    """画面（App.tsx の route 表）。パス・ページのファイル。layouts/nav.tsx の行き先・選ぶ並びの名前を添える（先に書いたもの＝新しい名前を採る。後ろの「前のメニュー」は使わない）。"""
     text = (REPO / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
     files = _app_components(text)
-    nav_text = (REPO / "frontend" / "src" / "layouts" / "AppLayout.tsx").read_text(encoding="utf-8")
-    nav = {to: label for to, label in re.findall(r"""\{\s*to:\s*"([^"]+)",\s*label:\s*"([^"]+)\"""", nav_text)}
+    nav_text = (REPO / "frontend" / "src" / "layouts" / "nav.tsx").read_text(encoding="utf-8")
+    nav: dict[str, str] = {}
+    for to, label in re.findall(r"""\bto:\s*"([^"]+)",\s*label:\s*"([^"]+)\"""", nav_text):
+        nav.setdefault(to, label)
     screens: list[dict] = []
     for line in text.splitlines():
         match = re.search(r"""<Route\s+path="([^"]+)"\s+element=\{(.*)\}\s*/>""", line)

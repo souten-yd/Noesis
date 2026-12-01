@@ -103,16 +103,19 @@ for (const vp of SIZES) {
         await shot(p4, `update-linux-${vp.name}-${scheme}`);
       });
 
-      test("ホームの一行の知らせと ☰ の印、診断の更新", async ({ page }) => {
+      // 目的: 新しい版の知らせは、ニュースの上の帯 update-notice ではなく、上の行の「要対応」の板（青の知らせ）に出る。☰ の印とメニューの設定の印は残す。
+      test("要対応の板の知らせと ☰ の印、診断の更新", async ({ page }) => {
         await mockApi(page, available());
         await page.goto("/");
-        await expect(page.getByTestId("update-notice")).toContainText("新しい版 0.2.0");
+        await expect(page.getByTestId("update-notice")).toHaveCount(0);      // 古い帯は無い
+        if (vp.width < 768) await expect(page.getByTestId("update-mark-menu")).toBeVisible();
+        else await expect(page.getByTestId("attention")).toBeVisible();
+        await page.getByTestId("attention").click();
+        await expect(page.getByTestId("attention-item").filter({ hasText: "新しい版 0.2.0" })).toHaveCount(1);      // 青の知らせ（ほかの項目と並ぶ）
         await expectNoHorizontalOverflow(page);
         await shot(page, `home-update-notice-${vp.name}-${scheme}`);
-        if (vp.width < 768) {
-          await expect(page.getByTestId("update-mark-menu")).toBeVisible();
-          await page.getByRole("button", { name: "メニューを開く" }).click();
-        }
+        await page.getByTestId("attention-sheet-close").click();
+        if (vp.width < 768) await page.getByRole("button", { name: "メニューを開く" }).click();
         await expect(page.locator('[data-testid="update-mark"]:visible').first()).toBeVisible();
         await shot(page, `menu-update-mark-${vp.name}-${scheme}`);
         await page.goto("/diagnostics");
@@ -120,10 +123,10 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("update-latest-diag")).toContainText("0.2.0");
         await expectNoHorizontalOverflow(page);
         const quiet = await page.context().newPage();
-        await mockApi(quiet, newState());
+        await mockApi(quiet, newState({ noSkipped: true }));
         await quiet.goto("/");
         await expect(quiet.getByTestId("news-root")).toBeVisible();
-        await expect(quiet.getByTestId("update-notice")).toHaveCount(0);
+        await expect(quiet.getByTestId("attention")).toHaveCount(0);
       });
     });
   }

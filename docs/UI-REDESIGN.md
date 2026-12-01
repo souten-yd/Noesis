@@ -267,3 +267,12 @@
 6. アシスタントの入口は「探す → たずねる」（すすめのとおり）。記憶の区分は設定の「つなぐ」。
 
 段 0 で `nav_style` の prefs を `expert` と一緒に足し、段 1 で両方の殻を作る。
+
+---
+
+## 8. 実装の状況
+
+- **段 1（殻と要対応）**: 実装済み（`layouts/nav.tsx`・`AppLayout.tsx`・`SectionSwitch.tsx`・`useDrawerDrag.ts`・`useShellMetrics.ts`、`features/ui/ShellSettings.tsx`）。行き先は 4 つ（探すは段 4 から）。案 A（既定）は上の行＋指に付いて出るメニュー、案 B は下のタブ。入力欄は段 4 まで置かない。要対応は 3 か所に出る。「前のメニューに戻す」は設定 → エキスパートを入にしたときだけ（端末の localStorage `nh-legacy-menu`。段 9 で消す）。
+- 呼び方は見出し・メニュー・選ぶ並びを新しい名前に変えた（物・見張り・出来事・話題の動き）。本文の中の「Things」「チャンネル」などの言い回しは段 2 以降で順に直す。
+- 先頭のステーションのカードの上から右へ引くと、メニューを引く操作が始まる（`useSwipe` が先頭では譲る）。地図の上は `data-no-swipe` で始めない。
+- 実機の iPhone・Safari では未確認（本物の touch イベントと Chromium のみ）。キーボードが出たときに殻を visualViewport で縮める処理は、入力欄を置く段 4 で入れる。

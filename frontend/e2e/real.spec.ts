@@ -95,7 +95,8 @@ for (const [width, height, scheme] of [[390, 844, "light"], [1280, 800, "dark"]]
 
     // ログアウト → ログインの画面。まちがったパスワードは断られる
     if (width < 768) await page.getByRole("button", { name: "メニューを開く" }).click();
-    await page.getByRole("button", { name: "ログアウト" }).click();
+    await page.getByRole("button", { name: "利用者のメニュー" }).click();      // ログアウトは利用者の行のメニューの中
+    await page.getByRole("menuitem", { name: "ログアウト" }).click();
     await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
     await page.getByLabel("利用者名").fill(user);
     await page.getByLabel("パスワード", { exact: true }).fill("wrong-wrong-wrong");

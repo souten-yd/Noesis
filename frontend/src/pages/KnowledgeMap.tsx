@@ -790,7 +790,7 @@ export default function KnowledgeMapPage() {
       </section>
 
       <div className="relative overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800" style={{ background: theme.current.bg }}>
-        <div ref={box} data-testid="map-canvas" data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="h-[58vh] min-h-80 w-full touch-none" />
+        <div ref={box} data-testid="map-canvas" data-no-swipe data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="h-[58vh] min-h-80 w-full touch-none" />
         <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)]">
           <button type="button" data-testid="map-settings-toggle" aria-expanded={panel} onClick={() => setPanel((v) => !v)}
             className="min-h-11 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">{panel ? "設定を閉じる" : "設定"}</button>

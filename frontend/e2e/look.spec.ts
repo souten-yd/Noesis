@@ -12,7 +12,7 @@ import { mockApi, newState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
 
 const PAGES: [string, string, string][] = [
-  ["analytics", "/analytics", "分析"], ["events", "/events", "イベント"], ["entities", "/entities", "Things"], ["watch", "/watch", "ウォッチ"],
+  ["analytics", "/analytics", "話題の動き"], ["events", "/events", "出来事"], ["entities", "/entities", "物"], ["watch", "/watch", "見張り"],
   ["moc", "/moc", "主題の入口"], ["sources", "/sources", "取得先の管理"], ["diagnostics", "/diagnostics", "診断"], ["settings", "/settings", "設定"], ["map", "/map", "知識の地図"],
 ];
 
@@ -229,7 +229,7 @@ for (const vp of VIEWPORTS) {
         const state = newState({ diagProblems: true });
         await mockApi(page, state);
         await page.goto("/parts");
-        const attn = page.getByTestId("attention");
+        const attn = page.getByTestId("parts-attention");      // 見本の中の印（殻の上の行の印 attention とは別）
         await expect(attn).toBeVisible();
         expect(await attn.evaluate((el) => el.getBoundingClientRect().height)).toBe(32);
         await expect(attn).toContainText("要対応");
@@ -260,12 +260,12 @@ test.describe("要対応の集め方・エキスパート・移動の仕方", ()
     await page.goto("/parts");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("部品の見本");
     await page.waitForLoadState("networkidle");
-    await expect(page.getByTestId("attention")).toHaveCount(0);      // 0 件なら何も出さない
+    await expect(page.getByTestId("parts-attention")).toHaveCount(0);      // 0 件なら何も出さない
     state.link.pairing = { expires_at: new Date(Date.now() + 600_000).toISOString(), wrong: 0 };
     state.migPending = true;
     state.diagProblems = true;
     await page.reload();
-    await page.getByTestId("attention").click();
+    await page.getByTestId("parts-attention").click();
     const titles = await page.getByTestId("attention-item").allInnerTexts();
     expect(titles.length).toBeGreaterThanOrEqual(3);
     expect(titles.some((t) => t.includes("つなぐ相手の承認を待っています"))).toBe(true);

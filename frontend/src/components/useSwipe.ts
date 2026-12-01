@@ -124,6 +124,8 @@ export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, d
     if (d.lock === "none") {
       if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
       if (Math.abs(dy) >= Math.abs(dx)) { drag.current = null; return; }      // 縦: ページのスクロールに任せる
+      // 先頭で右へ引いたときは、携帯では左のメニューを引く操作（layouts/useDrawerDrag.ts）に譲る。端の「重くして止める」動きはしない。
+      if (dx > 0 && latest.current.index === 0 && matchMedia("(max-width: 767px)").matches) { drag.current = null; return; }
       d.lock = "x";
       const el = ref.current;
       if (el) {
@@ -164,5 +166,5 @@ export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, d
     if (suppress.current) { e.preventDefault(); e.stopPropagation(); }
   }, []);
 
-  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture, "data-swipe-surface": "" } };
+  return { ref, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onClickCapture, "data-swipe-surface": "", /** 先頭（前が無い）の間は、メニューを右へ引く操作がこの上から始められる（useDrawerDrag） */ "data-swipe-first": index === 0 ? "" : undefined } };
 }

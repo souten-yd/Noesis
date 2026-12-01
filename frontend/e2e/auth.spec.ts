@@ -92,7 +92,8 @@ test("ログアウトするとログインの画面へ戻る", async ({ page }) 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.locator("[data-testid=whoami]:visible")).toHaveText("admin");
-  await page.getByRole("button", { name: "ログアウト" }).click();
+  await page.getByRole("button", { name: "利用者のメニュー" }).click();      // ログアウトは利用者の行のメニューの中
+  await page.getByRole("menuitem", { name: "ログアウト" }).click();
   await expect(page.getByRole("heading", { name: "ログイン" })).toBeVisible();
 });
 

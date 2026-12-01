@@ -14,7 +14,7 @@ export default function PartsPage() {
   const attention = useAttention();
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-7">
-      <PageHeader title="部品の見本" lead="新しい画面の部品を並べています。普段は使いません。" actions={<><Attention items={attention.items} /><Menu label="見本のメニュー" items={[
+      <PageHeader title="部品の見本" lead="新しい画面の部品を並べています。普段は使いません。" actions={<><Attention items={attention.items} testId="parts-attention" /><Menu label="見本のメニュー" items={[
         { id: "save", label: "保存", onSelect: () => setPicked("保存") },
         { id: "copy", label: "リンクを写す", onSelect: () => setPicked("リンクを写す") },
         { id: "hide", label: "隠す", danger: true, divider: true, onSelect: () => setPicked("隠す") },
