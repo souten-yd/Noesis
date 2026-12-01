@@ -1,4 +1,4 @@
-/** 知識の地図の作り直し（docs/UI-REDESIGN.md 3.4・段 5）: 地図が主の領域いっぱい・見え方の 3 つは歯車の板の中・選んだ物の板・殻の下の入力欄が「地図で探す」・エキスパートだけの部品。
+/** 知識の地図の作り直し（docs/UI-REDESIGN.md 3.4・段 5）: 地図が主の領域いっぱい・見え方の 4 つは歯車の板の中・選んだ物の板・殻の下の入力欄が「地図で探す」・エキスパートだけの部品。
  *  目的: ①地図が殻の上の行と下の入力欄の間をすきまなく埋め、横にも縦にもはみ出さない ②地図の上は歯車だけ・見え方（radiogroup）は歯車の板の中の絵つきカードで 320・390・1280 に収まる ③点を選ぶと板が出て（携帯は下・PC は右）、地図の操作を邪魔しない
  *  ④探す欄は殻の入力欄で、打つと点を探して強調する ⑤確かさ・孤立した点・光・力・zip の書き出しは、エキスパートを入にしたときだけ出る。320・390・1280px × ライト・ダークで確かめる。
  *  根拠: 利用者の決定 2026-12-01（画面の作り直し 段 5）・AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
@@ -30,7 +30,7 @@ for (const vp of VIEWPORTS) {
         expect(map.height, "地図が低すぎる").toBeGreaterThan(vp.height * 0.55);
         const scroll = await page.evaluate(() => { const m = document.querySelector("[data-shell-main]") as HTMLElement; return m.scrollHeight - m.clientHeight; });
         expect(scroll, "地図の画面が縦にスクロールする").toBeLessThanOrEqual(1);
-        // ②地図の上に残るのは歯車だけ（型の帯は無い）。見え方の 3 つは歯車の板の中の絵つきカード
+        // ②地図の上に残るのは歯車だけ（型の帯は無い）。見え方の 4 つは歯車の板の中の絵つきカード
         await expect(page.getByTestId("map-preset")).toHaveCount(0);
         const gear = page.getByRole("button", { name: "地図の設定" });
         await expect(gear).toHaveAttribute("data-testid", "map-settings-toggle");
@@ -42,8 +42,8 @@ for (const vp of VIEWPORTS) {
         await gear.click();
         const panelBox = (await page.getByTestId("map-settings").boundingBox())!;
         const radios = page.getByTestId("map-preset").getByRole("radio");
-        await expect(radios).toHaveCount(3);
-        for (const [i, n] of ["銀河", "星座", "恒星系"].entries()) {
+        await expect(radios).toHaveCount(4);
+        for (const [i, n] of ["銀河", "星座", "恒星系", "天の川"].entries()) {
           await expect(radios.nth(i)).toContainText(n);
           await expect(radios.nth(i)).toBeVisible();
           const b = (await radios.nth(i).boundingBox())!;
@@ -56,6 +56,11 @@ for (const vp of VIEWPORTS) {
         await radios.nth(1).click();
         await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
         await expect(page.getByTestId("map-count")).toContainText("星座 · 点");
+        await radios.nth(3).click();      // 天の川: 札の名前が変わり、はみ出さない
+        await expect(radios.nth(3)).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByTestId("map-count")).toContainText("天の川 · 点");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-milkyway-${vp.name}-${scheme}`);
         await radios.nth(0).click();
         await gear.click();      // 板を閉じる
         await expect(page.getByTestId("map-settings")).toHaveCount(0);

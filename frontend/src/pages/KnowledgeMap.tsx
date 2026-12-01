@@ -9,7 +9,7 @@ import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMapSearch } from "../stores";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, type OverviewNode } from "../api/things";
-import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, sizeCap, type Pos } from "../features/knowledge/mapLayout";
+import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, sizeCap, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
 
 /** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な点＝上限は設定 map.limits・既定は docs/ARCHITECTURE.md「地図の上限」と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
@@ -41,14 +41,15 @@ const SELECT_COLOR = "#f59e0b";
 
 type Mode = "highlight" | "filter";
 /** 表示の設定（左上の枠）。型（プリセット）として端末に保存する。 */
-interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: "cluster" | "kind"; glow: boolean; center: number; repel: number; linkDist: number; layout: "galaxy" | "meteor" }
-/** layout は夜に計算して保存した配置の型（銀河＝重要度が主・流星＝関係の数が主）。座標は型ごとに別（backend の map_layout / map_layout_meteor）。 */
+interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: "cluster" | "kind"; glow: boolean; center: number; repel: number; linkDist: number; layout: "galaxy" | "meteor" | "milkyway" }
+/** layout は配置の型（銀河＝重要度が主・恒星系＝関係の数が主＝どちらも夜に計算して保存した座標。天の川＝銀河の座標を画面で帯へ写す＝保存なし）。座標は型ごとに別（backend の map_layout / map_layout_meteor）。 */
 const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1, layout: "galaxy" };
 const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
-const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["星座", READING], ["恒星系", METEOR]];
+const MILKY: MapCfg = { ...GALAXY, edgeAlpha: 0.06, layout: "milkyway" };
+const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["星座", READING], ["恒星系", METEOR], ["天の川", MILKY]];
 /** 見え方の 1 行の説明。中身（MapCfg・mapgrav の meteor_layout）と合わせる: 銀河＝重要度が主・まとまりの色、星座＝線を関係の型で色分け・名前を多く、恒星系＝関係の数が主（多い点が中心・小さい点は親の周り）。 */
-const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものが中心、周りに集まる" };
+const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものが中心、周りに集まる", "天の川": "帯のように広く散らばる。まとまりが川の流れに並ぶ" };
 /** 見え方の小さな絵（点と線だけの SVG。外の画像は使わない）。 */
 const PresetArt = ({ name }: { name: string }) => (
   <svg viewBox="0 0 48 32" aria-hidden="true" className="h-8 w-full">
@@ -59,6 +60,11 @@ const PresetArt = ({ name }: { name: string }) => (
       <line x1="8" y1="22" x2="20" y2="9" stroke="#0ea5e9" /><line x1="20" y1="9" x2="34" y2="14" stroke="#f59e0b" /><line x1="34" y1="14" x2="40" y2="26" stroke="#10b981" /><line x1="20" y1="9" x2="26" y2="26" stroke="#ec4899" />
       {[[8,22],[20,9],[34,14],[40,26],[26,26]].map(([x,y],i) => <circle key={i} cx={x} cy={y} r="2.2" className="fill-zinc-700 dark:fill-zinc-200" stroke="none" />)}
       <line x1="2" y1="29" x2="5" y2="29" className="stroke-zinc-400" strokeWidth="1" /><line x1="43" y1="6" x2="46" y2="6" className="stroke-zinc-400" strokeWidth="1" />
+    </g>)}
+    {name === "天の川" && (<g>
+      <path d="M2 27 C14 24 20 18 28 15 C36 12 41 8 46 5" fill="none" strokeLinecap="round" className="stroke-accent-600/25" strokeWidth="9" />
+      <path d="M2 27 C14 24 20 18 28 15 C36 12 41 8 46 5" fill="none" strokeLinecap="round" className="stroke-sky-500/30" strokeWidth="4" />
+      {[[24,17,2],[29,14,1.6],[18,21,1.5],[34,11,1.3],[12,24,1.2],[40,8,1.1],[22,13,1],[27,19,1],[31,16,0.9],[16,18,0.9],[37,9,0.8],[8,26,0.9],[43,6,0.8],[26,16,1.2]].map(([x,y,r],i) => <circle key={i} cx={x} cy={y} r={r} className={i % 3 === 0 ? "fill-amber-500" : i % 3 === 1 ? "fill-sky-500" : "fill-accent-600"} />)}
     </g>)}
     {name === "恒星系" && (<g fill="none">
       <circle cx="24" cy="16" r="7" className="stroke-zinc-400" strokeWidth="0.8" /><circle cx="24" cy="16" r="13" className="stroke-zinc-400" strokeWidth="0.8" />
@@ -71,7 +77,7 @@ const loadJson = <T,>(key: string, fallback: T): T => { try { const v = localSto
 const saveJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
 const clampNum = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const sanitizeCfg = (c: Partial<MapCfg> | null | undefined): MapCfg => ({ nodeScale: clampNum(c?.nodeScale, 0.5, 2.5, 1), edgeAlpha: clampNum(c?.edgeAlpha, 0.03, 0.6, GALAXY.edgeAlpha), labels: clampNum(c?.labels, 0, 1, 0.5),
-  color: c?.color === "kind" ? "kind" : "cluster", glow: c?.glow !== false, center: clampNum(c?.center, 0.05, 2, 0.3), repel: clampNum(c?.repel, 0.5, 12, 4), linkDist: clampNum(c?.linkDist, 0.5, 3, 1), layout: c?.layout === "meteor" ? "meteor" : "galaxy" });
+  color: c?.color === "kind" ? "kind" : "cluster", glow: c?.glow !== false, center: clampNum(c?.center, 0.05, 2, 0.3), repel: clampNum(c?.repel, 0.5, 12, 4), linkDist: clampNum(c?.linkDist, 0.5, 3, 1), layout: c?.layout === "meteor" || c?.layout === "milkyway" ? c.layout : "galaxy" });
 interface NodeRec { id: number; name: string; type: EntityType; degree: number; article_count: number; community: number; isolated?: boolean; importance?: number; lvl?: number; x?: number; y?: number }
 interface EdgeRec { id: number; source: number; target: number; type: RelType; directed: boolean; confidence: number; status: string; evidence_count: number; last_at: string }
 interface NodeFlag { off: boolean; hit: boolean; dim: boolean }
@@ -95,6 +101,9 @@ const toRec = (n: OverviewNode | GraphNode, iso = false, layout: MapCfg["layout"
   return { id: n.id, name: n.name, type: n.type, degree: "degree" in n ? (n.degree ?? 0) : 0, article_count: n.article_count, community: "community" in n ? n.community : 0, isolated: iso,
     importance: num(meteor ? o.mimportance : o.importance), x: num(meteor ? o.mx : o.x), y: num(meteor ? o.my : o.y) };
 };
+const fadeCache = new Map<string, string>();
+/** 色を背景へ混ぜる（量子化して覚える。点が数千でも 1 コマで文字列を作り直さない）。 */
+const fadeColor = (hex: string, a: number, bg: string) => { const key = `${hex}|${Math.round(a * 8)}|${bg}`; let v = fadeCache.get(key); if (!v) { v = mixOnBg(hex, Math.round(a * 8) / 8, bg); fadeCache.set(key, v); } return v; };
 const rgba = (hex: string, a: number) => { const v = parseInt(hex.slice(1), 16); return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`; };
 const edgeWeight = (e: EdgeRec) => Math.max(0.05, e.confidence) * (1 + Math.log1p(e.evidence_count));
 
@@ -255,7 +264,10 @@ export default function KnowledgeMapPage() {
     arr.sort((x, y) => y[1] - x[1] || Number(x[0]) - Number(y[0]));
     const big = new Set(local ? [] : arr.slice(0, Math.round(BIG_LABELS * cfgRef.current.labels)).map(([k]) => k));
     g.forEachNode((k) => g.setNodeAttribute(k, "forceLabel", big.has(k)));
-    glowKeys.current = arr.slice(0, Math.min(100, Math.ceil(arr.length * 0.1))).filter(([, v]) => v > 0).map(([k]) => k);
+    if (!local && cfgRef.current.layout === "milkyway") {      // 天の川: 帯の中心に近い重要な点ほど強く光らせる（数も多め）
+      const w = arr.map(([k, v]) => [k, v * (0.3 + 0.7 * ((g.getNodeAttribute(k, "core") as number | undefined) ?? 1))] as [string, number]).sort((x, y) => y[1] - x[1] || Number(x[0]) - Number(y[0]));
+      glowKeys.current = w.slice(0, Math.min(220, Math.ceil(arr.length * 0.05))).filter(([, v]) => v > 0).map(([k]) => k);
+    } else glowKeys.current = arr.slice(0, Math.min(100, Math.ceil(arr.length * 0.1))).filter(([, v]) => v > 0).map(([k]) => k);
   };
 
   /** 光（グロー）: 重要度の高い点のうしろに、やわらかい円を 2D の canvas で重ねる（sigma の描画の下）。ダークは加算の合成・ライトは薄い色の暈し。1 コマの時間を perf に残す。 */
@@ -420,7 +432,7 @@ export default function KnowledgeMapPage() {
     for (const n of ns) {
       const p = where?.get(n.id) ?? seed.get(n.id)!;
       const imp = n.importance ?? fallbackImportance(n.degree, maxDeg);
-      g.addNode(String(n.id), { x: p.x, y: p.y, imp: n.isolated ? 0 : imp, size: 1, label: n.name, color: "#888", kind: n.type, community: n.community, iso: !!n.isolated, degree: n.degree, lvl: local ? (n.lvl ?? 0) : 0, forceLabel: false });
+      g.addNode(String(n.id), { x: p.x, y: p.y, imp: n.isolated ? 0 : imp, size: 1, label: n.name, color: "#888", kind: n.type, community: n.community, iso: !!n.isolated, core: local ? 1 : core.current.get(n.id) ?? 1, degree: n.degree, lvl: local ? (n.lvl ?? 0) : 0, forceLabel: false });
     }
     for (const e of es) {
       if (!nodes.current.has(e.source) || !nodes.current.has(e.target) || edges.current.has(e.id)) continue;
@@ -481,6 +493,8 @@ export default function KnowledgeMapPage() {
           const out = { ...a };
           if (f?.off) { out.hidden = true; return out; }
           out.color = colorOf(a);
+          const cr = a.core as number | undefined;
+          if (cr !== undefined && cr < 1 && cfgRef.current.layout === "milkyway") out.color = fadeColor(out.color, 0.42 + 0.58 * cr, theme.current.bg);      // 天の川: 帯の中心は明るく、縁ほど淡く
           const lvl = (a.lvl as number | undefined) ?? 0;
           if (lvl > 1) out.color = mixOnBg(out.color, LOCAL_FADE[Math.min(lvl, 5)], theme.current.bg);      // ローカルの深い点は薄く
           out.size = (a.size as number) * cfgRef.current.nodeScale;
@@ -590,11 +604,13 @@ export default function KnowledgeMapPage() {
 
   // 全体の地図: サーバーの応答が来て sigma の準備ができたら、保存した配置（無ければまとまりごとの塊）で描く。型（銀河・流星）を切り替えたら、その型の座標で描き直す
   const drawn = useRef<MapCfg["layout"] | null>(null);
+  const core = useRef(new Map<number, number>());      // 天の川: 帯の中心線への近さ（1＝中心・0＝縁。明るさと光に使う）
   const buildWorld = (o: NonNullable<typeof overview.data>, layout: MapCfg["layout"]) => {
     const ns = o.nodes.map((n) => toRec(n, false, layout));
     const iso = o.isolated.map((n) => toRec(n, true, layout));
     const saved = ns.filter((n) => n.x !== undefined && n.y !== undefined);
     const all = new Map<number, Pos>();
+    core.current = new Map();
     if (saved.length > 0) {
       for (const n of saved) all.set(n.id, { x: n.x!, y: n.y! });
       centers.current = new Map();
@@ -608,6 +624,14 @@ export default function KnowledgeMapPage() {
       centers.current = lay.centers;
       for (const [id, p] of lay.pos) all.set(id, p);
       for (const [id, p] of scatterOutside(iso.map((n) => n.id), maxOf([...lay.centers.values()].map((c) => Math.hypot(c.x, c.y) + c.r), 200))) all.set(id, p);
+    }
+    if (layout === "milkyway") {      // 銀河の座標（保存が無ければ塊の配置）を、画面で帯へ写す。画面で毎回計算する（点 5,000 で数十 ms）
+      const maxDeg = maxOf(ns.map((n) => n.degree), 0), imps = ns.map((n) => n.importance ?? fallbackImportance(n.degree, maxDeg)), cap = sizeCap(imps);
+      const band = layoutMilkyway(ns.map((n, i) => ({ id: n.id, x: all.get(n.id)!.x, y: all.get(n.id)!.y, r: radiusOf(imps[i], cap), importance: imps[i] })));
+      for (const [id, p] of band.pos) all.set(id, p);
+      core.current = band.core;
+      const reach = maxOf([...band.pos.values()].map((p) => Math.hypot(p.x, p.y)), 200);
+      for (const [id, p] of scatterOutside(iso.map((n) => n.id), reach)) all.set(id, p);
     }
     return { ns, iso, all, world: saved.length > 0 };
   };
@@ -814,7 +838,7 @@ export default function KnowledgeMapPage() {
       {panel && (
         <div data-testid="map-settings" className="absolute left-2 right-2 top-[3.25rem] z-20 max-h-[calc(100%-4rem)] space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 shadow-float backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200 md:left-auto md:w-96">
           <div className="space-y-1.5"><p className="font-semibold">見え方</p>
-            <div role="radiogroup" aria-label="見え方" data-testid="map-preset" className="grid grid-cols-3 gap-1.5">
+            <div role="radiogroup" aria-label="見え方" data-testid="map-preset" className="grid grid-cols-2 gap-1.5">
               {BUILTIN.map(([n, c]) => {
                 const on = sameCfg(cfg, c);
                 return (
@@ -832,7 +856,7 @@ export default function KnowledgeMapPage() {
           <details className="text-xs text-zinc-500" data-testid="map-howto">
             <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
             <p className="leading-relaxed">銀河のように、関係のある物が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（下の「色」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。下の入力欄「地図で探す」に語を入れると一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
-            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。見え方で「恒星系」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（「銀河」は重要度が主、「星座」は線の色で関係の種類を読みます）。</p>
+            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。見え方で「恒星系」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（「銀河」は重要度が主、「星座」は線の色で関係の種類を読みます）。「天の川」は、銀河の並びを斜めの細長い帯に広げます（中心線に近い・重要な点ほど明るく、縁は淡く）。</p>
           </details>
           {view === "overview" && (o?.communities.length ?? 0) > 0 && (
             <div className="space-y-1" data-testid="map-groups"><p className="font-semibold">まとまりで見る</p>

@@ -135,7 +135,7 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-color-cluster").click();
         const preset = page.getByTestId("map-preset");
-        await expect(preset.getByRole("radio")).toHaveCount(3);
+        await expect(preset.getByRole("radio")).toHaveCount(4);
         await expect(preset.getByRole("radio", { name: "銀河" })).toHaveAttribute("aria-checked", "true");
         await expect(page.getByTestId("map-count")).toContainText("銀河 · 点");      // 既定は銀河
         await page.getByTestId("map-preset-name").fill("試しの型");
@@ -144,6 +144,11 @@ for (const vp of SIZES) {
         await preset.getByRole("radio", { name: "恒星系" }).click();      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
         await expect(page.getByTestId("map-howto-meteor")).toContainText("恒星系");
+        await preset.getByRole("radio", { name: "天の川" }).click();      // 型「天の川」: 銀河の座標を画面で帯へ写して描き直す。点の数は変わらず、札の名前が変わる
+        await expect(preset.getByRole("radio", { name: "天の川" })).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByTestId("map-count")).toContainText("天の川 · 点");
+        await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
+        await expect(page.getByTestId("map-howto-meteor")).toContainText("天の川");
         await preset.getByRole("radio", { name: "星座" }).click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await preset.getByRole("radio", { name: "銀河" }).click();
