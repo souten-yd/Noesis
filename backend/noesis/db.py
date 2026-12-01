@@ -1066,17 +1066,29 @@ def _open(file: Path) -> Engine:
     return engine
 
 
+_idents: dict[str, tuple[int, int] | None] = {}
+
+
+def _file_ident(file) -> tuple[int, int] | None:
+    try:
+        st = os.stat(file)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
 def engine() -> Engine:
     """いまの data_dir のニュース DB。ファイルが消えた（作り直した）ら開き直す。"""
     file = path()
     key = str(file)
     with _lock:
         found = _engines.get(key)
-        if found is not None and not file.exists():
+        if found is not None and (not file.exists() or _file_ident(file) != _idents.get(key)):      # 消えた・別のファイルに差し替わった（写しの取り直し・戻し）なら開き直す
             found.dispose()
             found = None
         if found is None:
             found = _engines[key] = _open(file)
+            _idents[key] = _file_ident(file)
         return found
 
 
@@ -1089,6 +1101,7 @@ def forget_engines() -> None:
     with _lock:
         found = list(_engines.values())
         _engines.clear()
+        _idents.clear()
     for item in found:
         item.dispose()
 

@@ -7,7 +7,7 @@ export interface ReplPeerInfo { role?: ReplRole; epoch?: number; platform?: stri
 export interface ReplReport { added?: Record<string, number>; duplicate?: Record<string, number>; unresolved?: Record<string, number>; not_merged?: Record<string, number>; config_conflicts?: string[] }
 export interface ReplLast { at: string; kind: string; result?: string; reason?: string; epoch?: number; report?: ReplReport }
 export interface ReplDiverged { name: string; at: string; expires: string; path: string }
-export interface ReplMe { platform: string; name: string; fingerprint: string; version: string; cluster_id: string; latest: number; floor: number; applied_seq: number | null; outbox: { pending: number; failed: number; oldest_at: string; last_error: string; last_ok: string } }
+export interface ReplMe { items?: number; platform: string; name: string; fingerprint: string; version: string; cluster_id: string; latest: number; floor: number; applied_seq: number | null; outbox: { pending: number; failed: number; oldest_at: string; last_error: string; last_ok: string } }
 export interface ReplState {
   role: ReplRole; epoch: number; preferred: string; promote_seconds: number; fence: { kind: "switch" | "yield"; until?: number } | null; promoted_at: string; last_seen_primary_seq: number;
   switch: { phase: string; error: string; at: string }; switching: boolean; peer: ReplPeerInfo | null; peer_error: string; unreachable_seconds: number;

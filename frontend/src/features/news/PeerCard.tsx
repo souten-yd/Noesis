@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useShards } from "../../api/knowledge";
 import { useNewsSettings, useSaveNewsSettings, type NewsRuntimeSettings } from "../../api/news";
-import { platformLabel } from "../../api/link";
+import { platformLabel, useLink } from "../../api/link";
+import { useReplState } from "../../api/replication";
+import { LinkScope, PairingBox } from "./LinkCard";
 import { usePeer, usePeerEnabled, usePeerPair, usePeerResync, usePeerSync, usePeerUnpair, type PeerSettings } from "../../api/peer";
 import { useToasts } from "../../stores";
 import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
@@ -29,17 +31,40 @@ export function PeerCard() {
     save.mutate(next, { onSuccess: () => void q.refetch(), onError: fail });
   };
   const ps = p?.settings;
+  const items = useReplState().data?.me.items;
+  const hasData = (items ?? 0) > 0;
+  const lanUrls = useLink(false).data?.lan.urls ?? [];
+  const pairForm = (
+        <form className="space-y-2" data-testid="peer-pair-form" onSubmit={(e) => { e.preventDefault(); pair.mutate({ url: url.trim(), code: code.trim() }, { onSuccess: () => { setCode(""); toast("つなぎました。最初の同期を始めます", "success"); sync.mutate(undefined, { onError: fail }); }, onError: fail }); }}>
+      <label className="block text-xs font-medium">相手の URL<input className={`${field} mt-1 w-full`} inputMode="url" placeholder="http://相手のホスト:8790" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="peer-url" /></label>
+      <label className="block text-xs font-medium">つなぐ番号（6 桁）<input className={`${field} mt-1 w-full font-mono tracking-widest`} inputMode="numeric" maxLength={6} pattern="\d{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="peer-code" /></label>
+      <button type="submit" className={primary} disabled={pair.isPending || !url.trim() || code.length !== 6}>{pair.isPending ? "つないでいます…" : "つなぐ"}</button>
+    </form>
+  );
   return (
     <Card id="peer-follow" title="つなぎ（相手の Noesis）" hint="最初に 1 回、相手の URL と番号でつなぎます。役割・遅れ・切り替えは上の「同期」に出ます。この機械が写しの間は、相手の差分を受け取り、画面で押した操作は正本へ送ります。">
       {!p && !q.isError && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {q.isError && <p className="text-xs text-red-600" role="alert">状態を読めませんでした。</p>}
       {p && !p.paired && (
-        <form className="space-y-2" data-testid="peer-pair-form" onSubmit={(e) => { e.preventDefault(); pair.mutate({ url: url.trim(), code: code.trim() }, { onSuccess: () => { setCode(""); toast("つなぎました。最初の同期を始めます", "success"); sync.mutate(undefined, { onError: fail }); }, onError: fail }); }}>
-          <p className="text-xs text-zinc-500">相手（QNAP）の Noesis の「ControlDeck とつなぐ」で「つなぐ番号を出す」→ 相手の URL と 6 桁の番号を入れます。</p>
-          <label className="block text-xs font-medium">相手の URL<input className={`${field} mt-1 w-full`} inputMode="url" placeholder="http://相手のホスト:8790" value={url} onChange={(e) => setUrl(e.target.value)} data-testid="peer-url" /></label>
-          <label className="block text-xs font-medium">つなぐ番号（6 桁）<input className={`${field} mt-1 w-full font-mono tracking-widest`} inputMode="numeric" maxLength={6} pattern="\d{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} data-testid="peer-code" /></label>
-          <button type="submit" className={primary} disabled={pair.isPending || !url.trim() || code.length !== 6}>{pair.isPending ? "つないでいます…" : "つなぐ"}</button>
-        </form>
+        <div className="space-y-3" data-testid="peer-howto">
+          <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300" data-testid="peer-howto-lead">
+            つなぐには、<b>データを持つ側</b>（正本になる側）で番号を出し、<b>受け取る側</b>（写しになる側）にその番号を入れます。
+            {items === undefined ? "" : hasData ? <>この機械には記事が {num(items)} 件あります。<b>この機械は「番号を出す」側</b>です。</> : <>この機械は空です（記事 0 件）。<b>この機械は「受け取る」側</b>です。データのある機械で番号を出してください。</>}
+          </p>
+          {(hasData || items === undefined) && (
+            <section className="space-y-2 rounded-xl border border-accent-500/40 p-3" data-testid="peer-howto-give">
+              <h3 className="text-xs font-semibold">1. データのある機械で番号を出す（この機械）</h3>
+              {lanUrls.length > 0 && <p className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="peer-howto-url">この機械の URL（もう片方に入れます）: {lanUrls.map((u) => <span key={u} className="mr-2 break-all font-mono font-semibold select-all">{u}</span>)}</p>}
+              <PairingBox hint="もう片方の Noesis の「同期」で、この機械の URL とこの番号を入れてください。" />
+              <LinkScope plain />
+            </section>
+          )}
+          {!hasData && items !== undefined && (
+            <p className="text-xs text-zinc-500" data-testid="peer-howto-where">番号の出し方: データのある機械の Noesis で、設定の「同期（QNAP の Noesis）」を開き、「つなぐ番号を出す」を押します（「ControlDeck とつなぐ」の画面でも同じです）。つなぐ相手に許す範囲（機密・金庫）も、その機械の同じ欄にあります。</p>
+          )}
+          <h3 className="text-xs font-semibold" data-testid="peer-howto-take">{hasData || items === undefined ? "2. 受け取る機械で URL と番号を入れる（もう片方の機械の画面）" : "受け取る機械で URL と番号を入れる（この機械）"}</h3>
+          {pairForm}
+        </div>
       )}
       {p && p.paired && ps && (
         <>

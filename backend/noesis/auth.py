@@ -63,15 +63,28 @@ _now = timeutil.utcnow
 _iso = timeutil.iso
 
 
+def _ident(path) -> tuple[int, int] | None:
+    """ファイルの同一性（デバイス・inode）。差し替え（os.replace で別のファイルが同じ名前に来る）を、名前の有無だけでは見分けられない。"""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
 def _db() -> sqlite3.Connection:
     path = data_dir() / "auth.sqlite3"
     key = str(path)
     conns: dict[str, sqlite3.Connection] = _local.__dict__.setdefault("conns", {})
+    idents: dict[str, tuple[int, int] | None] = _local.__dict__.setdefault("idents", {})
     with _lock:
         conn = conns.get(key)
-        if conn is None or not path.exists():
+        if conn is None or not path.exists() or _ident(path) != idents.get(key):      # 消えた・別のファイルに差し替わった（取り直し・戻し）なら、古いファイルへの接続を捨てて開き直す
             if conn is not None:
-                conn.close()
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
             fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
             os.close(fd)
             conn = sqlite3.connect(path, timeout=10, isolation_level=None)
@@ -94,6 +107,7 @@ CREATE TABLE IF NOT EXISTS link_secrets (name TEXT PRIMARY KEY, peer_id INTEGER 
             if "scope" not in {r[1] for r in conn.execute("PRAGMA table_info(api_tokens)")}:      # 権限の区分（read: 読み取りだけ・link: つないだ ControlDeck）。前の版の表にも足す
                 conn.execute("ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'")
             conns[key] = conn
+            idents[key] = _ident(path)
         return conn
 
 
@@ -107,6 +121,7 @@ def forget_connections() -> None:
     with _lock:
         for key in list(conns):
             conns.pop(key).close()
+        (_local.__dict__.get("idents") or {}).clear()
 
 
 def _sha(value: str) -> str:

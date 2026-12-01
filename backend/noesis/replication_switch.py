@@ -41,7 +41,7 @@ NOTICE_DAYS = 7
 
 _boot = time.monotonic()
 _rt: dict = {"primary_ok": _boot, "winner_ok": _boot, "peer": None, "peer_error": "", "caught_since": None, "hello_for": "", "switch": {"phase": "", "error": "", "at": ""},
-             "next_auto": 0.0, "merge_error": ""}
+             "next_auto": 0.0, "merge_error": "", "was_replica": False}
 _switch_lock = threading.Lock()
 _merge_lock = threading.Lock()
 
@@ -51,6 +51,16 @@ def promote_after() -> float:
     if env:
         return float(env)
     return max(PROMOTE_MIN, float(load().get("promote_seconds") or PROMOTE_DEFAULT))
+
+
+def note_reachable() -> None:
+    """「正本に届かない時間」の起こりを今にする（つないだ直後・写しになった直後・取り直しの最中・同期の成功）。
+    起こりが Noesis の起動時刻のままだと、長く動いていた空の機械が写しになった瞬間に「何時間も届いていない」ことになり、最初の取り直しの最中に通信が一度遅れただけで昇格してしまう。"""
+    _rt["primary_ok"] = time.monotonic()
+
+
+def _last_ok() -> float:
+    return max(_rt["primary_ok"], float(replica.runtime().get("ok_mono") or 0.0))      # 同期が通っていれば届いている
 
 
 def busy() -> bool:
@@ -146,9 +156,10 @@ def _me(cfg: dict) -> dict:
     con = replication.ro()
     try:
         latest, floor, applied = replication.latest_seq(con), int(replication.meta(con, "floor", "1")), replication.meta(con, "applied_seq", "")
+        items = int(con.execute("SELECT COUNT(*) FROM news_items").fetchone()[0])      # 画面が「この機械は空か」で案内を変える
     finally:
         con.close()
-    return {"platform": config.platform(), "name": _label(), "fingerprint": my_fingerprint(), "version": __version__, "cluster_id": cfg["cluster_id"], "latest": latest, "floor": floor,
+    return {"items": items, "platform": config.platform(), "name": _label(), "fingerprint": my_fingerprint(), "version": __version__, "cluster_id": cfg["cluster_id"], "latest": latest, "floor": floor,
             "applied_seq": int(applied) if applied != "" else None, "outbox": outbox.counts()}
 
 
@@ -170,7 +181,7 @@ def unreachable_seconds(cfg: dict | None = None) -> int:
     cfg = cfg or load()
     if cfg["role"] != "replica" or _rt["peer"] is not None and _rt["peer"].get("role") == "primary":
         return 0
-    return max(0, int(time.monotonic() - _rt["primary_ok"]))
+    return max(0, int(time.monotonic() - _last_ok()))
 
 
 def state() -> dict:
@@ -441,7 +452,7 @@ def prefer(body: dict) -> dict:
 
 # ---- 昇格（写し → 正本） ----
 
-def promote(reason: str, *, peer_epoch: int = 0, notice: str = "") -> dict:
+def promote(reason: str, *, peer_epoch: int = 0, notice: str = "", recheck: bool = False) -> dict:
     """写しが自分を正本にする（世代 +1）。手元が写しとして揃っていなければ断る（古い・空の DB を正本にしない）。"""
     if not replica._lock.acquire(timeout=60):  # noqa: SLF001
         raise ReplicationError("同期の最中です", 409)
@@ -451,6 +462,8 @@ def promote(reason: str, *, peer_epoch: int = 0, notice: str = "") -> dict:
             raise ReplicationError("写しではありません", 409)
         if (replica.rep_dir() / "swap.json").exists():
             raise ReplicationError("取り直しの差し替えの最中です", 409)
+        if recheck and time.monotonic() - _last_ok() < promote_after():
+            raise ReplicationError("取り直しの最中に正本へ届いたため、昇格しません", 409)      # 取り直しの終わりを待つ間に状況が変わった
         applied = replica.applied_seq()
         if applied is None or not cfg["cluster_id"]:
             raise ReplicationError("まだ正本の写しが揃っていないため、正本にはなれません", 409)
@@ -698,6 +711,11 @@ def _replica_tick(cfg: dict) -> None:
     if _switch_lock.locked():
         return
     now = time.monotonic()
+    if not _rt["was_replica"]:
+        _rt["was_replica"] = True      # 写しになった直後（つないだ直後・戻された直後）。ここから数え始める
+        _rt["primary_ok"] = now
+    if replica._lock.locked():  # noqa: SLF001 - 同期・取り直しの最中は正本と話している途中。届かない扱いにしない（大きな写真の転送で info が遅れても昇格しない）
+        _rt["primary_ok"] = now
     other = _probe()
     same = other is not None and other.get("role") == "primary" and (not cfg["cluster_id"] or other.get("cluster_id") == cfg["cluster_id"])
     _rt["peer"] = other
@@ -718,9 +736,9 @@ def _replica_tick(cfg: dict) -> None:
         _auto_return(cfg, other, now)
         return
     _rt["caught_since"] = None
-    if now - _rt["primary_ok"] >= promote_after():
+    if now - _last_ok() >= promote_after():
         try:
-            promote("auto", peer_epoch=int((other or {}).get("epoch") or 0), notice="相手の Noesis に届かないため、この Noesis が正本になりました（世代 {epoch}）。相手が戻ると、分かれた分を自動で合わせて、元の正本へ戻せます")
+            promote("auto", recheck=True, peer_epoch=int((other or {}).get("epoch") or 0), notice="相手の Noesis に届かないため、この Noesis が正本になりました（世代 {epoch}）。相手が戻ると、分かれた分を自動で合わせて、元の正本へ戻せます")
         except ReplicationError as exc:
             logger.info("昇格しませんでした: %s", exc.message)
             _rt["primary_ok"] = now - promote_after() + 60      # 条件が整うまで 1 分ごとに確かめ直す
@@ -830,6 +848,7 @@ def tick() -> None:
     if cfg["role"] == "replica":
         _replica_tick(cfg)
     elif cfg["role"] == "primary":
+        _rt["was_replica"] = False
         _primary_tick(cfg)
 
 

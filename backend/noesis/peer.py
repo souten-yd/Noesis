@@ -319,6 +319,9 @@ def _become_replica(url: str, name: str, *, mark: bool = True) -> None:
     replication.save({"role": "replica", "peer": {"url": url, "name": name, "enabled": True}, "cluster_id": "", "epoch": 0, "applied_seq": 0})
     if mark:
         _clear_applied()
+    from noesis import replication_switch
+
+    replication_switch.note_reachable()      # 昇格までの時間は、つないだ今から数える（起動時刻からではない）
     replica.wake()
 
 
