@@ -673,6 +673,8 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 
 ### 14.7 Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link）
 
+> 2026-12-01: 正本と写しの同期（両方向の切り替え・自動の昇格・同じ DB）へ置き換える。設計は `docs/REPLICATION.md`（段 R1〜R5）。この節の一方向の写し（`peer/mirror.sqlite3`）は R1 でやめる。
+
 利用者の依頼: 「ある程度できてきたら Noesis を QNAP にインストールして運用を始める。推論 PC で開発を続けるが、Noesis 同士でデータリンクできる機能を。QNAP の負荷・メモリ使用量・読み書き頻度と量など負荷計測に十分なデータを QNAP で取得しつつ、推論 PC 側でそのデータを同期取得して改善に役立てる」。
 
 **向きは一方向**: QNAP の Noesis が正本（primary）、推論 PC の開発用 Noesis が追う側（follower）。follower は primary の **読み取りの API を GET するだけ**で、primary へは書き戻さない（`peer._Client` に GET しか無い。つなぐ POST は 1 回だけでデータを送らない）。開発中の不具合で本番のデータを壊さないため。書き戻しを足すなら別の設定・既定は切。
