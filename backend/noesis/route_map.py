@@ -115,8 +115,8 @@ ROUTES: tuple[Route, ...] = (
           "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),
     Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約", ("admin", "same_origin", "path_check"),
           _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py", "qnap_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
-    Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）。読むだけの POST", ("read_token", "budget"),
-          _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ"),
+    Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ", ("read_token", "budget"),
+          _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし"),
     # ------------------------------------------------------------ link
     Route("link-pair", "controldeck", "backend", "api", "つなぐ番号の受け付け（POST /link/pair。認証なし）", ("rate_limit", "approval"),
           _o("link_router.py", "link.py"), "link",
