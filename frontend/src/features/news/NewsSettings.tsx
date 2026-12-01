@@ -118,6 +118,7 @@ function ChannelsCard() {
 }
 
 const DESIGNS: { id: NewsDesign; label: string; hint: string }[] = [
+  { id: "week", label: "今週（新しい形）", hint: "既定。ステーションを中心に、まとめ・新着を並べます。色は画面全体と同じ" },
   { id: "broadcast", label: "放送局", hint: "ダーク・黄のアクセント・ON AIR のモニターとテロップ" },
   { id: "magazine", label: "マガジン", hint: "白地・太い見出し・紫。左に大きな 1 本、右に LATEST" },
   { id: "newspaper", label: "新聞", hint: "紺の帯・数字の帯・右に時刻つきの速報" },
@@ -130,6 +131,10 @@ function DesignThumb({ id }: { id: NewsDesign }) {
   const box = (style: CSSProperties) => <i style={{ display: "block", ...style }} />;
   const line = (w: string, c: string, h = 3) => box({ width: w, height: h, background: c, borderRadius: 1 });
   const frame = (bg: string, children: ReactNode) => <div aria-hidden className="h-24 w-full overflow-hidden rounded-lg border border-zinc-300 p-1.5 dark:border-zinc-600" style={{ background: bg, display: "flex", flexDirection: "column", gap: 4 }}>{children}</div>;
+  if (id === "week") return frame("transparent", <>
+    <div style={{ display: "flex", gap: 3 }}>{[0, 1, 2].map((n) => box({ width: 18, height: 6, borderRadius: 3, background: n ? "#d4d4d8" : "#18181b" }))}</div>
+    <div style={{ display: "flex", gap: 4, flex: 1 }}>{box({ flex: 1, border: "1px solid #a1a1aa", borderTop: "3px solid #2563eb", borderRadius: 6 })}{box({ width: 10, border: "1px solid #a1a1aa", borderRadius: 6 })}</div>
+    {line("80%", "#a1a1aa", 3)}{line("60%", "#a1a1aa", 3)}</>);
   if (id === "broadcast") return frame("#080a0f", <>
     {box({ height: 5, background: "#f5c518", width: "100%", borderRadius: 1 })}
     <div style={{ display: "flex", gap: 4, flex: 1 }}><div style={{ flex: 5, display: "flex", flexDirection: "column", gap: 3, justifyContent: "center" }}>{line("90%", "#f5f3ee", 5)}{line("70%", "#f5f3ee", 5)}{line("50%", "#9aa0ab")}</div>
@@ -162,6 +167,7 @@ function PrefsCards() {
   const { data } = useNewsPrefs();
   const save = useSavePrefs();
   const prefs: NewsPrefs = data ?? DEFAULT_PREFS;
+  const expert = data?.ui.expert ?? false;
   const [muteSources, setMuteSources] = useState<string[]>([]);
   useEffect(() => setMuteSources(prefs.taste.mute_sources), [prefs.taste.mute_sources]);
   if (!data) return null;      // 読み込む前に押した操作が、後から届く保存済みの値で巻き戻らないようにする
@@ -171,13 +177,14 @@ function PrefsCards() {
   return (
     <>
       <Card id="news-display" title="表示のデザイン" hint="この設定はあなたのアカウントに保存されます（端末ごとではありません）。">
-        <div role="radiogroup" aria-label="デザイン" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {!expert && <p className="text-xs text-zinc-500">トップのデザイン（前のトップに戻す・古い 5 つの形）は、エキスパートモードを入にすると選べます。</p>}
+        {expert && <div role="radiogroup" aria-label="デザイン" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {DESIGNS.map((x) => (
             <button key={x.id} type="button" role="radio" aria-checked={(LEGACY_DESIGNS[d.design] ?? d.design) === x.id} onClick={() => display({ design: x.id })}
               data-design-option={x.id} className={`min-h-16 space-y-2 rounded-xl border p-3 text-left ${(LEGACY_DESIGNS[d.design] ?? d.design) === x.id ? "border-accent-600 bg-accent-50 dark:bg-accent-600/15" : "border-zinc-200 dark:border-zinc-700"}`}>
               <DesignThumb id={x.id} /><span className="block text-sm font-semibold">{x.label}</span><span className="block text-[11px] text-zinc-500">{x.hint}</span></button>
           ))}
-        </div>
+        </div>}
         <div className="grid gap-3 sm:grid-cols-2">
           {SELECT("文字の大きさ", d.font_size, [["s", "小"], ["m", "ふつう"], ["l", "大"]], (v) => display({ font_size: v }))}
           {SELECT("密度", d.density, [["relaxed", "ゆったり"], ["normal", "ふつう"], ["tight", "ぎっしり"]], (v) => display({ density: v }))}

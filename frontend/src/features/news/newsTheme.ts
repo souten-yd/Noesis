@@ -4,7 +4,7 @@ import { LEGACY_DESIGNS, type NewsDisplay } from "../../api/news";
 /** 表示の設定を、ニュースの根の要素の属性と CSS の変数にする（見た目は news.css が変数で切り替える）。 */
 export function newsRootProps(display: NewsDisplay, paused = false) {
   const style: Record<string, string> = {};
-  if (display.accent) {
+  if (display.accent && display.design !== "week") {      // 今週は殻の色に従う（利用者の色は古いデザインだけ）
     style["--nw-accent"] = display.accent;
     style["--nw-accent-fg"] = readableOn(display.accent);
   }

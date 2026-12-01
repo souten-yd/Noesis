@@ -3,7 +3,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { ITEMS, mockApi, newState, type MockState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
 
+/** この spec は古い 5 デザイン（放送・新聞…）の試験。段 2 で既定が新しい「今週」になったので、最初に古いデザインを選ぶ（エキスパートも入にして「本文あり」の印を見る）。
+ *  新しい「今週」の試験は week.spec.ts。 */
 async function open(page: Page, state: MockState = newState()) {
+  if (state.prefs.display.design === "week") state.prefs.display.design = "broadcast";      // 指定があればそのデザイン（新聞の試験）
+  state.prefs.ui.expert = true;
   await mockApi(page, state);
   await page.goto("/");
   await expect(page.getByTestId("news-root")).toBeVisible();
@@ -172,6 +176,7 @@ test.describe("5 つのデザインがどれも開く", () => {
     test(design, async ({ page }) => {
       const state = newState();
       state.prefs.display.design = design;
+      state.prefs.ui.expert = true;
       await mockApi(page, state);
       await page.goto("/");
       await expect(page.getByTestId("news-root")).toHaveAttribute("data-design", design);

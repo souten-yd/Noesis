@@ -40,7 +40,8 @@ for (const vp of SIZES) {
         await expect(st.getByTestId("station-card")).toHaveCount(1);
         await expectNoHorizontalOverflow(page);
         await shot(page, `station-${vp.name}-${scheme}`);
-        await st.getByLabel("週を選ぶ").selectOption("2026-11-16");
+        await page.getByTestId("week-menu-button").click();      // 週の選び方は上の「今週 ▾」のメニュー（段 2）
+        await page.getByRole("menuitem", { name: /11\/16 の週/ }).click();
         await expect(st.getByRole("tab")).toHaveCount(1);
         expect(state.unhandled).toEqual([]);
       });

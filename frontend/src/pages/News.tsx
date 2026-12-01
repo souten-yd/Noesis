@@ -10,6 +10,7 @@ import { NewsCard } from "../features/news/NewsCard";
 import { ArchiveDays } from "../features/news/NewsArchive";
 import { DigestArchive, DigestCards } from "../features/news/DigestCards";
 import { NewsStation } from "../features/news/NewsStation";
+import { WeekBar, WeekHome } from "../features/news/WeekHome";
 import { chNo, newsRootProps } from "../features/news/newsTheme";
 import "../styles/news.css";
 
@@ -33,6 +34,7 @@ export default function NewsPage() {
   const [topic, setTopic] = useState("");
   const [starred, setStarred] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [stWeek, setStWeek] = useState("");      // 今週のステーションで選んだ週（空＝最新）
   const [searchOpen, setSearchOpen] = useState(false);   // 狭い幅では検索窓はふだん虫めがねだけ。押すと広がる
   useEffect(() => {
     const t = setTimeout(() => setQ(draft), 300);
@@ -67,17 +69,23 @@ export default function NewsPage() {
     onError: () => toast("取り直せませんでした", "error"),
   });
   const title = searching ? `「${q.trim()}」の検索結果` : topic ? `話題「${topic}」` : date ? `${date} の記事` : starred ? "保存した記事" : "";
-  const root = newsRootProps(prefs.display, paused);
   const design = (LEGACY_DESIGNS[prefs.display.design] ?? prefs.display.design) as NewsDesign;
+  const isWeek = design === "week";      // 新しい「今週」。古い 5 デザインはエキスパートで選ぶ（設定 → 表示のデザイン）
+  const root = newsRootProps(prefs.display, paused);
   // 新着・アーカイブの記事の一覧: 左右に指でずらすと前後のチャンネル（全チャンネル → CH 01 → …）
   const chOrder = ["", ...chList.map((c) => c.id)];
   const listSwipe = useSwipe<HTMLDivElement>({ index: Math.max(0, chOrder.indexOf(channel)), count: chOrder.length, onIndex: (n) => setChannel(chOrder[n]), mode: "swap", disabled: showHome || archiveList });
   const filtered = Boolean(searching || topic || date || starred || kinds || channel);
 
   return (
-    <div className="mx-auto max-w-6xl p-2 md:p-6">
+    <div className={isWeek ? "mx-auto max-w-6xl px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
       <div {...root} data-testid="news-root" data-news-root>
-        <header className="nw-bar" data-search={searchOpen || draft ? "open" : "closed"} data-testid="news-bar">
+        {isWeek && (
+          <WeekBar tab={tab} week={stWeek} onWeek={setStWeek} onRefresh={runRefresh} refreshing={refresh.isPending}
+            onTab={(id) => { setTab(id); setDate(""); setStarred(false); setTopic(""); if (id === "home") setChannel(""); }}
+            searchOpen={searchOpen} onSearchOpen={setSearchOpen} draft={draft} onDraft={setDraft} />
+        )}
+        {!isWeek && <header className="nw-bar" data-search={searchOpen || draft ? "open" : "closed"} data-testid="news-bar">
           <div className="nw-bar-title">
             <h1 className="nw-head">ニュース</h1>
             <p className="nw-kicker">あなたの放送局</p>
@@ -107,11 +115,15 @@ export default function NewsPage() {
             <input type="search" className="nw-search" aria-label="アーカイブ全体を検索" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="アーカイブ全体を検索" />
             <button type="button" className="nw-bar-close" aria-label="検索を閉じる" onClick={() => { setSearchOpen(false); setDraft(""); }}>×</button>
           </div>
-        </header>
-        {showHome && <NewsStation />}
-        {showHome && <HotMini />}
-        {showHome && <DigestCards onTopic={pickTopic} channels={chList} onChannel={pickChannel} />}
-        {showHome ? (
+        </header>}
+        {showHome && isWeek && (
+          <WeekHome week={stWeek} onWeek={setStWeek} channels={chList} onTopic={pickTopic} onChannel={pickChannel} onLatest={() => setTab("latest")}
+            onRefresh={runRefresh} refreshing={refresh.isPending} lastFetched={sources.data?.last.finished ? relativeTime(sources.data.last.finished) : undefined} />
+        )}
+        {showHome && !isWeek && <NewsStation />}
+        {showHome && !isWeek && <HotMini />}
+        {showHome && !isWeek && <DigestCards onTopic={pickTopic} channels={chList} onChannel={pickChannel} />}
+        {showHome && isWeek ? null : showHome ? (
           home.isLoading ? <div className="nw-skel" aria-busy="true" aria-label="読み込み中" style={{ minHeight: 320 }} /> : home.isError || !home.data ? (
             <p role="alert" className="nw-note">放送を読み込めませんでした。</p>
           ) : home.data.sections.every((s) => s.items.length === 0) && !home.data.onair ? (
@@ -119,7 +131,7 @@ export default function NewsPage() {
               <p>まだ記事がありません。</p>
               <button type="button" className="nw-btn on" onClick={runRefresh} disabled={refresh.isPending}>今すぐ取得する</button>
             </div>
-          ) : design !== "broadcast" ? (
+          ) : design !== "broadcast" && design !== "week" ? (
             <DesignHome design={design} home={home.data} prefs={prefs} onTopic={pickTopic} onOpen={(id) => act.mutate({ id, action: "open" })} onChannel={pickChannel} onArchive={() => setTab("archive")} />
           ) : (
             <BroadcastHome home={home.data} prefs={prefs} paused={paused || prefs.display.reduce_motion} onPause={() => setPaused((p) => !p)} onTopic={pickTopic}
@@ -129,9 +141,10 @@ export default function NewsPage() {
           <div>
             {!archiveList && (
               <>
-                <div role="group" aria-label="チャンネル" className="nw-tabs" style={{ marginBottom: 8 }}>
-                  <button type="button" className="nw-btn" aria-pressed={channel === ""} onClick={() => setChannel("")}>全チャンネル</button>
-                  {chList.map((c) => <button key={c.id} type="button" className="nw-btn" aria-pressed={channel === c.id} onClick={() => setChannel(c.id)}>{chNo(c.number)} {c.name}</button>)}
+                {isWeek && tab === "latest" && <button type="button" className="nw-btn" style={{ marginBottom: 8 }} onClick={runRefresh} disabled={refresh.isPending}>取り直す</button>}
+                <div role="group" aria-label={isWeek ? "分野" : "チャンネル"} className="nw-tabs" style={{ marginBottom: 8 }}>
+                  <button type="button" className="nw-btn" aria-pressed={channel === ""} onClick={() => setChannel("")}>{isWeek ? "すべて" : "全チャンネル"}</button>
+                  {chList.map((c) => <button key={c.id} type="button" className="nw-btn" aria-pressed={channel === c.id} onClick={() => setChannel(c.id)}>{isWeek ? c.name : `${chNo(c.number)} ${c.name}`}</button>)}
                 </div>
                 <div role="group" aria-label="種類" className="nw-tabs" style={{ marginBottom: 12 }}>
                   {CHIPS.map(([id, label]) => <button key={id} type="button" className="nw-btn" aria-pressed={kinds === id} onClick={() => setKinds(id)}>{label}</button>)}
@@ -172,7 +185,7 @@ export default function NewsPage() {
             </div>
           </div>
         )}
-        {sources.data?.last.finished && <p className="nw-muted" style={{ fontSize: ".7rem", marginTop: 20 }}>最後に取得: {relativeTime(sources.data.last.finished)}</p>}
+        {!isWeek && sources.data?.last.finished && <p className="nw-muted" style={{ fontSize: ".7rem", marginTop: 20 }}>最後に取得: {relativeTime(sources.data.last.finished)}</p>}
       </div>
     </div>
   );

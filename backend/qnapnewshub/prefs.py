@@ -16,10 +16,12 @@ from qnapnewshub import writer
 from qnapnewshub.config import data_dir
 from qnapnewshub.sources import ConfigError
 
-DESIGNS = ("broadcast", "magazine", "newspaper", "finance", "text")
+# week＝新しい「今週」（既定・段 2。docs/UI-REDESIGN.md）。残りは古い 5 デザイン（エキスパートで選べる。段 9 で消す案）。
+# 保存済みの利用者の値は触らない（読むときに書き換えない）。保存がまだ無い利用者だけ既定の week になる。
+DESIGNS = ("week", "broadcast", "magazine", "newspaper", "finance", "text")
 # 旧い名前の移し替え（保存済みの「紙面」は経済紙、「コンパクト」はテキスト一覧として扱う）
 LEGACY_DESIGNS = {"paper": "finance", "compact": "text"}
-DEFAULT_DISPLAY = {"design": "broadcast", "accent": "", "font_size": "m", "density": "normal", "images": True, "columns": "auto",
+DEFAULT_DISPLAY = {"design": "week", "accent": "", "font_size": "m", "density": "normal", "images": True, "columns": "auto",
                    "ticker": True, "onair": True, "numbers": True, "reduce_motion": False, "home_items": 5}
 DEFAULT_UI = {"expert": False, "nav_style": "menu"}
 NAV_STYLES = ("menu", "tabs")

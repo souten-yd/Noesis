@@ -117,6 +117,7 @@ for (const vp of SIZES) {
         await expectNoHorizontalOverflow(page);
         await shot(page, `link-diag-${vp.name}-${scheme}`);
         await page.goto("/");
+        await page.getByRole("tab", { name: "新着" }).click();      // 画像つきのカードは「新着」のタブ
         await expect(page.getByTestId("ai-image").first()).toBeVisible();
         await expect(page.getByTestId("ai-image").first()).toHaveText("AI 生成のイメージ");
         await expectNoHorizontalOverflow(page);

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { NewsItem } from "../../api/news";
 import { useArticleTranslation, useRequestTranslation } from "../../api/translate";
 import { useToasts } from "../../stores";
+import { useExpertOn } from "../ui/useUiPrefs";
 
 /** 画面に出す題。機械翻訳の題があればそれ（原文は印を開くと見られる）。 */
 export function shownTitle(item: Pick<NewsItem, "title" | "mt">): string {
@@ -49,6 +50,7 @@ export function TranslatedMark({ item }: { item: NewsItem }) {
 
 /** 本文を取り出してある記事の印（本文はNoesisでは出さない。元のページを開く）。 */
 export function BodyMark({ item }: { item: Pick<NewsItem, "has_body"> }) {
-  if (!item.has_body) return null;
+  const expert = useExpertOn();      // 「本文あり」の印はエキスパートのときだけ（利用者の決定 2026-12-01）
+  if (!item.has_body || !expert) return null;
   return <span className="nw-body" data-testid="body-mark" title="本文を取り出して保存してあります（下ごしらえと検索の質に使います。本文は元のページで読めます）">本文あり</span>;
 }

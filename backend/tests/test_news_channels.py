@@ -255,7 +255,7 @@ def test_prefs_defaults_validation_and_per_user_storage(client):
 
     a = login(client, "newsprefs-a")
     got = a.get("/api/v1/news/prefs").json()
-    assert got["display"]["design"] == "broadcast" and got["taste"]["strength"] == 0.5 and got["taste"]["dim_read"] is True
+    assert got["display"]["design"] == "week" and got["taste"]["strength"] == 0.5 and got["taste"]["dim_read"] is True
     body = {"display": {"design": "paper", "accent": "#12AB34", "columns": "2", "ticker": False, "reduce_motion": True}, "taste": {"strength": 0.9, "mute_terms": ["広告", "広告"], "half_life_days": 14}}
     saved = a.put("/api/v1/news/prefs", json=body, headers=CSRF_HEADERS).json()
     assert saved["display"]["design"] == "finance" and saved["display"]["accent"] == "#12ab34" and saved["display"]["ticker"] is False
@@ -264,12 +264,27 @@ def test_prefs_defaults_validation_and_per_user_storage(client):
         assert a.put("/api/v1/news/prefs", json={"display": {"design": old}}, headers=CSRF_HEADERS).json()["display"]["design"] == new
     a.put("/api/v1/news/prefs", json=body, headers=CSRF_HEADERS)
     b = login(client, "newsprefs-b")
-    assert b.get("/api/v1/news/prefs").json()["display"]["design"] == "broadcast"          # 利用者ごと
+    assert b.get("/api/v1/news/prefs").json()["display"]["design"] == "week"          # 利用者ごと
     a = login(client, "newsprefs-a")
     assert a.get("/api/v1/news/prefs").json() == saved
     for bad in ({"display": {"design": "neon"}}, {"display": {"accent": "yellow"}}, {"display": {"columns": "9"}}, {"taste": {"strength": 2}},
                 {"taste": {"half_life_days": 1}}, {"taste": {"mute_terms": "x"}}, {"taste": {"mute_sources": ["x"] * 51}}, {"display": []}):
         assert a.put("/api/v1/news/prefs", json=bad, headers=CSRF_HEADERS).status_code == 422, bad
+
+
+def test_prefs_default_is_week_but_saved_design_is_kept(client):
+    """目的: 段 2 で既定を新しい「今週」(week) にしても、すでに保存してある利用者の値は書き換えない。
+    根拠: 利用者の決定 2026-12-01（docs/UI-REDESIGN.md 7 章 2・段 2「既存の利用者の保存値は尊重」）。"""
+    from qnapnewshub import prefs
+    from tests.conftest import CSRF_HEADERS
+
+    a = login(client, "newsprefs-keep")
+    assert a.get("/api/v1/news/prefs").json()["display"]["design"] == "week"          # 保存が無い利用者は week
+    got = a.put("/api/v1/news/prefs", json={"display": {"design": "broadcast"}}, headers=CSRF_HEADERS).json()
+    assert got["display"]["design"] == "broadcast"                                  # 古いデザインを選んだ値は、そのまま残る
+    assert a.get("/api/v1/news/prefs").json()["display"]["design"] == "broadcast"
+    assert a.put("/api/v1/news/prefs", json={"display": {"design": "week"}}, headers=CSRF_HEADERS).json()["display"]["design"] == "week"
+    assert prefs.normalize({"display": {"design": "broadcast"}})["display"]["design"] == "broadcast"
 
 
 def test_taste_strength_changes_ranking():

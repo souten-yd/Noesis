@@ -13,6 +13,7 @@ for (const vp of VIEWPORTS) {
 
       test("記事に機械翻訳の印・原文の切り替え・本文を訳す", async ({ page }) => {
         const state = newState();
+        state.prefs.display.design = "broadcast";      // onair-title は古いデザイン（放送局）の部品。段 2 で既定が新しい今週になったので最初に選ぶ
         await mockApi(page, state);
         await page.route("**/api/v1/news/home*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...HOME, onair: MT_ITEM }) }));
         await page.goto("/");

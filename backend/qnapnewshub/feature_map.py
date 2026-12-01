@@ -72,7 +72,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("events", "イベント", "read", "出来事（複数の記事のまとまり）の一覧・詳細・要約", api=["/events"],
        code=[_B + n for n in ("events.py", "events_router.py", "event_llm.py")] + [_F + "pages/Events.tsx", _F + "api/events.ts"]),
     _f("station", "ニュースステーション", "read", "トップ画面の最上部。分野ごとの「今週の流れ」とトップニュースカード（めくって 1 週間の流れを見る）。分野は機械で振り分け・LLM は分野ごとに 1 回",
-       api=["/station"], code=[_B + n for n in ("station.py", "station_router.py")] + [_F + "api/station.ts", _N + "NewsStation.tsx"]),
+       api=["/station"], code=[_B + n for n in ("station.py", "station_router.py")] + [_F + "api/station.ts", _N + "NewsStation.tsx", _N + "WeekHome.tsx"]),
     _f("watch", "ウォッチ", "read", "見張る語・物の登録と通知の元（読むだけの集計を含む）", api=["/watch"],
        code=[_B + "watch.py", _F + "pages/Watch.tsx", _F + "api/watch.ts"]),
     # ---------------------------------------------------------------- 調べる

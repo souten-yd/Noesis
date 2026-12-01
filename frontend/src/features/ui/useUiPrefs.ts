@@ -20,3 +20,9 @@ export function useNavStyle(): [NewsUi["nav_style"], (style: NewsUi["nav_style"]
   const { ui, set } = useUi();
   return [ui.nav_style, (style) => set({ nav_style: style })];
 }
+
+/** エキスパートかどうかを読むだけ（保存の仕組みを持たない軽い版。記事 1 件ごとの印など、たくさん並ぶ所で使う）。 */
+export function useExpertOn(): boolean {
+  const { data } = useNewsPrefs();
+  return (data?.ui ?? DEFAULT_UI).expert;
+}
