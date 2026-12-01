@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from qnapnewshub import loadlog, qnap_machine, secretbox
+from noesis import loadlog, qnap_machine, secretbox
 from tests.conftest import CSRF_HEADERS
 
 TOKEN = "qa_" + "A" * 43      # 見本の値（本物ではない）
@@ -218,7 +218,7 @@ def test_update_check_and_progress_are_reads(qnap, client):
 def test_endpoints_need_admin(qnap, anon_client):
     client = anon_client
     for method, path in (("GET", "/qnap"), ("POST", "/qnap/sync"), ("GET", "/qnap/load"), ("POST", "/qnap/update"), ("GET", "/qnap/data"), ("DELETE", "/qnap")):
-        r = client.request(method, "/api/v1" + path, json={"confirm": True} if method == "POST" else None, headers={"X-Requested-With": "NewsHub"})
+        r = client.request(method, "/api/v1" + path, json={"confirm": True} if method == "POST" else None, headers={"X-Requested-With": "Noesis"})
         assert r.status_code in (401, 403), (method, path, r.status_code)
 
 

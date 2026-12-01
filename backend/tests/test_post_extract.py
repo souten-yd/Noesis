@@ -14,9 +14,9 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import db as news_db
-from qnapnewshub import kg, kg_view, rel_quality, thing_filter, thing_name
-from qnapnewshub.db import Entity, EntityAlias, Relationship
+from noesis import db as news_db
+from noesis import kg, kg_view, rel_quality, thing_filter, thing_name
+from noesis.db import Entity, EntityAlias, Relationship
 from tests.test_kg import art, ent_id  # noqa: F401
 
 E = rel_quality.End
@@ -76,7 +76,7 @@ def test_rewrite_person_made_by_org_to_member(quote, out):
 
 def test_supports_allows_org_target():
     """目的: supports の対応先に組織（ストア・サービス: GOG・Epic Games）を許す。製品 supports 組織以外の型の規則は変えない。"""
-    from qnapnewshub.extract import relation_ok
+    from noesis.extract import relation_ok
 
     assert relation_ok("supports", "software", "org") and relation_ok("supports", "software", "software")
     assert not relation_ok("supports", "org", "software")

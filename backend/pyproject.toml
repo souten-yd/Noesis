@@ -1,5 +1,5 @@
 [project]
-name = "qnapnewshub"
+name = "noesis"
 version = "0.2.5"
 description = "Noesis: ニュースを集める・ためる・読む（ControlDeck のニュースの核）"
 requires-python = ">=3.12,<3.13"
@@ -37,17 +37,17 @@ dependencies = [
 dev = ["pytest==9.1.1"]
 
 [project.scripts]
-qnapnewshub = "qnapnewshub.cli:main"
+noesis = "noesis.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["qnapnewshub*"]
+include = ["noesis*"]
 
 [tool.setuptools.package-data]
-qnapnewshub = ["catalog.json"]
+noesis = ["catalog.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

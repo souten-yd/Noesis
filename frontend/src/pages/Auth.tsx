@@ -38,7 +38,7 @@ export function LoginPage() {
 }
 
 /** QNAP で一回限りの番号を見るコマンド（データの置き場は root だけが開ける。2026-12-01 利用者の依頼で画面に載せる） */
-const SETUP_TOKEN_COMMAND = `D=$(/sbin/getcfg QnapNewsHub Data_Dir -f /etc/config/qpkg.conf); echo "$D"
+const SETUP_TOKEN_COMMAND = `D=$(/sbin/getcfg Noesis Data_Dir -f /etc/config/qpkg.conf); echo "$D"
 sudo cat "$D/setup-token.txt"`;
 
 /** 利用者が 1 人もいないときだけ出る。ここで作ったアカウントが管理者になる。 */

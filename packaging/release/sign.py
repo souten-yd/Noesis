@@ -4,8 +4,8 @@
 使い方: sign.py <qpkg> [--out-dir DIR]
   <qpkg>.manifest.json  {"name","version","sha256","size"}（キーを並べ替えた 1 行の JSON）
   <qpkg>.manifest.sig   manifest.json のバイト列そのものへの署名（base64）
-秘密鍵は環境変数 NEWSHUB_SIGNING_KEY（既定 ~/.keys/qnapnewshub-release.pem。PEM・暗号化なし）から**読むだけ**。
-中身を出力・コピーしない。署名のあと、リポジトリの公開鍵（backend/qnapnewshub/release_key.py）で検証し、合わなければ失敗にする
+秘密鍵は環境変数 NOESIS_SIGNING_KEY（既定 ~/.keys/qnapnewshub-release.pem。PEM・暗号化なし）から**読むだけ**。
+中身を出力・コピーしない。署名のあと、リポジトリの公開鍵（backend/noesis/release_key.py）で検証し、合わなければ失敗にする
 （鍵の取り違えのまま Release しない）。
 """
 from __future__ import annotations
@@ -23,9 +23,9 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-NAME = "QnapNewsHub"
-_FILE = re.compile(r"^QnapNewsHub_(?P<ver>[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)_x86_64\.qpkg$")
-DEFAULT_KEY = "~/.keys/qnapnewshub-release.pem"
+NAME = "Noesis"
+_FILE = re.compile(r"^Noesis_(?P<ver>[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)_x86_64\.qpkg$")
+DEFAULT_KEY = "~/.keys/qnapnewshub-release.pem"      # 既存の鍵ファイルの名前。置き場は変えない（2026-12-01）
 
 
 def sha256_file(path: Path) -> str:
@@ -39,7 +39,7 @@ def sha256_file(path: Path) -> str:
 def build_manifest(qpkg: Path) -> bytes:
     match = _FILE.match(qpkg.name)
     if not match:
-        raise ValueError(f"ファイル名が QnapNewsHub_<版>_x86_64.qpkg の形ではありません: {qpkg.name}")
+        raise ValueError(f"ファイル名が Noesis_<版>_x86_64.qpkg の形ではありません: {qpkg.name}")
     manifest = {"name": NAME, "version": match["ver"], "sha256": sha256_file(qpkg), "size": qpkg.stat().st_size}
     return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -81,12 +81,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("qpkg", type=Path)
     parser.add_argument("--out-dir", type=Path, default=None)
     args = parser.parse_args(argv)
-    key_path = Path(os.environ.get("NEWSHUB_SIGNING_KEY") or DEFAULT_KEY).expanduser()
+    key_path = Path(os.environ.get("NOESIS_SIGNING_KEY") or DEFAULT_KEY).expanduser()
     if not key_path.is_file():
-        print(f"署名の秘密鍵が見つかりません: {key_path.name}（NEWSHUB_SIGNING_KEY で場所を指定）", file=sys.stderr)
+        print(f"署名の秘密鍵が見つかりません: {key_path.name}（NOESIS_SIGNING_KEY で場所を指定）", file=sys.stderr)
         return 2
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-    from qnapnewshub import release_key
+    from noesis import release_key
 
     try:
         manifest, sig = sign_qpkg(args.qpkg.resolve(), load_private_key(key_path), args.out_dir, release_key.PUBLIC_KEY_B64)

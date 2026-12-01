@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qnapnewshub import bodies, conn_impl, conn_v08, connectors, dedup, funnel, net, politeness, service, sitemap_discover as sd, writer
+from noesis import bodies, conn_impl, conn_v08, connectors, dedup, funnel, net, politeness, service, sitemap_discover as sd, writer
 from tests.test_connectors import docs_in_db, enable, fake, run
 
 UTC = timezone.utc
@@ -248,7 +248,7 @@ def test_sitemap_file_limit(monkeypatch):
 
 def test_sitemap_suggestions_and_probe_api(admin_client, monkeypatch):
     """登録済みの取得先のドメインから候補を出す（通信しない・API 系の取得先は除く・入れ済みは除く）。「調べる」は robots.txt を守り文書を作らない。"""
-    from qnapnewshub import sources
+    from noesis import sources
 
     cfg = sources.load_config()
     cfg["rss"] = [{"name": "A", "url": "https://a.example.test/feed"}, {"name": "A2", "url": "https://a.example.test/feed2"}]
@@ -258,10 +258,10 @@ def test_sitemap_suggestions_and_probe_api(admin_client, monkeypatch):
     byd = {r["domain"]: r for r in got}
     assert byd["a.example.test"]["sources"] == 2 and byd["a.example.test"]["has_feed"] and not byd["b.example.test"]["has_feed"] and "github.com" not in byd
     calls = sitemap_env(monkeypatch, {"https://b.example.test/sitemap.xml": (200, {}, NEWS), "https://b.example.test/": (404, {}, b"")})
-    r = admin_client.post("/api/v1/connectors/sitemap/probe", json={"url": "https://b.example.test/"}, headers={"X-Requested-With": "NewsHub"})
+    r = admin_client.post("/api/v1/connectors/sitemap/probe", json={"url": "https://b.example.test/"}, headers={"X-Requested-With": "Noesis"})
     assert r.status_code == 200 and r.json()["roots"][0]["urls"] == 2 and r.json()["roots"][0]["news"] is True
     assert docs_in_db() == []      # 調べるだけで文書は作らない
-    bad = admin_client.post("/api/v1/connectors/sitemap/probe", json={"url": "http://b.example.test/"}, headers={"X-Requested-With": "NewsHub"})
+    bad = admin_client.post("/api/v1/connectors/sitemap/probe", json={"url": "http://b.example.test/"}, headers={"X-Requested-With": "Noesis"})
     assert bad.status_code == 422
 
 
@@ -370,8 +370,8 @@ def test_gdelt_from_interests_uses_only_public_watch_and_respects_limit(monkeypa
 
 def test_interest_inputs_exclude_confidential_watch(admin_client):
     """外の GDELT へ出す問いの元（ウォッチ）は、公開（public）の物の名前だけ。機密の物の名前は出さない（自分のアイデアはローカルだけ）。"""
-    from qnapnewshub import db as news_db, watch
-    from qnapnewshub.db import Entity
+    from noesis import db as news_db, watch
+    from noesis.db import Entity
 
     with news_db.session() as db:
         pub = Entity(key="publicthing", name="PublicThing", type="tech", sensitivity="public")
@@ -396,7 +396,7 @@ def test_gdelt_interest_settings_validated():
 
 def test_openalex_requires_key_and_returns_help(admin_client):
     """OpenAlex は 2026-02 から鍵が必須: 鍵が無いと入にできず、鍵を入れると入にできる。画面へ作り方の案内（key_help）を返す。"""
-    H = {"X-Requested-With": "NewsHub"}
+    H = {"X-Requested-With": "Noesis"}
     r = admin_client.put("/api/v1/connectors/openalex", json={"enabled": True}, headers=H)
     assert r.status_code == 422 and "鍵" in r.json()["detail"]
     row = next(c for c in admin_client.get("/api/v1/connectors").json()["connectors"] if c["id"] == "openalex")

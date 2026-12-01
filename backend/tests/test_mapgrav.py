@@ -13,9 +13,9 @@ import time
 
 from sqlalchemy import func, select
 
-from qnapnewshub import mapgrav, things, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Entity, EntityUsage, MapLayout, NewsMeta
+from noesis import mapgrav, things, writer
+from noesis import db as news_db
+from noesis.db import Entity, EntityUsage, MapLayout, NewsMeta
 from tests.test_kg import art, ent_id
 from tests.test_things import _link, _rel
 
@@ -66,7 +66,7 @@ def test_importance_mixes_log_shrunk_components_by_weights():
 
 def test_map_settings_are_validated_and_have_defaults(client):
     """目的: 設定の map.weights（各 0〜1）と map.window_days（1〜365）の検査。既定は既存の設定にも入る。根拠: 利用者の指示（係数は設定で）。"""
-    from qnapnewshub import settings
+    from noesis import settings
 
     cfg = settings.load()
     assert cfg["map"]["window_days"] == 30 and set(cfg["map"]["weights"]) == {"search", "card", "recent", "centrality"}
@@ -294,7 +294,7 @@ def test_layout_algo_version_rebuilds_from_scratch(client):
 
 def test_night_layout_failure_does_not_stop_aggregate(monkeypatch):
     """目的: 配置の計算が例外で落ちても、夜の集計を止めない（前回の配置が残る）。根拠: AGENTS「取得の失敗でアプリ全体を落とさない」・夜の仕事は 1 つの失敗で止めない。"""
-    from qnapnewshub import kg_job
+    from noesis import kg_job
 
     monkeypatch.setattr(mapgrav, "compute_and_save", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     assert kg_job._layout()["error"] is True  # noqa: SLF001

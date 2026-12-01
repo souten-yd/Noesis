@@ -10,7 +10,7 @@ import math
 
 import pytest
 
-from qnapnewshub import db as news_db
+from noesis import db as news_db
 from tests.test_kg import art, ent_id
 from tools.eval_retrieval import build_questions, metrics, report, runner
 
@@ -176,7 +176,7 @@ def test_short_term_questions_and_breakdown_classes(client):
     qs = data["questions"]
     assert qs and all(q["type"] == "short" for q in qs)
     with news_db.session() as db:
-        from qnapnewshub.db import Document
+        from noesis.db import Document
 
         titles = {d.id: d.title for d in db.query(Document)}
     for q in qs:

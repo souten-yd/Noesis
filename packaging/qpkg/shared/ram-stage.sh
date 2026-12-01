@@ -1,12 +1,12 @@
 #!/bin/sh
-# QnapNewsHub の実行の環境（Python・依存・サーバー・画面）をメモリ（tmpfs）へ展開する（docs/QPKG.md「メモリ上の実行」）。
+# Noesis の実行の環境（Python・依存・サーバー・画面）をメモリ（tmpfs）へ展開する（docs/QPKG.md「メモリ上の実行」）。
 # QNAP のディスクは、起動のときに 1 回だけ読む。動いている間の import・.so の読み込み・一時ファイルは、メモリの上で済む。
-# QnapNewsHub.sh から `. ram-stage.sh` で読み込み、ram_stage を呼ぶ。結果は変数 RUN_ROOT（実行する置き場）と RUN_TMP（一時ファイルの置き場）。
+# Noesis.sh から `. ram-stage.sh` で読み込み、ram_stage を呼ぶ。結果は変数 RUN_ROOT（実行する置き場）と RUN_TMP（一時ファイルの置き場）。
 # 展開できなかったとき（領域が足りない・コピーの食い違い・起動の確認に失敗）は、ディスクのまま動く（RUN_ROOT = QPKG の置き場）。展開の失敗でアプリを止めない。
 #
 # 環境（試験・模擬で差し替える）:
 #   QNH_RAM=0            メモリへ展開しない
-#   QNH_RAM_DIR          展開の置き場（既定 /dev/shm/qnapnewshub）
+#   QNH_RAM_DIR          展開の置き場（既定 /dev/shm/noesis）
 #   QNH_RAM_MOUNT=1      置き場が tmpfs でなければ mount -t tmpfs する（QTS の root の起動のとき。Linux の試験では要らない）
 #   QNH_RAM_SIZE_MB      mount するときの大きさ（既定 768）
 #   QNH_DF               df の代わり（試験用）
@@ -30,7 +30,7 @@ ram_stage() {      # $1 = QPKG の置き場  $2 = 版  $3 = python の実行フ�
     src="$1"; ver="$2"; pyrel="${3:-python/bin/python3}"
     RUN_ROOT="$src"; RUN_TMP=""
     [ "${QNH_RAM:-1}" = "0" ] && { ram_log "メモリへの展開は切です（QNH_RAM=0）。ディスクのまま動かします"; return 0; }
-    base="${QNH_RAM_DIR:-/dev/shm/qnapnewshub}"
+    base="${QNH_RAM_DIR:-/dev/shm/noesis}"
     mkdir -p "$base" 2>/dev/null || { ram_log "置き場 $base を作れません。ディスクのまま動かします"; return 0; }
     chmod 700 "$base" 2>/dev/null
     if [ "${QNH_RAM_MOUNT:-0}" = "1" ] && ! grep -q " $base tmpfs " /proc/mounts 2>/dev/null; then
@@ -62,7 +62,7 @@ ram_stage() {      # $1 = QPKG の置き場  $2 = 版  $3 = python の実行フ�
         [ "$(ram_count "$src/$p")" = "$(ram_count "$work/$p")" ] || { ram_log "$p のコピーが食い違っています。ディスクのまま動かします"; rm -rf "$work"; return 0; }
     done
     # 起動の確認: メモリの上の Python で、メモリの上のサーバーが import できること
-    if ! PYTHONPATH="$work/app:$work/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$work/$pyrel" -c "import qnapnewshub" >/dev/null 2>&1; then
+    if ! PYTHONPATH="$work/app:$work/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$work/$pyrel" -c "import noesis" >/dev/null 2>&1; then
         ram_log "メモリの上の Python が起動できません。ディスクのまま動かします"; rm -rf "$work"; return 0
     fi
     : > "$work/.complete"
@@ -74,7 +74,7 @@ ram_stage() {      # $1 = QPKG の置き場  $2 = 版  $3 = python の実行フ�
 }
 
 ram_clean() {      # アンインストールのとき: 展開を消し、mount していれば外す
-    base="${QNH_RAM_DIR:-/dev/shm/qnapnewshub}"
+    base="${QNH_RAM_DIR:-/dev/shm/noesis}"
     [ -d "$base" ] || return 0
     rm -rf "$base"/run-* "$base"/stage.* "$base"/tmp 2>/dev/null
     if [ "${QNH_RAM_MOUNT:-0}" = "1" ] && grep -q " $base tmpfs " /proc/mounts 2>/dev/null; then umount "$base" 2>/dev/null; fi

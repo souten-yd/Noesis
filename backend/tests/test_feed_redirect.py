@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from qnapnewshub import net
+from noesis import net
 
 
 def _fake(routes: dict[str, tuple[int, dict, bytes]], seen: list):

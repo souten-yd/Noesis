@@ -1,4 +1,4 @@
-/** イベント API の型と取得（backend/qnapnewshub/events_router.py と対）。イベント＝同じ出来事を報じる 2 件以上の記事のまとまり。 */
+/** イベント API の型と取得（backend/noesis/events_router.py と対）。イベント＝同じ出来事を報じる 2 件以上の記事のまとまり。 */
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type { EntityType } from "./news";

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "./client";
 
-/** データの移行（backend/qnapnewshub/migration_router.py）。管理者だけ。 */
+/** データの移行（backend/noesis/migration_router.py）。管理者だけ。 */
 export interface MigrationHighlight { key: string; label: string; count: number }
 export interface MigrationInspect {
   ok: boolean; format: number; app_version: string; created_at: string; includes_secrets: boolean; files: number; bytes: number;

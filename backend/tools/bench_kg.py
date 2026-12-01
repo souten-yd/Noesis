@@ -27,13 +27,13 @@ def main() -> None:
     ap.add_argument("--dir", required=True)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
-    os.environ["NEWSHUB_DATA"] = a.dir
-    os.environ.setdefault("NEWSHUB_AUTO", "0")
+    os.environ["NOESIS_DATA"] = a.dir
+    os.environ.setdefault("NOESIS_AUTO", "0")
     from sqlalchemy import func, select, text
 
-    from qnapnewshub import db as news_db
-    from qnapnewshub import kg, kg_view
-    from qnapnewshub.db import Entity, Relationship
+    from noesis import db as news_db
+    from noesis import kg, kg_view
+    from noesis.db import Entity, Relationship
 
     rng = random.Random(a.seed)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -58,7 +58,7 @@ def main() -> None:
         t = time.perf_counter()
         kg.sync_documents(db, full=True)
         db.commit()
-        print(f"文書の対応: {time.perf_counter() - t:.1f}s（{db.scalar(select(func.count()).select_from(__import__('qnapnewshub.db', fromlist=['Document']).Document))} 件）")
+        print(f"文書の対応: {time.perf_counter() - t:.1f}s（{db.scalar(select(func.count()).select_from(__import__('noesis.db', fromlist=['Document']).Document))} 件）")
         t = time.perf_counter()
         out = kg.rebuild_cooccur(db, now)
         db.commit()

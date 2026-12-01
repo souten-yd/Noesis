@@ -15,10 +15,10 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import writer
-from qnapnewshub import llm, prep, settings, store
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsItem
+from noesis import writer
+from noesis import llm, prep, settings, store
+from noesis import db as news_db
+from noesis.db import NewsItem
 from tests.test_news import add
 
 
@@ -329,9 +329,9 @@ def test_old_split_topics_are_repaired_once(tmp_path, monkeypatch):
     import json as _json
     import sqlite3
 
-    from qnapnewshub import db as dbmod
+    from noesis import db as dbmod
 
-    monkeypatch.setenv("NEWSHUB_DATA", str(tmp_path))
+    monkeypatch.setenv("NOESIS_DATA", str(tmp_path))
     from sqlalchemy.orm import Session as _Session
 
     eng = dbmod._open(tmp_path / "news.sqlite3")

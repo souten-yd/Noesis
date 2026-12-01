@@ -14,9 +14,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import analytics, event_llm, events, extract, llm, settings, sources, store, trend, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Event, EventArticle, NewsItem
+from noesis import analytics, event_llm, events, extract, llm, settings, sources, store, trend, writer
+from noesis import db as news_db
+from noesis.db import Event, EventArticle, NewsItem
 from tests.events_fixture import EVENTS
 from tests.test_news_llm_prep import chat, fake_key, keyed, run  # noqa: F401  (keyed は fixture)
 

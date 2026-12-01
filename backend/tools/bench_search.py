@@ -48,8 +48,8 @@ def make_phrases(rng, words, weights, n, lo, hi, sep):
 
 
 def build(db_dir: Path, n: int, seed: int) -> dict:
-    os.environ["NEWSHUB_DATA"] = str(db_dir)
-    from qnapnewshub import db as news_db
+    os.environ["NOESIS_DATA"] = str(db_dir)
+    from noesis import db as news_db
 
     rng = random.Random(seed)
     en, ja = make_vocab(rng)
@@ -126,7 +126,7 @@ def queries(rng, vocab, n_each=60):
 
 
 def run_queries(qs: dict, cold: bool, path: Path) -> dict:
-    from qnapnewshub import db as news_db, store
+    from noesis import db as news_db, store
 
     res = {}
     if not cold:      # 温める（1 周）
@@ -163,7 +163,7 @@ def main() -> None:
     out: dict = {"n": a.n}
     vocab = build(root, a.n, a.seed)
     out["insert_s"] = vocab["insert_s"]
-    from qnapnewshub import db as news_db, maintenance, searchindex, writer
+    from noesis import db as news_db, maintenance, searchindex, writer
 
     path = news_db.path()
     with news_db.engine().begin() as c:

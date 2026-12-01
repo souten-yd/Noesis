@@ -1,8 +1,8 @@
-"""E2E 用: 一時の置き場（NEWSHUB_DATA）の記事の DB に、見本の記事を入れる。外へ通信しない。利用者は作らない（最初の管理者は画面で作る）。"""
+"""E2E 用: 一時の置き場（NOESIS_DATA）の記事の DB に、見本の記事を入れる。外へ通信しない。利用者は作らない（最初の管理者は画面で作る）。"""
 from datetime import datetime, timedelta, timezone
 
-from qnapnewshub import db as news_db
-from qnapnewshub import sources, store
+from noesis import db as news_db
+from noesis import sources, store
 
 now = datetime.now(timezone.utc)
 ROWS = [
@@ -18,7 +18,7 @@ with news_db.session() as db:
              for k, src, t, u, s, img, h in ROWS]
     store.upsert_items(db, items)
     from sqlalchemy import update
-    from qnapnewshub.db import NewsItem
+    from noesis.db import NewsItem
 
     db.execute(update(NewsItem).where(NewsItem.title.like("画像のない記事%")).values(body_state=1))      # 「本文あり」の印の見本
     db.commit()

@@ -18,12 +18,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from qnapnewshub import auth, llm
-from qnapnewshub.knowledge import access, guard, intake, pool, registry, shardstore
-from qnapnewshub.knowledge.registry import ShardError
+from noesis import auth, llm
+from noesis.knowledge import access, guard, intake, pool, registry, shardstore
+from noesis.knowledge.registry import ShardError
 from tests.conftest import CSRF_HEADERS
 
-PKG = Path(__file__).resolve().parent.parent / "qnapnewshub"
+PKG = Path(__file__).resolve().parent.parent / "noesis"
 K = "/api/v1/knowledge"
 VAULT = pool.Scope(True)
 
@@ -73,7 +73,7 @@ def test_registry_writes_go_through_writer(client):
     根拠: 設定の書き込みを 1 か所に寄せる（重複の整理・2026-12-01）。書き手を通らないと、QNAP の
     書き込みの記録・休止中の書き込みの数え・設定の覚えの破棄から漏れる。
     """
-    from qnapnewshub import writer
+    from noesis import writer
 
     coord = writer.get()
     before = coord.writes["knowledge.registry"]
@@ -239,15 +239,15 @@ def _imports(path: Path) -> set[str]:
 def test_code_check_llm_callers_never_import_vault_readers():
     """目的（コードの検査）: LLM を呼ぶモジュール（llm を import するもの）が、知識の読み出し（access・pool・shardstore・intake）を import しない。新しい LLM の処理が金庫を読む道を、足した時点で落とす。
     根拠: 金庫は LLM の処理（下ごしらえ・要約・抽出）に入れない。例外は guard だけ（LLM の入口が検査に使う）。"""
-    readers = ("qnapnewshub.knowledge.access", "qnapnewshub.knowledge.pool", "qnapnewshub.knowledge.shardstore", "qnapnewshub.knowledge.intake", "qnapnewshub.knowledge_router")
+    readers = ("noesis.knowledge.access", "noesis.knowledge.pool", "noesis.knowledge.shardstore", "noesis.knowledge.intake", "noesis.knowledge_router")
     bad = []
     llm_users = []
     for p in PKG.rglob("*.py"):
         imps = _imports(p)
-        uses_llm = bool(imps & {"qnapnewshub.llm", "qnapnewshub.llm_task", "qnapnewshub.llm_try", "qnapnewshub.llm_models"}) or {"llm", "qnapnewshub.llm"} & imps or "qnapnewshub.llm" in " ".join(imps)
+        uses_llm = bool(imps & {"noesis.llm", "noesis.llm_task", "noesis.llm_try", "noesis.llm_models"}) or {"llm", "noesis.llm"} & imps or "noesis.llm" in " ".join(imps)
         if p.name == "llm.py" or uses_llm:
             llm_users.append(p.name)
-            if imps & set(readers) or any(i.startswith("qnapnewshub.knowledge.") and i.split(".")[2] in ("access", "pool", "shardstore", "intake") for i in imps):
+            if imps & set(readers) or any(i.startswith("noesis.knowledge.") and i.split(".")[2] in ("access", "pool", "shardstore", "intake") for i in imps):
                 bad.append(p.name)
     assert len(llm_users) >= 10      # 検査が空振りしていない
     assert bad == [], f"LLM を呼ぶモジュールが知識の読み出しを import しています: {bad}"

@@ -1,4 +1,4 @@
-/** 認証と待ち受けの設定 API（backend/qnapnewshub/auth_router.py）。 */
+/** 認証と待ち受けの設定 API（backend/noesis/auth_router.py）。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 

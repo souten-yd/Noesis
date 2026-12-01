@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from qnapnewshub import extract
+from noesis import extract
 
 MIN_KEY = 2
 _PAREN = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")

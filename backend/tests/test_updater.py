@@ -19,22 +19,22 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
-from qnapnewshub import release_key, rest, updater, writer
+from noesis import release_key, rest, updater, writer
 from tests.conftest import ADMIN_NAME, ADMIN_PASSWORD
 
 _spec = importlib.util.spec_from_file_location("sign", Path(__file__).resolve().parents[2] / "packaging" / "release" / "sign.py")
 sign = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sign)
 
-HDR = {"X-Requested-With": "NewsHub"}
+HDR = {"X-Requested-With": "Noesis"}
 
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     updater.reset()
-    monkeypatch.delenv("NEWSHUB_INSTALL", raising=False)
-    monkeypatch.delenv("NEWSHUB_UPDATE_TEST_FEED", raising=False)
-    monkeypatch.delenv("NEWSHUB_UPDATE_TEST_PUBKEY", raising=False)
+    monkeypatch.delenv("NOESIS_INSTALL", raising=False)
+    monkeypatch.delenv("NOESIS_UPDATE_TEST_FEED", raising=False)
+    monkeypatch.delenv("NOESIS_UPDATE_TEST_PUBKEY", raising=False)
     monkeypatch.setattr(updater, "current_version", lambda: "0.1.0")
     yield
     updater.reset()
@@ -51,7 +51,7 @@ def key(monkeypatch):
 def make_qpkg(tmp_path: Path, version="0.1.1", body=b"qpkg-bytes" * 100) -> Path:
     d = tmp_path / f"art-{version}"
     d.mkdir(exist_ok=True)
-    p = d / f"QnapNewsHub_{version}_x86_64.qpkg"
+    p = d / f"Noesis_{version}_x86_64.qpkg"
     p.write_bytes(body)
     return p
 
@@ -104,7 +104,7 @@ def test_release_without_assets_is_skipped_only_where_installing(monkeypatch):
     """目的: QPKG で入れる環境では、.qpkg・manifest・署名がそろった Release だけを候補にする。Linux は知らせるだけなのでそろわなくても出す。"""
     rels = updater._clean_releases([release("0.1.2", assets=False), release("0.1.1")])
     assert updater.latest(rels)["version"] == "0.1.2"
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
     assert updater.latest(rels)["version"] == "0.1.1"
 
 
@@ -154,7 +154,7 @@ def test_sign_script_checks_repo_public_key(tmp_path, key):
     sign.sign_qpkg(q, key[0], public_b64=key[1])
     with pytest.raises(ValueError, match="対になっていません"):
         sign.sign_qpkg(q, Ed25519PrivateKey.generate(), public_b64=key[1])
-    assert json.loads(q.with_name(q.name + ".manifest.json").read_text())["name"] == "QnapNewsHub"
+    assert json.loads(q.with_name(q.name + ".manifest.json").read_text())["name"] == "Noesis"
     with pytest.raises(ValueError):
         sign.build_manifest(tmp_path / "evil.qpkg")
 
@@ -246,14 +246,14 @@ def test_check_never_goes_to_other_host(monkeypatch):
 
 
 def test_test_feed_only_in_sim(tmp_path, monkeypatch):
-    """目的: 試験用の差し替えは NEWSHUB_INSTALL=qpkg-sim のときだけ効く。本番の qpkg・Linux では、環境変数があっても無視する。"""
+    """目的: 試験用の差し替えは NOESIS_INSTALL=qpkg-sim のときだけ効く。本番の qpkg・Linux では、環境変数があっても無視する。"""
     (tmp_path / "releases.json").write_text(json.dumps([release("0.1.1")]))
-    monkeypatch.setenv("NEWSHUB_UPDATE_TEST_FEED", f"file://{tmp_path}")
-    monkeypatch.setenv("NEWSHUB_UPDATE_TEST_PUBKEY", "AAAA")
+    monkeypatch.setenv("NOESIS_UPDATE_TEST_FEED", f"file://{tmp_path}")
+    monkeypatch.setenv("NOESIS_UPDATE_TEST_PUBKEY", "AAAA")
     for mode in ("qpkg", "linux", ""):
-        monkeypatch.setenv("NEWSHUB_INSTALL", mode)
+        monkeypatch.setenv("NOESIS_INSTALL", mode)
         assert updater._test_feed() is None and updater.public_key_b64() == release_key.PUBLIC_KEY_B64
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg-sim")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg-sim")
     assert updater._test_feed() == tmp_path.resolve() and updater.public_key_b64() == "AAAA"
     assert run(updater.check())["latest"]["version"] == "0.1.1"
 
@@ -305,7 +305,7 @@ def test_linux_does_not_install(client, monkeypatch):
 
 def test_rest_mode_blocks_install(client, monkeypatch):
     """目的: お休みモードの間は更新しない（明けてから）。根拠: ARCHITECTURE 9（休止中は書き込みを起こさない）。"""
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
     api_release_feed(monkeypatch, [release("0.1.1")])
     client.post("/api/v1/update/check")
     monkeypatch.setattr(rest, "active", lambda: True)
@@ -360,8 +360,8 @@ def wait_job(client, phases=("installing", "error"), seconds=10):
 
 def test_full_update_verifies_flushes_then_launches_detached(client, tmp_path, key, monkeypatch, spawned):
     """目的: QPKG で、取得 → 署名と sha256 の検査 → メモリの記事を書き切る → 取得物を updates/ に置く → 切り離した子で sh <qpkg>、の順で進む。"""
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
-    monkeypatch.setenv("NEWSHUB_QPKG_ROOT", str(tmp_path))
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_QPKG_ROOT", str(tmp_path))
     box = Box(tmp_path, key[0])
     mock_client(monkeypatch, box.handler)
     flushed = []
@@ -374,16 +374,16 @@ def test_full_update_verifies_flushes_then_launches_detached(client, tmp_path, k
     assert flushed == ["update"]
     (cmd, env, cwd), = spawned
     d = updater.updates_dir()
-    assert cmd[:2] == ["/bin/sh", "-c"] and cmd[3] == "sh" and cmd[4] == str(d / "QnapNewsHub_0.1.1_x86_64.qpkg") and cmd[7:10] == ["update", "0.1.0", "0.1.1"] and cmd[10] == str(tmp_path)
-    assert (d / "QnapNewsHub_0.1.1_x86_64.qpkg").read_bytes() == box.files["QnapNewsHub_0.1.1_x86_64.qpkg"]
+    assert cmd[:2] == ["/bin/sh", "-c"] and cmd[3] == "sh" and cmd[4] == str(d / "Noesis_0.1.1_x86_64.qpkg") and cmd[7:10] == ["update", "0.1.0", "0.1.1"] and cmd[10] == str(tmp_path)
+    assert (d / "Noesis_0.1.1_x86_64.qpkg").read_bytes() == box.files["Noesis_0.1.1_x86_64.qpkg"]
     assert not list(d.glob("*.part")) and env["PATH"].count(":.") == 0
-    assert (d / "QnapNewsHub_0.1.1_x86_64.qpkg.manifest.json").is_file()
+    assert (d / "Noesis_0.1.1_x86_64.qpkg.manifest.json").is_file()
 
 
 @pytest.mark.parametrize("mutate", ["sig_other_key", "sig_missing", "manifest_tampered", "payload_tampered", "size_wrong", "name_wrong", "version_wrong"])
 def test_bad_release_is_never_installed(client, tmp_path, key, monkeypatch, spawned, mutate):
     """目的: 署名が違う・無い・manifest の改ざん・中身の改ざん（sha256）・大きさ・名前・版が合わない Release は、取得物を残さず入れない。"""
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
     k = key[0]
     box = Box(tmp_path, k)
     qn, mn, sn = updater.asset_names("0.1.1")
@@ -398,7 +398,7 @@ def test_bad_release_is_never_installed(client, tmp_path, key, monkeypatch, spaw
     elif mutate == "sig_missing":
         box.files[sn] = b""
     elif mutate == "manifest_tampered":
-        box.files[mn] = box.manifest.replace(b"QnapNewsHub", b"QnapNewsHub ", 1)
+        box.files[mn] = box.manifest.replace(b"Noesis", b"Noesis ", 1)
     elif mutate == "payload_tampered":
         box.files[qn] = b"E" * len(box.files[qn])
     elif mutate == "size_wrong":
@@ -419,7 +419,7 @@ def test_bad_release_is_never_installed(client, tmp_path, key, monkeypatch, spaw
 
 def test_oversized_download_is_stopped(client, tmp_path, key, monkeypatch, spawned):
     """目的: manifest の大きさを超えて流れてくる .qpkg は途中で止め、残さない。"""
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
     box = Box(tmp_path, key[0])
     qn = updater.asset_names("0.1.1")[0]
     box.files[qn] = box.files[qn] + b"extra" * 100
@@ -433,7 +433,7 @@ def test_oversized_download_is_stopped(client, tmp_path, key, monkeypatch, spawn
 
 def test_retention_rollback_and_last_result(client, tmp_path, key, monkeypatch, spawned):
     """目的: 古い取得物は 1 つ前の版だけ残す・前の版へ戻せる（署名を確かめ直す。壊れていたら断る）・last.json の結果を画面用に読む（成功／版が違う／失敗とログ）。"""
-    monkeypatch.setenv("NEWSHUB_INSTALL", "qpkg")
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
     d = updater.updates_dir()
     d.mkdir(parents=True)
     for v in ("0.0.8", "0.0.9"):
@@ -451,7 +451,7 @@ def test_retention_rollback_and_last_result(client, tmp_path, key, monkeypatch, 
     assert s["job"]["phase"] == "installing" and spawned[0][0][7:10] == ["rollback", "0.1.0", "0.0.9"]
     # 取得物が壊れていたら戻さない
     updater.reset()
-    (d / "QnapNewsHub_0.0.9_x86_64.qpkg").write_bytes(b"broken")
+    (d / "Noesis_0.0.9_x86_64.qpkg").write_bytes(b"broken")
     assert client.post("/api/v1/update/rollback", json={"version": "0.0.9"}).status_code == 200
     assert wait_job(client)["job"]["phase"] == "error"
 
@@ -460,6 +460,14 @@ def test_retention_rollback_and_last_result(client, tmp_path, key, monkeypatch, 
     assert r["ok"] and "更新しました" in r["message"]
     (d / "last.json").write_text(json.dumps({"kind": "update", "from": "0.1.0", "to": "0.1.1", "rc": 10, "at": "x"}))
     assert not client.get("/api/v1/update").json()["last"]["ok"]      # 版が変わっていない
+    # 目標の版以上になっていれば、過去の失敗は済んだもの（赤にも要対応にも出さない。記録は残る）
+    cur = updater.current_version()
+    (d / "last.json").write_text(json.dumps({"kind": "update", "from": "0.0.1", "to": cur, "rc": 3, "at": "x"}))
+    r = client.get("/api/v1/update").json()["last"]
+    assert not r["ok"] and r["superseded"] and r["rc"] == 3
+    assert not any(p["area"] == "update" for p in client.get("/api/v1/diagnostics").json()["problems"])
+    (d / "last.json").write_text(json.dumps({"kind": "rollback", "from": "0.1.0", "to": "0.0.1", "rc": 3, "at": "x"}))
+    assert not client.get("/api/v1/update").json()["last"]["superseded"]      # 戻す操作の失敗は済んだことにしない
     (d / "install.log").write_text("line1\nERROR: disk full\n")
     (d / "last.json").write_text(json.dumps({"kind": "update", "from": "0.1.0", "to": "0.1.1", "rc": 3, "at": "x"}))
     r = client.get("/api/v1/update").json()["last"]
@@ -489,7 +497,7 @@ def test_launch_is_detached_session(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: seen.update(kw=kw, cmd=cmd))
     (updater.updates_dir()).mkdir(parents=True)
-    q = updater.updates_dir() / "QnapNewsHub_0.1.1_x86_64.qpkg"
+    q = updater.updates_dir() / "Noesis_0.1.1_x86_64.qpkg"
     q.write_bytes(b"x")
     updater._launch(q, "update", "0.1.0", "0.1.1")
     assert seen["kw"]["start_new_session"] is True and seen["cmd"][0] == "/bin/sh"

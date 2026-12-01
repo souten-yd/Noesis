@@ -14,8 +14,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qnapnewshub import connectors, diagnostics, net, polling, service, sources, writer
-from qnapnewshub import db as news_db
+from noesis import connectors, diagnostics, net, polling, service, sources, writer
+from noesis import db as news_db
 from tests.conftest import CSRF_HEADERS
 
 FEED = "https://a.test/feed.xml"

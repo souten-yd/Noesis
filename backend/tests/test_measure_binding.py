@@ -7,9 +7,9 @@
 """
 from __future__ import annotations
 
-from qnapnewshub import measure_blocks as mb
-from qnapnewshub import measure_extract as mx
-from qnapnewshub import measure_vocab as mv
+from noesis import measure_blocks as mb
+from noesis import measure_extract as mx
+from noesis import measure_vocab as mv
 
 TABLE = (
     "# 結果\n"

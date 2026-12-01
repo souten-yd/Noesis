@@ -1,6 +1,7 @@
 # 引き継ぎ（HANDOFF）
 
-> 2026-11-29: GitHub のリポジトリ名を QnapNewsHub → **Noesis** に変えた（旧名は GitHub が自動で転送）。更新の取得先（updater.REPO）・Release の作成先（hub.sh）を直した。QPKG 名・パッケージ名 qnapnewshub・データの置き場は変えない（NAS で今の版から更新できるように）。
+> 2026-12-01（4）: **名前を全面的に Noesis へ改めた**（利用者の決定「NewsHub の名前を全て改訂して。インストーラはやり直す」）。Python パッケージ `backend/noesis/`・環境変数 `NOESIS_*`・データの置き場 `~/.local/share/noesis`・systemd `noesis.service`・QPKG 名 `Noesis`（起動台本 `Noesis.sh`・置き場 `.qpkg/Noesis-data`・成果物 `Noesis_<版>_x86_64.qpkg`）・User-Agent・画面の文言。旧い QPKG からの更新の道（互換）は無い。**QNAP は入れ直す**: 旧い QPKG `QnapNewsHub` は App Center で削除する。データを残したいときは旧い版の 設定 → データの移行 で書き出し、新しい Noesis で取り込む（書き出しの印 `qnapnewshub-backup` は旧い版のファイルを読めるよう残した）。常駐の PC はデータの置き場（`~/.local/share/qnapnewshub` → `noesis`）・サービス名・環境変数を読み替える。**通信の約束は変えていない**（ControlDeck と文字どおり一致が要る）: LAN の発見の `qnapnewshub-discover`・`qnapnewshub-here`、鍵を封じる HKDF の info・追加データ `qnapnewshub-link-v1`。署名の鍵ファイル `~/.keys/qnapnewshub-release.pem` も既存のファイル名のまま。CSS の `nh-`・`nw-` は略称なので残した。
+> 2026-11-29: GitHub のリポジトリ名を QnapNewsHub → **Noesis** に変えた（旧名は GitHub が自動で転送）。更新の取得先（updater.REPO）・Release の作成先（hub.sh）を直した。（QPKG 名などは 2026-12-01 に改めた）
 
 > 2026-12-01（3）: **画面の作り直し（Fable の設計 `docs/UI-REDESIGN.md`）の段 0〜7 を main へ**（#108〜#120）。行き先は 今週・探す・知識・動き・設定 の 5 つ。携帯は案 A（指に付くメニュー＋下の「探す」入力欄・既定）と案 B（下のタブ）を設定 → 表示 →「移動の仕方」で切り替え。要対応の印は全画面の右上（`useAttention`・軽い `/diagnostics/notice` の items だけを読む）。記事は板（携帯は下・PC は右）、地図は画面いっぱい、設定は普段 11 行＋エキスパート。エキスパートは利用者ごと（prefs の `ui.expert`）。段 2 より前に保存された `display.design=broadcast` は「今週」と読む（`design_v`）。常駐を更新したあと開いたままの画面は、戻ってきたとき新しい版へ読み直す（#117）。同じ日に重複の整理（registry の書き込み・timeutil・net の間隔。#109・#111・#112）。**残り**: 段 8（たずねる・アシスタント。QnapAssistant の統合の backend 待ち）・段 9（片付け。古い 5 デザイン・「前のメニュー/トップに戻す」を 1〜2 版後に消す）・実機の iPhone での確認・QNAP への Release（0.2.5）。実装の状況は `docs/UI-REDESIGN.md` 8 章。
 
@@ -33,7 +34,7 @@
 | #2・#3・#4 | 設計: 知識化 → 設計 v2（ARCHITECTURE.md）→ 無料 LLM を QNAP 側の主力に・新着の傾向・診断 |
 | #5 | 画面（React ＋ Vite。ControlDeck の 5 デザイン・まとめのバブル・取得先の管理・設定・ログイン）・PWA とアイコン（iOS・QPKG 用）・E2E |
 | #6 | v0.1: Write Coordinator（まとめ書き 30 分）・お休みモード・診断・systemd のユーザーの単位の生成 |
-| #9 | v0.1: QPKG（x86_64）`./hub.sh qpkg`・QTS の模擬での確かめ（`packaging/qpkg/test/run-sim.sh`）・LAN に待ち受けるときの最初の管理者の一回限りの番号（`NEWSHUB_SETUP_TOKEN=1`）。docs/QPKG.md |
+| #9 | v0.1: QPKG（x86_64）`./hub.sh qpkg`・QTS の模擬での確かめ（`packaging/qpkg/test/run-sim.sh`）・LAN に待ち受けるときの最初の管理者の一回限りの番号（`NOESIS_SETUP_TOKEN=1`）。docs/QPKG.md |
 | 更新（0.1.1） | 署名つきの Release（Ed25519）・更新の確認（1 日 1 回・ETag・メモリだけ）・QPKG の入れ替え（切り離した子で `sh <qpkg>`）・前の版への戻し・設定の更新の節・ホームの知らせ・診断。docs/UPDATE.md。`./hub.sh release <版>` が Release の台本（作るだけ。実際の Release は司令塔が作る） |
 | ニュースステーション（feat/news-station・2026-11-30） | トップ最上部に分野ごとの「今週の流れ」とトップニュースカード（めくる）。分野は機械で振り分け（取得先の目録の分野＋題の語）・話題は events・順位は出どころ数ほか・LLM は分野ごとに 1 回（用途 digest・1 日 10 回前後）・数字は材料にあるものだけ・表 station_weeks に 8 週。`station.py`。ARCHITECTURE「ニュースステーション」・DESIGN 34 章。**未確認**: 実データでの振り分けの精度・実 LLM の質・分野の編集画面（API だけ） |
 | 分析（第 1 版） | 集計の表（`analytics.py`・まとめ書きと同じトランザクションで増分・作り直し）・`/api/v1/analytics`（概要・推移・ホットトピック・取得先・比較）・画面「分析」（ECharts 5.6.0 を遅延読み込み）・ホームの上位 5。PLAN v0.4 の一部を前倒し。ARCHITECTURE 7・7.5・11 章の「実装と違った点」、DESIGN 9 章（速さの実測） |
@@ -97,7 +98,7 @@
 **N4 の受け口（2026-11-30・feat/n4-general-import）**: `GET /knowledge/manifest/{分野}`（中身の指紋の目録）を足した。ControlDeck の `knowledge/noesis_migrate.py` が一般の公開の知識を `POST /knowledge/documents` で移し、この目録で照合・再開する（ARCHITECTURE 14.6）。
 **知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。
 
-**金庫への機密の移行（2026-12-01・feat/migrate-vault）**: ControlDeck の一般の機密 298 件を金庫の分野 `general_vault` へ移す道具（ControlDeck 側 `noesis_migrate --sensitivity confidential`）を、Noesis の本物のサーバー（別の NEWSHUB_DATA・別ポート）で写しから流して確かめた。Noesis のコードは変えていない（試験 `test_controldeck_confidential_migration_lands_only_in_the_vault` を足しただけ）。手順の要点: ①設定の `link.allow_vault` は画面に項目が無く、管理者のログインで `GET /api/v1/news/settings` → `link.allow_vault=true` → `PUT /api/v1/news/settings`（設定は丸ごと置き換え）②`POST /api/v1/knowledge/shards`（`{"id":"general_vault","label":"…"}`。`_vault` で終わる id は常に金庫）③つなぐ番号（画面か `POST /api/v1/link/pairing`）で ControlDeck をつなぎ直す（つないだあとに設定を変えても既存の鍵は変わらない）。金庫の分野は ai_use を `local_only` に上げて入れる（ControlDeck 側の allowed でも）。
+**金庫への機密の移行（2026-12-01・feat/migrate-vault）**: ControlDeck の一般の機密 298 件を金庫の分野 `general_vault` へ移す道具（ControlDeck 側 `noesis_migrate --sensitivity confidential`）を、Noesis の本物のサーバー（別の NOESIS_DATA・別ポート）で写しから流して確かめた。Noesis のコードは変えていない（試験 `test_controldeck_confidential_migration_lands_only_in_the_vault` を足しただけ）。手順の要点: ①設定の `link.allow_vault` は画面に項目が無く、管理者のログインで `GET /api/v1/news/settings` → `link.allow_vault=true` → `PUT /api/v1/news/settings`（設定は丸ごと置き換え）②`POST /api/v1/knowledge/shards`（`{"id":"general_vault","label":"…"}`。`_vault` で終わる id は常に金庫）③つなぐ番号（画面か `POST /api/v1/link/pairing`）で ControlDeck をつなぎ直す（つないだあとに設定を変えても既存の鍵は変わらない）。金庫の分野は ai_use を `local_only` に上げて入れる（ControlDeck 側の allowed でも）。
 
 **情報収集の強化の続き（2026-11-30）**: S1・S2 は実装済み（本番へ入れたあと **1 週間測る**: ①診断の「収集の漏斗」の connector ごとの 保存/発見（新規率）と、新規 0 の案内が出た connector は切る ②sitemap の新しい URL の件数・robots.txt で除いた数・Retry-After で退いた回数（`politeness.snapshot`） ③本文の成否の理由 ④GDELT の関心の問いの新規率）。次は S3 以降（調査 4 章）。利用者の操作: OpenAlex の鍵を作って入れる・sitemap の候補を画面で調べて追加。
 
@@ -107,7 +108,7 @@
 
 **最優先（2026-11-29 更新）: 測定の記録（Cond 2.0）。計画と詳細設計は `docs/MEASUREMENT.md`。** C1（☑ 2026-11-26・fix/cond-c1-balanced。Codex の #42〜#61 の評価と採否は MEASUREMENT §7・DESIGN 28）→ C2（☑ 2026-11-28・形）→ C3（☑ 実装のみ 2026-11-29・結び付け S1/S2/S4/S6。**物差し C6a は未**）→ **C6a（独立した物差し。次はこれ）** → C4（表）→ C5（検索）→ C3b（S5・LLM の結び付け）→ C6b（取り出し直し）。**注意: C3 の統合のコミット名「C3b」は S4/S6 のことで、ここで言う段「C3b」（LLM へ候補の番号を選ばせる）とは別。**
 0a. （済み 2026-11-27）**「変化と矛盾」の判定を直した**（利用者の画面: Inkling 2 Mini で 26.4B・16 GB・122 tok/s・0.59 ドルが全部「性能」で並び互いに矛盾）。`kg.history` は種類（kind）ではなく**指標（単位の次元。`bench.quantity`: パラメータ数・メモリ GB/MB・速さ〔`metric_id` の種類〕・倍率・割合・費用〔通貨別〕・時間・電力・無次元）**で束ね、数値は単位をそろえて比べ（±3% は同じ値。価格は厳密・版は文字列）、`cond`（保存済み＋文からの規則）が**両方に書かれて違えば矛盾でなく `cond_diff`（条件違い）**。片方だけの欄は比べ、画面は各行に条件を出す。読むたびの計算なので**既存の主張もそのまま新しい判定**（作り直しの Job は不要・DB は書き換えない）。`run_backfill` で足された条件も次に開いたときから効く。残る課題: 版（release の b12651 と b12652 など）の連続リリースを矛盾と数える・単位の無い数（「3 人」「135 件」）は指標が分からず同じ列に入る・別の物（SKU・場面）の同じ指標の値は区別できない。
-0. （済み 2026-11-26）数値パスの本物の LLM での歩留まりを測る（評価の DB のコピーを `NEWSHUB_DATA` に指して `./hub.sh numeric-try ...`）。通った数値・条件の欄の埋まり方が低ければ、候補の選び方（`numeric.candidate_windows`）か 1 回の件数（`NUMERIC_BATCH`）を見直す。表のベンチマークは本文の取り出しが表を落とすので拾えない（`bodies.extract_text` の `include_tables` を試す余地）。
+0. （済み 2026-11-26）数値パスの本物の LLM での歩留まりを測る（評価の DB のコピーを `NOESIS_DATA` に指して `./hub.sh numeric-try ...`）。通った数値・条件の欄の埋まり方が低ければ、候補の選び方（`numeric.candidate_windows`）か 1 回の件数（`NUMERIC_BATCH`）を見直す。表のベンチマークは本文の取り出しが表を落とすので拾えない（`bodies.extract_text` の `include_tables` を試す余地）。
 1. 開発の PC で動かす（利用者「24 時間も待たなくて良い」〔2026-11-24〕。長時間の運転は並行して、結果を待たずに次へ進む）（`./hub.sh install-service` か `./hub.sh run`、目録から 50〜100 件を有効に）。取得の実績・失敗・書き込みの量・メモリを診断の画面で見る。
 2. QPKG を利用者の QNAP に入れてもらう（`./hub.sh qpkg` の .qpkg を渡す。手順は docs/QPKG.md。型番と CPU も QTS の画面で確認してもらう）。動いたら v0.1 を Release（.qpkg を Release の添付に）。
 3. （済）分析の第 1 版（集計の表・API・画面）。続き: 実データを 1 週間ためてホットトピックの上位が一般語にならないか見る（ストップワードの調整）・集計の表の作り直しが長い（100 万件で約 34 秒）ので、必要なら分割する。
@@ -134,7 +135,7 @@
 ./hub.sh e2e                   # Playwright。一時の置き場とポート 18787 でバックエンドを起こして流す
 ./hub.sh icons                 # アイコンの PNG を SVG から作り直す
 ./hub.sh create-admin          # 最初の管理者
-./hub.sh run                   # 127.0.0.1:8790（データは NEWSHUB_DATA、既定 ~/.local/share/qnapnewshub）
+./hub.sh run                   # 127.0.0.1:8790（データは NOESIS_DATA、既定 ~/.local/share/noesis）
 ./hub.sh print-service|install-service|uninstall-service   # systemd のユーザーの単位
 ```
 - **関門**（マージの前に必ず自分で流す）: `./hub.sh test`・`./hub.sh build`・`./hub.sh e2e` がすべて合格。最後の行の「passed」を見てから進む（`| tail && merge` のように不合格でも進む書き方をしない）。画面を変えたら撮影を見る（320・390・1280、ライト・ダーク）。
@@ -146,7 +147,7 @@
 ## 6. 落とし穴（実際に踏んだもの）
 - **データの移行**: 適用は `main.lifespan` の最初（DB を開く前）。適用の前に DB を開くコードを足さない。data_dir 直下に新しい名前を使うと `test_migration` が落ちる（`migration.TOP` と ARCHITECTURE 14.5 の表に足す）。CLI の書き出しは動いているハブのメモリのバッファを写せない（画面の書き出しは保存してから写す）。本物の置き場を読むだけにするには `--work-dir` を別の場所へ（既定は置き場の `restore-work/` に一時を作って消す）。起動して取得が進んだ DB と `backup-verify` を比べると、記事などの表は違って当然。
 - **Playwright のブラウザ**: ControlDeck の `data/cache/ms-playwright` を ControlDeck の E2E と共有している（`PLAYWRIGHT_BROWSERS_PATH` で指定）。**`playwright install` をしない**（別の版を入れると他の版のブラウザが消える）。`@playwright/test` は ControlDeck の frontend と同じ 1.61.x。
-- **残ったサーバー**: この開発の環境では SIGTERM が塞がれて子に引き継がれることがあり、`kill` で止まらない試験のサーバーが何時間も残った。起こしたら必ず止めたことを `pgrep -af qnapnewshub.cli` で確かめ、止まらなければ SIGKILL。一時の置き場（`.data/` など）も消す。
+- **残ったサーバー**: この開発の環境では SIGTERM が塞がれて子に引き継がれることがあり、`kill` で止まらない試験のサーバーが何時間も残った。起こしたら必ず止めたことを `pgrep -af noesis.cli` で確かめ、止まらなければ SIGKILL。一時の置き場（`.data/` など）も消す。
 - **書き込み**: 永続化は必ず `writer.py`（Write Coordinator）を通す。直接 INSERT/UPDATE を足すと、まとめ書き・お休み・診断が崩れる。試験で保存を待つときは `writer.flush("test")`。
 - **未保存**: バッファにある記事は `persisted:false`。ControlDeck への差分は保存済みだけ（`store.changes_persisted`）。
 - **E2E の模擬**: `frontend/e2e/mock.ts` の値（お休みの終わり 06:00 など）は固定の見本。撮影の数字は実データではない。
@@ -157,7 +158,7 @@
 - **取り出しの精度（2026-11-25）**: 物の除外は `thing_filter.reject`（登録）と `retire_sweep`（夜）だけ。Entity を消すのは `thing_filter.retire`・`entity_merge.merge` のみ。関係の型を足すときは `extract.REL_RULES`・`kg.REL_TYPES`・`frontend/src/api/kg.ts` を一緒に。型 other の関係は作らない。
 - **つながりの精度（2026-11-25）**: 名寄せは `entity_merge.py`。**Entity を直接消さない・付け替えない**（`entity_merge.merge`／`undo` だけ。関係・主張・結び付き・集計が一緒に動く）。新しい表（entity に結ぶ表）を足すときは `merge`／`undo` に付け替えを足す（足さないと寄せたとき外部キーの CASCADE で消える）。自動の寄せは規則の鍵（`rule_key`）が同じで種類が合うものだけ＝ゆるめない（括弧を除く・日英は候補止まり）。`Entity` の作り方は `entities._get_or_create` だけ（寄せた表記を勝った物へ向ける `resolve_key` が入っている）。つなぐ候補の絞りは `things.compute_mentions` の docstring の順（一般語・長い名前・大文字小文字…）。試験の実データ比較は評価のハブの DB を**読むだけでコピー**して一時の置き場で行う（コピーは消す）。
 - **co_occurs の行の id は夜ごとに変わる**（置き換え）。id を覚えておく使い方をしない（物の id と型で引く）。
-- **作業の場所**: 子エージェントが `QnapNewsHub` の checkout で作業している間に docs を直すときは、`git worktree add ../QnapNewsHub-xxx origin/main` で別の場所を作り、終わったら `git worktree remove` する。
+- **作業の場所**: 子エージェントが `Noesis` の checkout で作業している間に docs を直すときは、`git worktree add ../Noesis-xxx origin/main` で別の場所を作り、終わったら `git worktree remove` する。
 
 - **ウォッチ・比較（v0.7 の続き）**: 新しい読む API は `read_user`＋`scopes_for`（`test_retrieval._tool_calls` に足してある）。変化の起点は世の中の時刻（`stated_at`・`first_at`・文書の公開日）で、**要約を読んでも `seen_at` は進まない**（進めるのは `POST /watch/seen`）。主張の `cond` を足す・直すときは `bench.COND_KEYS`・規則（`bench.cond_of`）・画面の `COND_LABEL` を揃える。**次の手**: 規則の GPU・エンジンの語を増やす・数週間分の DB で変化の問いを測り直す・LLM の解説（用途 trend）・意見の違い／トピックの分類の実装（設計は ARCHITECTURE 12.1）。
 - **測定の移行の条件には位置が無い（C2・2026-11-28）**: `./hub.sh measure-migrate` が `claims.cond` から写した measurement_conds は `scope=legacy`・`confidence=none`・`span=null`（`claims.cond` に原文の位置が無いため）。比較の確定に使わず「不明」として扱う。C3 の `measure_extract.align` は新規の取り出しに効くだけで、移行分は揃え直していない（C6b の担当）。
@@ -167,7 +168,7 @@
 
 - **QPKG**: QDK の QPKG はインストールの成功で終了コード **10** を返す（0 ではない）。QDK はシステム全体に入れる作りなので、手元では podman のコンテナの中で使う（build.sh）。依存の wheel は manylinux2014 だけ（QTS の glibc が古い）。依存を足したら `packaging/qpkg/requirements.lock` も直し、`run-sim.sh` を流す。
 
-- **更新の落とし穴**: 更新の試験用の差し替え（`NEWSHUB_UPDATE_TEST_FEED`）は `NEWSHUB_INSTALL=qpkg-sim` のときだけ効く（本番の qpkg では無視する）。署名の秘密鍵は `~/.keys/qnapnewshub-release.pem`（`NEWSHUB_SIGNING_KEY`）。読むだけ・中身を出さない・コミットしない。版を上げるときは `__init__.py`・`pyproject.toml`・`frontend/package.json`・`package-lock.json` の 4 か所（`./hub.sh release` が確かめる。`qpkg.cfg` の版は build が書く）。
+- **更新の落とし穴**: 更新の試験用の差し替え（`NOESIS_UPDATE_TEST_FEED`）は `NOESIS_INSTALL=qpkg-sim` のときだけ効く（本番の qpkg では無視する）。署名の秘密鍵は `~/.keys/qnapnewshub-release.pem`（`NOESIS_SIGNING_KEY`）。読むだけ・中身を出さない・コミットしない。版を上げるときは `__init__.py`・`pyproject.toml`・`frontend/package.json`・`package-lock.json` の 4 か所（`./hub.sh release` が確かめる。`qpkg.cfg` の版は build が書く）。
 
 - **要素の取り出し・LLM の係**:
   - 試験で LLM を模擬するときは `llm._post`（OpenRouter）・`llm._post_gateway`（ゲートウェイ）を差し替え、待ちは `llm._sleep`、モデルの時計は `llm_models._clock`。`llm._sleep` だけ差し替えて 1 分の窓が詰まると、時計が進まず空回りする（`llm.reset_minute_window()`）。
@@ -187,7 +188,7 @@
 - **機械翻訳の訳を索引の「題」の列に入れない**。重みが大きく、誤訳が上位を奪って日本語の問いが下がった（概要の列に入れる。`searchindex._row`）。ctranslate2・sentencepiece を上げるときは manylinux2014 の wheel があるか確かめる（4.7・0.2.1 以降は無い）。
 - 翻訳の本文は、題・概要の行が**まとめ書きで保存されてから**背景で訳す（保存前は候補に出ない。最大 30 分遅れる）。
 
-- **合成の試験だけでは取り出しの誤りが見えない（C3・2026-11-29）**: チームの試験 774 件は全部通っていたが、実データの写しで取り出すと、節の見出しの指標が節の全部の数に付く誤りが多かった。取り出しの規則を変えたら、常駐の DB の写し（`NEWSHUB_DATA` を写しに向ける）で抜き出して原文と照らす。
+- **合成の試験だけでは取り出しの誤りが見えない（C3・2026-11-29）**: チームの試験 774 件は全部通っていたが、実データの写しで取り出すと、節の見出しの指標が節の全部の数に付く誤りが多かった。取り出しの規則を変えたら、常駐の DB の写し（`NOESIS_DATA` を写しに向ける）で抜き出して原文と照らす。
 
 - **データの移行の照合（2026-11-29 Claude が本物のデータで確認）**: 常駐のデータを書き出し → 空の data へ取り込み → `verify` で 93 件すべて一致（記事 DB 79 表・約 51 万行・設定・取得先・鍵・利用者）。本物の DB とも sessions（意図して移さない）以外は一致。取り込んだ data でハブを起動し、同じ管理者でログイン・Things 8,095・イベント・知識の地図・分析が一致。**移らないのはメモリにだけある実行時の状態**（取得の最後の回・モデルの選び順）と、まだファイルへ書いていない今日の LLM の呼び出し回数（数回〜十数回。移した日だけ 1 日の上限が少しゆるむ）。CLI の `backup-export` は動いているハブのバッファを保存しない（画面の書き出しは保存してから写す）。
 

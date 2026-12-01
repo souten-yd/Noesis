@@ -19,7 +19,7 @@ SHOW = ("seeds", "neighbors", "meet", "context")
 
 
 def short_terms(q: str) -> list[str]:
-    from qnapnewshub import retrieval
+    from noesis import retrieval
 
     return retrieval._split(retrieval.query_terms(q))[2]
 

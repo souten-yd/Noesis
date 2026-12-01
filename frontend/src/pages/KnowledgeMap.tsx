@@ -46,7 +46,7 @@ const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "clu
 const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
 const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["関係を読む", READING], ["流星", METEOR]];
-const LS_CFG = "newshub.map.cfg", LS_PRESETS = "newshub.map.presets";
+const LS_CFG = "noesis.map.cfg", LS_PRESETS = "noesis.map.presets";
 const loadJson = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; } };
 const saveJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
 const clampNum = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);

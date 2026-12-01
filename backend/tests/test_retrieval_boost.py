@@ -10,9 +10,9 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import text
 
-from qnapnewshub import db as news_db
-from qnapnewshub import rcache, searchindex
-from qnapnewshub.db import Claim
+from noesis import db as news_db
+from noesis import rcache, searchindex
+from noesis.db import Claim
 from tests.test_kg import H, art
 from tests.test_retrieval import post
 from tests.test_retrieval_density import _claim

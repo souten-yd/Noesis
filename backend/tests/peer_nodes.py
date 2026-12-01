@@ -1,6 +1,6 @@
 """2 つの Noesis を、同じ機械の別のポート・別の置き場で起こす道具（試験の共通部品。`test_peer_link.py`・`test_peer_cost.py` が使う）。
 
-本物の通信で確かめるため、各 Noesis は別のプロセス（python -m qnapnewshub.cli run）。外へ通信しない（NEWSHUB_AUTO=0。負荷の計測・同期の見張りだけ NEWSHUB_PEER_LOOPS=1 で動かす）。
+本物の通信で確かめるため、各 Noesis は別のプロセス（python -m noesis.cli run）。外へ通信しない（NOESIS_AUTO=0。負荷の計測・同期の見張りだけ NOESIS_PEER_LOOPS=1 で動かす）。
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ import httpx
 BACKEND = Path(__file__).resolve().parents[1]
 ADMIN = "admin"
 PASSWORD = "-".join(["peer", "test", "password", "1234"])
-CSRF = {"X-Requested-With": "NewsHub"}
+CSRF = {"X-Requested-With": "Noesis"}
 
 
 def free_port() -> int:
@@ -34,9 +34,9 @@ class Node:
         self.dir = Path(tempfile.mkdtemp(prefix=f"noesis-{name}-"))
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
-        self.env = {**os.environ, "NEWSHUB_DATA": str(self.dir / "data"), "NEWSHUB_AUTO": "0", "NEWSHUB_HOST": "127.0.0.1", "NEWSHUB_PORT": str(self.port),
-                    "NEWSHUB_LOAD_INTERVAL": load_interval, "NEWSHUB_PEER_LOOPS": "1" if loops else "0", "PYTHONPATH": str(BACKEND)}
-        for k in ("CONTROL_DECK_CONFIG", "NEWSHUB_SETUP_TOKEN"):
+        self.env = {**os.environ, "NOESIS_DATA": str(self.dir / "data"), "NOESIS_AUTO": "0", "NOESIS_HOST": "127.0.0.1", "NOESIS_PORT": str(self.port),
+                    "NOESIS_LOAD_INTERVAL": load_interval, "NOESIS_PEER_LOOPS": "1" if loops else "0", "PYTHONPATH": str(BACKEND)}
+        for k in ("CONTROL_DECK_CONFIG", "NOESIS_SETUP_TOKEN"):
             self.env.pop(k, None)
         self.proc: subprocess.Popen | None = None
         self.http = httpx.Client(base_url=self.url, timeout=30, headers=CSRF)
@@ -59,7 +59,7 @@ class Node:
 
     def start(self) -> None:
         log = open(self.dir / "server.log", "ab")
-        self.proc = subprocess.Popen([sys.executable, "-m", "qnapnewshub.cli", "run"], env=self.env, cwd=BACKEND, stdout=log, stderr=log)
+        self.proc = subprocess.Popen([sys.executable, "-m", "noesis.cli", "run"], env=self.env, cwd=BACKEND, stdout=log, stderr=log)
         for _ in range(120):
             try:
                 if self.http.get("/api/v1/health").status_code == 200:
@@ -97,8 +97,8 @@ class Node:
 
 SEED = """
 from datetime import datetime, timedelta, timezone
-from qnapnewshub import db as news_db, sources, store
-from qnapnewshub.db import Entity, Relationship
+from noesis import db as news_db, sources, store
+from noesis.db import Entity, Relationship
 now = datetime.now(timezone.utc)
 with news_db.session() as db:
     store.upsert_items(db, [sources.make_item(kind="news", source="s", source_key="s", title=f"記事{i}", url=f"https://news.example.test/a/{i}", summary=f"要約{i}", image=None, published=now - timedelta(hours=i)) for i in range(%(n)d)])
@@ -109,6 +109,6 @@ with news_db.session() as db:
                 Relationship(subject_id=es[1].id, object_id=es[2].id, type="uses", status="extracted", confidence=0.8),
                 Relationship(subject_id=es[2].id, object_id=es[3].id, type="uses", status="extracted", confidence=0.7, sensitivity="confidential")])
     db.commit()
-from qnapnewshub import writer
+from noesis import writer
 writer.shutdown()
 """

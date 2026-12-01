@@ -9,8 +9,8 @@ import json
 from pathlib import Path
 from typing import Iterable, Iterator
 
-from qnapnewshub import measure_extract as mx
-from qnapnewshub import measure_vocab as mv
+from noesis import measure_extract as mx
+from noesis import measure_vocab as mv
 
 
 def read_jsonl(path: Path | str) -> list[dict]:

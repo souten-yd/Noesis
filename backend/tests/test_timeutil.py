@@ -1,4 +1,4 @@
-"""時刻の扱いの共通（qnapnewshub.timeutil）。
+"""時刻の扱いの共通（noesis.timeutil）。
 
 目的と根拠: `_now`・`_iso` の同じ関数が 20 か所以上に重複し、時間帯の付いた時刻と付いていない時刻が混ざっていた
 （2026-12-01 の重複の点検）。とくに translate・jobs の `_iso` は、時間帯のある値に UTC の札を貼り替えるだけで、
@@ -6,7 +6,7 @@
 """
 from datetime import datetime, timedelta, timezone
 
-from qnapnewshub import auth, db, diagnostics, jobs, translate, timeutil
+from noesis import auth, db, diagnostics, jobs, translate, timeutil
 
 JST = timezone(timedelta(hours=9))
 

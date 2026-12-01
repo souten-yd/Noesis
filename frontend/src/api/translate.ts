@@ -1,4 +1,4 @@
-/** 軽い翻訳の API（backend/qnapnewshub/translate_router.py）。モデルの取得・消去・状態は管理者だけ。 */
+/** 軽い翻訳の API（backend/noesis/translate_router.py）。モデルの取得・消去・状態は管理者だけ。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type { TranslateDownload } from "./diag";

@@ -1,4 +1,4 @@
-/** 知識グラフ API の型と取得（backend/qnapnewshub/kg_router.py と対）。読む API は既定で public の範囲だけ。 */
+/** 知識グラフ API の型と取得（backend/noesis/kg_router.py と対）。読む API は既定で public の範囲だけ。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "./client";
 import type { EntityType } from "./news";
@@ -64,7 +64,7 @@ export function useSaveNote(id: number) {
 export interface ExportQuery { ids?: number[]; types?: string[]; since?: string | null; min_articles?: number; limit?: number; include_notes?: boolean; confidential?: boolean }
 /** 書き出し（zip）。範囲を指定して押したときだけ呼ぶ。 */
 export async function exportZip(q: ExportQuery): Promise<{ blob: Blob; files: number }> {
-  const res = await fetch("/api/v1/kg/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "NewsHub" }, body: JSON.stringify(q) });
+  const res = await fetch("/api/v1/kg/export", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "Noesis" }, body: JSON.stringify(q) });
   if (!res.ok) throw new ApiError(res.status, "書き出せませんでした");
   return { blob: await res.blob(), files: Number(res.headers.get("X-Export-Files") ?? 0) };
 }

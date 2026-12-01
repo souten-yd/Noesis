@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from qnapnewshub import channels, filecache, loadlog, settings, sources, writer
-from qnapnewshub.config import data_dir
-from qnapnewshub.sources import ConfigError
+from noesis import channels, filecache, loadlog, settings, sources, writer
+from noesis.config import data_dir
+from noesis.sources import ConfigError
 
 
 @pytest.fixture()

@@ -1,4 +1,4 @@
-/** ウォッチリストと変化の要約の API の型と取得（backend/qnapnewshub/watch_router.py と対）。 */
+/** ウォッチリストと変化の要約の API の型と取得（backend/noesis/watch_router.py と対）。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type { EntityType } from "./news";
@@ -16,7 +16,7 @@ export interface WatchChange {
 }
 export interface WatchChanges { generated_at: string; watched: boolean; items: WatchChange[]; changed: number; llm: boolean }
 
-/** 条件の欄の日本語（backend/qnapnewshub/bench.py の COND_LABEL と同じ）。 */
+/** 条件の欄の日本語（backend/noesis/bench.py の COND_LABEL と同じ）。 */
 export const COND_LABEL: Record<string, string> = { model: "モデル", quant: "量子化", hw: "GPU・端末", engine: "エンジン", backend: "バックエンド", ctx: "文脈の長さ", version: "版" };
 
 const KEY = ["watch"] as const;

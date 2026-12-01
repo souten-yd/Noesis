@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from qnapnewshub import db as news_db
-from qnapnewshub import kg_view, settings, things
-from qnapnewshub.sources import ConfigError
+from noesis import db as news_db
+from noesis import kg_view, settings, things
+from noesis.sources import ConfigError
 
 
 def test_limits_default_ceiling_and_validation(client):

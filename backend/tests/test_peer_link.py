@@ -65,7 +65,7 @@ def test_follower_token_is_read_only_and_primary_is_unchanged(duo):
     primary, follower = duo
     token = json.loads(follower.run_py("""
         import json
-        from qnapnewshub import secretbox
+        from noesis import secretbox
         print(json.dumps(secretbox.get_secret('peer_token')))
     """))
     import httpx
@@ -82,7 +82,7 @@ def test_follower_token_is_read_only_and_primary_is_unchanged(duo):
         assert c.get("/api/v1/diagnostics", headers=h).status_code == 403      # 管理の読み取りも通らない
     assert primary.api("GET", "/changes", headers=h).json()["latest"] == before
     # follower の同期の道具は GET だけ（書き込みの道具が無い）
-    from qnapnewshub import peer
+    from noesis import peer
 
     assert [m for m in dir(peer._Client) if m in ("post", "put", "delete", "patch")] == []  # noqa: SLF001
 
@@ -90,7 +90,7 @@ def test_follower_token_is_read_only_and_primary_is_unchanged(duo):
 def test_incremental_delete_and_reset(duo):
     primary, follower = duo
     primary.run_py("""
-        from qnapnewshub import db as news_db, writer
+        from noesis import db as news_db, writer
         from sqlalchemy import text
         with news_db.session() as db:
             db.execute(text("DELETE FROM news_items WHERE title = '記事0'"))

@@ -15,8 +15,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from qnapnewshub import db as news_db
-from qnapnewshub import dedup, fetchlog, net, polling, portability, service, sourcemgr, sources, store, writer
+from noesis import db as news_db
+from noesis import dedup, fetchlog, net, polling, portability, service, sourcemgr, sources, store, writer
 from tests.conftest import CSRF_HEADERS
 
 FEED = "https://a.test/feed.xml"
@@ -139,7 +139,7 @@ def test_near_duplicates_are_saved_but_listed_as_one_with_also_count(admin_clien
     assert only["url"] == "https://x.test/a/1" and only["also"] == 2 and set(only["also_sources"]) == {"rss:https://y.test/f", "rss:https://w.test/f"}
     with news_db.session() as db:
         from sqlalchemy import func, select
-        from qnapnewshub.db import NewsItem
+        from noesis.db import NewsItem
         assert db.scalar(select(func.count(NewsItem.id))) == 3
         assert db.scalar(select(func.count(NewsItem.id)).where(NewsItem.dup_of.is_not(None))) == 2
     # 次の取得で、すでにまとまった記事（代表の別名）の近い重複が来ても、代表へ付く
@@ -154,7 +154,7 @@ def test_window_is_48_hours():
     assert kept[0]["dup_of"] == 1
     # 窓の外（48 時間より前に入った記事）は DB から索引に読まれない
     with news_db.session() as db:
-        from qnapnewshub.db import NewsItem
+        from noesis.db import NewsItem
         old = datetime.now(timezone.utc) - timedelta(hours=60)
         db.add(NewsItem(kind="news", source="s", source_key="k1", title="古い", url="https://o.test/1", published_at=old, fetched_at=old, simhash=dedup.simhash(LONG), canon_url="https://o.test/1"))
         db.commit()
@@ -370,7 +370,7 @@ def test_import_api_preview_commit_direct_disabled_and_check_mode(admin_client, 
 
     async def fake_check(kind, value, name=""):
         return {"ok": "broken" not in value, "error": {"message": "HTTP 404"} if "broken" in value else None}
-    monkeypatch.setattr("qnapnewshub.router.probe.check", fake_check)
+    monkeypatch.setattr("noesis.router.probe.check", fake_check)
     more = [{**rows[2], "url": "https://ok.test/rss", "name": "OK"}, rows[2]]
     checked = c.post("/api/v1/news/sources/import/commit", json={"mode": "check", "rows": more}, headers=CSRF_HEADERS).json()
     assert checked["added"] == 1 and [f["reason"] for f in checked["failed"]] == ["HTTP 404"]
@@ -428,7 +428,7 @@ def test_diagnostics_reports_hit_rate(admin_client, monkeypatch):
 def test_old_database_gets_dedup_columns(tmp_path, monkeypatch):
     import sqlite3
 
-    from qnapnewshub import db as module
+    from noesis import db as module
 
     file = tmp_path / "old" / "news" / "news.sqlite3"
     file.parent.mkdir(parents=True)

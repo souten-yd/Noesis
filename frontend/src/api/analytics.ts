@@ -1,4 +1,4 @@
-/** 分析 API の型と取得（backend/qnapnewshub/analytics_router.py と対）。集計の表だけを読む。 */
+/** 分析 API の型と取得（backend/noesis/analytics_router.py と対）。集計の表だけを読む。 */
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 

@@ -16,8 +16,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from qnapnewshub import measure_quantity as mq
-from qnapnewshub import measure_vocab as mv
+from noesis import measure_quantity as mq
+from noesis import measure_vocab as mv
 
 from .common import read_jsonl, same_text, write_jsonl
 from .draft import COND_KEYS

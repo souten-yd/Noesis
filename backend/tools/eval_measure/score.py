@@ -27,8 +27,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from qnapnewshub import measure_extract as mx
-from qnapnewshub import measure_vocab as mv
+from noesis import measure_extract as mx
+from noesis import measure_vocab as mv
 
 from .common import read_jsonl
 

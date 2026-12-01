@@ -14,9 +14,9 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import analysis, diagnostics, egress, llm, prep, settings, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsItem
+from noesis import analysis, diagnostics, egress, llm, prep, settings, writer
+from noesis import db as news_db
+from noesis.db import NewsItem
 from tests.test_news_llm_prep import chat, rows_of, run
 
 GW_URL = "http://" + ".".join(["192", "168", "0", "10"]) + ":8765/api/v1/llm/v1"      # 見本の私的な IP（LAN）。試験の中だけ
@@ -383,7 +383,7 @@ def test_diagnostics_show_analysis_counts(admin_client, monkeypatch):
     run(analysis.run())
     sec = admin_client.get("/api/v1/diagnostics").json()["llm"]["analysis"]
     assert sec["active"] and sec["model"] == MODEL and sec["runs"] == 1 and sec["done"] == 3 and sec["calls"] == 2 and sec["last"]["state"] == "done" and sec["waiting"] == 3
-    from qnapnewshub import loadlog
+    from noesis import loadlog
 
     assert "analysis" in loadlog._ops
 
@@ -405,7 +405,7 @@ def test_analysis_works_without_gateway_in_the_prep_chain(monkeypatch):
 def test_analysis_sends_the_body_up_to_lead_chars(monkeypatch):
     """目的: 分析の取り出しは本文を llm.analysis.lead_chars（既定 7000）まで送り、ふだんの下ごしらえ（訳）は頭 1500 字のまま。
     根拠: D1 の実測（~/ControlDeck-評価/ の「Radiance の並列数と 1 回の記事数」）で 1500→7000 字にすると物 R 63→71%・物 P は同じ。訳は頭で足りる。"""
-    from qnapnewshub import bodies
+    from noesis import bodies
 
     gw = FakeGateway(monkeypatch)
     ids, _ = rows_of(2)
@@ -429,8 +429,8 @@ def test_analysis_sends_the_body_up_to_lead_chars(monkeypatch):
 
 import re as _re
 
-from qnapnewshub import extract, rel_quality
-from qnapnewshub.db import Entity, Evidence, Relationship
+from noesis import extract, rel_quality
+from noesis.db import Entity, Evidence, Relationship
 
 ENTS = [{"name": "Qwen 3.5", "type": "model"}, {"name": "Alibaba", "type": "org"}]
 REL1 = [{"subject": "Qwen 3.5", "type": "made_by", "object": "Alibaba", "quote": ""}, {"subject": "Qwen 3.5", "type": "competes", "object": "Alibaba", "quote": ""},
@@ -476,7 +476,7 @@ def test_verify_pipeline_yes_kept_partial_no_demoted_added_and_other(monkeypatch
     """目的: ①→③の流れ。yes は文脈に出す側の確かさ（kg.REL_SHOW_MIN 以上）で保存・partial と no は消さずに REL_SHOW_MIN 未満・判定は evidences.verdict に・判定した版が activity_version に残る。
     ③が足させた関係（引用つき）も入る。呼び出しは 2 記事の塊で ①1＋③2（記事ごと）＝3 回。②は切（既定）なので呼ばない。
     根拠: 利用者 2026-12-01「②は重いので③に足すモードを入れる」。判定は消さない（地図に薄く出る今の作り）。"""
-    from qnapnewshub import kg
+    from noesis import kg
 
     configure({"verify": True, "verify_add": True})
     gw = FakeGateway(monkeypatch, reply=pipeline_reply())
@@ -559,7 +559,7 @@ def test_parse_verify_and_union_helpers():
 
 def test_verdict_conf_overrides_rq2_gate_both_ways():
     """目的: 判定は rq2 の関門より優先する。yes は関門で落ちた確かさ（FAIL）を文脈に出す側へ上げ、partial・no は関門を通った確かさも文脈に出さない側へ下げる。判定なしは変えない。根拠: rel_quality.verdict_conf の docstring。"""
-    from qnapnewshub import kg
+    from noesis import kg
 
     fail, ok = rel_quality.evidence_conf(rel_quality.FAIL_SCORE), rel_quality.evidence_conf(0.9)
     assert fail < kg.REL_SHOW_MIN <= rel_quality.verdict_conf("yes", fail) and rel_quality.verdict_conf("yes", ok) == ok

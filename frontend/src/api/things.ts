@@ -1,4 +1,4 @@
-/** Things（旧「物」）の全体の地図・主題の入口（MOC）・つなぐ候補の API（backend/qnapnewshub/things_router.py と対）。 */
+/** Things（旧「物」）の全体の地図・主題の入口（MOC）・つなぐ候補の API（backend/noesis/things_router.py と対）。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type { EntityType } from "./news";

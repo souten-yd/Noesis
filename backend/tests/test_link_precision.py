@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from sqlalchemy import func, select
 
-from qnapnewshub import auth, entity_merge, things
-from qnapnewshub import db as news_db
-from qnapnewshub.db import (AnaEntity, ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, MergeCandidate, Relationship)
+from noesis import auth, entity_merge, things
+from noesis import db as news_db
+from noesis.db import (AnaEntity, ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, MergeCandidate, Relationship)
 from tests.test_kg import H, art, ent_id
 
 
@@ -24,7 +24,7 @@ def _mentions(name: str) -> list[int]:
         things.compute_mentions(db)
         db.commit()
     with news_db.session() as db:
-        from qnapnewshub.db import MentionCandidate
+        from noesis.db import MentionCandidate
 
         return sorted(m.article_id for m in db.scalars(select(MentionCandidate).where(MentionCandidate.entity_id == ent_id(name), MentionCandidate.status == "candidate")))
 
@@ -197,14 +197,14 @@ def test_uncertain_pairs_are_candidates_and_admin_decides(client):
 def test_cross_script_pair_is_candidate_only_and_confidential_is_never_merged(client):
     """目的: 日本語と英語の表記（同じ出来事の記事に別々に出る・同じ記事には一緒に出ない）は候補止まりで、自動では寄せない。機密の物は候補にも寄せにも入れない。
     根拠: 利用者の指示（日本語と英語の表記。手がかりは同じ記事で同時に出る・リンク先が同じ。確かなものだけ自動）・AGENTS.md の区分の決まり（機密は触らない）。"""
-    from qnapnewshub import events
+    from noesis import events
 
     a = art(1, [("Anthropic", "org")], title="Anthropic unveils new model for developers worldwide this week")
     b = art(2, [("アンソロピック", "org")], title="アンソロピックが開発者向けの新モデルを世界で発表した今週")
     c = art(3, [("Secret Corp", "org")])
     d = art(4, [("Secret Corporation", "org")])
     with news_db.session() as db:
-        from qnapnewshub.db import Event, EventArticle
+        from noesis.db import Event, EventArticle
 
         ev = Event(rep_id=a, title="x", n_articles=2, n_sources=2, first_at=news_db.utcnow(), last_at=news_db.utcnow())
         db.add(ev)

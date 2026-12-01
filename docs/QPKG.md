@@ -7,40 +7,40 @@ QNAP（x86_64。例: TS-253Be の Celeron J3455）向けの QPKG の作り方・
 |---|---|
 | `python/` | python-build-standalone の CPython 3.12（版と sha256 を `packaging/qpkg/build.sh` で固定。glibc 2.17 以上で動く） |
 | `site/` | 依存（`packaging/qpkg/requirements.lock` の版。manylinux2014 = glibc 2.17 の wheel だけ） |
-| `app/qnapnewshub/` | サーバー（backend） |
+| `app/noesis/` | サーバー（backend） |
 | `web/` | build 済みの画面（QNAP の上では build しない） |
-| `QnapNewsHub.sh` | 起動・停止（App Center から） |
+| `Noesis.sh` | 起動・停止（App Center から） |
 - `.pyc` は build のときに作る（`--invalidation-mode unchecked-hash`）。動いている間は QPKG の置き場に書かない（`PYTHONDONTWRITEBYTECODE`）。
 - QPKG にまとめるのは公式の QDK 2.5.3 の `qbuild`。手元の機械にシステム全体で入れずに済むよう、podman のコンテナ（debian bookworm-slim ＋ QDK の deb〔sha256 固定〕＋ ImageMagick）の中で使う。アイコンは `packaging/qpkg/icons/` の PNG を GIF（64・80・灰色）に変える。
 
 ## 作る
 ```
 ./hub.sh setup && ./hub.sh build      # 依存と画面
-./hub.sh qpkg                          # → dist/QnapNewsHub_<版>_x86_64.qpkg と .sha256
+./hub.sh qpkg                          # → dist/Noesis_<版>_x86_64.qpkg と .sha256
 ```
 取得物（Python・QDK の deb）は `packaging/.cache/`（git に入れない）。大きさは約 90MB。
 
 ## 入れる（利用者の QNAP）
-1. QTS の App Center → 右上の「手動でインストール」（＋の箱のアイコン）→ `QnapNewsHub_<版>_x86_64.qpkg` を選ぶ。QNAP の署名が無いアプリなので、QTS の設定で「デジタル署名の無いアプリのインストールを許可」が要る（App Center の設定）。
+1. QTS の App Center → 右上の「手動でインストール」（＋の箱のアイコン）→ `Noesis_<版>_x86_64.qpkg` を選ぶ。QNAP の署名が無いアプリなので、QTS の設定で「デジタル署名の無いアプリのインストールを許可」が要る（App Center の設定）。
 2. 入ると自動で起きる。App Center の「開く」か `http://<NAS の IP>:8790/`。
-3. **最初の管理者を作る番号**: 初めて開くと「一回限りの番号」を求められる。番号は QTS の **通知センター → システムのログ** に「[QnapNewsHub] 最初の管理者を作る一回限りの番号: XXXX-XXXX-XXXX」と出る（QTS の管理者だけが見られる）。データの置き場の `setup-token.txt`（0600）にもある。管理者を作ると番号は消える。
+3. **最初の管理者を作る番号**: 初めて開くと「一回限りの番号」を求められる。番号は QTS の **通知センター → システムのログ** に「[Noesis] 最初の管理者を作る一回限りの番号: XXXX-XXXX-XXXX」と出る（QTS の管理者だけが見られる）。データの置き場の `setup-token.txt`（0600）にもある。管理者を作ると番号は消える。
    - 理由: QPKG は LAN（0.0.0.0:8790）に待ち受けるので、番号が無いと LAN の誰でも先に管理者を作れてしまう。
 4. 設定 → LLM で OpenRouter の鍵を入れる（または、v0.3 以降は ControlDeck から封じて渡す）。
 
 ## データの置き場
-- 既定は `<QPKG の置き場の隣>/QnapNewsHub-data`（例: `/share/CACHEDEV1_DATA/.qpkg/QnapNewsHub-data`、権限 700）。`/etc/config/qpkg.conf` の `[QnapNewsHub] Data_Dir` で変えられる（止めてから変え、中身を移す）。
+- 既定は `<QPKG の置き場の隣>/Noesis-data`（例: `/share/CACHEDEV1_DATA/.qpkg/Noesis-data`、権限 700）。`/etc/config/qpkg.conf` の `[Noesis] Data_Dir` で変えられる（止めてから変え、中身を移す）。
 - **QPKG を更新しても、消しても、データは残る**（QDK は QPKG の置き場だけを消す）。データも消したいときは、QPKG を消したあとに SSH でこの置き場を消す。
 - 更新のときは、古い版のプログラム（python・site・app・web）を消してから新しい版を入れる（`package_routines`）。
 
 ## メモリ上の実行（tmpfs）と読み書きの最小化（2026-11-30 利用者）
 利用者の決まり: **QNAP では読み書きを最小にする。Python など実行の環境はメモリ（tmpfs）に作る。書き込みはまとめ書き**（間隔は選べる。既定 1 時間）。QNAP の RAM は 16GB で、計画的に使う。
 
-### 起動の台本（`QnapNewsHub.sh start` → `ram-stage.sh` の `ram_stage`）
-1. **展開するか決める**: `QNH_RAM=0` なら展開しない（ディスクのまま動く）。置き場は `QNH_RAM_DIR`（既定 `/dev/shm/qnapnewshub`。QTS の root の起動では `QNH_RAM_MOUNT=1` で専用の tmpfs を `mount -t tmpfs -o size=768m,mode=0700` する）。
+### 起動の台本（`Noesis.sh start` → `ram-stage.sh` の `ram_stage`）
+1. **展開するか決める**: `QNH_RAM=0` なら展開しない（ディスクのまま動く）。置き場は `QNH_RAM_DIR`（既定 `/dev/shm/noesis`。QTS の root の起動では `QNH_RAM_MOUNT=1` で専用の tmpfs を `mount -t tmpfs -o size=768m,mode=0700` する）。
 2. **同じ版が展開済みならそれを使う**（アプリだけの再起動はコピーし直さない。印は `run-<版>/.complete`。tmpfs は電源を切ると消えるので、起動のたびに最初から作られる）。版が変わったら古い `run-*` と途中の `stage.*` を先に消す。
 3. **空きを確かめる**: 要る量 ＝ `python`・`site`・`app`・`web` の合計（`du -sk`）＋ 1 割強 ＋ 32MB。足りなければ展開せずディスクのまま動く（アプリは止めない）。
-4. **コピーする**: `stage.<pid>` に `cp -a`（権限・リンクを保つ）→ ファイルとリンクの数が元と同じか確かめる → **メモリの上の Python で `import qnapnewshub` ができるか確かめる**（失敗したらディスクのまま）→ `.complete` を置いて `run-<版>` へ rename（途中で止まった半端な展開を使わない）。
-5. **メモリの上で起動する**: `PY`・`PYTHONPATH`・`NEWSHUB_WEB`・`SSL_CERT_FILE` は `RUN_ROOT`（`run-<版>`）の中を指す。`TMPDIR`・`SQLITE_TMPDIR` はメモリの `tmp/`（SQLite の並べ替え・一時の作業がディスクへ出ない）。`NEWSHUB_QPKG_ROOT` は**ディスクの置き場のまま**（アプリの更新の入れ替えはディスクに対して行い、再起動で新しい版が展開し直される）。
+4. **コピーする**: `stage.<pid>` に `cp -a`（権限・リンクを保つ）→ ファイルとリンクの数が元と同じか確かめる → **メモリの上の Python で `import noesis` ができるか確かめる**（失敗したらディスクのまま）→ `.complete` を置いて `run-<版>` へ rename（途中で止まった半端な展開を使わない）。
+5. **メモリの上で起動する**: `PY`・`PYTHONPATH`・`NOESIS_WEB`・`SSL_CERT_FILE` は `RUN_ROOT`（`run-<版>`）の中を指す。`TMPDIR`・`SQLITE_TMPDIR` はメモリの `tmp/`（SQLite の並べ替え・一時の作業がディスクへ出ない）。`NOESIS_QPKG_ROOT` は**ディスクの置き場のまま**（アプリの更新の入れ替えはディスクに対して行い、再起動で新しい版が展開し直される）。
 6. **停止**（SIGTERM）: Noesis がメモリのまとめ書きを書き切る（最大 100 秒）。展開は残す（すぐ起動し直せる）。**アンインストール**（`remove`）で展開を消し、mount していれば外す（`ram_clean`）。
 - **番号の取り合いと起動の失敗**（2026-12-01 の実機: QNAP の別のアプリ〔node〕が 127.0.0.1:8788 を使っていて、サーバーが起きてすぐ終わり、原因がどこにも残らなかった）: 起動の前に、サーバーと同じ形で試しに bind し、取れなければ起動せず QTS のシステムのログに「ポート … を別のプログラムが使っている」と出す（`port_busy`。番号は qpkg.conf の `Web_Port`・`Service_Port` で変える）。サーバーの出力は、終わったときの最後の 32KB だけを `<データ>/last-start.log` に書く（`tail -c` が終わるまで溜めるので、動いている間はディスクへ書かない）。起動の 15 秒後に止まっていたら、システムのログでそのファイルを指す。模擬の試験は `qts-sim.sh` の段 5。
 - ディスクを読むのは、起動の 1 回（コピー）と、データ（SQLite）・設定だけ。動いている間の import・拡張モジュール（.so）の読み込みでディスク（HDD の休止）を起こさない。`.pyc` は build で作ってあり、動いている間は書かない（`PYTHONDONTWRITEBYTECODE`）。
@@ -70,7 +70,7 @@ QNAP（x86_64。例: TS-253Be の Celeron J3455）向けの QPKG の作り方・
 - 測る道具: 負荷の記録（loadlog）に、**1 時間あたりの書き込み・読み込みのバイト数と回数**（プロセス `/proc/self/io` と機械全体 `/proc/diskstats`）・まとめ書きの回数を足した（`loadlog.io_hourly`。`GET /api/v1/load/summary` の `io`。診断の負荷の詳細に表）。QNAP の記録を推論 PC の Noesis が写すので、PC の画面から QNAP の 1 時間あたりの書き込みが見える。
 
 ## 更新（アプリの中から）
-0.1.1 から、設定の「アプリの更新」で、GitHub の Release の署名つきの .qpkg を確かめて入れられる（docs/UPDATE.md）。起動台本は `NEWSHUB_INSTALL=qpkg`（QPKG で動いている印）と `NEWSHUB_QPKG_ROOT`（QPKG の置き場）を渡す。取得物はデータの置き場の `updates/`（QPKG の更新でも消えない）。模擬: `packaging/qpkg/test/run-sim.sh update`。
+0.1.1 から、設定の「アプリの更新」で、GitHub の Release の署名つきの .qpkg を確かめて入れられる（docs/UPDATE.md）。起動台本は `NOESIS_INSTALL=qpkg`（QPKG で動いている印）と `NOESIS_QPKG_ROOT`（QPKG の置き場）を渡す。取得物はデータの置き場の `updates/`（QPKG の更新でも消えない）。模擬: `packaging/qpkg/test/run-sim.sh update`。
 
 ## QNAP を primary にして、推論 PC を follower にする（2026-11-30・Noesis 同士のデータリンク）
 QNAP で運用を始めたあとも、推論 PC の開発用 Noesis で QNAP の記事・知識・**負荷**を見て改善できる（一方向。PC から QNAP へ書き戻さない。設計は ARCHITECTURE 14.7）。

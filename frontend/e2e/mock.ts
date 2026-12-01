@@ -647,7 +647,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", "/news/channels")) return json(route, body);
 
     if (is("GET", "/migration")) return json(route, { pending: state.migPending ? { staged_at: ago(0), result: MIG_INSPECT } : null, last: null, max_upload_bytes: 2147483648, format: 1, restart_hint: "QNAP は App Center でこのアプリを停止してから開始してください（再起動で適用されます）" });
-    if (is("POST", "/migration/export")) return json(route, { id: "0".repeat(32), size: 21_000_000, files: 11, includes_secrets: (body as { include_secrets: boolean }).include_secrets, name: "newshub-backup-2026-11-29.tar.gz" });
+    if (is("POST", "/migration/export")) return json(route, { id: "0".repeat(32), size: 21_000_000, files: 11, includes_secrets: (body as { include_secrets: boolean }).include_secrets, name: "noesis-backup-2026-11-29.tar.gz" });
     if (is("GET", /^\/migration\/export\/[0-9a-f]{32}$/)) return route.fulfill({ status: 200, contentType: "application/gzip", body: "x" });
     if (is("POST", "/migration/upload")) return json(route, { id: "1".repeat(32), size: 100, inspect: MIG_INSPECT });
     if (is("POST", "/migration/stage")) { state.migPending = true; return json(route, { pending: { staged_at: ago(0), result: MIG_INSPECT } }); }
@@ -749,12 +749,12 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("GET", "/route-map")) return json(route, {
       nodes: [{ id: "user", label: "利用者" }, { id: "backend", label: "Noesis の API" }, { id: "openrouter", label: "OpenRouter" }, { id: "noesis_peer", label: "別の Noesis" }],
       routes: [
-        { id: "ui-auth", src: "user", dst: "backend", channel: "api", carries: "ログイン・API トークン", guards: ["rate_limit", "no_secrets"], owner: ["backend/qnapnewshub/auth.py"], area: "ui", notes: "", status: "active", purposes: [] },
-        { id: "llm-openrouter", src: "backend", dst: "openrouter", channel: "egress", carries: "OpenRouter の chat completions", guards: ["ssrf_guard", "budget", "vault"], owner: ["backend/qnapnewshub/llm.py"], area: "llm", notes: "出口は egress.guarded_client", status: "active", purposes: [] },
-        { id: "peer-link", src: "backend", dst: "noesis_peer", channel: "egress", carries: "Noesis 同士のデータリンク", guards: ["approval"], owner: ["backend/qnapnewshub/peer.py"], area: "lan", notes: "作成中", status: "wip", purposes: [] }],
+        { id: "ui-auth", src: "user", dst: "backend", channel: "api", carries: "ログイン・API トークン", guards: ["rate_limit", "no_secrets"], owner: ["backend/noesis/auth.py"], area: "ui", notes: "", status: "active", purposes: [] },
+        { id: "llm-openrouter", src: "backend", dst: "openrouter", channel: "egress", carries: "OpenRouter の chat completions", guards: ["ssrf_guard", "budget", "vault"], owner: ["backend/noesis/llm.py"], area: "llm", notes: "出口は egress.guarded_client", status: "active", purposes: [] },
+        { id: "peer-link", src: "backend", dst: "noesis_peer", channel: "egress", carries: "Noesis 同士のデータリンク", guards: ["approval"], owner: ["backend/noesis/peer.py"], area: "lan", notes: "作成中", status: "wip", purposes: [] }],
       channels: [{ id: "api", label: "画面・API" }, { id: "egress", label: "外部への通信" }], guards: [{ id: "ssrf_guard", label: "出口の検査" }, { id: "budget", label: "回数の上限" }],
       areas: [{ id: "ui", label: "利用者・画面・API" }, { id: "llm", label: "LLM の呼び出し" }, { id: "lan", label: "LAN・他の Noesis" }], unguarded: [],
-      verify: { total: 338, ok: 337, known: 1, failed: state.diagProblems ? [{ target: "backend/qnapnewshub/x.py", check: "egress_raw_call", detail: "httpx.AsyncClient を直に呼んでいる" }] : [],
+      verify: { total: 338, ok: 337, known: 1, failed: state.diagProblems ? [{ target: "backend/noesis/x.py", check: "egress_raw_call", detail: "httpx.AsyncClient を直に呼んでいる" }] : [],
         kinds: { api_auth: { ok: 160, known: 0, failed: 0 }, egress_raw_call: { ok: 0, known: 0, failed: state.diagProblems ? 1 : 0 } },
         known_gaps: [{ target: "x", check: "subprocess_outside_proc", risk: "低", reason: "例の既知の不合格" }] } });
     if (is("GET", "/feature-map")) return json(route, {

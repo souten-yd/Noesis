@@ -18,11 +18,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
-from qnapnewshub import writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsAction, NewsItem
-from qnapnewshub import profile, service, sources, store
-from qnapnewshub.topics import extract_topics
+from noesis import writer
+from noesis import db as news_db
+from noesis.db import NewsAction, NewsItem
+from noesis import profile, service, sources, store
+from noesis.topics import extract_topics
 from tests.conftest import CSRF_HEADERS, login, user_id
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=timezone.utc)
@@ -121,7 +121,7 @@ def test_hn_hf_discourse_reddit_shapes():
 
 
 def test_reddit_is_fetched_only_with_keys(monkeypatch):
-    from qnapnewshub import net
+    from noesis import net
 
     async def none(path, params):
         return None
@@ -311,7 +311,7 @@ def test_fts_triggers_follow_insert_update_delete():
 
 def test_late_columns_are_added_to_an_existing_file(tmp_path, monkeypatch):
     """あとから足した列は、古いファイルを開いたとき 1 回足される（知識基盤と同じ仕組み）。"""
-    from qnapnewshub import db as module
+    from noesis import db as module
 
     file = tmp_path / "old" / "news" / "news.sqlite3"
     file.parent.mkdir(parents=True)
@@ -334,8 +334,8 @@ def test_codeberg_without_releases_reads_tags(monkeypatch):
     """
     import asyncio
 
-    from qnapnewshub import sources
-    from qnapnewshub import net as rt
+    from noesis import sources
+    from noesis import net as rt
 
     async def fake_get(url, **_kw):
         if url.endswith("/releases"):

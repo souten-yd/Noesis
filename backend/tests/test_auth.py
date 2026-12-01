@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from qnapnewshub import auth, config, hubconf
+from noesis import auth, config, hubconf
 from tests.conftest import ADMIN_NAME, ADMIN_PASSWORD, USER_PASSWORD
 
 READ_APIS = ["/api/v1/news/items", "/api/v1/news/home", "/api/v1/news/sources", "/api/v1/news/sources/manage", "/api/v1/news/channels", "/api/v1/news/settings",
@@ -122,21 +122,21 @@ def test_cross_site_writes_with_the_cookie_are_refused(client):
 def test_listens_on_localhost_by_default_and_can_be_widened_in_settings(client, monkeypatch):
     """目的: 既定の待ち受けは 127.0.0.1。設定（管理者だけ）で 0.0.0.0 にできる。それ以外の値は断る。環境変数が設定より優先。
     根拠: 設計 2.3（既定は LAN の中だけ。0.0.0.0 にするのは利用者の判断）。"""
-    monkeypatch.delenv("NEWSHUB_HOST", raising=False)
-    monkeypatch.delenv("NEWSHUB_PORT", raising=False)
+    monkeypatch.delenv("NOESIS_HOST", raising=False)
+    monkeypatch.delenv("NOESIS_PORT", raising=False)
     assert config.listen() == ("127.0.0.1", 8790) and hubconf.load()["host"] == "127.0.0.1"
     assert client.put("/api/v1/auth/hub", json={"host": "192.0.2.1", "port": 8790}).status_code == 422
     assert client.put("/api/v1/auth/hub", json={"host": "0.0.0.0", "port": 80}).status_code == 422          # 1024 未満は不可
     ok = client.put("/api/v1/auth/hub", json={"host": "0.0.0.0", "port": 8800})
     assert ok.status_code == 200 and ok.json()["restart_needed"] is True and config.listen() == ("0.0.0.0", 8800)
-    monkeypatch.setenv("NEWSHUB_HOST", "127.0.0.1")
+    monkeypatch.setenv("NOESIS_HOST", "127.0.0.1")
     assert config.listen()[0] == "127.0.0.1"
 
 
 def test_data_dir_follows_the_environment_and_rejects_outside_paths(tmp_path, monkeypatch):
-    """目的: データの置き場は NEWSHUB_DATA。置き場の外のパスは inside() が断る（resolve() で .. や symlink を正規化してから）。
+    """目的: データの置き場は NOESIS_DATA。置き場の外のパスは inside() が断る（resolve() で .. や symlink を正規化してから）。
     根拠: AGENTS.md 絶対ルール 3。"""
-    monkeypatch.setenv("NEWSHUB_DATA", str(tmp_path / "d"))
+    monkeypatch.setenv("NOESIS_DATA", str(tmp_path / "d"))
     root = config.data_dir()
     assert root == (tmp_path / "d").resolve()
     assert config.inside(root / "news" / "x.json") == (root / "news" / "x.json")
@@ -153,7 +153,7 @@ def test_every_registered_route_is_authenticated_except_the_public_ones(anon_cli
     根拠: AGENTS.md 絶対ルール 5（API ごとに認証を確かめる）。"""
     public = {("GET", "/api/v1/health"), ("GET", "/api/v1/auth/status"), ("POST", "/api/v1/auth/setup"), ("POST", "/api/v1/auth/login")}
     checked = 0
-    from qnapnewshub import auth_router, router
+    from noesis import auth_router, router
 
     routes = [(r, "/api/v1" + r.path) for mod in (auth_router, router) for r in mod.router.routes] + [(None, "/api/v1/health")]
     for route, path in routes:
@@ -183,13 +183,13 @@ def test_concurrent_requests_do_not_share_one_sqlite_connection(client):
 
 
 def test_setup_needs_the_one_time_token_when_listening_on_the_lan(isolated_data, monkeypatch):
-    """目的: QPKG（NEWSHUB_SETUP_TOKEN=1）では、置き場の setup-token.txt の番号を知っている人だけが最初の管理者を作れる。
+    """目的: QPKG（NOESIS_SETUP_TOKEN=1）では、置き場の setup-token.txt の番号を知っている人だけが最初の管理者を作れる。
     根拠: QPKG は LAN に待ち受けるので、番号が無いと LAN の誰でも先に管理者を作って乗っ取れる（2026-11-24 の設計）。
     番号はログに出さず、ファイルは 0600、管理者を作ったら消す。違う番号は 403 で、総当たりは制限される。"""
     import os
-    from qnapnewshub.main import app
+    from noesis.main import app
 
-    monkeypatch.setenv("NEWSHUB_SETUP_TOKEN", "1")
+    monkeypatch.setenv("NOESIS_SETUP_TOKEN", "1")
     with TestClient(app) as c:
         path = auth.setup_token_path()
         assert path.is_file() and (os.stat(path).st_mode & 0o777) == 0o600
@@ -204,15 +204,15 @@ def test_setup_needs_the_one_time_token_when_listening_on_the_lan(isolated_data,
         assert r.status_code == 200, r.text
         assert not path.exists()
         assert c.get("/api/v1/auth/status").json()["setup_token_required"] is False
-        from qnapnewshub import logbuf
+        from noesis import logbuf
         assert token not in json_dump(logbuf)
 
 
 def test_wrong_setup_tokens_are_throttled(isolated_data, monkeypatch):
     """目的: 番号の総当たりを止める。根拠: 番号は 32 文字 × 12 桁だが、LAN から無制限に試せると守りにならない。"""
-    from qnapnewshub.main import app
+    from noesis.main import app
 
-    monkeypatch.setenv("NEWSHUB_SETUP_TOKEN", "1")
+    monkeypatch.setenv("NOESIS_SETUP_TOKEN", "1")
     with TestClient(app) as c:
         body = {"username": ADMIN_NAME, "password": ADMIN_PASSWORD, "setup_token": "AAAA-BBBB-CCCC"}
         codes = [c.post("/api/v1/auth/setup", json=body).status_code for _ in range(auth.LOGIN_MAX_FAILURES + 2)]

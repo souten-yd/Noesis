@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "./client";
 
-/** 知識の分野（backend/qnapnewshub/knowledge_router.py）。画面は本人のログインなので、守る資料の分野（金庫）も include_vault=true で読む。 */
+/** 知識の分野（backend/noesis/knowledge_router.py）。画面は本人のログインなので、守る資料の分野（金庫）も include_vault=true で読む。 */
 export type ShardState = "resident" | "index_only" | "dormant";
 export interface Shard {
   id: string; label: string; vault: boolean; state: ShardState; needs_policy: boolean; builtin: boolean;

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from qnapnewshub import extract
+from noesis import extract
 
 
 class GoldError(ValueError):

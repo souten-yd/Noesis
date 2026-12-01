@@ -1,4 +1,4 @@
-# Noesis（ノエシス。旧 QNAP ニュースハブ。GitHub は souten-yd/Noesis（2026-11-29 に QnapNewsHub から改名・旧名は自動で転送）。QPKG 名は QnapNewsHub のまま）
+# Noesis（ノエシス。旧称 QnapNewsHub・ニュースハブ。2026-12-01 に名前を全面的に Noesis へ改めた。GitHub は souten-yd/Noesis）
 
 ずっと電源の入っている QNAP（または Linux の PC）で、ニュースを集める・ためる・読むための小さなサーバーです。
 
@@ -27,5 +27,5 @@
 ./hub.sh icons           # アイコンの PNG を frontend/icons/*.svg から作り直す
 ./hub.sh create-admin    # 最初の管理者を作る
 ./hub.sh qpkg                 # QNAP の QPKG（x86_64）を作る → dist/
-./hub.sh run             # （先に build）127.0.0.1:8790 で起動（データは NEWSHUB_DATA。既定 ~/.local/share/qnapnewshub）
+./hub.sh run             # （先に build）127.0.0.1:8790 で起動（データは NOESIS_DATA。既定 ~/.local/share/noesis）
 ```

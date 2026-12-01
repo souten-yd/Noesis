@@ -15,9 +15,9 @@ import json
 import pytest
 from sqlalchemy import func, select
 
-from qnapnewshub import db as news_db
-from qnapnewshub import entity_merge, extract, kg, kg_view, llm, prep, thing_filter, writer
-from qnapnewshub.db import ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, EntityRetirement, Evidence, NewsItem, Relationship
+from noesis import db as news_db
+from noesis import entity_merge, extract, kg, kg_view, llm, prep, thing_filter, writer
+from noesis.db import ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, EntityRetirement, Evidence, NewsItem, Relationship
 from tests.test_events import Srv, run  # noqa: F401
 from tests.test_kg import art, ent_id
 from tests.test_news_llm_prep import Server, chat, keyed  # noqa: F401  (keyed は fixture)
@@ -229,12 +229,12 @@ def test_nightly_sweep_retires_media_and_drops_bad_relations(client):
         db.add_all(e.values())
         db.flush()
         e["Notey browser"].name = "tool"      # メモ付き
-        from qnapnewshub.db import EntityNote
+        from noesis.db import EntityNote
 
         db.add(EntityNote(entity_id=e["Notey browser"].id, body="大事", updated_by="u"))
         db.add_all([Relationship(subject_id=e["Mesa"].id, object_id=e["Intel"].id, type="uses", status="extracted"), Relationship(subject_id=e["Mesa"].id, object_id=e["Intel"].id, type="other", status="inferred")])
         db.commit()
-    from qnapnewshub import kg_job
+    from noesis import kg_job
 
     out = kg_job.aggregate()
     assert out["retired"] == 2 and out["relations_dropped"] == 2      # Phoronix・browser／uses（software が org を使う）・other（推測）
@@ -293,7 +293,7 @@ def test_gleaning_stops_at_the_daily_cap_and_when_disabled(monkeypatch, keyed):
     for _ in range(prep.GLEAN_DAILY_MAX):
         llm.count_extra("glean")
     assert run(prep.run_gleaning()) == {"done": 0, "calls": 0, "error": ""} and server.calls == []
-    from qnapnewshub import settings
+    from noesis import settings
 
     cfg = settings.load()
     cfg["llm"]["extract_enabled"] = False
@@ -317,7 +317,7 @@ def test_sweep_retires_source_named_media_but_keeps_real_things(client):
     with news_db.session() as db:
         db.execute(NewsItem.__table__.update().values(source="Foo Watch"), execution_options={})
         db.commit()
-    from qnapnewshub import kg_job
+    from noesis import kg_job
 
     assert kg_job.aggregate()["retired"] >= 1
     with news_db.session() as db:
@@ -367,7 +367,7 @@ def test_spec_phrase_fact_moves_to_main_thing_and_generic_things_are_swept(clien
         assert claim.text == "144Hz の画面を持つ" and claim.entity_id == db.scalar(select(Entity.id))
         db.add(Entity(name="Steam library", key="steamlibrary", type="other", sensitivity="public"))
         db.commit()
-    from qnapnewshub import kg_job
+    from noesis import kg_job
 
     kg_job.aggregate()
     with news_db.session() as db:

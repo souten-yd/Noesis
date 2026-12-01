@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from qnapnewshub.knowledge import access, intake, pool, registry, shardstore
-from qnapnewshub.knowledge.registry import ShardError
+from noesis.knowledge import access, intake, pool, registry, shardstore
+from noesis.knowledge.registry import ShardError
 
 VAULT = pool.Scope(True)
 PUB = pool.PUBLIC
@@ -120,7 +120,7 @@ def test_vault_scope_is_unchanged_by_the_new_search(client):
     assert e.value.status == 403
     assert [h["doc"]["ident"] for h in access.search(PUB, "kubernetes roadmap", deep=True)["hits"]] == ["note:s-2"]      # 既定は金庫を見せない
     hits = access.search(VAULT, "kubernetes roadmap", shards=["ideas_vault"], deep=True)["hits"]
-    from qnapnewshub.knowledge import guard
+    from noesis.knowledge import guard
     assert hits[0]["doc"]["ident"] == "note:s-1" and isinstance(hits[0]["snippet"], guard.VaultText)
 
 

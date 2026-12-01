@@ -15,9 +15,9 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import db as news_db
-from qnapnewshub import jobs, llm, settings, translate, translate_flow, writer, ztext
-from qnapnewshub.db import NewsBody, NewsItem, NewsTr
+from noesis import db as news_db
+from noesis import jobs, llm, settings, translate, translate_flow, writer, ztext
+from noesis.db import NewsBody, NewsItem, NewsTr
 from tests.test_news import add
 
 NOW = datetime.now(timezone.utc)
@@ -245,7 +245,7 @@ def test_busy_rest_off_and_no_model_do_not_translate(eng, monkeypatch):
     settings.save({**cfg, "translate": {**cfg["translate"], "engine": "off"}})
     assert asyncio.run(translate_flow.run_once())["reason"] == "off"
     settings.save({**cfg, "translate": {**cfg["translate"], "engine": "quickmt"}, "rest": {"enabled": True, "start": "00:00", "end": "23:59", "mode": "keep_memory"}})
-    from qnapnewshub import rest
+    from noesis import rest
     rest.invalidate()
     assert asyncio.run(translate_flow.run_once())["reason"] == "rest"
     settings.save({**cfg, "rest": {**cfg["rest"], "enabled": False}})
@@ -319,17 +319,17 @@ def test_ondemand_api_and_status(admin_client, eng, monkeypatch):
     """目的: 記事を開いたとき POST /translate/articles/{id} で本文を訳せる（日本語の記事は断る・モデルが無ければ 409）。状態の API にモデル・件数・検査の率が出る。"""
     i = en_item(1)
     put_body(i, "A long enough paragraph about the new model running on small machines with care.")
-    r = admin_client.post(f"/api/v1/translate/articles/{i}", headers={"X-Requested-With": "NewsHub"})
+    r = admin_client.post(f"/api/v1/translate/articles/{i}", headers={"X-Requested-With": "Noesis"})
     assert r.status_code == 200 and r.json()["body_ja"]
     ja = add("https://ja2.test/a", title="日本語の題です", published=NOW)
-    assert admin_client.post(f"/api/v1/translate/articles/{ja}", headers={"X-Requested-With": "NewsHub"}).status_code == 409
+    assert admin_client.post(f"/api/v1/translate/articles/{ja}", headers={"X-Requested-With": "Noesis"}).status_code == 409
     writer.flush("test")
     st = admin_client.get("/api/v1/translate/status").json()
     assert st["counts"]["bodies"] == 1 and st["stats"]["units"] >= 1 and "fail_pct" in st["stats"] and st["model"]["license"] == "CC-BY-4.0"
     diag = admin_client.get("/api/v1/diagnostics").json()["translate"]
     assert diag["counts"]["bodies"] == 1 and "cache_hit_pct" in diag["run"]
     translate.use_engine(None)
-    assert admin_client.post(f"/api/v1/translate/articles/{i + 0}", headers={"X-Requested-With": "NewsHub"}).status_code in (200, 409)
+    assert admin_client.post(f"/api/v1/translate/articles/{i + 0}", headers={"X-Requested-With": "Noesis"}).status_code in (200, 409)
 
 
 def test_settings_validation_and_glossary(admin_client):
@@ -351,7 +351,7 @@ def test_model_download_verifies_sha256_and_host(tmp_path, monkeypatch):
     data = b"model-bytes" * 10
     files = {"model.bin": (hashlib.sha256(data).hexdigest(), len(data))}
     monkeypatch.setitem(translate.MODEL, "files", files)
-    monkeypatch.setenv("NEWSHUB_DATA", str(tmp_path))
+    monkeypatch.setenv("NOESIS_DATA", str(tmp_path))
     served = {"body": data}
 
     def handler(request: httpx.Request) -> httpx.Response:

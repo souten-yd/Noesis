@@ -14,9 +14,9 @@ import httpx
 import pytest
 from sqlalchemy import delete
 
-from qnapnewshub import channels, gnews, home, profile, sources, store
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsAction, NewsItem
+from noesis import channels, gnews, home, profile, sources, store
+from noesis import db as news_db
+from noesis.db import NewsAction, NewsItem
 from tests.test_news import add, user_id
 
 NOW = datetime.now(timezone.utc)
@@ -80,7 +80,7 @@ def test_gnews_resolve_refuses_private_addresses_with_real_guard():
     """実物の guarded_client を使う（Google の API が私的な IP を返しても、後段の取得で断る）。ここでは通信せず legacy の解きだけ確かめる。"""
     gid = _legacy_id("http://127.0.0.1/secret")
     assert asyncio.run(gnews.resolve(f"https://news.google.com/rss/articles/{gid}")) == "http://127.0.0.1/secret"
-    from qnapnewshub import images
+    from noesis import images
     assert asyncio.run(images.fetch_page_image("http://127.0.0.1/secret")) is None
 
 
@@ -120,7 +120,7 @@ def test_gnews_signature_at_the_end_of_a_large_page_is_found():
 
     import httpx
 
-    from qnapnewshub import gnews
+    from noesis import gnews
 
     page = ("x" * (600 * 1024)) + '<div data-n-a-sg="SIG" data-n-a-ts="123"></div>'
 

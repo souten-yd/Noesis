@@ -10,9 +10,9 @@ import time
 
 from sqlalchemy import select
 
-from qnapnewshub import mapgrav
-from qnapnewshub import db as news_db
-from qnapnewshub.db import MapLayout, MapLayoutMeteor
+from noesis import mapgrav
+from noesis import db as news_db
+from noesis.db import MapLayout, MapLayoutMeteor
 from tests.test_things import _link
 
 

@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from qnapnewshub import measure_vocab as mv
+from noesis import measure_vocab as mv
 
 from .common import locate, read_jsonl, write_jsonl
 

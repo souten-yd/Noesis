@@ -12,9 +12,9 @@ from datetime import datetime
 
 import pytest
 
-from qnapnewshub import db as news_db
-from qnapnewshub import kg_job, llm, rcache, retrieval, settings, things
-from qnapnewshub.db import Entity, EntityCard, NewsMeta
+from noesis import db as news_db
+from noesis import kg_job, llm, rcache, retrieval, settings, things
+from noesis.db import Entity, EntityCard, NewsMeta
 from tests.test_kg import H, art, ent_id
 from tests.test_retrieval import _reset_cache, ents, rel  # noqa: F401  (_reset_cache は autouse の fixture)
 from tools.eval_retrieval import build_questions
@@ -178,7 +178,7 @@ def test_context_text_has_fixed_order_and_omits_empty_sections(client):
 
 def test_card_api_sorts_claims_by_evidence_strength(client):
     """目的: カード API の主張は、強い根拠（原文に照合できたもの）が先。根拠の段階 tier（exact＞paraphrase＞none）があればそれで並べ、無ければ grounded だけ。"""
-    from qnapnewshub import kg_view
+    from noesis import kg_view
 
     assert kg_view.evidence_rank([{"grounded": True}]) == 0 and kg_view.evidence_rank([{"grounded": False}]) == 1 and kg_view.evidence_rank([]) == 2
     assert kg_view.evidence_rank([{"grounded": False, "tier": "paraphrase"}, {"grounded": False, "tier": "none"}]) == 1 and kg_view.evidence_rank([{"grounded": False, "tier": "none"}]) == 2
@@ -207,7 +207,7 @@ def test_card_job_unavailable_llm_is_not_counted_and_retried_and_diag(client, mo
     async def down(*a, **k):
         raise llm.LlmUnavailable("OpenRouter に接続できません: ConnectError")
 
-    monkeypatch.setattr("qnapnewshub.llm_task.ask", down)
+    monkeypatch.setattr("noesis.llm_task.ask", down)
     out = asyncio.run(kg_job.run_cards())
     assert out["calls"] == 0 and "接続できません" in out["error"] and out["todo"] >= 1 and out["failed"] == 0
     with news_db.session() as db:
@@ -221,7 +221,7 @@ def test_card_job_unavailable_llm_is_not_counted_and_retried_and_diag(client, mo
         return json.dumps({str(i): {"definition": "Zorblax は Qorp のモデルです。", "summary": "Zorblax は Qorp のモデルとして公開が続いています。", "state": "official", "questions": [], "opposing": []}
                            for i in range(1, n + 1)}, ensure_ascii=False), "m/x"
 
-    monkeypatch.setattr("qnapnewshub.llm_task.ask", ok)
+    monkeypatch.setattr("noesis.llm_task.ask", ok)
     out2 = asyncio.run(kg_job.run_cards())
     assert out2["error"] == "" and out2["done"] >= 1
     with news_db.session() as db:

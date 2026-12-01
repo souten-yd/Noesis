@@ -32,7 +32,7 @@ ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで�
 
 利用者の決まり（2026-11-29）。「同じコードの再発明は極力しないように、既存のコードの再利用と統廃合を進めること」「開発中に出た不具合は抽出し、Web にて同様の事項の対策やプロジェクトを調査して参考とし、ブラッシュアップして修正すること」「ControlDeck の機能（AI チーム・OpenCode）を利用した場合は、マージする前に必ずコードを評価した上でクオリティを十分な状態に上げてから出すこと。不足あれば書き直す気持ちでやり直しても良い」。
 
-- **再発明しない**: 書く前に、同じことをしている既存のコード（`backend/qnapnewshub/` の関数・`frontend/src/` の部品）を探して使い回す・広げる。似たものが 2 つ以上あれば 1 つにまとめる（例: 値の読み取りは `measure_vocab`・`bench` のどちらかに寄せる）。PR の本文に、使い回したもの・まとめたものを書く。
+- **再発明しない**: 書く前に、同じことをしている既存のコード（`backend/noesis/` の関数・`frontend/src/` の部品）を探して使い回す・広げる。似たものが 2 つ以上あれば 1 つにまとめる（例: 値の読み取りは `measure_vocab`・`bench` のどちらかに寄せる）。PR の本文に、使い回したもの・まとめたものを書く。
 - **不具合は外の事例で直す**: 開発中・評価中に出た不具合は PR の本文と `docs/HANDOFF.md` の「落とし穴」に抜き出す。直す前に、同じ症状の対策や似たプロジェクト（公式の資料・GitHub issue・OSS の実装）を調べて参考にし、出典を書く。同じ種類の再発を防ぐ形へ磨く。
 - **担い手のコードは必ず評価**: AI チーム・OpenCode・Sonnet・Fable などが書いたコードは、マージの前に Claude（Opus）が差分を全部読み、試験と、取り出し・移行などデータに効くものは常駐の DB の**写し**で確かめる（試験が全部通っても実データで外れることがある。2026-11-29 の C3 の例）。足りなければ戻すか直す。根本が悪ければ書き直す。
 
@@ -41,7 +41,7 @@ ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで�
 利用者の決まり（2026-11-30）。ControlDeck の `AGENTS.md`「道は関所に集める」「ルートマップを必ず参照」と同じ趣旨を Noesis に入れる（QnapAssistant の統合の段 1）。
 
 - **機能を作る前に `docs/ROUTE-MAP.md`（情報の流れ）と `docs/FEATURE-MAP.md`（機能の置き場）を読む**。同じ仕事をするものが既にあれば、それを使い回す・広げる（別のルートを作らず統廃合する）。
-- **情報を渡す機能（外への通信・LLM の呼び出し・外部プロセス・新しい API）は、先に `backend/qnapnewshub/route_map.py` にルートを書く**。画面・API・ファイルを足したら `feature_map.py` の FEATURES に持ち主を書く。生成物は `./hub.sh route-map`・`./hub.sh feature-map` で作り直す（手で編集しない）。
+- **情報を渡す機能（外への通信・LLM の呼び出し・外部プロセス・新しい API）は、先に `backend/noesis/route_map.py` にルートを書く**。画面・API・ファイルを足したら `feature_map.py` の FEATURES に持ち主を書く。生成物は `./hub.sh route-map`・`./hub.sh feature-map` で作り直す（手で編集しない）。
 - **道は関所に集める**。関所は次の 5 つだけで、迂回する道を作らない:
   1. 外への通信: `egress.py`（`guarded_client`＝公開のアドレスだけ・`lan_client`＝設定した LAN の機器だけ・`local_status`＝この機械だけ）。素の `httpx`・`urllib`・`requests` を呼ばない。取得は `net.get` に寄せる。
   2. LLM の呼び出し: `llm.complete`（用途・回数の台帳・1 分の上限・金庫の検査）と、評価用の `llm.trial_complete` だけ。`llm._post`・`_post_gateway` を外から呼ばない。

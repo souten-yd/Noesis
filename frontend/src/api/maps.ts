@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 
-/** ルートマップ・機能マップ（backend/qnapnewshub/route_map_api.py）。管理者だけ。鍵の値は含まれない。 */
+/** ルートマップ・機能マップ（backend/noesis/route_map_api.py）。管理者だけ。鍵の値は含まれない。 */
 export interface MapRoute { id: string; src: string; dst: string; channel: string; carries: string; guards: string[]; owner: string[]; area: string; notes: string; status: "active" | "wip"; purposes: string[] }
 export interface RouteMapData {
   nodes: { id: string; label: string }[]; routes: MapRoute[];

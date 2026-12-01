@@ -37,7 +37,7 @@ def test_notice_carries_the_problem_list_for_the_attention_board(monkeypatch):
     60 秒覚える /diagnostics/notice の items だけを読む（サーバの負荷を増やさない・QNAP の読み書きを最小に）。
     根拠: docs/UI-REDESIGN.md 2.4、2026-12-01 の段 0 のレビュー。重いほうの build は 60 秒に 1 回だけ。
     """
-    from qnapnewshub import diagnostics
+    from noesis import diagnostics
 
     calls = []
     problems = [{"area": "fetch", "level": "warn", "text": "止まった取得先", "detail": "内部の詳細"},

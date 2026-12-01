@@ -12,14 +12,14 @@ fi
 # ---- 更新の試験: 準備（手元の側） ----
 cd "$ROOT"
 PY="$ROOT/.venv/bin/python"
-NEW="$(ls "$ROOT"/dist/QnapNewsHub_*_x86_64.qpkg | head -n 1)"
+NEW="$(ls "$ROOT"/dist/Noesis_*_x86_64.qpkg | head -n 1)"
 [ -f "$NEW" ] || { echo "先に ./hub.sh qpkg で新しい版の QPKG を作ってください" >&2; exit 1; }
-NEW_VER="$(basename "$NEW" | sed 's/^QnapNewsHub_\(.*\)_x86_64\.qpkg$/\1/')"
+NEW_VER="$(basename "$NEW" | sed 's/^Noesis_\(.*\)_x86_64\.qpkg$/\1/')"
 OLD_VER="0.1.0"
 OLD_DIR="$ROOT/dist/sim-old"
-if [ ! -f "$OLD_DIR/QnapNewsHub_${OLD_VER}_x86_64.qpkg" ]; then
+if [ ! -f "$OLD_DIR/Noesis_${OLD_VER}_x86_64.qpkg" ]; then
   echo "古い版（$OLD_VER 相当）の QPKG を作ります"
-  NEWSHUB_QPKG_VERSION="$OLD_VER" NEWSHUB_QPKG_OUT="$OLD_DIR" "$ROOT/packaging/qpkg/build.sh" >/dev/null
+  NOESIS_QPKG_VERSION="$OLD_VER" NOESIS_QPKG_OUT="$OLD_DIR" "$ROOT/packaging/qpkg/build.sh" >/dev/null
 fi
 FEED="$ROOT/packaging/.cache/sim-feed"
 rm -rf "$FEED"; mkdir -p "$FEED/good" "$FEED/evil"

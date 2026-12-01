@@ -252,7 +252,7 @@ measure_domains            分野の定義（コードの中の辞書でもよ�
 
 | 段 | コマンド | 内容 |
 |---|---|---|
-| 1 | `sample --out sample.jsonl [--data <置き場>] [--n 120] [--ratio bench=3,price=1,spec=1] [--seed 1]` | 常駐の DB（`NEWSHUB_DATA`）を**読み取り専用**で開き、本文のある記事から速度・価格・仕様の記事を層別に選ぶ。記事 id・題・本文の全文・本文の hash を書く。同じ種で同じ選び方 |
+| 1 | `sample --out sample.jsonl [--data <置き場>] [--n 120] [--ratio bench=3,price=1,spec=1] [--seed 1]` | 常駐の DB（`NOESIS_DATA`）を**読み取り専用**で開き、本文のある記事から速度・価格・仕様の記事を層別に選ぶ。記事 id・題・本文の全文・本文の hash を書く。同じ種で同じ選び方 |
 | 2 | `draft --sample sample.jsonl --out draft.jsonl [--limit N]` | OpenAI 互換の LLM に、記事ごとに §2 の形で測定を全部書かせる。接続は環境変数 `EVAL_MEASURE_LLM_URL`（`…/v1`）・`EVAL_MEASURE_LLM_MODEL`・`EVAL_MEASURE_LLM_KEY`（任意。出力に出さない）。LLM には原文の引用を書かせ、位置は道具が原文で照合する。合わない項目・条件は `span_ok: false`。取り出し（`measure_extract`）の出力は使わない。途中から再開できる |
 | 3 | `verify-sheet --sample … --draft … --out <dir>` | `sheet.md`（項目ごとに原文の前後・下書きの各欄・位置が合わない印・取りこぼしの手がかりの数）と `gold.todo.jsonl`（gold の形の雛形。review は `unchecked`）を作る |
 | 3' | `check-gold --sample … --gold gold.jsonl` | 形・必須の欄・条件の key が語彙にあること・span が原文と合うこと・全記事が確認済み（`reviewed: true`・各項目の `review` が `ok`/`fixed`/`added`）を検査。合格で終了コード 0 |

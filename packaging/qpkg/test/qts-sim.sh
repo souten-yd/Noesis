@@ -25,7 +25,7 @@ health() { i=0; while [ $i -lt 60 ]; do curl -fsS http://127.0.0.1:8790/api/v1/h
 
 if [ "$1" = update ]; then
   # ---- 更新の試験（docs/UPDATE.md）: 古い版を入れ、模擬の Release から API 経由で新しい版へ ----
-  OLD=$(ls /pkg/sim-old/QnapNewsHub_${OLD_VER}_x86_64.qpkg)
+  OLD=$(ls /pkg/sim-old/Noesis_${OLD_VER}_x86_64.qpkg)
   export QNH_INSTALL=qpkg-sim QNH_UPDATE_TEST_PUBKEY="$SIM_PUBKEY"
   API=http://127.0.0.1:8790/api/v1
   PYB() { "$ROOT/python/bin/python3" -I -c "$1"; }
@@ -35,10 +35,10 @@ if [ "$1" = update ]; then
   step "U1. 古い版 $OLD_VER を入れて起こす"
   rc=0; sh "$OLD" > /tmp/installA.log 2>&1 || rc=$?
   [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/installA.log; exit 1; }
-  ROOT=$(/sbin/getcfg QnapNewsHub Install_Path -f /etc/config/qpkg.conf)
-  DATA=$(/sbin/getcfg QnapNewsHub Data_Dir -f /etc/config/qpkg.conf)
+  ROOT=$(/sbin/getcfg Noesis Install_Path -f /etc/config/qpkg.conf)
+  DATA=$(/sbin/getcfg Noesis Data_Dir -f /etc/config/qpkg.conf)
   export QNH_UPDATE_TEST_FEED=/feed-evil
-  "$ROOT/QnapNewsHub.sh" stop; "$ROOT/QnapNewsHub.sh" start
+  "$ROOT/Noesis.sh" stop; "$ROOT/Noesis.sh" start
   health >/dev/null || fail "起きない"
   [ "$(current)" = "$OLD_VER" ] || fail "版が $OLD_VER ではない: $(current)"
   echo "版 $(current)"
@@ -59,11 +59,11 @@ if [ "$1" = update ]; then
   [ "$(current)" = "$OLD_VER" ] || fail "版が変わった"
   echo "updates/ の中身: $(ls "$DATA/updates" 2>/dev/null | tr '\n' ' ')（空のはず）"
   [ -z "$(ls "$DATA/updates" 2>/dev/null)" ] || fail "取得物が残っている"
-  "$ROOT/QnapNewsHub.sh" stop
+  "$ROOT/Noesis.sh" stop
 
   step "U3. 正しい Release から API 経由で $NEW_VER へ更新する"
   export QNH_UPDATE_TEST_FEED=/feed-good
-  "$ROOT/QnapNewsHub.sh" start; health >/dev/null || fail "起きない"
+  "$ROOT/Noesis.sh" start; health >/dev/null || fail "起きない"
   curl -fsS -b /tmp/cj -o /dev/null $API/auth/status || fail "ログインが切れた"
   post /check | PYB 'import sys,json; t=sys.stdin.read(); print(json.loads(t.rsplit(" HTTP",1)[0])["latest"]["version"])'
   post /install "{\"version\":\"$NEW_VER\"}"; echo
@@ -76,14 +76,14 @@ if [ "$1" = update ]; then
   echo "サーバーが新しい版 $(current) で起き直した（$i 秒）"
   i=0; while [ $i -lt 90 ]; do [ -f "$DATA/updates/last.json" ] && break; sleep 1; i=$((i+1)); done      # 子が結果を書くのは、インストーラーが終わってから
   echo "last.json: $(cat "$DATA/updates/last.json" 2>/dev/null)"
-  echo "qpkg.conf の版: $(/sbin/getcfg QnapNewsHub Version -f /etc/config/qpkg.conf)"
+  echo "qpkg.conf の版: $(/sbin/getcfg Noesis Version -f /etc/config/qpkg.conf)"
   echo "データ（keep.txt）: $(cat "$DATA/keep.txt")"
   [ "$(cat "$DATA/keep.txt")" = keep ] || fail "データが消えた"
   curl -fsS -b /tmp/cj $API/auth/status; echo
   curl -fsS -b /tmp/cj $API/update | PYB 'import sys,json; d=json.load(sys.stdin); print("last:", d["last"]["message"], "ok=", d["last"]["ok"]); sys.exit(0 if d["last"]["ok"] and d["version"] == "'"$NEW_VER"'" else 1)' || fail "前回の結果が成功になっていない"
   echo "updates/: $(ls "$DATA/updates" | tr '\n' ' ')"
   curl -s -o /dev/null -w "ログイン（データが残っている） → %{http_code}\n" -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' $API/auth/login
-  "$ROOT/QnapNewsHub.sh" stop
+  "$ROOT/Noesis.sh" stop
   echo; echo "=== すべて済み（更新）"
   exit 0
 fi
@@ -92,10 +92,10 @@ step "1. 入れる"
 rc=0; sh "$QPKG" > /tmp/install1.log 2>&1 || rc=$?
 [ $rc = 10 ] || { echo "終了コード $rc（QDK の成功は 10）"; tail -30 /tmp/install1.log; exit 1; }   # QDK の QPKG は成功で 10 を返す
 tail -3 /tmp/install1.log
-ROOT=$(/sbin/getcfg QnapNewsHub Install_Path -f /etc/config/qpkg.conf)
-DATA=$(/sbin/getcfg QnapNewsHub Data_Dir -f /etc/config/qpkg.conf)
-echo "Install_Path=$ROOT Data_Dir=$DATA Enable=$(/sbin/getcfg QnapNewsHub Enable -f /etc/config/qpkg.conf) Version=$(/sbin/getcfg QnapNewsHub Version -f /etc/config/qpkg.conf)"
-"$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
+ROOT=$(/sbin/getcfg Noesis Install_Path -f /etc/config/qpkg.conf)
+DATA=$(/sbin/getcfg Noesis Data_Dir -f /etc/config/qpkg.conf)
+echo "Install_Path=$ROOT Data_Dir=$DATA Enable=$(/sbin/getcfg Noesis Enable -f /etc/config/qpkg.conf) Version=$(/sbin/getcfg Noesis Version -f /etc/config/qpkg.conf)"
+"$ROOT/Noesis.sh" status >/dev/null 2>&1 || "$ROOT/Noesis.sh" start
 
 step "2. 起きる（glibc $(ldd --version | head -n1 | awk '{print $NF}')）"
 health; echo
@@ -103,37 +103,37 @@ curl -fsS -o /dev/null -w "画面 / → %{http_code}\n" http://127.0.0.1:8790/
 curl -fsS -o /dev/null -w "manifest → %{http_code}\n" http://127.0.0.1:8790/manifest.webmanifest
 curl -fsS http://127.0.0.1:8790/api/v1/auth/status; echo
 sleep 3
-echo "システムのログ:"; cat /var/log/qts-system.log 2>/dev/null | grep QnapNewsHub || echo "（なし）"
+echo "システムのログ:"; cat /var/log/qts-system.log 2>/dev/null | grep Noesis || echo "（なし）"
 TOKEN=$(head -n1 "$DATA/setup-token.txt")
 stat -c "setup-token.txt の権限 %a" "$DATA/setup-token.txt"
 echo "番号なしの setup → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8790/api/v1/auth/setup)"
 echo "番号ありの setup → $(curl -s -c /tmp/cj -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"correct-horse-battery\",\"setup_token\":\"$TOKEN\"}" http://127.0.0.1:8790/api/v1/auth/setup)"
 echo "番号のファイル: $([ -f "$DATA/setup-token.txt" ] && echo 残っている || echo 消えた)"
 echo "同梱の Python で HTTPS（証明書・TLS）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" SSL_CERT_FILE="$ROOT/site/certifi/cacert.pem" "$ROOT/python/bin/python3" -c 'import httpx; print(httpx.get("https://hnrss.org/newest?points=300", timeout=20).status_code)' 2>&1 | tail -n1)"
-echo "翻訳の部品（glibc 2.17 の wheel で読み込めるか・CPU 判定。AVX 無しでも動く GENERIC を強制）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" CT2_FORCE_CPU_ISA=GENERIC "$ROOT/python/bin/python3" -c 'import ctranslate2, sentencepiece, numpy, yaml; from qnapnewshub import translate; print("ctranslate2", ctranslate2.__version__, "sentencepiece", sentencepiece.__version__, "numpy", numpy.__version__, "protect:", translate.protect("see https://x.test/en/a", translate.Ctx([]))[0])' 2>&1 | tail -n1)"
+echo "翻訳の部品（glibc 2.17 の wheel で読み込めるか・CPU 判定。AVX 無しでも動く GENERIC を強制）: $(env -i PYTHONPATH="$ROOT/app:$ROOT/site" CT2_FORCE_CPU_ISA=GENERIC "$ROOT/python/bin/python3" -c 'import ctranslate2, sentencepiece, numpy, yaml; from noesis import translate; print("ctranslate2", ctranslate2.__version__, "sentencepiece", sentencepiece.__version__, "numpy", numpy.__version__, "protect:", translate.protect("see https://x.test/en/a", translate.Ctx([]))[0])' 2>&1 | tail -n1)"
 echo "QPKG の置き場に動いている間に書いた .pyc: $(find "$ROOT" -newer /tmp/install1.log -name '*.pyc' | wc -l) 件"
 
 step "3. 止める（SIGTERM で書き切る）"
-PID=$(cat /var/run/qnapnewshub.pid)
-"$ROOT/QnapNewsHub.sh" stop
+PID=$(cat /var/run/noesis.pid)
+"$ROOT/Noesis.sh" stop
 kill -0 "$PID" 2>/dev/null && echo "まだ動いている" || echo "止まった"
 ls "$DATA" | tr '\n' ' '; echo
 
 step "4. 入れ直す（データが残る）"
 rc=0; sh "$QPKG" > /tmp/install2.log 2>&1 || rc=$?
 [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install2.log; exit 1; }
-"$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
+"$ROOT/Noesis.sh" status >/dev/null 2>&1 || "$ROOT/Noesis.sh" start
 health; echo
 echo "管理者でログイン → $(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"correct-horse-battery"}' http://127.0.0.1:8790/api/v1/auth/login)"
 curl -fsS http://127.0.0.1:8790/api/v1/auth/status; echo
-"$ROOT/QnapNewsHub.sh" stop
+"$ROOT/Noesis.sh" stop
 echo "last-start.log（止めたあとの最後の出力）: $(wc -c < "$DATA/last-start.log") バイト"
 
 step "5. 番号を別のプログラムが使っている（127.0.0.1:8790。2026-12-01 の実機では 8788 で起きた）"
 "$ROOT/python/bin/python3" -I -c 'import socket,time
 s=socket.socket(); s.bind(("127.0.0.1",8790)); s.listen(1); time.sleep(30)' &
 BUSY=$!; sleep 1
-rc=0; "$ROOT/QnapNewsHub.sh" start || rc=$?
+rc=0; "$ROOT/Noesis.sh" start || rc=$?
 echo "start の終了コード $rc（1 のはず）"
 grep "ポート 8790 を別のプログラム" /var/log/qts-system.log >/dev/null && echo "システムのログに知らせた" || { echo "NG: システムのログに無い"; exit 1; }
 [ $rc = 1 ] || { echo "NG: 起動を止めていない"; exit 1; }
@@ -141,14 +141,14 @@ kill $BUSY
 
 step "6. 更新すると待ち受けの番号は 8790 に戻る（固定。2026-12-01 の利用者の決定）"
 for old in 8787 8788; do
-  /sbin/setcfg QnapNewsHub Web_Port $old -f /etc/config/qpkg.conf; /sbin/setcfg QnapNewsHub Service_Port $old -f /etc/config/qpkg.conf
+  /sbin/setcfg Noesis Web_Port $old -f /etc/config/qpkg.conf; /sbin/setcfg Noesis Service_Port $old -f /etc/config/qpkg.conf
   rc=0; sh "$QPKG" > /tmp/install3.log 2>&1 || rc=$?
   [ $rc = 10 ] || { echo "終了コード $rc"; tail -30 /tmp/install3.log; exit 1; }
-  w=$(/sbin/getcfg QnapNewsHub Web_Port -f /etc/config/qpkg.conf); sv=$(/sbin/getcfg QnapNewsHub Service_Port -f /etc/config/qpkg.conf)
+  w=$(/sbin/getcfg Noesis Web_Port -f /etc/config/qpkg.conf); sv=$(/sbin/getcfg Noesis Service_Port -f /etc/config/qpkg.conf)
   echo "更新の前 $old → 後 Web_Port $w・Service_Port $sv"
   [ "$w" = 8790 ] && [ "$sv" = 8790 ] || { echo "NG: 8790 になっていない"; exit 1; }
-  "$ROOT/QnapNewsHub.sh" status >/dev/null 2>&1 || "$ROOT/QnapNewsHub.sh" start
+  "$ROOT/Noesis.sh" status >/dev/null 2>&1 || "$ROOT/Noesis.sh" start
   health >/dev/null || { echo "NG: 8790 で起きない"; exit 1; }
-  "$ROOT/QnapNewsHub.sh" stop
+  "$ROOT/Noesis.sh" stop
 done
 echo; echo "=== すべて済み"

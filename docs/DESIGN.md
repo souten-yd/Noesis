@@ -1,4 +1,4 @@
-# Noesis（QnapNewsHub）の設計
+# Noesis（旧称 QnapNewsHub）の設計
 
 2026-11-24 利用者の決定（B 案）:
 - 「Noesisと名前します」。ずっと電源の入っている QNAP（非力）で、ニュースを **集める・ためる・読む** を受け持つ。
@@ -37,7 +37,7 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 ### 2.1 技術
 - Python 3.12 ＋ FastAPI ＋ SQLite（WAL・FTS5）。画面は React ＋ Vite の静的な build（ControlDeck のニュースの画面を移植）。
 - 依存は最小（httpx・feedparser 相当の自前の解析・Pydantic・FastAPI・uvicorn）。Trafilatura などの重い物は入れない（本文の取り出しは ControlDeck の役）。
-- 1 プロセス（API・画面の配信・取得の見張り）。データの置き場は設定で変える（Linux は `~/.local/share/qnapnewshub`、QPKG は共有フォルダ）。
+- 1 プロセス（API・画面の配信・取得の見張り）。データの置き場は設定で変える（Linux は `~/.local/share/noesis`、QPKG は共有フォルダ）。
 
 ### 2.2 ControlDeck から移すもの（コードの元: `ControlDeck/backend/app/news/`）
 | 機能 | 元 | Noesisでの扱い |
@@ -67,20 +67,20 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 - 鍵は暗号化して保存（Noesisの置き場の鍵ファイルで。鍵の本文は画面・ログに出さない）。
 
 ### 2.5 実装で決めたこと（0.5 段・1 段。2026-11-24）
-**モジュールの形**（`backend/qnapnewshub/`。ControlDeck の `app/news/` から移し、ControlDeck 側の依存を小さな置き換えに）:
+**モジュールの形**（`backend/noesis/`。ControlDeck の `app/news/` から移し、ControlDeck 側の依存を小さな置き換えに）:
 - 核（ほぼそのまま）: `sources`（ソースの設定・整形・取得）・`catalog.json`・`presets`（目録）・`sourcemgr`（取得先の管理）・`fetchlog`（取得の履歴）・`feedgen`（フィードを作る手伝い）・`probe`（通信確認・サイトの発見・一覧の巡回・robots.txt）・`db`（SQLite・WAL）・`fts`（FTS5）・`store`（保存・重複の除去・アーカイブ・一覧・検索）・`images`（og:image・ロゴの除外）・`gnews`（Google ニュースを解く）・`channels`・`prefs`・`profile`（好み・おすすめの順位）・`home`・`topics`・`service`（取得の実行・見張り）。
 - 外部の LLM: `llm`（OpenRouter の chat completions を httpx で直接。回数の上限・混み合いのやり直し・鍵）・`prep`（下ごしらえ）・`gist`（一言要約）・`digest`（日刊・週刊のまとめ）・`settings`。
-- Noesis側で新しく書いたもの: `config`（NEWSHUB_DATA・パスの検査）・`hubconf`（待ち受け）・`egress`・`net`（安全な取得）・`secretbox`（鍵の暗号化）・`auth`・`auth_router`・`router`（/api/v1/news）・`main`・`cli`。
+- Noesis側で新しく書いたもの: `config`（NOESIS_DATA・パスの検査）・`hubconf`（待ち受け）・`egress`・`net`（安全な取得）・`secretbox`（鍵の暗号化）・`auth`・`auth_router`・`router`（/api/v1/news）・`main`・`cli`。
 - 移さなかったもの: reader（リーダー）・imagegen・rag・cpu_llm・ControlDeck の利用者 DB・通知・チャットの題（好みの `use_chat` は既定で切、Noesisには会話が無い）。出来事（kind=event）の記録は移さない（読む側の除外だけ残る）。
 - 利用者の自分のリポジトリを隠す仕組み（`HIDDEN_SOURCE_PREFIXES`）は残し、既定は空（公開のリポジトリに利用者名を書かない）。既定のソースは `ggml-org/llama.cpp`・GIGAZINE・Phoronix・Hacker News・Hugging Face・2 つのフォーラム・r/LocalLLaMA（Reddit は鍵が無いので「取得しない」の注記になる）。
 
-**データの置き場**（`NEWSHUB_DATA`、既定 `~/.local/share/qnapnewshub`。0700）: `news/news.sqlite3`（記事・操作・まとめ・取得の履歴）・`news/*.json`（ソース・チャンネル・好み・設定・`llm-calls.json`＝今日の回数）・`auth.sqlite3`（利用者・session・API トークン。ハッシュだけ）・`secrets.json`＋`secret.key`（暗号化した鍵と暗号化の鍵。0600）・`hub.json`（待ち受け）。
+**データの置き場**（`NOESIS_DATA`、既定 `~/.local/share/noesis`。0700）: `news/news.sqlite3`（記事・操作・まとめ・取得の履歴）・`news/*.json`（ソース・チャンネル・好み・設定・`llm-calls.json`＝今日の回数）・`auth.sqlite3`（利用者・session・API トークン。ハッシュだけ）・`secrets.json`＋`secret.key`（暗号化した鍵と暗号化の鍵。0600）・`hub.json`（待ち受け）。
 
 **外への取得**（AGENTS.md 7）: すべて `egress`（名前を解決 → 全アドレスが公開か検査 → 検査した IP へ接続。DNS rebinding 対策）。大きさの上限 5MB・時間の上限・リダイレクトは各段を検査（RSS の取得は追わない）・robots.txt を守る・ロボット確認はすり抜けない。
 
 **LLM の使い方**（2.4 の実装）: 20 件ずつ（2026-11-24 に 30 → 20）。記事ごとの検査（JSON・番号・概要が日本語か。抜粋が空の記事は概要が空でよい）→ 合わない記事だけ同じ回で 1 回「必ず日本語で」を強めて送り直す → だめなら試行 +1・3 回で諦める。**送れなかった記事（鍵なし・上限・通信失敗）は試行を増やさず、次の取得で拾う**（直近 7 日・試行 3 回未満）。1 日の上限（既定 300 回、まとめ・一言要約も合計に数える）・1 分の上限（既定 10 回、超えそうなら空くまで待つ）・429 などは 20/60/120 秒で最大 3 回。設定の `GET /news/settings` の `llm_stats` に今日の回数（用途別）・失敗の数・直近の理由を出す。鍵が未設定なら下ごしらえ・まとめは「鍵が未設定」で止まる（取得・閲覧は動く。まとめは見出しの一覧にもせず、その回は作らない）。
 
-**認証**: 最初の起動は利用者がいない。`POST /api/v1/auth/setup` か `./hub.sh create-admin` で最初の管理者（利用者がいる間は 409）。cookie の session（HttpOnly・SameSite=Lax・30 日）と ControlDeck 用の API トークン（`nhub_…`・読み取り専用・作った応答で 1 度だけ本体が見える・取り消せる）。書き込み・設定・鍵・トークンの管理は session の管理者だけ。cookie での書き込みは Origin が同じホストのときだけ。ログインの失敗は IP ごとに 5 分で 8 回まで。パスワードは scrypt。待ち受けは既定 127.0.0.1、`PUT /api/v1/auth/hub`（または `NEWSHUB_HOST`）で 0.0.0.0 にできる（再起動で効く）。
+**認証**: 最初の起動は利用者がいない。`POST /api/v1/auth/setup` か `./hub.sh create-admin` で最初の管理者（利用者がいる間は 409）。cookie の session（HttpOnly・SameSite=Lax・30 日）と ControlDeck 用の API トークン（`nhub_…`・読み取り専用・作った応答で 1 度だけ本体が見える・取り消せる）。書き込み・設定・鍵・トークンの管理は session の管理者だけ。cookie での書き込みは Origin が同じホストのときだけ。ログインの失敗は IP ごとに 5 分で 8 回まで。パスワードは scrypt。待ち受けは既定 127.0.0.1、`PUT /api/v1/auth/hub`（または `NOESIS_HOST`）で 0.0.0.0 にできる（再起動で効く）。
 
 **API**（`/api/v1`。画面は 2 段）:
 - 認証なし: `GET /health`・`GET /auth/status`・`POST /auth/setup`・`POST /auth/login`。
@@ -94,7 +94,7 @@ GitHub 等  │   ├ 下ごしらえ（無料の LLM、20 件ずつ、1 日の�
 - 確かめていない: 実際の OpenRouter への呼び出し（鍵が無い。HTTP の形は模擬で確認）・24 時間の見張りの運用（3 段）・ControlDeck の目録の元になった未マージの版（ControlDeck の `feat/news-feed-catalog`）が本番へ入ったあとの差分・QNAP の機種での動作・Python 3.12 以外。
 
 ### 2.7 画面の作り（2 段。2026-11-24）
-`frontend/`（React 18 ＋ Vite 5 ＋ TypeScript ＋ Tailwind 4 ＋ TanStack Query。版は ControlDeck の frontend と同じ系統で `package.json` に固定）。build した `frontend/dist` をバックエンド（`main.py`）が `/` 以下で配る（`NEWSHUB_WEB` で置き場を変えられる。`/assets` はハッシュつきで長く覚えさせ、画面の中の道は `index.html`。`/api` は画面に飲まれない）。
+`frontend/`（React 18 ＋ Vite 5 ＋ TypeScript ＋ Tailwind 4 ＋ TanStack Query。版は ControlDeck の frontend と同じ系統で `package.json` に固定）。build した `frontend/dist` をバックエンド（`main.py`）が `/` 以下で配る（`NOESIS_WEB` で置き場を変えられる。`/assets` はハッシュつきで長く覚えさせ、画面の中の道は `index.html`。`/api` は画面に飲まれない）。
 
 **ページ**: `/` ニュース（放送・新着・アーカイブ・全文検索・まとめのバブル・チャンネル・好み〔👍・☆・隠す・興味の語のミュート〕。放送局・マガジン・新聞・経済紙・テキスト一覧の 5 デザイン）／`/sources` 取得先の管理／`/settings` 設定（チャンネル・ソース・更新・OpenRouter の鍵・LLM〔モデル・今日の呼び出し・上限・まとめの重点〕・表示・好み・アーカイブ・待ち受け）。ログインと最初の管理者を作る画面は、`/auth/status` の結果で出し分ける（利用者がいなければ setup）。殻（`layouts/AppLayout.tsx`・行き先は `layouts/nav.tsx`）: 行き先は 4 つ（今週・知識・動き・設定。知識と動きと設定の中は、ページの上の選ぶ並び 1 つで切り替える）。携帯は設定の「移動の仕方」で、案 A（既定・上の行の ☰ か画面を右へ引くと左から指に付いて出るメニュー。下のタブは無い）か案 B（下のタブ。メニューも残る）を選ぶ。PC は左の折りたためる帯（端末に覚える）。要対応は上の行の右の印・メニューの設定の行・設定のいちばん上（`features/ui/useAttention.ts`）。テーマは設定、ログアウトは利用者の行のメニュー。Safe Area は `--cd-safe-area-bottom`（WebView が短いときは 0）、ライト・ダーク・自動。設計は `docs/UI-REDESIGN.md`。
 
@@ -141,7 +141,7 @@ ControlDeck 側は別の PR。ここはNoesisの API・画面・試験（`test_l
 
 ### 3.5 LAN での発見の応答（UDP。feat/lan-discovery・2026-11-25）
 利用者「公開されている場合自動でアドレスを検知できないか？」（ControlDeck にハブの URL を入れ間違えた）。ControlDeck の「探す」が、LAN へ問いを送ってハブを見つける。コードは `discovery.py`・試験は `test_discovery.py`。
-- **いつ答えるか**: 待ち受けが 127.0.0.1 以外（LAN に出している）のときだけ。127.0.0.1 では UDP の待ち受け自体を張らない。ポートは hub.json の `discovery_port`（既定 8790・0 で切。設定の「待ち受け」で変える・再起動で効く）か環境変数 `NEWSHUB_DISCOVERY_PORT`（数字か off）。張れなければ警告だけで API は動く。
+- **いつ答えるか**: 待ち受けが 127.0.0.1 以外（LAN に出している）のときだけ。127.0.0.1 では UDP の待ち受け自体を張らない。ポートは hub.json の `discovery_port`（既定 8790・0 で切。設定の「待ち受け」で変える・再起動で効く）か環境変数 `NOESIS_DISCOVERY_PORT`（数字か off）。張れなければ警告だけで API は動く。
 - **問い**: `{"q":"qnapnewshub-discover","v":1}`（UTF-8 の JSON・256 バイトまで）。形が違えば何も返さない。
 - **答え**: `{"q":"qnapnewshub-here","v":1,"name","version","urls":[…],"fingerprint"}`。urls は各インターフェースの IPv4（ループバック・リンクローカルを除く）× 待ち受けのポート。問いの送り元へ向かう道のアドレスを先頭に。fingerprint は link の X25519 公開鍵の指紋。トークン・番号・鍵の値・ユーザー名は入れない（試験で鍵の集合を固定）。
 - **増幅の悪用への備え**: 答えは 512 バイトまで（urls 6 個まで）・全体で 1 秒に 5 通・同じ送り元から 1 秒に 1 通。超えた問いは黙って捨てる。問いが短く答えが長いので送り元を偽られると増幅になりうるが、倍率は 512 バイト／約 40 バイト以下に抑え、レートで総量を縛った。
@@ -295,7 +295,7 @@ ControlDeck 側は別の PR。ここはNoesisの API・画面・試験（`test_l
 
 **確かめたこと**
 - 試験（`./hub.sh test`。新しい 16 件は `tests/test_kg.py`。外へ通信せず、LLM は `llm._post` の模擬）: 記事 → documents の対応の冪等・重複 URL・あとから増えた記事・claims の作り直し（行を保つ）・識別子の正規化・**機密の区分の引き継ぎ**（confidential の文書から作った主張・関係・物が confidential で、既定の読み取り・地図・書き出しに出ない／トークンは 403／区分は緩められない／根拠に機密が混ざれば関係は機密）・co_occurs の基準（回数 3・比 2。どこにでも出る物との組と 2 回の組は入らない・同じイベントは 1 回）・型つきの関係の検査（引用が原文にあれば extracted 0.7、無ければ推測で 0.35 以下・最大 5・型違いを捨てる・再取り出しで根拠が置き換わる）・変化と矛盾の印（上書きしない）・メモが再分析と概要の作り直しで残る・neighbors の上限・段ごと・絞り込み・範囲外は 422・書き出しの中身と区分・カードの概要（public・allowed の物だけ・変化のあった物だけ・夜だけ・材料に無い数字を捨てる・3 回で諦める）。
-- E2E（`knowledge.spec.ts`。320・1280、ライト・ダーク。模擬 API）: カード（概要の AI の印・推測の印・変化と矛盾・根拠の展開・メモの即時保存と読み直し）・地図（遅延読み込み・始める物から段階的に広がる・API は始めと広げるの 2 回だけ・型・確かさ・期間の絞り込み・点を押して札からカードへ）・書き出し（開いただけでは呼ばない・押すと zip・機密の既定は含めない）。撮影は `NEWSHUB_SHOTS_DIR` にも写した。
+- E2E（`knowledge.spec.ts`。320・1280、ライト・ダーク。模擬 API）: カード（概要の AI の印・推測の印・変化と矛盾・根拠の展開・メモの即時保存と読み直し）・地図（遅延読み込み・始める物から段階的に広がる・API は始めと広げるの 2 回だけ・型・確かさ・期間の絞り込み・点を押して札からカードへ）・書き出し（開いただけでは呼ばない・押すと zip・機密の既定は含めない）。撮影は `NOESIS_SHOTS_DIR` にも写した。
 - **性能**（`backend/tools/bench_kg.py`。模擬の記事 10 万件・物 5,000・結びつき 53.7 万・co_occurs 1.9 万本＋型つきの 5,000 本。実データではない。測るのは `kg_view.neighbors`＝API の中身。この PC・`nice -n 19`）:
 
 | 呼び方 | P50 | P95 | 最大 |
@@ -591,7 +591,7 @@ ARCHITECTURE 6 章「銀河の地図」の根拠と、確かめたこと。
   結論: 本文は全文が保存されているので全文から選べる。見立て ③④（条件・数字が頭に無い）は数字で裏付いた。条件の語が数字の近くにある記事は全体で 1 割以下と少ないので、歩留まりの上限は低い（model は規則で取れないので、LLM が足せる余地はある）。
 - **候補の量**: 新しい順 300 記事（取り出し済み）で候補の文のある記事 75 件（25%）・候補の長さの平均 362 文字・5 件分のプロンプトは約 4,400 文字（約 1.5〜2k トークン）。
 - **試験**（`tests/test_numeric_pass.py` 11 件・全体 633 → 644 件）。
-- **確かめていない**: 本物の LLM での歩留まり（`./hub.sh numeric-try --provider gateway|openrouter --base <URL> --model <名前> --items 60` で測る。評価の DB は**コピーを NEWSHUB_DATA に指して**流す: DB を開くと列の追加の移行が走るため、
+- **確かめていない**: 本物の LLM での歩留まり（`./hub.sh numeric-try --provider gateway|openrouter --base <URL> --model <名前> --items 60` で測る。評価の DB は**コピーを NOESIS_DATA に指して**流す: DB を開くと列の追加の移行が走るため、
   常駐の置き場に向けない）。本物の LLM の返事が 5 件・8 数値でも崩れないか・json_schema をゲートウェイのモデルが受けるか。夜の埋め戻しの実機の動き。規則の単位・見出しの判定の取りこぼし（日本語の短い段落を見出しと誤る場合がある）。
 - 誤りやすい所: 数値パスは取り出し（`extract_v>=1`）が DB に入った後の記事だけを対象にする（非追加の取り出し直しは前の主張を消すため）。本文が取れた記事は num_v=1 → 本文で 1 回だけ見直す（num_v=2）。
 

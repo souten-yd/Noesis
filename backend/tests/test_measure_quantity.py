@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 import pytest
-from qnapnewshub import bench, measure_quantity as mq
+from noesis import bench, measure_quantity as mq
 
 def test_exact_decimal_and_interval():
     assert mq.decimal_value("1e3") == Decimal(1000)
