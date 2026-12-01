@@ -33,7 +33,7 @@ export interface Diagnostics {
     rest_writes: { at: string; name: string; user: boolean }[]; rest_app_writes: number; writes_by_name: Record<string, number>; flush_history: DiagFlush[];
   };
   machine: { cpu_pct: number; load: number[]; rss: number; uptime_seconds: number; version: string; python: string; cpus: number };
-  update: { version: string; install: string; can_install: boolean; checked_at: string; error: string; latest: string; include_prerelease: boolean; etag_hits: number; checks: number; job: string; last: UpdateLast | null; rollback: string | null };
+  update: { version: string; install: string; can_install: boolean; checked_at: string; error: string; latest: string; include_prerelease: boolean; etag_hits: number; checks: number; job: string; last: UpdateLast | null; rollback: string | null; auto?: import("./update").UpdateAuto };
   search: {
     index: { available: boolean; building: boolean; cursor: number; hi: number; articles: number; docs?: { tri: number; word: number } };
     body: { enabled: boolean; per_day: number; per_minute: number; today: number; ok: number; failed: number; reasons: Record<string, number>; reason_labels: Record<string, string>; raw_bytes: number; packed_bytes: number;

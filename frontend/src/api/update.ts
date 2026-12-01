@@ -5,10 +5,14 @@ import { api } from "./client";
 export interface UpdateRelease { version: string; tag: string; prerelease: boolean; notes: string; url: string; published_at: string; size: number }
 export interface UpdateJob { phase: "idle" | "downloading" | "verifying" | "flushing" | "installing" | "error"; kind: "" | "update" | "rollback"; target: string; message: string; percent: number; started_at: string }
 export interface UpdateLast { kind: "update" | "rollback"; from: string; to: string; rc: number; at: string; ok: boolean; superseded?: boolean; message: string; log: string }
+export interface UpdateAuto {
+  enabled: boolean; idle_minutes: number; held: { version: string; reason: string; at: string } | null; last_auto: { version: string; from: string; ok: boolean; at: string } | null;
+  waiting: string[]; tick_at: string; attempted: string[]; pending: boolean; mode: string; linux_skip: string;
+}
 export interface UpdateStatus {
   version: string; install: "qpkg" | "qpkg-sim" | "linux"; can_install: boolean; include_prerelease: boolean; checked_at: string; checking: boolean; error: string;
   latest: UpdateRelease | null; update_available: boolean; rollback: string | null; job: UpdateJob; last: UpdateLast | null;
-  rest: { active: boolean; ends_at: string | null }; etag_hits: number; checks: number; manual_steps: string[];
+  rest: { active: boolean; ends_at: string | null }; etag_hits: number; checks: number; manual_steps: string[]; auto: UpdateAuto;
 }
 export interface UpdateNotice { available: boolean; version: string; message: string | null }
 
@@ -28,5 +32,6 @@ function useStatusMutation<V>(fn: (v: V) => Promise<UpdateStatus>) {
 }
 export const useCheckUpdate = () => useStatusMutation(() => api<UpdateStatus>("/update/check", { method: "POST" }));
 export const useSaveUpdateSettings = () => useStatusMutation((include_prerelease: boolean) => api<UpdateStatus>("/update/settings", { method: "PUT", json: { include_prerelease } }));
+export const useSaveAutoUpdate = () => useStatusMutation((v: { enabled?: boolean; idle_minutes?: number }) => api<UpdateStatus>("/update/auto", { method: "PUT", json: v }));
 export const useInstallUpdate = () => useStatusMutation((version: string) => api<UpdateStatus>("/update/install", { method: "POST", json: { version } }));
 export const useRollbackUpdate = () => useStatusMutation((version: string) => api<UpdateStatus>("/update/rollback", { method: "POST", json: { version } }));

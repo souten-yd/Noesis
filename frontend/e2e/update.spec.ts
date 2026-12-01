@@ -131,3 +131,25 @@ for (const vp of SIZES) {
     });
   }
 }
+
+test.describe("自動更新", () => {
+  test.use({ viewport: { width: 320, height: 700 } });
+
+  test("既定は入・1 行の状態・切り替えが API へ送られる・保留が出る", async ({ page }) => {
+    const state = newState();
+    state.update.auto.held = { version: "0.2.0", reason: "起動を確かめられなかったので前の版に戻しました", at: "2026-12-01T00:00:00Z" };
+    await mockApi(page, state);
+    await page.goto("/settings/update");
+    const card = page.locator("section", { has: page.locator("#app-update") });
+    await card.scrollIntoViewIfNeeded();
+    const toggle = card.getByLabel("自動で更新する");
+    await expect(toggle).toBeChecked();
+    await expect(card).toContainText("保留中");
+    await expect(card.getByTestId("update-held")).toContainText("0.2.0");
+    await expectNoHorizontalOverflow(page);
+    await toggle.click();
+    await expect.poll(() => state.calls.find((c) => c.path === "/update/auto")?.body).toEqual({ enabled: false });
+    await expect(card).toContainText("切です");
+    expect(state.unhandled).toEqual([]);
+  });
+});
