@@ -126,7 +126,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "filecache.py", "timeutil.py", "secretbox.py", "hubconf.py", "cli.py")],
        docs=["ARCHITECTURE.md", "PLAN.md", "HANDOFF.md"]),
     _f("shell", "画面の土台", "core", "画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）",
-       code=[_F + "App.tsx", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "styles/index.css", _F + "api/client.ts",
+       code=[_F + "App.tsx", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "api/client.ts",
              _F + "features/models/**"]),
     _f("maps", "ルートマップ・機能マップ", "core", "情報の伝達ルートと機能の置き場の地図と、関所の検査", api=["/route-map", "/feature-map"],
        code=[_B + n for n in ("route_map.py", "route_verify.py", "feature_map.py")], docs=["ROUTE-MAP.md", "FEATURE-MAP.md"]),
