@@ -274,8 +274,20 @@ def linux_skip_reason(root: Path | None = None) -> str:
 
 
 def _lock_blob(root: Path, rev: str) -> str:
-    rc, out = _git(root, "rev-parse", f"{rev}:frontend/package-lock.json")
-    return out.strip() if rc == 0 else ""
+    """frontend の部品の指紋。package-lock.json から自分の版の数字（version）を除いて比べる。
+    lock をそのまま比べると、版を上げるたびに「部品が変わった」になり、Linux の自動更新が一度も進まなかった（0.2.7 で止まっていた・2026-12-02）。"""
+    rc, out = _git(root, "show", f"{rev}:frontend/package-lock.json")
+    if rc != 0:
+        return ""
+    try:
+        lock = json.loads(out)
+    except ValueError:
+        return out
+    lock.pop("version", None)
+    root_pkg = (lock.get("packages") or {}).get("")
+    if isinstance(root_pkg, dict):
+        root_pkg.pop("version", None)
+    return json.dumps(lock, sort_keys=True)
 
 
 def _deps(root: Path, rev: str) -> list | None:

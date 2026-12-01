@@ -601,3 +601,27 @@ def test_peer_info_reads_replication_role_and_waits_until_replica_caught_up(monk
     monkeypatch.setattr(replication, "role", lambda: "none")
     (tmp_path / "swap.json").unlink()
     assert autoupdate.peer_info() == {"role": "none", "switching": False, "peer_version": None, "peer_silent_hours": None}
+
+
+def test_lock_fingerprint_ignores_only_our_own_version(tmp_path):
+    """目的: 版を上げただけ（package-lock の自分の version だけが違う）なら部品は同じと見る。lock をそのまま比べて
+    Linux の自動更新が 0.2.7 から一度も進まなかった（2026-12-02）。依存が変われば違うと見る。"""
+    import json as _json
+    import subprocess
+
+    from noesis import autoupdate
+
+    repo = tmp_path / "r"
+    (repo / "frontend").mkdir(parents=True)
+    def commit(version: str, dep: str) -> str:
+        lock = {"name": "n", "version": version, "lockfileVersion": 3, "packages": {"": {"name": "n", "version": version}, "node_modules/x": {"version": dep}}}
+        (repo / "frontend" / "package-lock.json").write_text(_json.dumps(lock), encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", version], cwd=repo, check=True)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    a = commit("0.2.7", "1.0.0")
+    b = commit("0.2.10", "1.0.0")
+    c = commit("0.2.11", "2.0.0")
+    assert autoupdate._lock_blob(repo, a) == autoupdate._lock_blob(repo, b)
+    assert autoupdate._lock_blob(repo, b) != autoupdate._lock_blob(repo, c)

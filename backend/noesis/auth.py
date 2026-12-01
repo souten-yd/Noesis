@@ -208,6 +208,23 @@ def create_admin(username: str, password: str) -> int:
     return writer.run("auth.create_admin", do)
 
 
+
+def reset_password(username: str, password: str) -> int:
+    """パスワードを付け直し、その利用者のセッションを消す（API の鍵は残す）。消したセッションの数を返す。"""
+    check_new_credentials(username, password)
+    row = _db().execute("SELECT id FROM users WHERE username = ? AND active = 1", (username,)).fetchone()
+    if row is None:
+        raise ValueError("その利用者はいません")
+    uid, pw = int(row[0]), hash_password(password)
+
+    def apply() -> int:
+        conn = _db()
+        conn.execute("UPDATE users SET pw_hash = ? WHERE id = ?", (pw, uid))
+        return conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,)).rowcount
+
+    return writer.run("auth.reset_password", apply)
+
+
 def create_user(username: str, password: str) -> int:
     """利用者を足す（管理者。いまは API に出さない: 最初の管理者は create_admin。複数の利用者の管理画面は後の段）。"""
     check_new_credentials(username, password)
