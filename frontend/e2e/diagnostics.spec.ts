@@ -2,7 +2,7 @@
  *  お休みの説明（停電で消えうる）・未保存の件数・要対応の印が出ること。根拠: ARCHITECTURE 9・9.5、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -42,16 +42,17 @@ for (const vp of SIZES) {
         expect(state.unhandled).toEqual([]);
       });
 
-      test("収集の漏斗: 普段は 1 行・詳細はエキスパートで開く（理由・connector ごと・取得先ごと）", async ({ page }) => {
+      test("収集の漏斗: 普段は 1 行・詳細はエキスパートを入にすると出る（理由・connector ごと・取得先ごと）", async ({ page }) => {
         const state = newState({ diagProblems: true });
         await mockApi(page, state);
         await page.goto("/diagnostics");
         await expect(page.getByTestId("funnel-line")).toContainText("発見 1,200 → 落とした 900 → 保存 300");
         await expect(page.getByTestId("funnel-no-new")).toContainText("gdelt");
-        await expect(page.getByTestId("funnel-days")).toBeHidden();
+        await expect(page.getByTestId("funnel-days")).toHaveCount(0);
         await page.locator("#diag-funnel").scrollIntoViewIfNeeded();
         await shot(page, `diag-funnel-${vp.name}-${scheme}`);
-        await page.getByTestId("funnel-expert").locator("summary").click();
+        await expertOn(page);
+        await page.goto("/diagnostics");
         await expect(page.getByTestId("funnel-days").locator("tbody tr")).toHaveCount(7);
         await expect(page.getByTestId("funnel-connectors")).toContainText("github_discover");
         await expect(page.getByTestId("funnel-sources")).toContainText("feed1.example.test");
@@ -67,7 +68,7 @@ for (const vp of SIZES) {
       test("お休みモードの節: 入れると時刻と 3 つの動きと停電の説明が出て、保存できる", async ({ page }) => {
         const state = newState({ restActive: true });
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "rest");
         await expect(page.getByTestId("rest-active")).toBeVisible();
         const card = page.locator("section", { has: page.locator("#news-rest") });
         await card.getByText("お休みモードを使う").click();

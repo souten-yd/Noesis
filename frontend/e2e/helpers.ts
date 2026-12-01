@@ -59,3 +59,19 @@ export async function openArticle(page: Page, text: string) {
   await expect(sheet).toBeVisible();
   return sheet;
 }
+
+/** 設定の 1 項目の画面（/settings/<項目>）へ直接行き、画面が出るまで待つ（設計書 3.6）。カードの中身はその画面にある。 */
+export async function openSetting(page: Page, item: string) {
+  await page.goto(`/settings/${item}`);
+  await expect(page.getByTestId(`setting-page-${item}`)).toBeVisible();
+}
+
+/** エキスパートモードを入にする（設定の一覧でスイッチを押す。あなたのアカウントに保存される）。
+ *  ページを開き直すので、項目を開く前（openSetting の前）に呼ぶ。以前は各カードの「詳細（エキスパート）」を 1 つずつ開いていた。 */
+export async function expertOn(page: Page) {
+  await page.goto("/settings");
+  const on = page.getByTestId("expert-mode").getByRole("radio", { name: "入" });
+  await on.click();
+  await expect(on).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("settings-group-AI")).toBeVisible();
+}

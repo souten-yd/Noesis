@@ -1,7 +1,7 @@
 /** 設定: チャンネル・表示・好み・OpenRouter の鍵（値は画面に出ない）・LLM（モデル・今日の呼び出し・上限）・まとめの重点・待ち受け。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 // 見本の鍵は実行時に組み立てる（公開のリポジトリに鍵らしい値を書かない）
 const FAKE_KEY = ["sk", "or", "v1", "e2e", "0123456789abcdef"].join("-");
@@ -14,19 +14,22 @@ for (const vp of VIEWPORTS) {
       test("設定が開き、はみ出さない", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);
+        await openSetting(page, "key");
         await expect(page.getByTestId("key-status")).toContainText("未設定");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `settings-key-${vp.name}-${scheme}`);
+        await openSetting(page, "llm");
         await expect(page.getByTestId("llm-stats")).toContainText("14 / 800");
         await expectNoHorizontalOverflow(page);
-        await shot(page, `settings-top-${vp.name}-${scheme}`);
-        await page.locator("#news-body").scrollIntoViewIfNeeded();
+        await shot(page, `settings-llm-${vp.name}-${scheme}`);
+        await openSetting(page, "body");
         await expect(page.getByTestId("body-limits-now")).toContainText("1 日 200 件");
-        await page.getByTestId("body-limits-expert").locator("summary").click();
         await expect(page.getByTestId("body-per-day")).toHaveValue("200");
-        await expect(page.getByTestId("compress-years")).toHaveValue("1");
+        await expectNoHorizontalOverflow(page);
         await shot(page, `settings-body-${vp.name}-${scheme}`);
-        await page.locator("#news-key").scrollIntoViewIfNeeded();
-        await shot(page, `settings-key-${vp.name}-${scheme}`);
+        await openSetting(page, "rest");
+        await expect(page.getByTestId("compress-years")).toHaveValue("1");      // 圧縮の年数はお休みの項目の中
         expect(state.unhandled).toEqual([]);
       });
     });
@@ -39,7 +42,7 @@ test.describe("OpenRouter の鍵", () => {
   test("鍵は伏せ字で入れ、保存したら入力欄を空にし、画面のどこにも値が出ない。消せる", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "key");
     const input = page.locator('input[name="openrouter-key"]');
     await expect(input).toHaveAttribute("type", "password");
     await input.fill(FAKE_KEY);
@@ -66,7 +69,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
   test("モデル・上限・まとめの重点を保存でき、今日の呼び出しと失敗の理由が見える", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "llm");
     await expect(page.getByTestId("llm-stats")).toContainText("下ごしらえ 12");
     await expect(page.getByTestId("llm-stats")).toContainText("混み合っています");
     await page.getByLabel("まとめのモデル").fill("example/other-model:free");
@@ -79,14 +82,15 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     await expect(page.getByTestId("llm-stats")).toContainText("/ 120");
   });
 
-  test("知識の地図の上限: 普段は今の値だけ・数の欄は詳細（エキスパート）の中で、保存できる", async ({ page }) => {
-    // 目的: 地図の点・線の上限が設定にあり（2026-11-29 利用者「点数制限を緩和・後から決める」）、普段は隠れ、エキスパートで開いて変えられる
+  test("知識の地図の上限: 普段は今の値だけ・数の欄はエキスパートのときだけ、保存できる", async ({ page }) => {
+    // 目的: 地図の点・線の上限が設定にあり（2026-11-29 利用者「点数制限を緩和・後から決める」）、普段は出ず、エキスパートを入にして変えられる
     const state = newState();
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "map");      // 道を直接開けば、エキスパートが切でも「いまの上限」は見える
     await expect(page.getByTestId("map-limits-now")).toContainText("点 10,000・線 30,000");
-    await expect(page.getByTestId("map-limit-nodes")).toBeHidden();
-    await page.getByTestId("map-limits-expert").locator("summary").click();
+    await expect(page.getByTestId("map-limit-nodes")).toHaveCount(0);
+    await expertOn(page);
+    await openSetting(page, "map");
     await page.getByTestId("map-limit-nodes").fill("20000");
     await page.locator("#news-map").locator("xpath=..").getByRole("button", { name: "保存" }).click();
     await expect(page.getByText("保存しました").first()).toBeVisible();
@@ -98,7 +102,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     const state = newState();
     state.prefs.ui.expert = true;      // 古いデザインの選び方はエキスパートの中（段 2）
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "display");
     await page.locator("[data-design-option=newspaper]").click();
     await expect.poll(() => state.prefs.display.design).toBe("newspaper");
     await page.getByRole("link", { name: "今週" }).first().click();
@@ -108,7 +112,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
   test("好み: ミュートの語を足せる。チャットの話題の項目は無い", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "taste");
     await expect(page.getByText("チャットの話題を使う")).toHaveCount(0);
     await page.getByLabel("ミュートの語を追加").fill("広告");
     await page.getByLabel("ミュートの語を追加").press("Enter");
@@ -118,7 +122,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
   test("待ち受けは保存すると再起動が要ると出る。ControlDeck 専用の項目（画像生成・RAG・CPU の LLM）は無い", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "listen");
     for (const gone of ["画像の無い記事のイメージ画像", "RAG", "CPU の LLM", "Models を開く"]) await expect(page.getByText(gone)).toHaveCount(0);
     await page.getByLabel("待ち受けるアドレス").selectOption("0.0.0.0");
     await page.locator("#news-listen").locator("xpath=..").getByRole("button", { name: "保存" }).click();
