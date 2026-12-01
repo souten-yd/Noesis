@@ -285,7 +285,7 @@ test.describe("要対応の集め方・エキスパート・移動の仕方", ()
     await expert.getByRole("radio", { name: "入" }).click();
     await page.getByTestId("parts-nav").getByRole("radio", { name: "下のタブ" }).click();
     await expect.poll(() => state.prefs.ui).toEqual({ expert: true, nav_style: "tabs" });
-    expect(state.prefs.display.design).toBe("broadcast");      // 保存で display・taste を壊さない
+    expect(state.prefs.display.design).toBe("week");      // 保存で display・taste を壊さない
     await page.reload();
     await expect(page.getByTestId("parts-expert").getByRole("radio", { name: "入" })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("parts-nav").getByRole("radio", { name: "下のタブ" })).toHaveAttribute("aria-checked", "true");

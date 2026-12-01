@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useDigest, useDigests, type Digest } from "../../api/news";
 import { digestLines } from "./digestText";
+import { useExpertOn } from "../ui/useUiPrefs";
 
 const external = (url: string) => /^https?:\/\//.test(url);
 
@@ -96,11 +97,13 @@ export function DigestBody({ digest, links }: { digest: Digest; links?: DigestLi
   );
 }
 
+/** 作成に使った AI の名前は、エキスパートのときだけ出す（利用者の決定 2026-12-01・docs/UI-REDESIGN.md 2.3）。 */
 function Badges({ digest }: { digest: Digest }) {
+  const expert = useExpertOn();
   return (
     <>
       {digest.fallback && <span className="nw-badge line" data-testid="digest-fallback" title={digest.error || "記事がありません"}>見出しの一覧（LLM なし）</span>}
-      {!digest.fallback && digest.model && digest.body && <span className="nw-muted" style={{ fontSize: ".7rem" }}>{digest.model.replace(/^cloud:/, "")}</span>}
+      {expert && !digest.fallback && digest.model && digest.body && <span className="nw-muted" style={{ fontSize: ".7rem" }}>{digest.model.replace(/^cloud:/, "")}</span>}
     </>
   );
 }

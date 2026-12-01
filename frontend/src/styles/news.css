@@ -532,3 +532,75 @@
 .nw-st-expert { margin-top: 8px; font-size: .8rem; }
 .nw-st-expert summary { cursor: pointer; min-height: 32px; color: var(--nw-muted); }
 @media (prefers-reduced-motion: reduce) { .nw-st-track { transition-duration: 80ms; } }
+
+/* ===== 新しい「今週」（data-design="week"。docs/UI-REDESIGN.md 5 章）=====
+ * 殻と同じ色（Tailwind の zinc・index.css の @theme）に従い、ライト・ダークで揃える。背景は透明にして殻の地（zinc-50 / zinc-950）をそのまま見せる。
+ * 古い 5 デザインは上の変数のまま（段 9 で消す案）。 */
+.nw[data-design="week"] {
+  --nw-bg: transparent; --nw-surface: #ffffff; --nw-fg: #18181b; --nw-muted: #52525b; --nw-line: #e4e4e7;
+  --nw-accent: #18181b; --nw-accent-fg: #ffffff; --nw-radius: 16px; --nw-gap: 16px; --nw-pad: 0px; --nw-fs: 15px;
+  --nw-head-font: var(--font-family-sans); --nw-head-weight: 700; --nw-head-transform: none; --nw-head-track: 0; --nw-body-font: var(--font-family-sans);
+  --nw-shadow: none; --wk-link: #1d4ed8;
+  border-radius: 0; overflow-x: clip;
+}
+:root.dark .nw[data-design="week"] { --nw-surface: #18181b; --nw-fg: #f4f4f5; --nw-muted: #a1a1aa; --nw-line: #27272a; --nw-accent: #f4f4f5; --nw-accent-fg: #18181b; --wk-link: #93c5fd; }
+.nw[data-design="week"] section { margin-top: 0; }
+.nw[data-design="week"] .nw-btn { font-size: 13px; }
+.nw[data-design="week"] .nw-note { border-color: var(--nw-line); background: var(--nw-surface); }
+.nw[data-design="week"] .nw-note[role="alert"] { border-color: #dc2626; }
+.nw[data-design="week"] .nw-skel { background: color-mix(in srgb, var(--nw-line) 60%, transparent); }
+.nw[data-design="week"] .nw-search { max-width: none; }
+.nw[data-design="week"] .nw-empty { border-radius: 16px; }
+.nw[data-design="week"] .nw-badge { background: var(--nw-line); color: var(--nw-fg); }
+.nw[data-design="week"] .nw-digest-topic-btn, .nw[data-design="week"] .card-ents a, .nw[data-design="week"] .nw-digest-ch { color: var(--wk-link); }
+.nw[data-design="week"] .nw-grid > .nw-card { border-radius: 16px; }
+.nw[data-design="week"] .card-title { font-size: 15px; font-weight: 600; }
+.nw[data-design="week"] .card-read { color: var(--wk-link); letter-spacing: 0; }
+.nw[data-design="week"] .card-media { background: var(--nw-line); }
+
+/* 上の行 */
+.wk-bar { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.wk-title { font-size: 24px; line-height: 1.2; white-space: nowrap; }
+.wk-weekbtn { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 999px; font-size: 13px; color: var(--nw-muted); background: transparent; border: 0; }
+.wk-weekbtn:hover { background: color-mix(in srgb, var(--nw-line) 50%, transparent); }
+.wk-iconbtn { width: 44px; height: 44px; display: inline-grid; place-items: center; border: 0; border-radius: 12px; background: transparent; color: var(--nw-muted); font-size: 18px; flex: 0 0 auto; }
+.wk-iconbtn:hover { background: color-mix(in srgb, var(--nw-line) 50%, transparent); }
+.wk-iconbtn[aria-pressed="true"] { color: #b8860b; }
+:root.dark .wk-iconbtn[aria-pressed="true"] { color: var(--color-star, #f5c518); }
+.wk-search { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px 0 14px; border: 1px solid var(--nw-line); border-radius: 999px; background: var(--nw-surface); }
+.wk-search:focus-within { border-color: var(--color-accent-600); }
+.wk-search input { flex: 1 1 0; min-width: 0; height: 100%; border: 0; background: transparent; color: inherit; outline: none; font-size: 16px; }
+.wk-seg { display: flex; width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--nw-line) 55%, transparent); }
+.wk-seg button { flex: 1 1 0; min-width: 0; min-height: 38px; border: 1px solid transparent; border-radius: 10px; background: transparent; font-size: 13px; color: var(--nw-muted); white-space: nowrap; }
+.wk-seg button[aria-selected="true"] { background: var(--nw-surface); border-color: var(--nw-line); color: var(--nw-fg); font-weight: 600; }
+@media (min-width: 768px) { .wk-seg { display: inline-flex; width: auto; align-self: flex-start; } .wk-seg button { flex: none; padding: 0 20px; } }
+
+/* 見出し・新着の行 */
+.wk-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.wk-sec h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.wk-link { min-height: 44px; padding: 0 4px; border: 0; background: none; font-size: 13px; color: var(--wk-link); }
+.wk-items { border-top: 1px solid var(--nw-line); }
+@media (min-width: 1100px) { .wk-items { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; } }
+.wk-item { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--nw-line); min-width: 0; }
+.wk-kicker { margin: 0 0 2px; display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; font-weight: 600; color: var(--nw-muted); white-space: nowrap; overflow: hidden; }
+.wk-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; background: var(--ch, var(--nw-muted)); }
+.wk-item-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wk-item-title a:hover { text-decoration: underline; }
+
+/* ステーション */
+.nw[data-design="week"] .nw-st { border: 0; border-radius: 0; background: transparent; padding: 0; margin-bottom: 0; }
+.nw[data-design="week"] .nw-st-tabs { padding: 0 0 10px; scrollbar-width: none; }
+.nw[data-design="week"] .nw-st-tabs .nw-btn { min-height: 44px; border-color: var(--nw-line); background: var(--nw-surface); color: var(--nw-fg); gap: 6px; }
+.nw[data-design="week"] .nw-st-tabs .nw-btn[aria-selected="true"] { background: var(--nw-accent); color: var(--nw-accent-fg); border-color: var(--nw-accent); }
+.nw-st-fdot { width: 8px; height: 8px; border-radius: 50%; background: var(--ch); flex: 0 0 auto; box-shadow: 0 0 0 1.5px var(--nw-surface); }
+.nw[data-design="week"] .nw-st-window { border-radius: 0; }
+.nw[data-design="week"] .nw-st-track { gap: 0; }
+.nw[data-design="week"] .nw-st-card { flex: 0 0 calc((100% - (var(--st-vis, 1) - 1) * var(--st-gap, 12px) - var(--st-peek, 0px)) / var(--st-vis, 1)); margin-right: var(--st-gap, 12px);
+  padding: 16px; min-height: 240px; border: 1px solid var(--nw-line); border-top: 3px solid var(--ch, var(--nw-line)); border-radius: 20px; background: var(--nw-surface); }
+.nw[data-design="week"] .nw-st-headline { font-size: 18px; font-weight: 700; }
+.nw[data-design="week"] .nw-st-things a { min-height: 32px; }
+.nw[data-design="week"] .nw-st-arrow { background: var(--nw-surface); }
+.nw[data-design="week"] .nw-st-dot { background: var(--nw-line); }
+.nw[data-design="week"] .nw-st-dot[aria-current="true"] { background: var(--nw-fg); }
+.nw[data-design="week"] .nw-kicker { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 600; }
+.nw-hot { padding: 0; border: 0 !important; background: transparent !important; }

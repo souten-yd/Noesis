@@ -96,6 +96,7 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
 
   test("表示のデザインを選ぶと保存され、ニュースの画面が変わる", async ({ page }) => {
     const state = newState();
+    state.prefs.ui.expert = true;      // 古いデザインの選び方はエキスパートの中（段 2）
     await mockApi(page, state);
     await page.goto("/settings");
     await page.locator("[data-design-option=newspaper]").click();

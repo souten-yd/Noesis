@@ -34,6 +34,12 @@ for (const [width, height, scheme] of [[390, 844, "light"], [1280, 800, "dark"]]
       await page.getByRole("button", { name: "ログイン" }).click();
     }
 
+    // 段 2 で既定が新しい「今週」になった。この通しは古いデザイン（放送局の ON AIR）と「本文あり」の印（エキスパート）を見るので、最初に選んで読み直す。
+    await expect(page.getByTestId("news-root")).toBeVisible();
+    if (firstRun) await expect(page.getByTestId("news-root")).toHaveAttribute("data-design", "week");      // 保存が無い利用者の既定（2 本目は 1 本目が選んだ値が残っている）
+    const put = await page.evaluate(async () => (await fetch("/api/v1/news/prefs", { method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ display: { design: "broadcast" }, ui: { expert: true } }) })).status);
+    expect(put).toBe(200);
+    await page.reload();
     // ニュース: 見本の記事（本物の /news/home）
     await expect(page.getByTestId("news-root")).toBeVisible();
     await expect(page.getByTestId("onair-title")).toBeVisible();

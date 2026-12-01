@@ -106,7 +106,7 @@ export const DIGEST_DAILY: Digest = {
 export const DIGEST_WEEKLY: Digest = { ...DIGEST_DAILY, id: 2, period: "weekly", label: "今週のまとめ", body: DIGEST_BODY.replace("今日の 3 行", "今週の 3 行") };
 
 export const PREFS: NewsPrefs = {
-  display: { design: "broadcast", accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: true, home_items: 5 },
+  display: { design: "week", accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: true, home_items: 5 },
   taste: { strength: 0.5, use_chat: false, half_life_days: 30, mute_terms: [], mute_sources: [], dim_read: true },
   ui: { expert: false, nav_style: "menu" },
 };

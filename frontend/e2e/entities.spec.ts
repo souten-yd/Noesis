@@ -54,6 +54,7 @@ for (const vp of SIZES) {
         const state = newState();
         await mockApi(page, state);
         await page.goto("/");
+        await page.getByRole("tab", { name: "新着" }).click();      // 記事のカードは「新着」のタブ（今週のトップは行だけ）
         const tags = page.getByTestId("card-entities").first();
         await expect(tags).toBeVisible();
         await expect(tags).toContainText("llama.cpp");

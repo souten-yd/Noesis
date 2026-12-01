@@ -15,15 +15,19 @@ const EDGE = 20, LOCK = 8, COMMIT = 0.25, FLICK = 0.45;
 
 interface Drag { id: number; x0: number; y0: number; lock: "none" | "x"; dx: number; samples: { t: number; x: number }[] }
 
-export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, disabled = false }: {
+export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, disabled = false, pitch, pitchKey }: {
   index: number; count: number; onIndex: (next: number) => void; mode: "swap" | "track"; disabled?: boolean;
+  /** track のとき、1 枚ぶんの送り幅（px）。省略すると窓の幅（1 枚が窓いっぱい）。次のカードの端を見せる・何枚か並べるときに使う。 */
+  pitch?: () => number;
+  /** pitch の結果が変わるきっかけ（並べる枚数など）。変わったら帯を置き直す。 */
+  pitchKey?: number;
 }) {
   const ref = useRef<T>(null);
   const drag = useRef<Drag | null>(null);
   const suppress = useRef(false);
   const enterFrom = useRef<number | null>(null);          // swap: 切り替えたあと、どちらから入るか（+1 = 右から）
-  const latest = useRef({ index, count, onIndex, mode, disabled });
-  latest.current = { index, count, onIndex, mode, disabled };
+  const latest = useRef({ index, count, onIndex, mode, disabled, pitch });
+  latest.current = { index, count, onIndex, mode, disabled, pitch };
 
   /** 動かす要素。swap は ref の中の [data-swipe-move]（無ければ ref 自身）。当たりの範囲（ref）は動かさない（見出し・タブ・ボタンの列は動かない）。 */
   const movers = (): HTMLElement[] => {
@@ -40,18 +44,19 @@ export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, d
     if (!el) return 1;
     return (latest.current.mode === "track" ? el.parentElement ?? el : el).clientWidth || 1;
   };
-  const base = () => (latest.current.mode === "track" ? -latest.current.index * width() : 0);
+  const step = () => latest.current.pitch?.() || width();
+  const base = () => (latest.current.mode === "track" ? -latest.current.index * step() : 0);
 
   // track: index が変わる（点・切り替え・離したあと）ときは帯をその位置へ。CSS の transition が動かす。
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || mode !== "track") return;
     if (disabled) { el.style.transform = ""; return; }
-    el.style.transform = `translate3d(${-index * width()}px,0,0)`;
-  }, [index, mode, disabled]);   // eslint-disable-line react-hooks/exhaustive-deps
+    el.style.transform = `translate3d(${-index * step()}px,0,0)`;
+  }, [index, mode, disabled, pitchKey]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (mode !== "track" || disabled) return;
-    const on = () => { const el = ref.current; if (el) { el.style.transition = "none"; el.style.transform = `translate3d(${-latest.current.index * width()}px,0,0)`; requestAnimationFrame(() => { if (el) el.style.transition = ""; }); } };
+    const on = () => { const el = ref.current; if (el) { el.style.transition = "none"; el.style.transform = `translate3d(${-latest.current.index * step()}px,0,0)`; requestAnimationFrame(() => { if (el) el.style.transition = ""; }); } };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, [mode, disabled]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -84,7 +89,7 @@ export function useSwipe<T extends HTMLElement>({ index, count, onIndex, mode, d
     const next = cur + dir;
     if (m === "track") {
       el.style.transition = "";                   // CSS の transition（ease-out）に戻す
-      if (commit) go(next); else el.style.transform = `translate3d(${-cur * w}px,0,0)`;
+      if (commit) go(next); else el.style.transform = `translate3d(${-cur * step()}px,0,0)`;
       return;
     }
     const ms = movers();

@@ -4,17 +4,17 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 24 件、画面: 14 本、API: 198 本、ファイル: 223 件、資料: 12 件、ルートマップのルート: 31 本
+- 機能: 24 件、画面: 14 本、API: 198 本、ファイル: 224 件、資料: 12 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ニュース（`news`） | `/`<br>`/parts` | 23 | 32 | 15 | 14 | 2 | 3 |
+| ニュース（`news`） | `/`<br>`/parts` | 23 | 32 | 15 | 15 | 2 | 3 |
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 3 | 2 | 0 | 2 |
-| ニュースステーション（`station`） | - | 5 | 4 | 1 | 0 | 0 | 2 |
+| ニュースステーション（`station`） | - | 5 | 5 | 1 | 0 | 0 | 2 |
 | ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 3 | 0 | 0 |
 
 ## 調べる
@@ -66,7 +66,7 @@
 - API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
 - ファイル（32 件）: `backend/qnapnewshub/`（14）、`frontend/src/api/`（1）、`frontend/src/features/news/`（11）、`frontend/src/features/ui/`（3）、`frontend/src/pages/`（2）、`frontend/src/styles/`（1）
 - 試験（backend 15 件）: `test_analysis.py`、`test_auth.py`、`test_events.py`、`test_link.py`、`test_loadlog.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_station.py`、`test_writer.py`
-- E2E（14 件）: `analytics.spec.ts`、`app.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（15 件）: `analytics.spec.ts`、`app.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`、`week.spec.ts`
 - 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-probe`、`llm-callers`
 
@@ -97,7 +97,7 @@
 読む。トップ画面の最上部。分野ごとの「今週の流れ」とトップニュースカード（めくって 1 週間の流れを見る）。分野は機械で振り分け・LLM は分野ごとに 1 回
 
 - API（5 本）: `/station`（1）、`/station/config`（2）、`/station/rebuild`（1）、`/station/weeks`（1）
-- ファイル（4 件）: `backend/qnapnewshub/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- ファイル（5 件）: `backend/qnapnewshub/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
 - 試験（backend 1 件）: `test_station.py`
 - ルートマップ（2 本）: `ui-api-news`、`llm-callers`
 
