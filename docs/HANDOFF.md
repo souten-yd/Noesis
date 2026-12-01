@@ -2,12 +2,14 @@
 
 > 2026-11-29: GitHub のリポジトリ名を QnapNewsHub → **Noesis** に変えた（旧名は GitHub が自動で転送）。更新の取得先（updater.REPO）・Release の作成先（hub.sh）を直した。QPKG 名・パッケージ名 qnapnewshub・データの置き場は変えない（NAS で今の版から更新できるように）。
 
+> 2026-12-01（3）: **画面の作り直し（Fable の設計 `docs/UI-REDESIGN.md`）の段 0〜7 を main へ**（#108〜#120）。行き先は 今週・探す・知識・動き・設定 の 5 つ。携帯は案 A（指に付くメニュー＋下の「探す」入力欄・既定）と案 B（下のタブ）を設定 → 表示 →「移動の仕方」で切り替え。要対応の印は全画面の右上（`useAttention`・軽い `/diagnostics/notice` の items だけを読む）。記事は板（携帯は下・PC は右）、地図は画面いっぱい、設定は普段 11 行＋エキスパート。エキスパートは利用者ごと（prefs の `ui.expert`）。段 2 より前に保存された `display.design=broadcast` は「今週」と読む（`design_v`）。常駐を更新したあと開いたままの画面は、戻ってきたとき新しい版へ読み直す（#117）。同じ日に重複の整理（registry の書き込み・timeutil・net の間隔。#109・#111・#112）。**残り**: 段 8（たずねる・アシスタント。QnapAssistant の統合の backend 待ち）・段 9（片付け。古い 5 デザイン・「前のメニュー/トップに戻す」を 1〜2 版後に消す）・実機の iPhone での確認・QNAP への Release（0.2.5）。実装の状況は `docs/UI-REDESIGN.md` 8 章。
+
 > 2026-12-01（2）: 待ち受けのポートを **8790 に固定**した（利用者の決定。8787 は使わない）。QNAP の別のアプリ（node）が 8787・8788 を使っていたため。TCP の待ち受け・LAN の発見の UDP・QPKG（更新でも 8790 に戻る）・画面の案内・ControlDeck の探し方（8790 だけ）。推論 PC の常駐も hub.json を 8790 にした。
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-11-30（QNAP の読み書きの最小化とメモリの計画〔feat/qnap-io-memory〕。その前は Noesis 同士のデータリンクと負荷の計測〔feat/peer-link〕。その前は 知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-12-01（画面の作り直し 段 0〜7・重複の整理。その前は 2026-11-30 の QNAP の読み書きの最小化とメモリの計画〔feat/qnap-io-memory〕。その前は Noesis 同士のデータリンクと負荷の計測〔feat/peer-link〕。その前は 知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
