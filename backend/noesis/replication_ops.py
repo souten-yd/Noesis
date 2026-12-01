@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import urlsplit
 
-from noesis import auth, replication, timeutil, writer
+from noesis import auth, config_merge, replication, timeutil, writer
 
 logger = logging.getLogger("noesis.replication.ops")
 
@@ -53,6 +53,8 @@ OPS: tuple[Op, ...] = (
     _o("news.sources.import", "POST", r"/news/sources/import/commit"),
     _o("news.channels.save", "PUT", r"/news/channels"),
     _o("news.prefs.save", "PUT", r"/news/prefs"),
+    _o("news.settings.save", "PUT", r"/news/settings"),
+    _o("translate.request", "POST", r"/translate/articles/\d+"),      # 写しでは訳さない。正本が訳して、訳は次の取り込みで届く（translate_router）
     _o("watch.add", "POST", r"/watch"),
     _o("watch.remove", "DELETE", r"/watch/\d+"),
     _o("watch.seen", "POST", r"/watch/seen"),
@@ -70,6 +72,50 @@ OPS: tuple[Op, ...] = (
     _o("connectors.promotion", "PUT", r"/connectors/promotion"),
     _o("documents.promote", "POST", r"/documents/\d+/promote", idem=False),
 )
+
+
+# 文書ごとまるごと送る操作は、写しが操作したときの文書（_base）を添えて送り、正本が項目ごとに合わせる（config_merge。他方が同時に足した項目を消さない・id がぶつかれば正本の id を残す）
+MERGE_KINDS = {"news.sources.save": "sources", "news.channels.save": "channels", "news.settings.save": "settings"}
+
+
+def with_base(kind: str, raw: str) -> str:
+    """写しで送り箱へ入れる本文に、いまの文書（_base）を添える（写しの API が当てる前の物）。"""
+    name = MERGE_KINDS.get(kind)
+    try:
+        body = json.loads(raw) if raw else None
+        if name is None or not isinstance(body, dict):
+            return raw
+        from noesis import channels, settings, sources
+
+        cur = {"sources": sources.load_config, "channels": channels.load, "settings": settings.load}[name]()      # ファイルが無いときは既定（正本も同じ既定から始まる）
+        return json.dumps({**body, "_base": cur}, ensure_ascii=False)
+    except ValueError:
+        return raw
+
+
+def merge_request(kind: str, raw: str) -> str:
+    """正本で当てる前に、_base つきの本文を正本のいまの文書と項目ごとに合わせた本文へ直す（_base が無い・形が違うなら本文のまま）。"""
+    name = MERGE_KINDS.get(kind)
+    try:
+        body = json.loads(raw) if raw else None
+        if name is None or not isinstance(body, dict):
+            return raw
+        base = body.pop("_base", None)
+        if base is None:
+            return raw
+        from noesis import channels, settings, settings_share, sources
+
+        if name == "sources":
+            merged, _, _ = config_merge.merge_doc("sources", sources.load_config(), sources.normalize(body), sources.normalize(base))
+        elif name == "channels":
+            merged, _, _ = config_merge.merge_channels_doc(channels.load(), channels.normalize(body), channels.normalize(base))
+        else:
+            mine = settings.load()
+            shared = config_merge.merge_value(settings_share.shared_part(settings.normalize(base)), settings_share.shared_part(mine), settings_share.shared_part(settings.normalize(body)))
+            merged = settings_share.overlay(mine, shared)
+        return json.dumps(merged, ensure_ascii=False)
+    except ValueError:      # ConfigError も ValueError。形が悪い本文は通常の API が 422 で断る
+        return raw
 
 
 def match(method: str, path: str, body=None) -> Op | None:
@@ -120,7 +166,8 @@ class ReplicaOutbox:
             return await self.app(scope, _replay(raw, receive), send)
         from noesis import outbox
 
-        op_id = await asyncio.to_thread(outbox.stage, op.kind, scope["method"], rel, raw.decode("utf-8", "replace") if raw else "", user.id, user.username)
+        staged = await asyncio.to_thread(with_base, op.kind, raw.decode("utf-8", "replace") if raw else "")
+        op_id = await asyncio.to_thread(outbox.stage, op.kind, scope["method"], rel, staged, user.id, user.username)
         status = {"v": 0}
 
         async def wrapped(message):
@@ -268,10 +315,13 @@ async def apply_one(app, o: dict) -> dict:
                 await asyncio.to_thread(_finish, op_id, "applied", 0, note)
                 return {**out, "result": "duplicate", "state": "applied", "status": 0, "detail": note}
         try:
-            status, raw = await call_app(app, method, path, raw_body.encode("utf-8"), user_id)
+            send_body = await asyncio.to_thread(merge_request, op.kind, raw_body)
+            status, raw = await call_app(app, method, path, send_body.encode("utf-8"), user_id)
         except Exception:  # noqa: BLE001
             logger.exception("写しの操作を当てられませんでした（%s）", op.kind)
             status, raw = 500, b""
+        if op.kind == "translate.request" and status in (404, 409):      # 訳せない理由（切・モデル無し・記事が無い）は正本の設定の話。要対応に積み続けない
+            status = 200
         if status >= 500:
             await asyncio.to_thread(_finish, op_id, None)
             return {**out, "result": "error", "status": status, "detail": _detail(raw) or "正本の内部の失敗"}

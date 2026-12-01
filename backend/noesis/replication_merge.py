@@ -15,7 +15,7 @@ import json
 import logging
 import sqlite3
 
-from noesis import replication, writer
+from noesis import config_merge, replication, writer
 from noesis.replication import dec, enc
 
 logger = logging.getLogger("noesis.replication.merge")
@@ -184,7 +184,14 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
             d = con.execute("SELECT ver, body, at FROM repl_docs WHERE name = ?", (name,)).fetchone()
             if d is not None:
                 configs.append({"name": name, "ver": d["ver"], "body": d["body"], "at": d["at"]})
-        return {"since": int(since), "until": int(until), "latest": latest, "has_more": more, "items": out, "configs": configs, "skipped": skipped, "withheld": withheld, "deleted": deleted}
+        page: dict = {"since": int(since), "until": int(until), "latest": latest, "has_more": more, "items": out, "configs": configs, "skipped": skipped, "withheld": withheld, "deleted": deleted}
+        # 検索テーマ（channels）の id は両方で別の物を指しうるので、全ページに現物を付ける（勝った側が振り直しの表を毎回同じに作れる）。取得の状態は最後のページだけ
+        page["channels_doc"] = replication._config_body("channels")  # noqa: SLF001
+        if not more:
+            from noesis import polling
+
+            page["fetch_state"] = dict(list(polling.all_states().items())[:2000])
+        return page
     finally:
         con.close()
 
@@ -210,6 +217,11 @@ def apply(page: dict, *, split_at: str = "") -> dict:
     from noesis import db as news_db
 
     items = page.get("items") or {}
+    pre = _merge_channels(page.get("channels_doc"), split_at)
+    remap = pre["remap"]
+    if remap:      # theirs の検索テーマの id が振り直された: 記事の source_key（search:<id>:…）を付け替える
+        for a in items.get("articles", []):
+            a["row"]["source_key"] = config_merge.remap_key(str(a["row"].get("source_key") or ""), remap)
 
     def do() -> dict:
         st = {"added": {}, "duplicate": {}, "unresolved": {}, "config_conflicts": [], "config_adopted": []}
@@ -340,8 +352,20 @@ def apply(page: dict, *, split_at: str = "") -> dict:
                     dup("entity_notes")
         return st
     st = writer.run("news.replication.merge", do, user=False)
+    st["channel_remap"] = remap
+    st["config_conflicts"].extend(pre["conflicts"])
+    st["unresolved"]["channels"] = len(pre["unresolved"])
+    if not st["unresolved"]["channels"]:
+        del st["unresolved"]["channels"]
     for cfg in page.get("configs") or []:
-        _merge_config(cfg, split_at, st)
+        if cfg["name"] != "channels":      # channels は上で（全ページ・振り直しの表つきで）合わせた
+            _merge_config(cfg, split_at, st, remap)
+    if page.get("fetch_state"):
+        from noesis import polling
+
+        adopted = polling.adopt({config_merge.remap_key(k, remap): v for k, v in page["fetch_state"].items() if isinstance(v, dict)})
+        if adopted:
+            st["added"]["fetch_state"] = adopted
     return st
 
 
@@ -352,28 +376,83 @@ def _insert_child(c, table: str, row: dict, cols: list[str], parent: int, *, key
     c.execute(f"INSERT INTO {replication._qi(table)} ({', '.join(replication._qi(n) for n in names)}) VALUES ({', '.join('?' * len(names))})", [vals[n] for n in names])  # noqa: SLF001
 
 
-def _merge_config(cfg: dict, split_at: str, st: dict) -> None:
-    """設定の文書: 同じなら何もしない。自分が分かれたあとに変えていなければ相手の物を採る。両方で変えていれば自分（勝った側）を採り、相手の値は食い違いとして知らせる。"""
+def _mine_changed(name: str, split_at: str) -> bool:
+    """自分（勝った側）が分かれたあとにこの文書を変えたか。"""
+    replication.refresh_configs(force=True)
+    con = replication.ro()
+    try:
+        row = con.execute("SELECT at FROM repl_docs WHERE name = ?", (name,)).fetchone()
+    finally:
+        con.close()
+    return row is not None and bool(split_at) and str(row["at"]) >= split_at
+
+
+def _load(body: str | None):
+    try:
+        return json.loads(body) if body else None
+    except ValueError:
+        return None
+
+
+def _write_doc(name: str, doc: dict) -> None:
+    from noesis import replica
+
+    replica._apply_config(name, config_merge.dumps(doc) if name != "settings" else json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")))  # noqa: SLF001
+    replication.refresh_configs(force=True)
+
+
+def _merge_channels(theirs_body: str | None, split_at: str) -> dict:
+    """検索テーマ（channels.json）を項目ごとに合わせ、theirs の id の振り直しの表を返す。全ページで呼ぶ（冪等）。
+    自分が分かれたあとに変えていなければ相手の物をそのまま採る（id も同じ前提）。"""
+    out = {"remap": {}, "conflicts": [], "unresolved": []}
+    theirs = _load(theirs_body)
+    if not theirs or not isinstance(theirs.get("channels"), list):
+        return out
+    mine_body = replication._config_body("channels")  # noqa: SLF001
+    mine = _load(mine_body)
+    if mine is None:
+        _write_doc("channels", theirs)
+        return out
+    if mine == theirs:
+        return out
+    if not _mine_changed("channels", split_at):
+        _write_doc("channels", theirs)      # 自分は触っていない: 相手の物を採る
+        return out
+    merged, remap, info = config_merge.merge_channels_doc(mine, theirs)
+    if merged != mine:
+        _write_doc("channels", merged)
+    out["remap"] = remap or config_merge.channel_remap(merged["channels"], theirs["channels"])
+    out["conflicts"] = [f"channels:{n}" for n in info["conflicts"]]
+    out["unresolved"] = info["unresolved"]
+    return out
+
+
+def _merge_config(cfg: dict, split_at: str, st: dict, remap: dict | None = None) -> None:
+    """設定の文書: 同じなら何もしない。自分が分かれたあとに変えていなければ相手の物を採る。
+    両方で変えていれば**項目ごとに**合わせる（自分＝勝った側の id・値を優先。相手にだけある項目は足す）。同じ項目を別の値に変えていたら食い違いとして知らせる。"""
     name, body = cfg["name"], cfg["body"]
     if name not in replication.CONFIGS:
         return
     mine = replication._config_body(name)  # noqa: SLF001
     if mine == body:
         return
-    con = replication.ro()
-    try:
-        row = con.execute("SELECT at FROM repl_docs WHERE name = ?", (name,)).fetchone()
-    finally:
-        con.close()
-    mine_changed = mine is not None and row is not None and bool(split_at) and str(row["at"]) >= split_at
-    if mine_changed or (mine is not None and row is None):
-        st["config_conflicts"].append(name)
-        return
     from noesis import replica
 
-    replica._apply_config(name, body)  # noqa: SLF001
-    replication.refresh_configs(force=True)
-    st["config_adopted"].append(name)
+    row_exists = mine is not None
+    if not row_exists or not _mine_changed(name, split_at):
+        replica._apply_config(name, body)  # noqa: SLF001
+        replication.refresh_configs(force=True)
+        st["config_adopted"].append(name)
+        return
+    m, t = _load(mine), _load(body)
+    if name == "users" or not isinstance(m, (dict, list)) or type(m) is not type(t):
+        st["config_conflicts"].append(name)      # 利用者は項目ごとの合わせをしない（勝った側を採る）
+        return
+    merged, _, info = config_merge.merge_doc(name, m, t, None, remap)
+    if merged != m:
+        _write_doc(name, merged)
+        st.setdefault("config_merged", []).append(name)
+    st["config_conflicts"] += [f"{name}:{n}" for n in info["conflicts"]]
 
 
 def totals(into: dict, st: dict) -> dict:
@@ -382,7 +461,8 @@ def totals(into: dict, st: dict) -> dict:
         into.setdefault(k, {})
         for t, n in st.get(k, {}).items():
             into[k][t] = into[k].get(t, 0) + n
-    for k in ("config_conflicts", "config_adopted"):
+    into.setdefault("channel_remap", {}).update(st.get("channel_remap") or {})
+    for k in ("config_conflicts", "config_adopted", "config_merged"):
         into.setdefault(k, [])
         into[k] = sorted({*into[k], *st.get(k, [])})
     return into
@@ -402,5 +482,9 @@ def summary(t: dict) -> str:
     line += "）"
     if t.get("config_conflicts"):
         line += f"。設定の食い違い（勝った側の値を採りました）: {', '.join(t['config_conflicts'])}"
+    if t.get("config_merged"):
+        line += f"。設定は項目ごとに合わせました: {', '.join(t['config_merged'])}"
+    if t.get("channel_remap"):
+        line += f"。検索テーマの id を振り直しました: {', '.join(f'{a}→{b}' for a, b in sorted(t['channel_remap'].items()))}"
     return line + "。負けた側の前のデータは replication/diverged-* に 30 日残します"
 

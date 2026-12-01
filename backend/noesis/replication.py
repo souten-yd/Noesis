@@ -43,8 +43,8 @@ _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}
 SENS_TABLES = ("entities", "claims", "measurements", "documents")
-CONFIGS = ("sources", "connectors", "channels", "prefs", "users")
-_CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json"}
+CONFIGS = ("sources", "connectors", "channels", "prefs", "settings", "users")
+_CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json", "settings": "settings.json"}
 # 段 R3 で足した項目: fence（書き込みを止めている印。kind=switch｜yield）・promoted_at・last_seen_primary_seq（昇格のとき最後に取り込んでいた seq＝相手と最後に合っていた seq）・
 # promote_seconds（0 は既定の 10 分）・preferred_at（好みの正本を決めた時刻。新しい方を採る）・notice（要対応に出す知らせ 1 行）・merge（突き合わせの途中の印）・last（直近の切り替え・突き合わせの結果）・peer_seen（相手の版と最後に届いた時刻）
 DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": "", "peer": {"url": "", "name": "", "enabled": True}, "applied_seq": 0, "updated_at": "",
@@ -310,9 +310,17 @@ def _config_body(name: str) -> str | None:
         rows = auth._db().execute("SELECT id, username, pw_hash, active, created_at FROM users ORDER BY id").fetchall()  # noqa: SLF001
         return json.dumps([{"id": r[0], "username": r[1], "pw_hash": r[2], "active": r[3], "created_at": r[4]} for r in rows], ensure_ascii=False, separators=(",", ":")) if rows else None
     try:
-        return (data_dir() / "news" / _CONFIG_FILES[name]).read_text(encoding="utf-8")
+        text = (data_dir() / "news" / _CONFIG_FILES[name]).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    if name == "settings":      # 共有の項目だけ配る（機械ごとの項目は載せない。noesis/settings_share.py）
+        from noesis import settings, settings_share
+
+        try:
+            return settings_share.body(settings.normalize(json.loads(text)))
+        except ValueError:      # 壊れた設定は配らない（ConfigError も ValueError）
+            return None
+    return text
 
 
 _cfg_checked = [0.0]

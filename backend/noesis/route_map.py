@@ -172,10 +172,10 @@ ROUTES: tuple[Route, ...] = (
     Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8790。LAN に出しているときだけ起こす）", ("loopback", "approval"),
           _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),
     Route("peer-link", "backend", "noesis_peer", "egress", "Noesis 同士のデータリンク（追う側が primary の読み取りの API だけを GET する。つなぐときの POST /link/pair だけ 1 回）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
-          _o("peer.py", "peer_router.py", "replica.py", "outbox.py", "replication_switch.py", "replication_merge.py"), "lan",
+          _o("peer.py", "peer_router.py", "replica.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "settings_share.py"), "lan",
           "出口は egress.lan_sync_client（同期版の LAN の関所。メタデータは通さない）。データの向きは正本→写し。写しで押した操作だけは送り箱（outbox.py）から正本の POST /replication/ops へ送る（R2。表にある操作だけ・scope=peer の鍵だけ）。トークンは secretbox（peer_token）。知識の分野の取り込みは knowledge/intake.py を通す。"
           "ニュースの DB は replica.py が同じ DB・同じ id で取り込む（1 ページ = 1 トランザクション・全部の取り直しは受け取り→確かめ→差し替え）。"
-          "役割の切り替え（R3: replication_switch.py）も同じ関所・同じ鍵で相手の /replication/*（info・hello・switch/*・yield・diverged・demote・prefer）を呼ぶ。道（URL と鍵）は相手が送ってきたものだけを覚える（peer.set_back_channel）。分かれた分の足し方は replication_merge.py（自然な鍵・冪等）。"
+          "役割の切り替え（R3: replication_switch.py）も同じ関所・同じ鍵で相手の /replication/*（info・hello・switch/*・yield・diverged・demote・prefer）を呼ぶ。道（URL と鍵）は相手が送ってきたものだけを覚える（peer.set_back_channel）。分かれた分の足し方は replication_merge.py（自然な鍵・冪等）。取得先・詳細設定は項目ごとに合わせ（config_merge.py。検索テーマの id がぶつかれば正本の id を残して相手を振り直し、記事の source_key・取得の状態も付け替える）、settings.json は共有の項目だけ配る（settings_share.py。docs/REPLICATION.md 4.5）。写しは訳さず（QuickMT・translate_hq とも）正本へ頼む（4.6）。"
           "2026-11-30 に feat/peer-link（#79）が入り、素の httpx を lan_sync_client へ寄せて active にした"),
     Route("qnap-machine", "backend", "qnap_machine", "egress", "QNAP の機械（QnapAssistant）の操作・計測・同期（負荷とデータは GET だけ。token の要る書く道は つなぐ POST /api/remote/pair と、管理者が確認した更新の POST /api/remote/update の 2 つだけ。ほかにベンチマーク・モデル取得の口 /api/remote/bench*・/models* は QNAP 側が token 不要・LAN だけ・遠隔のスイッチで閉じる）", ("lan_only", "approval", "no_secrets", "ssrf_guard"),
           _o("qnap_machine.py", "qnap_bench.py", "qnap_router.py"), "lan",

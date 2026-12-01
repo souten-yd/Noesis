@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 
 from noesis import timeutil
-from noesis import bodies, rest, settings, translate, writer
+from noesis import bodies, replication, rest, settings, translate, writer
 from noesis import db as news_db
 from noesis.db import NewsItem, NewsTr
 
@@ -115,13 +115,20 @@ def importance(db, rows: list) -> dict[int, tuple[float, str]]:
     return out
 
 
+def has_hq(db, item_id: int) -> bool:
+    """ControlDeck の高品質の訳（kind=hq）がすでにあるか。訳は正本から写しへ・写しが昇格したあとの正本へ同期で届くので、
+    仕事の列（機械ごと・同期しない）が空の新しい正本でも、訳のある記事を訳し直さない。"""
+    return db.scalar(select(NewsTr.item_id).where(NewsTr.item_id == item_id, NewsTr.kind == "hq")) is not None
+
+
 def hq_candidates(db, limit: int, input_v: str) -> list[int]:
     """translate_hq の仕事を作る記事: 直近 7 日の英語の記事で、本文を取り出せて、重要で、まだ仕事が無い。"""
     from noesis.db import Job
 
     since = _now() - timedelta(days=7)
     rows = db.scalars(select(NewsItem).where(NewsItem.body_state == 1, NewsItem.kind.not_in(("event",)), NewsItem.dup_of.is_(None), NewsItem.published_at >= since,
-                                             ~select(Job.id).where(Job.kind == "translate_hq", Job.input_v == input_v, Job.ref_id == NewsItem.id).exists())
+                                             ~select(Job.id).where(Job.kind == "translate_hq", Job.input_v == input_v, Job.ref_id == NewsItem.id).exists(),
+                                             ~select(NewsTr.item_id).where(NewsTr.item_id == NewsItem.id, NewsTr.kind == "hq").exists())
                       .order_by(NewsItem.published_at.desc()).limit(400)).all()
     rows = [r for r in rows if translate.is_english(r.title)]
     imp = importance(db, rows)
@@ -181,6 +188,9 @@ async def run_once() -> dict:
     if cfg["engine"] == "off":
         out["reason"] = "off"
         return out
+    if replication.is_passive():      # 写し・書き込みを止めている正本は訳さない（正本が訳した物が同期で届く。二重に訳さない）
+        out["reason"] = "replica"
+        return out
     if rest.blocks_analysis():
         out["reason"] = "rest"
         return out
@@ -196,6 +206,9 @@ async def run_once() -> dict:
 def work(cfg: dict, out: dict | None = None, *, budget: float = TICK_SECONDS) -> dict:
     """同期の本体（スレッドで）。試験はここを直接呼ぶ。"""
     out = out if out is not None else {"titles": 0, "summaries": 0, "bodies": 0, "reason": ""}
+    if replication.is_passive():
+        out["reason"] = "replica"
+        return out
     engine = translate.get_engine(cfg)
     if engine is None:
         out["reason"] = "no_model"
@@ -377,8 +390,25 @@ class NotReady(Exception):
     """翻訳できない理由（利用者に見せてよい文）。"""
 
 
+class AskPrimary(NotReady):
+    """写しでは訳さない: 正本が訳す（要求は送り箱で正本へ届き、訳は次の取り込みで届く）。"""
+
+
+def _have(cur: dict) -> bool:
+    return bool(cur.get("body_ja") or cur.get("title_ja"))
+
+
 def ondemand(item_id: int) -> dict:
     """記事を開いたときの要求。本文を取り出してあれば本文を訳し、無ければ題・概要だけ。同期（スレッドで）。{"state": ..., "mt": {...}}。"""
+    cfg = settings.load()["translate"]
+    if replication.is_passive():      # 写し: 訳があればそれを出す。無ければ訳さず正本へ頼む（QuickMT も OpenRouter も使わない。ARCHITECTURE・REPLICATION.md 4.6）
+        with news_db.session() as db:
+            cur = translate.get_row(db, item_id) or {}
+            if _have(cur) and cur.get("kind") in ("mt", "hq", "ja"):
+                return {"state": "done", "row": cur}
+        if replication.is_replica():
+            raise AskPrimary("正本で訳しています。しばらくしてからもう一度開いてください")
+        raise NotReady("切り替え中のため訳せません。しばらくしてからもう一度")
     cfg = settings.load()["translate"]
     if cfg["engine"] == "off" or not cfg["ondemand"]:
         raise NotReady("翻訳は切になっています（設定の「翻訳」）")
@@ -394,7 +424,7 @@ def ondemand(item_id: int) -> dict:
         cur = translate.get_row(db, item_id) or {}
         if cur.get("kind") == "hq" and cur.get("body_ja"):
             return {"state": "done", "row": cur}
-        if cur.get("body_ja") and str(cur.get("engine", "")) == engine.version:
+        if cur.get("body_ja") and (str(cur.get("engine", "")) == engine.version or cur.get("kind") == "mt"):      # 訳がある記事は（別の機械が別の設定で訳した物でも）訳し直さない
             return {"state": "done", "row": cur}
         if not translate.is_english(item.title):
             raise NotReady("日本語の記事は翻訳しません")
