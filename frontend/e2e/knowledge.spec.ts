@@ -365,6 +365,48 @@ test.describe(`全体の地図の重さ（${N.toLocaleString()} 点）`, () => {
 });
 }
 
+/** 背景の線の覚え（2026-12-02）。目的: 背景の canvas（map-glow）の線は世界の座標の Path2D を覚えて使い回し、カメラが動くときは変換だけ変える（毎コマ作り直さない）。
+ *  覚えが古いまま残ると線がずれる・消えない・戻らないので、①カメラを動かして戻すと同じ絵 ②関係の型を隠す（旗が変わる）と絵が変わり、戻すと同じ絵 ③点を選ぶ（触れた点がある）と絵が変わり、外すと同じ絵、を画素で確かめる。
+ *  根拠: 軽量化の依頼（2026-12-02）で、点・線の数と見た目を変えない条件。 */
+test("背景の線は覚えを使い回しても、カメラ・型の絞り・選択のあとで同じ絵に戻る（1,500 点）", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = newState({ bigMap: 1500 });
+  await mockApi(page, state);
+  await page.goto("/map");
+  const cv = page.getByTestId("map-canvas");
+  await expect(cv).toHaveAttribute("data-nodes", "1500", { timeout: 10_000 });
+  await expect(cv).toHaveAttribute("data-drawn", /\d+/);
+  const glow = () => page.evaluate(async () => {
+    await new Promise((r) => setTimeout(r, 350));
+    const c = document.querySelector("[data-testid=map-glow]") as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let h = 0, nz = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3]) { nz += 1; h = (Math.imul(h, 31) + d[i] + 3 * d[i + 1] + 7 * d[i + 2] + 13 * d[i + 3]) | 0; } }
+    return `${nz}:${h}`;
+  });
+  const cam = (st: { x?: number; y?: number; ratio?: number }) => page.evaluate((s) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __sigma: { getCamera(): { setState(v: object): void } } }).__sigma.getCamera().setState(s), st);
+  const h0 = await glow();
+  expect(Number(h0.split(":")[0]), "線と光が描かれている").toBeGreaterThan(1000);
+  await cam({ ratio: 0.4, x: 0.45 });
+  const hz = await glow();
+  expect(hz).not.toBe(h0);
+  await cam({ x: 0.5, y: 0.5, ratio: 1 });
+  expect(await glow(), "カメラを戻すと同じ絵").toBe(h0);
+  await openKnob(page);
+  await page.getByTestId("legend-uses").click();
+  const hOff = await glow();
+  expect(hOff, "型を隠すと線が減る").not.toBe(h0);
+  await page.getByTestId("legend-uses").click();
+  expect(await glow(), "型を戻すと同じ絵").toBe(h0);
+  await page.getByTestId("map-settings-toggle").click();
+  await tap(page, 1000);
+  const hSel = await glow();
+  expect(hSel, "点を選ぶとつながらない線が薄くなる").not.toBe(h0);
+  await page.evaluate(() => (document.querySelector("[data-testid=map-canvas]") as unknown as { __sigma: { emit(e: string, v: object): void } }).__sigma.emit("clickStage", {}));      // 何もない所を押す（選びを外す）
+  expect(await glow(), "選びを外すと同じ絵").toBe(h0);
+  expect(state.unhandled).toEqual([]);
+});
+
 /** 丸の重なり（2026-11-25・2026-11-30 に倍率を計算で決める方式へ）。目的: 丸の大きさは画面のピクセル基準で、拡大しても画面の大きさはほぼ同じ（間隔だけが広がる）。全体を出したとき、画面の 1 世界単位の px から大きさの倍率が計算で決まり、
  *  重なる点の割合が 0（スマホ 390px でも。試験の基準は 1% 未満のまま緩く見る）。2 倍・4 倍・8 倍に拡大すると 0%。拡大で丸が画面を覆わない（半径 px の最大が拡大 8 倍でも 40px 以下）。撮影は overlap を名前に含める。
  *  根拠: 利用者の iPhone の撮影（2026-11-25「丸同士がかぶっている」・拡大すると丸が巨大になって画面を覆う）・Obsidian は拡大しても丸の画面の大きさがほぼ同じ。

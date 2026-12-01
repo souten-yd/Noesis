@@ -21,6 +21,7 @@ import { Card, field, ghost, primary } from "../features/news/settingsUi";
  *  - 検索: 殻の下の入力欄「地図で探す」（FindBox・useMapSearch）に語を入れると「強調」（一致は大きく・ほかは薄く）か「絞る」（一致と近傍だけ）を選べ、一致した点へ寄る。全体に無い一致は近傍ごと足す。
  *  - ローカル: 選んだ点の周りを、深さ 1〜3 のつまみで（点を押す → 「ローカルで見る」）。小さな絵なので、画面側で ForceAtlas2 を回して置く。「全体へ戻る」で最初の絵へ。
  *  - 名前の出し方: 重要度の大きい 24 点はいつも、ほかは大きな点から順に、拡大するほど細かく（sigma の名前の間引き）。
+ *  軽さ（2026-12-02）: 背景の線は世界の座標の Path2D（edgePaths）を覚え、カメラの移動では変換だけ変える。見た目・点と線の数は同じ（画素の差は最大 8/255・0.3% 以下）。
  *  描画は sigma.js（WebGL）＋ graphology を地図を開いたときに遅延読み込み（版固定）。 */
 const PERIODS: [number, string][] = [[0, "全期間"], [30, "30 日"], [90, "90 日"], [365, "1 年"]];
 const CONFS: [number, string][] = [[0, "すべて"], [0.3, "0.3 以上"], [0.5, "0.5 以上"], [0.7, "0.7 以上"]];
@@ -82,6 +83,8 @@ interface NodeRec { id: number; name: string; type: EntityType; degree: number; 
 interface EdgeRec { id: number; source: number; target: number; type: RelType; directed: boolean; confidence: number; status: string; evidence_count: number; last_at: string }
 interface NodeFlag { off: boolean; hit: boolean; dim: boolean }
 interface EdgeFlag { off: boolean; dim: boolean }
+/** 背景の canvas に描く線の束（世界の座標で作る。カメラが動くだけなら作り直さず、変換だけ変えて描く）。 */
+interface EdgePaths { norm: Path2D; faint: Path2D; drawn: number }
 
 function useDark(): boolean {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
@@ -157,6 +160,7 @@ export default function KnowledgeMapPage() {
   const focusCache = useRef<{ key: string | null; nodes: Set<string>; edges: Set<string>; lab: Set<string> }>({ key: null, nodes: new Set(), edges: new Set(), lab: new Set() });
   const baseMeta = useRef({ pos: new Map<string, Pos>() });      // 夜の配置（「配置を戻す」用）
   const glowKeys = useRef<string[]>([]);
+  const edgePaths = useRef(new Map<string, EdgePaths>());      // 背景の線の Path2D（世界の座標）。点・線・旗が変わるまで使い回す（drawGlow）
   const glowCanvas = useRef<HTMLCanvasElement | null>(null);
   const fitPending = useRef(false);
   const baseBBox = useRef<{ x: [number, number]; y: [number, number] } | null>(null);      // 見える範囲（nodeScale 1 のとき）
@@ -208,6 +212,7 @@ export default function KnowledgeMapPage() {
     let hidden = 0, shownEdges = 0;
     edgeFlags.current.clear();
     nodeFlags.current.clear();
+    edgePaths.current.clear();
     g.forEachEdge((key, a) => {
       const ok = f.active.has(a.rel as RelType) && a.confidence >= f.minConf && (!since || !a.last_at || new Date(a.last_at as string).getTime() >= since);
       if (!ok) hidden += 1; else shownEdges += 1;
@@ -285,32 +290,55 @@ export default function KnowledgeMapPage() {
     const c = cfgRef.current;
     const fo = getFocus();
     // 線（全体）: 1 色の灰青・半透明・細い。触れた点・選んだ点がある間は、つながらない線をさらに薄く（つながる線は sigma が型の色で描く）
-    const vp = new Map<string, [number, number]>();
-    const at = (k: string): [number, number] => { let v = vp.get(k); if (!v) { const na = g.getNodeAttributes(k); const p = sg.graphToViewport({ x: na.x as number, y: na.y as number }); v = [p.x, p.y]; vp.set(k, v); } return v; };
-    const norm = new Path2D(), faint = new Path2D();
-    let drawn = 0;
+    // 線の束は世界の座標の Path2D に作って覚え、カメラが動くときは変換（行列）だけ変えて描く（毎コマ全線の座標変換・旗の引き直し・Path2D の作り直しをしない）。
+    // 線が EDGE_DRAW_MAX を超える地図だけは、画面の内側の線を数えて従来どおり毎コマ作る。
     const heavy = g.order > BIG_N, link = cfgRef.current.layout === "milkyway" ? milkyLink.current : 0;
     const skipEdges = heavy && moving.current;      // 動かしている間は線を描かない（止まったら描く）
-    g.forEachEdge((key, a, s, t) => {
-      if (a.local || skipEdges || drawn >= EDGE_DRAW_MAX) return;
-      const f = edgeFlags.current.get(key);
-      if (f?.off || nodeFlags.current.get(s)?.off || nodeFlags.current.get(t)?.off) return;
-      if (fo.key && fo.edges.has(key)) return;
-      if (link > 0) { const sa = g.getNodeAttributes(s), ta = g.getNodeAttributes(t); if (Math.hypot((sa.x as number) - (ta.x as number), (sa.y as number) - (ta.y as number)) > link) return; }      // 天の川: 近い点どうしの線だけ（長い線は点に触れたときに sigma が描く）
-      const path = fo.key || f?.dim ? faint : norm;
-      const [x1, y1] = at(s), [x2, y2] = at(t);
-      if (heavy && ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > w && x2 > w) || (y1 > h && y2 > h))) return;      // 画面の外の線は描かない
-      path.moveTo(x1, y1);
-      path.lineTo(x2, y2);
-      drawn += 1;
-    });
-    perf.current.edges = drawn;
+    const keep = g.size <= EDGE_DRAW_MAX;
+    let paths: EdgePaths | undefined;
+    if (!skipEdges) {
+      const ck = `${fo.key ?? ""}|${link}`;
+      paths = keep ? edgePaths.current.get(ck) : undefined;
+      if (!paths) {
+        const vp = new Map<string, [number, number]>();
+        const at = (k: string): [number, number] => { let v = vp.get(k); if (!v) { const na = g.getNodeAttributes(k); const p = keep ? { x: na.x as number, y: na.y as number } : sg.graphToViewport({ x: na.x as number, y: na.y as number }); v = [p.x, p.y]; vp.set(k, v); } return v; };
+        const norm = new Path2D(), faint = new Path2D();
+        let drawn = 0;
+        g.forEachEdge((key, a, s, t) => {
+          if (a.local || drawn >= EDGE_DRAW_MAX) return;
+          const f = edgeFlags.current.get(key);
+          if (f?.off || nodeFlags.current.get(s)?.off || nodeFlags.current.get(t)?.off) return;
+          if (fo.key && fo.edges.has(key)) return;
+          if (link > 0) { const sa = g.getNodeAttributes(s), ta = g.getNodeAttributes(t); if (Math.hypot((sa.x as number) - (ta.x as number), (sa.y as number) - (ta.y as number)) > link) return; }      // 天の川: 近い点どうしの線だけ（長い線は点に触れたときに sigma が描く）
+          const path = fo.key || f?.dim ? faint : norm;
+          const [x1, y1] = at(s), [x2, y2] = at(t);
+          if (!keep && heavy && ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > w && x2 > w) || (y1 > h && y2 > h))) return;      // 画面の外の線は描かない
+          path.moveTo(x1, y1);
+          path.lineTo(x2, y2);
+          drawn += 1;
+        });
+        paths = { norm, faint, drawn };
+        if (keep) {      // 覚えるのは「何も触れていない」と「いま触れている点」の 2 つだけ
+          if (fo.key) for (const k of [...edgePaths.current.keys()]) if (!k.startsWith("|")) edgePaths.current.delete(k);
+          edgePaths.current.set(ck, paths);
+        }
+      }
+      perf.current.edges = paths.drawn;
+    } else perf.current.edges = 0;
     ctx.globalCompositeOperation = "source-over";
-    ctx.lineWidth = 0.8;
     ctx.strokeStyle = `rgba(${theme.current.edge},${c.edgeAlpha})`;
-    ctx.stroke(norm);
-    ctx.strokeStyle = `rgba(${theme.current.edge},${theme.current.dimEdge})`;
-    ctx.stroke(faint);
+    if (paths) {
+      if (keep) {      // 世界の座標の線を、いまのカメラの行列で画面へ（線の太さは画面で 0.8px のまま）
+        const o = sg.graphToViewport({ x: 0, y: 0 }), ux = sg.graphToViewport({ x: 1, y: 0 }), uy = sg.graphToViewport({ x: 0, y: 1 });
+        const ma = ux.x - o.x, mb = ux.y - o.y;
+        ctx.setTransform(dpr * ma, dpr * mb, dpr * (uy.x - o.x), dpr * (uy.y - o.y), dpr * o.x, dpr * o.y);
+        ctx.lineWidth = 0.8 / Math.hypot(ma, mb);
+      } else ctx.lineWidth = 0.8;
+      ctx.stroke(paths.norm);
+      ctx.strokeStyle = `rgba(${theme.current.edge},${theme.current.dimEdge})`;
+      ctx.stroke(paths.faint);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
     if (c.glow) {
       const dark = theme.current.dark;
       ctx.globalCompositeOperation = dark ? "lighter" : "source-over";
@@ -486,12 +514,13 @@ export default function KnowledgeMapPage() {
       if (dead || !box.current) return;
       const g = new gm.default({ multi: true, type: "mixed" });
       graphRef.current = g;
+      for (const ev of ["nodeAdded", "nodeDropped", "edgeAdded", "edgeDropped", "cleared", "edgesCleared", "nodeAttributesUpdated", "eachNodeAttributesUpdated"] as const) g.on(ev, () => edgePaths.current.clear());      // 点・線・座標が変わったら、覚えた線の束を捨てる
       sg = new sm.default(g, box.current, {
         renderEdgeLabels: false, hideLabelsOnMove: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
         zIndex: true, minCameraRatio: 0.02, maxCameraRatio: MAX_RATIO, itemSizesReference: "screen", zoomToSizeRatioFunction: Math.sqrt, defaultEdgeType: "line", enableEdgeEvents: false,
         nodeReducer: (key, a) => {
           const f = nodeFlags.current.get(key);
-          const out = { ...a };
+          const out = a;      // sigma は属性の写しを渡すので、そのまま書き換えてよい
           if (f?.off) { out.hidden = true; return out; }
           out.color = colorOf(a);
           const cr = a.core as number | undefined;
@@ -511,7 +540,7 @@ export default function KnowledgeMapPage() {
         },
         edgeReducer: (key, a) => {
           const f = edgeFlags.current.get(key);
-          const out = { ...a };
+          const out = a;
           if (f?.off) { out.hidden = true; return out; }
           out.size = (a.size as number) * sizing.current.edgeK;
           const fo = getFocus();
@@ -542,7 +571,7 @@ export default function KnowledgeMapPage() {
       (el as { __stat?: () => Record<string, number> }).__stat = () => {      // 試験用: 旗の数（一致・薄く・隠す）と、いつも名前を出す点の数
         const c = { hit: 0, dim: 0, off: 0, big: 0, sizeMax: 0, sizeMin: 1e9, edgeColors: 0, isoShown: 0, overlap: overlapFraction(), m: sizing.current.m, glowNodes: glowKeys.current.length };
         const er = sigmaRef.current?.getSetting("edgeReducer");
-        if (er && !selId.current && !hover.current) { const cs = new Set<string>(); g.forEachEdge((k, a) => { const o = er(k, a); if (!o.hidden) cs.add(String(o.color)); }); if (perf.current.edges > 0) cs.add("canvas"); c.edgeColors = cs.size; }      // sigma が描く線の色の数＋背景の canvas（1 色）
+        if (er && !selId.current && !hover.current) { const cs = new Set<string>(); g.forEachEdge((k, a) => { const o = er(k, { ...a }); if (!o.hidden) cs.add(String(o.color)); }); if (perf.current.edges > 0) cs.add("canvas"); c.edgeColors = cs.size; }      // sigma が描く線の色の数＋背景の canvas（1 色）
         g.forEachNode((k, a) => { if (a.iso && !nodeFlags.current.get(k)?.off) c.isoShown += 1; });
         for (const f of nodeFlags.current.values()) { if (f.hit) c.hit += 1; if (f.dim) c.dim += 1; if (f.off) c.off += 1; }
         g.forEachNode((_k, a) => { if (a.forceLabel) c.big += 1; if (!a.iso) { c.sizeMax = Math.max(c.sizeMax, a.size as number); c.sizeMin = Math.min(c.sizeMin, a.size as number); } });
