@@ -6,6 +6,10 @@ import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles/index.css";
 import "./stores";
+import { installFreshBuild } from "./lib/freshBuild";
+
+// 常駐を更新したあとも、開いたままの画面が古いまま壊れないように（読み込みの失敗・戻ってきたときの新しい版）
+installFreshBuild();
 
 // ホーム画面に追加したアプリ（iPhone の standalone を含む）では、縮まない 100vh を殻の高さにする
 const standalone = (window.navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia("(display-mode: standalone)").matches;

@@ -4,15 +4,15 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 15 本、API: 198 本、ファイル: 228 件、資料: 12 件、ルートマップのルート: 31 本
+- 機能: 25 件、画面: 15 本、API: 198 本、ファイル: 229 件、資料: 12 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ニュース（`news`） | `/`<br>`/parts` | 23 | 33 | 15 | 17 | 2 | 3 |
-| 探す（`find`） | `/find` | 0 | 2 | 0 | 2 | 0 | 0 |
+| ニュース（`news`） | `/`<br>`/parts` | 23 | 33 | 15 | 18 | 2 | 3 |
+| 探す（`find`） | `/find` | 0 | 2 | 0 | 3 | 0 | 0 |
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 3 | 2 | 0 | 2 |
 | ニュースステーション（`station`） | - | 5 | 5 | 1 | 0 | 0 | 2 |
@@ -54,7 +54,7 @@
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
 | 土台（`platform`） | - | 1 | 10 | 4 | 0 | 3 | 6 |
-| 画面の土台（`shell`） | - | 0 | 17 | 0 | 0 | 0 | 0 |
+| 画面の土台（`shell`） | - | 0 | 18 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
 ## 機能ごと
@@ -67,7 +67,7 @@
 - API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
 - ファイル（33 件）: `backend/qnapnewshub/`（14）、`frontend/src/api/`（1）、`frontend/src/features/news/`（12）、`frontend/src/features/ui/`（3）、`frontend/src/pages/`（2）、`frontend/src/styles/`（1）
 - 試験（backend 15 件）: `test_analysis.py`、`test_auth.py`、`test_events.py`、`test_link.py`、`test_loadlog.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_station.py`、`test_writer.py`
-- E2E（17 件）: `analytics.spec.ts`、`app.spec.ts`、`article.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`find.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`、`week.spec.ts`
+- E2E（18 件）: `analytics.spec.ts`、`app.spec.ts`、`article.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`find.spec.ts`、`freshbuild.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`、`week.spec.ts`
 - 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-probe`、`llm-callers`
 
@@ -77,7 +77,7 @@
 
 - 画面: `/find`（`frontend/src/pages/Find.tsx`）
 - ファイル（2 件）: `frontend/src/layouts/`（1）、`frontend/src/pages/`（1）
-- E2E（2 件）: `find.spec.ts`、`real.spec.ts`
+- E2E（3 件）: `find.spec.ts`、`freshbuild.spec.ts`、`real.spec.ts`
 
 ### 分析（`analytics`）
 
@@ -282,7 +282,7 @@
 
 基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
 
-- ファイル（17 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（6）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
+- ファイル（18 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（6）、`frontend/src/lib/`（1）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
 
 ### ルートマップ・機能マップ（`maps`）
 
