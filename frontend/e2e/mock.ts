@@ -753,7 +753,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       groups: [{ id: "read", label: "読む" }, { id: "manage", label: "整える" }], stats: { features: 2, api: 1, screens: 1, files: 3, docs: 0, routes: 3 },
       unassigned: { api: [], screens: [], files: [], docs: [], tests: [], e2e: [] }, problems: [] });
     if (is("GET", "/diagnostics")) return json(route, diagnostics(state));
-    if (is("GET", "/diagnostics/notice")) return json(route, state.diagProblems ? { message: "取得が止まった可能性のある取得先が 1 件あります", level: "warn", count: 1 } : { message: null, level: null, count: 0 });
+    if (is("GET", "/diagnostics/notice")) return json(route, state.diagProblems ? { message: "取得が止まった可能性のある取得先が 1 件あります", level: "warn", count: 1, items: [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] } : { message: null, level: null, count: 0 });
     if (is("POST", "/diagnostics/selfcheck")) return json(route, { at: ago(0), ok: false, checks: [
       { name: "DB の整合（PRAGMA quick_check）", ok: true, detail: "ok", fix: "" }, { name: "全文検索（FTS）の整合", ok: true, detail: "記事 6 件・索引 6 件", fix: "" },
       { name: "LLM の鍵", ok: state.keySet, detail: state.keySet ? "入っています" : "未設定です", fix: "設定の AI の欄で OpenRouter の鍵を入れてください" }, { name: "時計", ok: true, detail: "ずれなし", fix: "" }] });

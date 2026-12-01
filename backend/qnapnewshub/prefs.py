@@ -118,7 +118,9 @@ def normalize(raw: object) -> dict:
     if not isinstance(ui_in, dict):
         raise ConfigError("ui は表です")
     if "expert" in ui_in:
-        ui["expert"] = bool(ui_in["expert"])
+        if not isinstance(ui_in["expert"], bool):
+            raise ConfigError("expert は true か false です")      # "false" の文字を入と読まない
+        ui["expert"] = ui_in["expert"]
     if "nav_style" in ui_in:
         if str(ui_in["nav_style"]) not in NAV_STYLES:
             raise ConfigError(f"nav_style は {'・'.join(NAV_STYLES)} のどちらかです")
