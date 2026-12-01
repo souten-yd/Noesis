@@ -70,6 +70,10 @@ def compact_step(years: int | None = None, rows: int = COMPACT_ROWS, now: dateti
 async def tick() -> dict:
     """1 回の巡回。{"index", "compact", "bodies"}。"""
     out: dict = {}
+    from noesis import replication
+
+    if replication.is_replica():      # 写しは保守もしない（正本が作ったものを写す）
+        return {"replica": True}
     if not rest.blocks_analysis():
         out["index"] = await asyncio.to_thread(index_step)
         out["compact"] = await asyncio.to_thread(compact_step)

@@ -8,7 +8,9 @@ export interface PeerStatus {
   paired: boolean; enabled: boolean; url: string; name: string; peer_fingerprint: string; my_fingerprint: string; paired_at: string; sensitivities: string[];
   last_ok: string; last_attempt: string; last_error: string; last_seconds: number | null; running: boolean; stop_own_fetch: boolean; fetch_paused: boolean;
   lag: { news: number }; cursors: { news: number; load: number }; counts: { items: number; entities: number; events: number; rels: number; docs: number };
-  load: { samples: number; latest: number }; history: { at: string; step: string; ok: number; detail: string }[]; settings: PeerSettings;
+  load: { samples: number; latest: number }; attention?: string;
+  replication?: { role: string; epoch: number; cluster_id: string; attention: string; error: string; fails: number; last_ok: string; caught_up_at: string; pages: number; rows: number; resets: number; reset_seconds: number; fk_violations: number | null; fk_checked_at: string; page_ms: number };
+  history: { at: string; step: string; ok: number; detail: string }[]; settings: PeerSettings;
 }
 export interface LoadPoint { t: number; cpu_proc: number; cpu_mach: number; cpu_max: number; rss: number; mem_avail: number; io_wb: number; io_rb: number; disk_wb: number; disk_rb: number; sql_ms: number; queue: number }
 export interface LoadDaily {

@@ -349,6 +349,10 @@ async def _extract_part(a: dict, part: list[dict], res: dict) -> None:
 async def run() -> dict:
     """1 回の仕事。{"state": off|busy|skipped|loadfail|idle|done|yielded, "done", "calls", "failed", "loaded"}。条件に合わなければ何もしない。"""
     cfg = settings.load()["llm"]
+    from noesis import replication
+
+    if replication.is_replica():      # 写しは分析をしない（正本の結果を写す）
+        return {"state": "off", "done": 0, "calls": 0, "failed": 0, "loaded": False, "yielded": False}
     res = {"state": "off", "done": 0, "calls": 0, "failed": 0, "loaded": False, "yielded": False}      # 他に②③の数（calls1〜3・ms1〜3・yes・partial・no・rel_added2・rel_added_add・verify_fail・rel_fail）が増える
     if not prep.analysis_active(cfg) or rest.blocks_analysis() or writer.get().memory_full():
         return res
