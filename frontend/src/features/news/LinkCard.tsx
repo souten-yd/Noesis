@@ -20,7 +20,7 @@ function useRemaining(expiresAt: string | undefined): number {
 
 
 /** つなぐ相手に許す範囲（設定 link）。つなぐときの鍵に焼き付くので、変えたらつなぎ直す。エキスパートの中に置く（普段は触らない）。 */
-function LinkScope() {
+export function LinkScope({ plain = false }: { plain?: boolean }) {
   const toast = useToasts((s) => s.show);
   const q = useNewsSettings(), save = useSaveNewsSettings();
   const cur = q.data?.settings;
@@ -28,8 +28,8 @@ function LinkScope() {
   const lk = cur.link ?? { allow_confidential: false, allow_vault: false };
   const set = (k: "allow_confidential" | "allow_vault", v: boolean) =>
     save.mutate({ ...cur, link: { ...lk, [k]: v } }, { onSuccess: () => toast("保存しました。いまつないでいる相手の範囲は変わりません。つなぎ直すと効きます", "info"), onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });
-  return (
-    <ExpertBlock testId="link-scope">
+  const body = (
+    <>
       <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">つなぐ相手に許す範囲</p>
       <div className="space-y-2 text-xs">
         <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_confidential} disabled={save.isPending} onChange={(e) => set("allow_confidential", e.target.checked)} data-testid="link-allow-confidential" />
@@ -38,7 +38,35 @@ function LinkScope() {
           <span>知識の金庫（vault）の分野の読み書きを許す（ControlDeck の機密の文書を金庫へ移すときに要ります。金庫の文書は Noesis の LLM には入りません）</span></label>
         <p className="text-zinc-500">この範囲は、つなぐときの鍵に入ります。変えたら、ControlDeck 側で切断して、新しい番号でつなぎ直してください。</p>
       </div>
-    </ExpertBlock>
+    </>
+  );
+  return plain ? <div data-testid="link-scope-plain" className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">{body}</div> : <ExpertBlock testId="link-scope">{body}</ExpertBlock>;
+}
+
+/** 「つなぐ番号を出す」ボタンと、出した番号（6 桁・残り時間・やめる）。ControlDeck とつなぐ画面と、同期の画面の両方で同じものを使う。 */
+export function PairingBox({ hint = "ControlDeck の「Noesisとつなぐ」に、この番号とNoesisの URL を入れてください。" }: { hint?: string }) {
+  const toast = useToasts((s) => s.show);
+  const [started, setStarted] = useState<PairingStart | null>(null);
+  const q = useLink(started !== null);
+  const start = useStartPairing(), cancel = useCancelPairing();
+  const s = q.data;
+  const left = useRemaining(started?.expires_at);
+  const waiting = started !== null && left > 0 && s?.pairing != null;
+  useEffect(() => { if (started && s && s.pairing === null && left > 0) setStarted(null); }, [started, s, left]);      // つながった（番号が使われた）
+  const fail = (e: unknown) => toast(e instanceof Error ? e.message : "できませんでした", "error");
+  const mmss = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+  return waiting && started ? (
+    <div data-testid="link-pairing" className="rounded-xl border border-accent-500/50 bg-accent-500/5 p-3" role="status">
+      <p className="text-xs text-zinc-600 dark:text-zinc-300">{hint}</p>
+      <p data-testid="link-code" className="num mt-2 text-center font-mono text-3xl font-bold tracking-[0.3em] md:text-4xl" aria-label={`つなぐ番号 ${started.code.split("").join(" ")}`}>{started.code}</p>
+      <p data-testid="link-remaining" className="num mt-1 text-center text-xs text-zinc-500">あと {mmss}（1 回だけ使えます）</p>
+      <button type="button" className={`${ghost} mt-2`} disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setStarted(null), onError: fail })}>番号をやめる</button>
+    </div>
+  ) : (
+    <div>
+      {started && left === 0 && <p role="status" data-testid="link-expired" className="mb-2 text-xs font-medium text-amber-700 dark:text-amber-300">番号の期限が切れました。もう一度出してください。</p>}
+      <button type="button" className={primary} disabled={start.isPending} onClick={() => start.mutate(undefined, { onSuccess: (r) => setStarted(r), onError: fail })}>{start.isPending ? "出しています…" : "つなぐ番号を出す"}</button>
+    </div>
   );
 }
 
@@ -46,18 +74,13 @@ function LinkScope() {
  *  番号と指紋は ControlDeck の画面と見比べる。鍵の値は画面に出さない。 */
 export function LinkCard() {
   const toast = useToasts((s) => s.show);
-  const [started, setStarted] = useState<PairingStart | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
-  const q = useLink(started !== null);
+  const q = useLink(false);
   const own = useOwnPlatform();
-  const start = useStartPairing(), cancel = useCancelPairing(), revoke = useRevokePeer();
+  const revoke = useRevokePeer();
   const s = q.data;
-  const left = useRemaining(started?.expires_at);
-  const waiting = started !== null && left > 0 && s?.pairing != null;
-  useEffect(() => { if (started && s && s.pairing === null && left > 0) setStarted(null); }, [started, s, left]);      // つながった（番号が使われた）
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "できませんでした", "error");
   const active = s?.peers.filter((p) => !p.revoked) ?? [];
-  const mmss = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
   return (
     <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします（同じ番号で、別の Noesis が追う側としてつなぐこともできます）。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
       {!s && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
@@ -77,19 +100,7 @@ export function LinkCard() {
             ) : <p className="mt-1 text-xs text-zinc-500" data-testid="link-lan-none">いまは 127.0.0.1 だけで待ち受けています（設定の「待ち受け」で LAN に出すと、ここに出ます）。</p>}
             {s.lan.urls.length > 0 && <p className="mt-1 text-[11px] text-zinc-500" data-testid="link-lan-note">{s.lan.answering ? `ControlDeck の「探す」には自動で答えます（UDP ${s.lan.discovery_port}）。` : "発見の応答は切です。ControlDeck には上の URL を入れてください。"}</p>}
           </div>
-          {waiting && started ? (
-            <div data-testid="link-pairing" className="rounded-xl border border-accent-500/50 bg-accent-500/5 p-3" role="status">
-              <p className="text-xs text-zinc-600 dark:text-zinc-300">ControlDeck の「Noesisとつなぐ」に、この番号とNoesisの URL を入れてください。</p>
-              <p data-testid="link-code" className="num mt-2 text-center font-mono text-3xl font-bold tracking-[0.3em] md:text-4xl" aria-label={`つなぐ番号 ${started.code.split("").join(" ")}`}>{started.code}</p>
-              <p data-testid="link-remaining" className="num mt-1 text-center text-xs text-zinc-500">あと {mmss}（1 回だけ使えます）</p>
-              <button type="button" className={`${ghost} mt-2`} disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setStarted(null), onError: fail })}>番号をやめる</button>
-            </div>
-          ) : (
-            <div>
-              {started && left === 0 && <p role="status" data-testid="link-expired" className="mb-2 text-xs font-medium text-amber-700 dark:text-amber-300">番号の期限が切れました。もう一度出してください。</p>}
-              <button type="button" className={primary} disabled={start.isPending} onClick={() => start.mutate(undefined, { onSuccess: (r) => setStarted(r), onError: fail })}>{start.isPending ? "出しています…" : "つなぐ番号を出す"}</button>
-            </div>
-          )}
+          <PairingBox />
 
           <div>
             <h3 className="text-xs font-semibold text-zinc-500">つないだ相手（ControlDeck・追う側の Noesis）</h3>

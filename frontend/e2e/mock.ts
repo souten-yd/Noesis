@@ -237,7 +237,7 @@ export const PEER_PAIRED: PeerStatus = {
 };
 
 /** 正本と写しの同期（docs/REPLICATION.md 15 章）の見本。mock の repl に入れる。 */
-const REPL_ME = (platform: string, name: string): ReplState["me"] => ({ platform, name, fingerprint: "1111-2222-3333-4444-5555", version: "0.2.9", cluster_id: "c1d2e3f4-0000-4000-8000-aaaaaaaaaaaa", latest: 48210, floor: 120, applied_seq: 48198, outbox: { pending: 0, failed: 0, oldest_at: "", last_error: "", last_ok: "" } });
+const REPL_ME = (platform: string, name: string): ReplState["me"] => ({ items: 4821, platform, name, fingerprint: "1111-2222-3333-4444-5555", version: "0.2.9", cluster_id: "c1d2e3f4-0000-4000-8000-aaaaaaaaaaaa", latest: 48210, floor: 120, applied_seq: 48198, outbox: { pending: 0, failed: 0, oldest_at: "", last_error: "", last_ok: "" } });
 const REPL_BASE: ReplState = {
   role: "none", epoch: 0, preferred: "", promote_seconds: 600, fence: null, promoted_at: "", last_seen_primary_seq: 0, switch: { phase: "", error: "", at: "" }, switching: false, peer: null, peer_error: "", unreachable_seconds: 0,
   last: null, notice: null, merge: null, me: REPL_ME("linux", "pc-dev"), diverged: [], i_am_preferred: false, attention: [],

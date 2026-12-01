@@ -217,3 +217,82 @@ def test_back_token_carries_the_link_sensitivities_and_follows_setting_changes(i
     second = peer.mint_back_token("qnap")
     assert second != first and auth.token_user(first) is None             # 古い区分の鍵は取り消す
     assert auth.token_user(second).sens == "public"
+
+
+def _as_long_running_empty_machine(monkeypatch, hours: float = 5.0) -> None:
+    """何時間も動いていた空の機械（起動時刻 _boot が古い）が、いま写しになった状態にする。"""
+    monkeypatch.setitem(sw._rt, "primary_ok", time.monotonic() - hours * 3600)
+    monkeypatch.setitem(sw._rt, "was_replica", False)
+    monkeypatch.delenv("NOESIS_REPL_PROMOTE_SECONDS", raising=False)
+
+
+def test_pairing_restarts_the_unreachable_clock_and_zero_promote_seconds_means_ten_minutes(isolated_data, monkeypatch):
+    """R5 の実機（2026-12-02）: つないで 2 分で「届かないため正本になりました」。起こりが起動時刻のままだった。"""
+    news_db.engine()
+    _as_long_running_empty_machine(monkeypatch)
+    replication.save({"role": "replica", "cluster_id": "", "epoch": 0, "promote_seconds": 0})
+    assert sw.promote_after() == 600.0      # 0（設定なし）は既定の 10 分
+    assert sw.unreachable_seconds() > 4 * 3600      # つないだ直後でも、起こりが古いままなら届かない時間が何時間にもなる（不具合の再現）
+    sw.note_reachable()      # つないだ（peer._become_replica）
+    assert sw.unreachable_seconds() < 5
+
+
+def test_tick_does_not_promote_a_fresh_replica_while_the_first_copy_is_in_progress(isolated_data, monkeypatch):
+    news_db.engine()
+    _as_long_running_empty_machine(monkeypatch)
+    replication.save({"role": "replica", "cluster_id": "c-1", "epoch": 1, "promote_seconds": 0})
+    replication.set_marks(5, "c-1", 1)
+    monkeypatch.setattr(sw, "_probe", lambda timeout=5.0: None)      # 正本は大きな写真を作っていて、info に答えない
+    sw._replica_tick(replication.load())      # 写しになって最初の周期
+    assert replication.load()["role"] == "replica"
+    monkeypatch.setitem(sw._rt, "primary_ok", time.monotonic() - 3600)
+    with sw.replica._lock:
+        sw._replica_tick(replication.load())
+    assert replication.load()["role"] == "replica" and sw.unreachable_seconds() < 5
+
+
+def test_auto_promote_waiting_for_the_copy_rechecks_that_the_primary_is_still_unreachable(isolated_data, monkeypatch):
+    news_db.engine()
+    replication.save({"role": "replica", "cluster_id": "c-1", "epoch": 1})
+    replication.set_marks(5, "c-1", 1)
+    monkeypatch.delenv("NOESIS_REPL_PROMOTE_SECONDS", raising=False)
+    sw.note_reachable()      # 昇格の鍵を待つ間に、正本へ届いた
+    with pytest.raises(replication.ReplicationError):
+        sw.promote("auto", recheck=True)
+    assert replication.load()["role"] == "replica"
+
+
+def test_replaced_db_files_are_reopened_not_kept_through_the_old_connection(isolated_data):
+    """R5 の実機（2026-12-02 08:03）: 取り直しで auth.sqlite3 が新しいファイルに差し替わったあと、動いているプロセスが古いファイルへの接続を使い続け disk I/O error が出続けた。
+    名前があるかだけでなく、ファイルの同一性（inode）で見て、差し替わったら開き直す。"""
+    import os
+    import shutil
+    import sqlite3
+
+    from noesis import auth
+    from noesis.config import data_dir
+
+    auth.create_user("admin", "pw-pw-pw-pw-pw")
+    token = auth.login("admin", "pw-pw-pw-pw-pw", "127.0.0.1")
+    token = token[0] if isinstance(token, tuple) else token
+    assert auth.session_user(token) is not None
+    live = data_dir() / "auth.sqlite3"
+    copy = data_dir() / "auth.copy"
+    src, dst = sqlite3.connect(live), sqlite3.connect(copy)
+    src.backup(dst)
+    src.close()
+    dst.close()
+    auth.logout(token)
+    assert auth.session_user(token) is None      # 古いファイルでは、この session はもう無い
+    for suf in ("-wal", "-shm"):
+        (data_dir() / f"auth.sqlite3{suf}").unlink(missing_ok=True)
+    os.replace(copy, live)      # 写しの取り直しと同じ: 別のファイルが同じ名前に来る
+    assert auth.session_user(token) is not None      # 差し替えのあとも、新しいファイルを開き直して通る（古い接続のままなら None か I/O エラー）
+    # ニュース DB も同じ
+    eng1 = news_db.engine()
+    ndb = news_db.path()
+    shutil.copy(ndb, str(ndb) + ".copy")
+    for suf in ("-wal", "-shm"):
+        os.path.exists(str(ndb) + suf) and os.unlink(str(ndb) + suf)
+    os.replace(str(ndb) + ".copy", ndb)
+    assert news_db.engine() is not eng1

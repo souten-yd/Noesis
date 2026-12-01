@@ -43,7 +43,8 @@ def data_version() -> int:
     """DB の版（別の接続のコミットで変わる整数）。キャッシュ専用の接続で読む（その接続は書かない）。DB のファイルが変わったら（試験・作り直し）開き直す。"""
     path = str(news_db.path())
     with _lock:
-        if _probe["path"] != path or _probe["conn"] is None:
+        ident = news_db._file_ident(path)  # noqa: SLF001
+        if _probe["path"] != path or _probe["conn"] is None or _probe.get("ident") != ident:      # 別のファイルに差し替わったら開き直す
             if _probe["conn"] is not None:
                 try:
                     _probe["conn"].close()
@@ -52,6 +53,7 @@ def data_version() -> int:
             news_db.engine()      # ファイルと表を用意してから開く
             _probe["conn"] = sqlite3.connect(path, timeout=10, check_same_thread=False, isolation_level=None)
             _probe["path"] = path
+            _probe["ident"] = news_db._file_ident(path)  # noqa: SLF001
             _store.clear()
             _bytes[0] = 0
         return int(_probe["conn"].execute("PRAGMA data_version").fetchone()[0])

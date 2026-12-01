@@ -39,7 +39,7 @@ FK_CHECK_ROWS = 20000      # foreign_key_check の件数の上限（数えるだ
 _lock = threading.Lock()      # 同時に 1 つの同期だけ
 _wake = threading.Event()
 _rt: dict = {"last_ok": "", "last_attempt": "", "error": "", "attention": "", "fails": 0, "pages": 0, "rows": 0, "resets": 0, "reset_seconds": 0.0,
-             "fk_violations": None, "fk_checked_at": "", "page_ms": 0.0, "caught_up_at": "", "latest": 0, "force_reset": False}
+             "fk_violations": None, "fk_checked_at": "", "page_ms": 0.0, "caught_up_at": "", "latest": 0, "force_reset": False, "ok_mono": 0.0}
 
 
 class ApplyConflict(Exception):
@@ -568,7 +568,7 @@ def sync(cl, deadline: float) -> dict:
                 break
             if time.monotonic() > deadline:
                 break
-        _rt.update(last_ok=timeutil.now_iso(), error="", attention="", fails=0)
+        _rt.update(last_ok=timeutil.now_iso(), error="", attention="", fails=0, ok_mono=time.monotonic())
         return {"ok": True, "applied": total, "resets": resets, "applied_seq": applied_seq(), "latest": _rt["latest"], "more": bool(r.get("has_more"))}
     except NeedsAttention as exc:
         _fail(exc.message, attention=True)
