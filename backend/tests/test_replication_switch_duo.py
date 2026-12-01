@@ -238,3 +238,42 @@ def test_switch_killed_at_any_point_ends_with_exactly_one_primary_and_no_loss(du
     wait(lambda: back.api("GET", "/peer").json()["replication"]["caught_up_at"] and diff(db(prim), db(back)) == {}, 120, "同じ中身")
     got = urls(prim)
     assert len(got) == len(set(got)) and set(got) >= before      # 失われない・重複しない
+
+
+def test_pairing_a_long_idle_empty_machine_does_not_promote_during_the_first_copy_and_then_switches_as_planned():
+    """R5 の実機（2026-12-02）: 長く動いていた空の QNAP を、データのある PC につないだら、2 分で「届かないため正本になりました」。
+    ペアリング直後・最初の取り直しの最中に正本へ一時届かなくても昇格せず、追いついたあと予定した切り替えで好みの正本（空だった側）へ移る。"""
+    import os
+    import signal
+
+    a = Node("r5-primary", loops=True, settings={"link": {"allow_confidential": True, "allow_vault": False}})
+    b = Node("r5-empty", loops=True, settings={"peer": {"shards": []}})
+    for n in (a, b):
+        n.env.update(KNOBS)
+    try:
+        a.run_py(SEED % {"n": 6})
+        a.run_py("""
+            from tests.peer_nodes import ADMIN, PASSWORD
+            from noesis import auth, writer
+            auth.create_user(ADMIN, PASSWORD)
+            writer.shutdown()
+        """)
+        a.start()
+        b.start()
+        login(a)
+        b.login_admin()
+        time.sleep(10)      # 昇格の時間（8 秒）より長く、空のまま動き続けていた機械
+        pair(a, b)
+        os.kill(a.proc.pid, signal.SIGSTOP)      # 最初の取り直しの最中に、正本が一時答えない（大きな写真を作っている）
+        time.sleep(4)
+        os.kill(a.proc.pid, signal.SIGCONT)
+        wait(lambda: rep(b)["cluster_id"] and b.api("GET", "/peer").json()["replication"]["caught_up_at"], 90, "最初の取り直し")
+        assert rep(b)["role"] == "replica" and rep(a)["role"] == "primary" and rep(b)["epoch"] <= rep(a)["epoch"]      # 昇格していない
+        login(b)
+        b.api("PUT", "/replication/settings", json={"preferred": "self"}).raise_for_status()
+        wait(lambda: rep(b)["role"] == "primary" and rep(a)["role"] == "replica", 120, "追いついたあと予定した切り替えで好みの正本になる")
+        assert (rep(b)["last"] or {}).get("reason") != "auto"      # 届かない昇格ではない
+        wait(lambda: diff(db(a), db(b)) == {}, 60, "同じ中身")
+    finally:
+        a.cleanup()
+        b.cleanup()
