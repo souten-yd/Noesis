@@ -3,7 +3,7 @@
  *  根拠: ARCHITECTURE 3・5.1（Entity・Claim・予算と割り当て・モデルの切り替え）、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, openArticle, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -54,14 +54,16 @@ for (const vp of SIZES) {
         const state = newState();
         await mockApi(page, state);
         await page.goto("/");
-        await page.getByRole("tab", { name: "新着" }).click();      // 記事のカードは「新着」のタブ（今週のトップは行だけ）
-        const tags = page.getByTestId("card-entities").first();
+        await page.getByRole("tab", { name: "新着" }).click();      // 記事の行は「新着」のタブ。物の札は行を押して開く記事の板の中（段 3）
+        const sheet = await openArticle(page, "新しい量子化");
+        const tags = sheet.getByTestId("card-entities");
         await expect(tags).toBeVisible();
         await expect(tags).toContainText("llama.cpp");
         await expectNoHorizontalOverflow(page);
         await shot(page, `card-entity-tags-${vp.name}-${scheme}`);
         await tags.getByRole("link", { name: "llama.cpp" }).click();
         await expect(page).toHaveURL(/\/entities\/1$/);
+        await expect(sheet).toHaveCount(0);      // 物のページへ行くとき板は閉じる
         expect(state.unhandled).toEqual([]);
       });
 

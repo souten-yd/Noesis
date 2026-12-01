@@ -7,6 +7,8 @@ import { HotMini } from "../features/analytics/HotMini";
 import { DesignHome } from "../features/news/DesignHomes";
 import { BroadcastHome } from "../features/news/BroadcastHome";
 import { NewsCard } from "../features/news/NewsCard";
+import { ArticleRow, ArticleSheetHost } from "../features/news/ArticleSheet";
+import { List } from "../components/ui";
 import { ArchiveDays } from "../features/news/NewsArchive";
 import { DigestArchive, DigestCards } from "../features/news/DigestCards";
 import { NewsStation } from "../features/news/NewsStation";
@@ -175,16 +177,21 @@ export default function NewsPage() {
               </div>
             ) : (
               <>
-                <div className="nw-grid">
+                {isWeek ? (
+                  <List testId="article-list" className="md:max-w-3xl">
+                    {list.map((item: NewsItem) => <ArticleRow key={item.id} item={item} field={item.channel ? chById.get(item.channel) : undefined} dimRead={prefs.taste.dim_read} />)}
+                  </List>
+                ) : <div className="nw-grid">
                   {list.map((item: NewsItem) => <NewsCard key={item.id} item={item} channel={item.channel ? chById.get(item.channel) : channel ? chById.get(channel) : null}
                     hideRemoves={hideRemoves} dimRead={prefs.taste.dim_read} onTopic={pickTopic} />)}
-                </div>
+                </div>}
                 {items.hasNextPage && <button type="button" className="nw-btn" style={{ width: "100%", marginTop: 12 }} onClick={() => items.fetchNextPage()} disabled={items.isFetchingNextPage}>{items.isFetchingNextPage ? "読み込み中…" : "もっと見る"}</button>}
               </>
             ))}
             </div>
           </div>
         )}
+        {isWeek && <ArticleSheetHost fields={chList} onTopic={pickTopic} />}
         {!isWeek && sources.data?.last.finished && <p className="nw-muted" style={{ fontSize: ".7rem", marginTop: 20 }}>最後に取得: {relativeTime(sources.data.last.finished)}</p>}
       </div>
     </div>

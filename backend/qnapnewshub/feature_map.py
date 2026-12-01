@@ -63,7 +63,7 @@ FEATURES: tuple[Feature, ...] = (
                               "prefs.py", "profile.py", "catalog.json")]
              + [_F + "pages/News.tsx", _F + "api/news.ts", _F + "styles/news.css"]
              + [_F + "pages/Parts.tsx", _F + "features/ui/**"]      # 画面の作り直しの土台（部品の見本・エキスパート・要対応。docs/UI-REDESIGN.md 段 0）
-             + [_N + n for n in ("ArticleLink.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
+             + [_N + n for n in ("ArticleLink.tsx", "ArticleSheet.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
     _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics", "/metrics"],
