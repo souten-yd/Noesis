@@ -46,7 +46,7 @@ interface MapCfg { nodeScale: number; edgeAlpha: number; labels: number; color: 
 const GALAXY: MapCfg = { nodeScale: 1, edgeAlpha: 0.22, labels: 0.5, color: "cluster", glow: true, center: 0.3, repel: 4, linkDist: 1, layout: "galaxy" };
 const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color: "kind", glow: false, center: 0.3, repel: 2.5, linkDist: 1, layout: "galaxy" };
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
-const BUILTIN: [string, MapCfg][] = [["全体", GALAXY], ["関係", READING], ["つながり", METEOR]];
+const BUILTIN: [string, MapCfg][] = [["全体", GALAXY], ["関係の種類", READING], ["つながり", METEOR]];
 const LS_CFG = "noesis.map.cfg", LS_PRESETS = "noesis.map.presets";
 const loadJson = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; } };
 const saveJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 保存できなくても動く */ } };
@@ -805,7 +805,7 @@ export default function KnowledgeMapPage() {
           <details className="text-xs text-zinc-500" data-testid="map-howto">
             <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
             <p className="leading-relaxed">銀河のように、関係のある物が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（下の「色」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。下の入力欄「地図で探す」に語を入れると一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
-            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。上の型で「つながり」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（銀河は重要度が主）。</p>
+            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。上の型で「つながり」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（「全体」は重要度が主）。</p>
           </details>
           {view === "overview" && (o?.communities.length ?? 0) > 0 && (
             <div className="space-y-1" data-testid="map-groups"><p className="font-semibold">まとまりで見る</p>

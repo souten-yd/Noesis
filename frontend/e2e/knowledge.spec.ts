@@ -135,7 +135,7 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-color-cluster").click();
         const preset = page.getByTestId("map-preset");
-        await expect(preset.getByRole("radio")).toHaveText(["全体", "関係", "つながり"]);
+        await expect(preset.getByRole("radio")).toHaveText(["全体", "関係の種類", "つながり"]);
         await expect(preset.getByRole("radio", { name: "全体" })).toHaveAttribute("aria-checked", "true");      // 既定は銀河
         await page.getByTestId("map-preset-name").fill("試しの型");
         await page.getByTestId("map-preset-save").click();
@@ -143,7 +143,7 @@ for (const vp of SIZES) {
         await preset.getByRole("radio", { name: "つながり" }).click();      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
         await expect(page.getByTestId("map-howto-meteor")).toContainText("つながり");
-        await preset.getByRole("radio", { name: "関係" }).click();
+        await preset.getByRole("radio", { name: "関係の種類" }).click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await preset.getByRole("radio", { name: "全体" }).click();
         await expect(page.getByTestId("map-color-cluster")).toHaveAttribute("aria-checked", "true");

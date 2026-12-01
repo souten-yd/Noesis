@@ -32,7 +32,7 @@ for (const vp of VIEWPORTS) {
         expect(scroll, "地図の画面が縦にスクロールする").toBeLessThanOrEqual(1);
         // ②型の 3 つのボタンが最初から見え、地図の上に収まっている
         const radios = page.getByTestId("map-preset").getByRole("radio");
-        await expect(radios).toHaveText(["全体", "関係", "つながり"]);
+        await expect(radios).toHaveText(["全体", "関係の種類", "つながり"]);
         for (let i = 0; i < 3; i++) {
           await expect(radios.nth(i)).toBeVisible();
           const b = (await radios.nth(i).boundingBox())!;
