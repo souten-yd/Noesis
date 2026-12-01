@@ -452,7 +452,8 @@ def _swap(incoming: Path, seq: int, cluster: str, epoch: int) -> None:
 
         news = _news_path()
         stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
-        info = {"stage": "swapping", "seq": seq, "cluster_id": cluster, "epoch": epoch, "before": f"before-{stamp}-{time.time_ns() % 10**6:06d}", "at": timeutil.now_iso()}
+        keep = (rep_dir() / "diverged.json").exists()      # 突き合わせで負けた・切り替えで書き込みが紛れた: 前の DB は 30 日残す（replication_switch.prune_diverged が消す）
+        info = {"stage": "swapping", "seq": seq, "cluster_id": cluster, "epoch": epoch, "before": f"{'diverged' if keep else 'before'}-{stamp}-{time.time_ns() % 10**6:06d}", "at": timeutil.now_iso()}
         swap = rep_dir() / "swap.json"
         tmp = swap.with_suffix(".tmp")
         with tmp.open("w", encoding="utf-8") as f:
@@ -486,6 +487,8 @@ def _swap(incoming: Path, seq: int, cluster: str, epoch: int) -> None:
             raise
         _finish_swap(info)
         swap.unlink(missing_ok=True)
+        if keep:
+            (rep_dir() / "diverged.json").unlink(missing_ok=True)
         _prune_before(keep=info["before"])
     writer.run("news.replication.swap", do, user=False)
 

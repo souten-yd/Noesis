@@ -148,15 +148,16 @@ def held() -> dict | None:
 def peer_info() -> dict:
     """同期の相手との関係（R1 の replication の役割から読む）。role = replica（写し）・primary（正本）・none。
     switching = 写しの差し替え（swap.json がある）か、写しになってまだ一度も追いついていない（最初の取り直しの最中）。
-    peer_version・peer_silent_hours: 正本が写しの版を知る道はまだ無い（R3 で足す）ので None。分からない間は正本も待たない。"""
-    from noesis import replica, replication
+    peer_version・peer_silent_hours: 相手が同期の通信に付けてきた版（X-Noesis-Version）と、最後に届いてからの時間（R3）。まだ届いていなければ None（分からない間は正本も待たない）。"""
+    from noesis import replica, replication, replication_switch
 
     try:
         role = replication.role()
-        switching = (replica.rep_dir() / "swap.json").exists()
+        switching = (replica.rep_dir() / "swap.json").exists() or replication.fenced() or replication_switch.busy()
         if role == "replica" and not replica.runtime().get("caught_up_at"):
             switching = True
-        return {"role": role if role in ("primary", "replica") else "none", "switching": switching, "peer_version": None, "peer_silent_hours": None}
+        pv, silent = replication_switch.peer_seen()
+        return {"role": role if role in ("primary", "replica") else "none", "switching": switching, "peer_version": pv, "peer_silent_hours": silent}
     except Exception:  # noqa: BLE001 - 判定できなければ止めない
         logger.exception("同期の状態を読めませんでした")
     return {"role": "none", "switching": False, "peer_version": None, "peer_silent_hours": None}

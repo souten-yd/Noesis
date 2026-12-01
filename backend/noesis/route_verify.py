@@ -70,7 +70,7 @@ SUBPROCESS_CALLS = {"subprocess.run", "subprocess.Popen", "subprocess.call", "su
                     "asyncio.create_subprocess_exec", "asyncio.create_subprocess_shell", "os.execv", "os.execvp"}
 
 # 認証
-AUTH_DEPS = {"current_user", "read_user", "link_user", "peer_user", "require_admin", "knowledge_writer"}
+AUTH_DEPS = {"current_user", "read_user", "link_user", "peer_user", "status_user", "require_admin", "knowledge_writer"}
 # 認証の依存が無くてよい API（意図したもの。理由つき）。キーは "METHOD /path"
 PUBLIC_ROUTES: dict[str, str] = {
     "GET /api/v1/health": "生きているかだけ（中身を出さない。ロードバランサー・ControlDeck の探索が使う）",

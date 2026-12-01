@@ -72,7 +72,7 @@ async def tick() -> dict:
     out: dict = {}
     from noesis import replication
 
-    if replication.is_replica():      # 写しは保守もしない（正本が作ったものを写す）
+    if replication.is_passive():      # 写し・書き込みを止めている正本は保守もしない（正本が作ったものを写す）
         return {"replica": True}
     if not rest.blocks_analysis():
         out["index"] = await asyncio.to_thread(index_step)
