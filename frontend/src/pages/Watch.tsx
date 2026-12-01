@@ -59,7 +59,7 @@ export default function WatchPage() {
   const watched = new Set((watch.data?.items ?? []).map((w) => w.entity.id));
   return (
     <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="watch-page">
-      <PageHeader title="ウォッチ" lead="監視する Things を足すと、前に見てから新しくなった主張・数値・関係・版・イベント・変化点を集めます（AI の解説は付けません。主張は AI の取り出しです）。「見た」を押すと、そこから先の差になります。" />
+      <PageHeader title="見張り" lead="監視する Things を足すと、前に見てから新しくなった主張・数値・関係・版・イベント・変化点を集めます（AI の解説は付けません。主張は AI の取り出しです）。「見た」を押すと、そこから先の差になります。" />
       <Card id="watch-add" title="監視に足す">
         <label className="block text-xs text-zinc-500" htmlFor="watch-q">Things の名前</label>
         <input id="watch-q" type="search" className={`${field} h-11 w-full`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="例: llama.cpp" data-testid="watch-search" />

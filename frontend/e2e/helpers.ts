@@ -32,3 +32,22 @@ export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 }
 
 export const isDark = (page: Page) => page.evaluate(() => document.documentElement.classList.contains("dark"));
+
+/** 指（touch）の操作を本物の touch イベントで送る（Chrome DevTools Protocol）。Playwright の touchscreen は tap しかできないため、
+ *  メニューを引く・途中で止める・離す、を試すのに使う。hasTouch: true の文脈で使う。 */
+export async function touchSession(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", x?: number, y?: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x!, y: y!, id: 1 }] });
+  return {
+    down: (x: number, y: number) => send("touchStart", x, y),
+    /** (x0,y0) から (x1,y1) へ steps 回に分けて動かす。stepMs ずつ待つ（ゆっくり動かす）。 */
+    async move(x0: number, y0: number, x1: number, y1: number, steps = 8, stepMs = 0) {
+      for (let i = 1; i <= steps; i++) {
+        await send("touchMove", x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps);
+        if (stepMs) await page.waitForTimeout(stepMs);
+      }
+    },
+    up: () => send("touchEnd"),
+  };
+}

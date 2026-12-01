@@ -4,24 +4,24 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 24 件、画面: 14 本、API: 198 本、ファイル: 217 件、資料: 12 件、ルートマップのルート: 31 本
+- 機能: 24 件、画面: 14 本、API: 198 本、ファイル: 223 件、資料: 12 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ニュース（`news`） | `/`<br>`/parts` | 23 | 31 | 15 | 14 | 2 | 3 |
+| ニュース（`news`） | `/`<br>`/parts` | 23 | 32 | 15 | 14 | 2 | 3 |
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 3 | 2 | 0 | 2 |
 | ニュースステーション（`station`） | - | 5 | 4 | 1 | 0 | 0 | 2 |
-| ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 2 | 0 | 0 |
+| ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 3 | 0 | 0 |
 
 ## 調べる
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 16 | 3 | 0 | 3 |
+| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 16 | 4 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 0 | 1 | 3 |
@@ -33,7 +33,7 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 22 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 7 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings` | 2 | 5 | 10 | 11 | 0 | 0 |
+| 設定（`settings`） | `/settings` | 2 | 5 | 10 | 12 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 7 | 9 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
 | データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
@@ -53,7 +53,7 @@
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
 | 土台（`platform`） | - | 1 | 10 | 4 | 0 | 3 | 6 |
-| 画面の土台（`shell`） | - | 0 | 11 | 0 | 0 | 0 | 0 |
+| 画面の土台（`shell`） | - | 0 | 16 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
 ## 機能ごと
@@ -64,7 +64,7 @@
 
 - 画面: `/`（`frontend/src/pages/News.tsx`）、`/parts`（`frontend/src/pages/Parts.tsx`）
 - API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
-- ファイル（31 件）: `backend/qnapnewshub/`（14）、`frontend/src/api/`（1）、`frontend/src/features/news/`（11）、`frontend/src/features/ui/`（2）、`frontend/src/pages/`（2）、`frontend/src/styles/`（1）
+- ファイル（32 件）: `backend/qnapnewshub/`（14）、`frontend/src/api/`（1）、`frontend/src/features/news/`（11）、`frontend/src/features/ui/`（3）、`frontend/src/pages/`（2）、`frontend/src/styles/`（1）
 - 試験（backend 15 件）: `test_analysis.py`、`test_auth.py`、`test_events.py`、`test_link.py`、`test_loadlog.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_search_storage.py`、`test_station.py`、`test_writer.py`
 - E2E（14 件）: `analytics.spec.ts`、`app.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`link.spec.ts`、`look.spec.ts`、`news.spec.ts`、`real.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
@@ -108,7 +108,7 @@
 - 画面: `/watch`（`frontend/src/pages/Watch.tsx`）
 - API（5 本）: `/watch`（2）、`/watch/changes`（1）、`/watch/seen`（1）、`/watch/{entity_id}`（1）
 - ファイル（3 件）: `backend/qnapnewshub/`（1）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
-- E2E（2 件）: `look.spec.ts`、`watch.spec.ts`
+- E2E（3 件）: `look.spec.ts`、`shell.spec.ts`、`watch.spec.ts`
 
 ### Things と知識グラフ（`things`）
 
@@ -118,7 +118,7 @@
 - API（32 本）: `/entities`（1）、`/entities/{entity_id}`（1）、`/graph/expand`（1）、`/graph/neighbors`（1）、`/graph/ppr`（1）、`/graph/seeds`（1）、`/kg/claims`（1）、`/kg/documents`（2）、`/kg/entities`（2）、`/kg/export`（1）、`/kg/rebuild`（1）、`/kg/relationships`（1）、`/kg/stats`（1）、`/things`（1）、`/things/context`（1）、`/things/lookup`（1）、`/things/map`（2）、`/things/merge-candidates`（3）、`/things/merges`（1）、`/things/moc`（3）、`/things/{entity_id}`（5）
 - ファイル（24 件）: `backend/qnapnewshub/`（16）、`frontend/src/api/`（2）、`frontend/src/features/knowledge/`（2）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（3）
 - 試験（backend 16 件）: `test_analysis.py`、`test_auto_resolve.py`、`test_depth_meet_cards.py`、`test_events.py`、`test_extract_quality.py`、`test_kg.py`、`test_link_precision.py`、`test_map_limits.py`、`test_mapgrav.py`、`test_mapgrav_meteor.py`、`test_measure_store.py`、`test_news_extract_budget.py`、`test_post_extract.py`、`test_retrieval.py`、`test_search_storage.py`、`test_things.py`
-- E2E（3 件）: `entities.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`
+- E2E（4 件）: `entities.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`、`shell.spec.ts`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-wikidata`、`llm-callers`
 
 ### 測定の取り出し（`measure`）
@@ -186,7 +186,7 @@
 - API（2 本）: `/news/settings`（2）
 - ファイル（5 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/pages/`（1）
 - 試験（backend 10 件）: `test_events.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
-- E2E（11 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（12 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`shell.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 
 ### 診断（`diagnostics`）
 
@@ -273,7 +273,7 @@
 
 基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
 
-- ファイル（11 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（4）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（1）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
+- ファイル（16 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（4）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（6）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
 
 ### ルートマップ・機能マップ（`maps`）
 

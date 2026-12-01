@@ -356,7 +356,7 @@ export interface MockState {
   trModel: boolean; hidden: Set<number>; calls: { method: string; path: string; body: unknown }[]; unhandled: string[];
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
-  restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; gatewayKeySet: boolean; gatewayDown: boolean;
+  restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; /** 取得していない取得先（Reddit の鍵なし）を出さない＝「要対応が 0 件」の状態を作る */ noSkipped?: boolean; gatewayKeySet: boolean; gatewayDown: boolean;
   /** データの移行（取り込みの予約） */
   migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
@@ -543,7 +543,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("GET", "/news/sources")) return json(route, {
       config: { enabled: {}, github: [], codeberg: [], rss: [], pages: [], hackernews: true, huggingface: true, discourse: [], reddit: [] },
       kinds: { release: "更新", news: "ニュース" }, reddit_key: false, limit: 200,
-      sources: [{ source_key: "reddit", label: "r/LocalLLaMA", kind: "reddit", ok: false, skipped: "Reddit は API キーが無いので取得しません", error: "", count: 0, at: ago(1) }],
+      sources: state.noSkipped ? [] : [{ source_key: "reddit", label: "r/LocalLLaMA", kind: "reddit", ok: false, skipped: "Reddit は API キーが無いので取得しません", error: "", count: 0, at: ago(1) }],
       last: { finished: ago(0.5), new: 3 }, running: false,
     });
     if (is("GET", "/news/sources/manage")) return json(route, {

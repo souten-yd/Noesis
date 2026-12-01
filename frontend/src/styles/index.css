@@ -31,13 +31,14 @@ html, body, #root { height: 100%; width: 100%; max-width: 100%; overflow-x: clip
   --cd-safe-area-top: env(safe-area-inset-top);
   --cd-safe-area-bottom: env(safe-area-inset-bottom);
 }
-#root { height: 100dvh; }
+/* 殻の高さは innerHeight 基準（useShellMetrics が --nh-inner-h を入れる。入る前・使えない環境は dvh） */
+#root { height: var(--nh-inner-h, 100dvh); }
 
 /* ホーム画面に追加したアプリ（standalone）。文書を画面の高さ以上にして、下の Safe Area まで描かせる（ControlDeck で実機の確かめがあった対処）。 */
 @media (display-mode: standalone) {
   html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
 }
-html.pwa-standalone #root { height: 100vh; }
+html.pwa-standalone #root { height: var(--nh-inner-h, 100vh); }
 
 /* 殻の中では文書そのものを動かさない。スクロールするのは main だけ（iPhone の文書のゴム引きを避ける）。 */
 html.nh-shell, html.nh-shell body { overflow: hidden; overscroll-behavior: none; }

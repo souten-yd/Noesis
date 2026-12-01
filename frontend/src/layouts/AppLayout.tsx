@@ -1,66 +1,64 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useLogout } from "../api/auth";
 import { useUpdateNotice } from "../api/update";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { Segmented } from "../components/ui";
-import { useTheme, type Theme } from "../stores";
+import { Attention, Menu } from "../components/ui";
+import { useAttention } from "../features/ui/useAttention";
+import { useNavStyle } from "../features/ui/useUiPrefs";
+import { DESTINATIONS, IconMenu, LEGACY_NAV, destinationOf } from "./nav";
+import { SectionSwitch } from "./SectionSwitch";
+import { useDrawerDrag } from "./useDrawerDrag";
+import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
+import { useShellMetrics } from "./useShellMetrics";
 
-/** 画面の殻。携帯は左から出るドロワー（下部ナビは置かない）、PC は折りたためるサイドバー。 */
+/** 画面の殻（docs/UI-REDESIGN.md 2.2・7 章 1）。
+ *  案 A（nav_style="menu"・既定）: 上の行（☰・題・要対応の印）＋主の領域。メニューは左から指に付いて出る。下のタブは置かない。
+ *  案 B（nav_style="tabs"）: 下のタブ（行き先 4 つ）＋上の行（☰・要対応の印。メニューも残す）。
+ *  PC（md 以上）は案に関係なく左の帯（折りたためる）。
+ *  高さ: 殻は innerHeight 基準の縦の flex（#root）。下のタブは fixed にせず flex の最後の段。 */
 const SIDEBAR_KEY = "nh-sidebar";
-
 function readCollapsed(): boolean {
   try { return localStorage.getItem(SIDEBAR_KEY) === "min"; } catch { return false; }
 }
 
-const icon = (path: ReactNode) => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
-);
-const IconMenu = () => icon(<><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>);
-/** 行き先。group は見出し（読む・調べる・整える）で、その行の上に 1 度だけ出す。並びは変えない。 */
-const NAV: { to: string; label: string; end?: boolean; icon: ReactNode; group?: string }[] = [
-  { to: "/", label: "ニュース", end: true, group: "読む", icon: icon(<><path d="M4 5h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z" /><path d="M8 9h7" /><path d="M8 13h7" /></>) },
-  { to: "/analytics", label: "分析", group: "調べる", icon: icon(<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>) },
-  { to: "/events", label: "イベント", icon: icon(<><circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="8" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2" /></>) },
-  { to: "/entities", label: "Things", icon: icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8 7l8 1M7 8l4 8M17 10l-4 6" /></>) },
-  { to: "/watch", label: "ウォッチ", icon: icon(<><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>) },
-  { to: "/map", label: "知識の地図", icon: icon(<><circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="5" r="2.5" /><circle cx="19" cy="19" r="2.5" /><path d="M7.3 11l9.4-4.9M7.3 13l9.4 4.9" /></>) },
-  { to: "/sources", label: "取得先の管理", group: "整える", icon: icon(<><path d="M4 11a9 9 0 0 1 9 9" /><path d="M4 4a16 16 0 0 1 16 16" /><circle cx="5" cy="19" r="1" /></>) },
-  { to: "/diagnostics", label: "診断", icon: icon(<><path d="M3 12h4l3-8 4 16 3-8h4" /></>) },
-  { to: "/settings", label: "設定", icon: icon(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" /></>) },
-];
-const THEMES: [Theme, string][] = [["system", "自動"], ["light", "ライト"], ["dark", "ダーク"]];
-
 function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavigate?: () => void; username: string }) {
   const logout = useLogout();
-  const theme = useTheme((s) => s.theme);
   const update = useUpdateNotice();
-  const setTheme = useTheme((s) => s.setTheme);
+  const attention = useAttention();
+  const legacy = useLegacyMenu();
+  const { pathname } = useLocation();
+  const here = destinationOf(pathname).id;
+  const row = (active: boolean) => `nh-press group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${active ? "bg-accent-600/10 font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-700 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800"}`;
+  const bar = (active: boolean) => <span aria-hidden className={`absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-accent-600 transition-opacity dark:bg-accent-400 ${active ? "opacity-100" : "opacity-0"}`} />;
+  const marks = (to: string) => to === "/settings" && (
+    <span className="ml-auto flex items-center gap-1.5">
+      {attention.count > 0 && <span data-testid="nav-attention" role="img" aria-label={`要対応 ${attention.count} 件`} className={`num grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-semibold text-white ${attention.level === "error" ? "bg-red-600 dark:bg-red-500" : "bg-amber-600 dark:bg-amber-500"}`}>{attention.count}</span>}
+      {update.data?.available && <span data-testid="update-mark" role="img" aria-label="新しい版があります" title={update.data.message ?? ""} className="nh-live text-accent-600" />}
+    </span>
+  );
   return (
     <div className="flex h-full flex-col">
       <nav aria-label="メニュー" className="flex-1 space-y-0.5 p-2">
-        {NAV.map((n, i) => (
+        {legacy ? LEGACY_NAV.map((n, i) => (
           <div key={n.to}>
             {n.group && (compact ? i > 0 && <div aria-hidden className="mx-3 my-1.5 h-px bg-zinc-200 dark:bg-zinc-800" />
               : <p className="px-3 pb-1 pt-3 text-[10px] font-bold tracking-[0.18em] text-zinc-400 dark:text-zinc-500">{n.group}</p>)}
-            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label}
-              className={({ isActive }) => `nh-press group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${isActive ? "bg-accent-600/10 font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-700 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800"}`}>
-              {({ isActive }) => (<>
-                <span aria-hidden className={`absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-accent-600 transition-opacity dark:bg-accent-400 ${isActive ? "opacity-100" : "opacity-0"}`} />
-                {n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>
-                {n.to === "/settings" && update.data?.available && <span data-testid="update-mark" role="img" aria-label="新しい版があります" title={update.data.message ?? ""} className="nh-live ml-auto text-accent-600" />}
-              </>)}
+            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label} className={({ isActive }) => row(isActive)}>
+              {({ isActive }) => (<>{bar(isActive)}{n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>{marks(n.to)}</>)}
             </NavLink>
           </div>
+        )) : DESTINATIONS.map((d) => (
+          <Link key={d.id} to={d.to} onClick={onNavigate} title={d.label} aria-current={here === d.id ? "page" : undefined} className={row(here === d.id)}>
+            {bar(here === d.id)}{d.icon}<span className={compact ? "sr-only" : ""}>{d.label}</span>{marks(d.to)}
+          </Link>
         ))}
       </nav>
       {!compact && (
-        <div className="space-y-2 border-t border-zinc-200/80 p-3 dark:border-zinc-800/80">
-          <Segmented label="テーマ" value={theme} onChange={setTheme} items={THEMES} stretch className="flex-nowrap" />
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-xs text-zinc-500" data-testid="whoami">{username}</span>
-            <button type="button" onClick={() => logout.mutate()} disabled={logout.isPending} className="nh-press min-h-11 rounded-full border border-zinc-300 px-4 text-xs dark:border-zinc-700">ログアウト</button>
-          </div>
+        <div className="border-t border-zinc-200/80 p-2 dark:border-zinc-800/80">
+          <Menu label="利用者のメニュー" testId="user-menu" items={[{ id: "logout", label: "ログアウト", danger: true, onSelect: () => logout.mutate() }]}
+            buttonClassName="nh-press flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+            trigger={<><span className="min-w-0 flex-1 truncate text-sm text-zinc-700 dark:text-zinc-300" data-testid="whoami">{username}</span><span aria-hidden className="text-zinc-400">▾</span></>} />
         </div>
       )}
     </div>
@@ -69,11 +67,17 @@ function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavig
 
 export function AppLayout({ username }: { username: string }) {
   const updateNotice = useUpdateNotice();
+  const attention = useAttention();
+  const [navStyle] = useNavStyle();
+  const desktop = useMediaQuery("(min-width: 768px)");
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [drawer, setDrawer] = useState(false);
   const location = useLocation();
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  useShellMetrics();
+  useDrawerDrag({ open: drawer, setOpen: setDrawer, enabled: !desktop, drawer: drawerRef, scrim: scrimRef });
 
   const toggleSidebar = () => {
     const next = !collapsed;
@@ -85,20 +89,19 @@ export function AppLayout({ username }: { username: string }) {
     if (!drawer) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setDrawer(false); menuButton.current?.focus(); } };
     window.addEventListener("keydown", onKey);
-    drawerRef.current?.querySelector<HTMLElement>("a,button")?.focus();
+    drawerRef.current?.querySelector<HTMLElement>("a,button")?.focus({ preventScroll: true });
     return () => window.removeEventListener("keydown", onKey);
   }, [drawer]);
-  useEffect(() => {
-    const query = matchMedia("(min-width: 768px)");
-    const onChange = () => query.matches && setDrawer(false);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
+  useEffect(() => { if (desktop) setDrawer(false); }, [desktop]);
 
   const iconBtn = "grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800";
+  const here = destinationOf(location.pathname).id;
+  const tabs = navStyle === "tabs";
+  // 横の動きは自分で受ける（メニューを引く）。縦のスクロールだけブラウザに任せる。
+  const panY = { touchAction: "pan-y pinch-zoom" } as const;
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* PC: 折りたためるサイドバー（☰ で開閉。状態は端末に覚える） */}
+    <div className="flex h-full overflow-hidden" data-nav-style={navStyle}>
+      {/* PC: 折りたためる左の帯（☰ で開閉。状態は端末に覚える。案 A・B に関係なく同じ） */}
       <aside data-shell-sidebar data-collapsed={collapsed}
         className={`hidden shrink-0 flex-col border-r border-zinc-200/80 bg-zinc-100/60 transition-[width] duration-200 ease-out motion-reduce:transition-none dark:border-zinc-800/80 dark:bg-zinc-900/60 md:flex ${collapsed ? "w-[60px]" : "w-64"}`}>
         <div className="safe-top flex h-14 items-center gap-1 px-2">
@@ -109,28 +112,46 @@ export function AppLayout({ username }: { username: string }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* 携帯の上の行: ☰ とNoesisの名前。PC ではサイドバーが担うので出さない */}
-        <header data-shell-topbar className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85 md:hidden">
+        {/* 携帯の上の行: ☰・名前・要対応の印。PC では左の帯が担うので出さない */}
+        <header data-shell-topbar style={panY} className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85 md:hidden">
           <div className="flex h-14 items-center gap-1 px-3">
             <button ref={menuButton} type="button" onClick={() => setDrawer(true)} aria-label="メニューを開く" aria-haspopup="dialog" aria-expanded={drawer} className={`${iconBtn} relative -ml-1.5`}><IconMenu />{updateNotice.data?.available && <span data-testid="update-mark-menu" aria-hidden className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-accent-600 ring-2 ring-zinc-50 dark:ring-zinc-950" />}</button>
-            <span className="pl-1 text-lg font-bold tracking-tight" data-testid="brand">Noesis</span>
+            <span className="min-w-0 flex-1 truncate pl-1 text-lg font-bold tracking-tight" data-testid="brand">Noesis</span>
+            {!desktop && <Attention items={attention.items} />}
           </div>
         </header>
-        <main data-shell-main className="safe-bottom min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
+        {/* PC: 要対応があるときだけ右上に印を出す（無いときは場所を取らない） */}
+        {desktop && attention.items.length > 0 && (
+          <div data-shell-pcbar className="flex h-11 shrink-0 items-center justify-end border-b border-zinc-200/80 px-7 dark:border-zinc-800/80"><Attention items={attention.items} /></div>
+        )}
+        <main data-shell-main style={panY} className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain ${tabs ? "" : "safe-bottom"}`}>
+          <SectionSwitch />
           <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
         </main>
+        {/* 案 B: 下のタブ。fixed にせず、縦の flex の最後の段（WebView が短くても切れない）。下の Safe Area は --cd-safe-area-bottom の分だけ */}
+        {tabs && (
+          <nav aria-label="行き先" data-testid="bottom-tabs" className="safe-bottom flex shrink-0 border-t border-zinc-200/80 bg-zinc-50 dark:border-zinc-800/80 dark:bg-zinc-950 md:hidden">
+            {DESTINATIONS.map((d) => (
+              <Link key={d.id} to={d.to} aria-current={here === d.id ? "page" : undefined} data-testid={`tab-${d.id}`}
+                className={`nh-press relative flex min-h-[54px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${here === d.id ? "font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-600 dark:text-zinc-400"}`}>
+                {d.icon}<span className="truncate">{d.label}</span>
+                {d.id === "settings" && attention.count > 0 && <span aria-hidden className="absolute right-[calc(50%-18px)] top-1.5 h-2 w-2 rounded-full bg-red-600 dark:bg-red-400" />}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
 
-      {/* 携帯: 左から出るドロワー */}
+      {/* 携帯: 左から出るメニュー（☰・右へ引く。指に付いて動く） */}
       <div className={`fixed inset-0 z-50 md:hidden ${drawer ? "" : "pointer-events-none"}`} aria-hidden={!drawer}>
-        <div onClick={() => setDrawer(false)} className={`absolute inset-0 bg-black/40 transition-opacity motion-reduce:transition-none ${drawer ? "opacity-100" : "opacity-0"}`} />
-        <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label="メニュー" data-testid="nav-drawer" {...(drawer ? {} : ({ inert: "" } as object))}
+        <div ref={scrimRef} style={panY} onClick={() => setDrawer(false)} className={`absolute inset-0 bg-black/40 transition-opacity motion-reduce:transition-none ${drawer ? "opacity-100" : "opacity-0"}`} />
+        <aside ref={drawerRef} role="dialog" aria-modal="true" aria-label="メニュー" data-testid="nav-drawer" style={panY} {...(drawer ? {} : ({ inert: "" } as object))}
           className={`safe-top safe-bottom absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-zinc-50 shadow-xl transition-transform duration-200 motion-reduce:transition-none dark:bg-zinc-950 ${drawer ? "translate-x-0" : "-translate-x-full"}`}>
           <div className="flex h-14 items-center justify-between px-3">
             <span className="text-lg font-bold tracking-tight">Noesis</span>
             <button type="button" onClick={() => { setDrawer(false); menuButton.current?.focus(); }} aria-label="メニューを閉じる" className={iconBtn}>×</button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto"><NavPanel compact={false} username={username} onNavigate={() => setDrawer(false)} /></div>
+          <div style={panY} className="min-h-0 flex-1 overflow-y-auto"><NavPanel compact={false} username={username} onNavigate={() => setDrawer(false)} /></div>
         </aside>
       </div>
     </div>

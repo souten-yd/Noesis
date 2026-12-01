@@ -270,7 +270,7 @@ export function Sheet({ open, onClose, title, children, footer, testId = "sheet"
 export interface MenuItem { id: string; label: string; onSelect?: () => void; to?: string; danger?: boolean; /** この項目の前に線を引く（危ない操作を分ける） */ divider?: boolean }
 /** 「…」のボタンと、その下に出るメニュー（角丸 16・行 44・影）。画面の端では内側へ寄せる。↑↓・Esc・外を押すと閉じる。
  *  危ない操作は danger で赤く、divider で線を挟んで分ける。 */
-export function Menu({ label, items, testId = "menu", trigger }: { label: string; items: MenuItem[]; testId?: string; trigger?: ReactNode }) {
+export function Menu({ label, items, testId = "menu", trigger, buttonClassName }: { label: string; items: MenuItem[]; testId?: string; trigger?: ReactNode; buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -304,7 +304,7 @@ export function Menu({ label, items, testId = "menu", trigger }: { label: string
   return (
     <>
       <button ref={btn} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} data-testid={`${testId}-button`} onClick={() => setOpen((v) => !v)}
-        className="nh-press grid min-h-11 min-w-11 place-items-center rounded-xl text-lg leading-none text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">{trigger ?? "…"}</button>
+        className={buttonClassName ?? "nh-press grid min-h-11 min-w-11 place-items-center rounded-xl text-lg leading-none text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"}>{trigger ?? "…"}</button>
       {open && createPortal(
         <div ref={box} role="menu" aria-label={label} data-testid={testId} onKeyDown={onKey}
           style={{ position: "fixed", top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}
@@ -343,13 +343,20 @@ export function Attention({ items, testId = "attention" }: { items: AttentionEnt
         <span aria-hidden className="h-2 w-2 rounded-full bg-current" />{urgent > 0 && <span>要対応 <span className="num">{urgent}</span></span>}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title={urgent ? "要対応" : "お知らせ"} testId="attention-sheet">
-        <List>
-          {items.map((i) => (
-            <ListRow key={i.id} to={i.to} onClick={() => setOpen(false)} testId="attention-item" tone={i.level === "error" ? "alert" : i.level === "warn" ? "caution" : undefined}
-              title={<><span className="mr-1.5 text-[11px] font-semibold">【{LEVEL_WORD[i.level]}】</span>{i.title}</>} hint={i.hint} />
-          ))}
-        </List>
+        <AttentionRows items={items} onPick={() => setOpen(false)} />
       </Sheet>
     </>
+  );
+}
+
+/** 要対応の項目の一覧（板の中と、設定のいちばん上で同じ形）。項目を押すとその画面へ行く。 */
+export function AttentionRows({ items, onPick, itemTestId = "attention-item" }: { items: AttentionEntry[]; onPick?: () => void; itemTestId?: string }) {
+  return (
+    <List>
+      {items.map((i) => (
+        <ListRow key={i.id} to={i.to} onClick={onPick} testId={itemTestId} tone={i.level === "error" ? "alert" : i.level === "warn" ? "caution" : undefined}
+          title={<><span className="mr-1.5 text-[11px] font-semibold">【{LEVEL_WORD[i.level]}】</span>{i.title}</>} hint={i.hint} />
+      ))}
+    </List>
   );
 }
