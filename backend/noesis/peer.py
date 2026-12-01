@@ -358,7 +358,14 @@ def mint_back_token(name: str) -> str:
     row = auth._db().execute("SELECT id FROM users WHERE active = 1 ORDER BY id LIMIT 1").fetchone()  # noqa: SLF001
     if row is None:
         raise PeerError("利用者がいないため、相手へ渡す鍵を作れません", 409)
-    sens = ",".join(_state().get("sensitivities") or ["public"])
+    from noesis import settings
+
+    allowed = list(_state().get("sensitivities") or ["public"])      # つないだときに相手から許された範囲。正本として配る側の設定（link.allow_*）も足す（足さないと、元の正本へ戻る取り直しで機密の行が落ちる）
+    lk = settings.load()["link"]
+    for flag, name_ in (("allow_confidential", "confidential"), ("allow_vault", "vault")):
+        if lk.get(flag) and name_ not in allowed:
+            allowed.append(name_)
+    sens = ",".join(allowed)
     token = auth.create_token(int(row[0]), f"Noesis: {name or 'peer'}"[:60], scope="peer", sens=sens)
 
     def save() -> None:
