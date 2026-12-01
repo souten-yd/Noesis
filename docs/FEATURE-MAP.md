@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 16 本、API: 198 本、ファイル: 231 件、資料: 12 件、ルートマップのルート: 31 本
+- 機能: 25 件、画面: 16 本、API: 198 本、ファイル: 231 件、資料: 13 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -44,7 +44,7 @@
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 4 | 0 | 0 | 6 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 3 | 0 | 0 | 4 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 12 | 7 | 3 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -245,6 +245,7 @@
 - API（12 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/rows`（1）、`/peer/sync`（1）
 - ファイル（7 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
 - 試験（backend 3 件）: `test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`
+- 資料: `docs/REPLICATION.md`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 
 ### QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`）
