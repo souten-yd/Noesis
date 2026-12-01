@@ -5,7 +5,7 @@
   有料の記事・ロボット確認・ログインの画面・noarchive／noai の指示は**すり抜けない**。取れなければ理由を記録して（state=2）**二度と試さない**。
   robots.txt そのものが読めないとき（5xx・通信の失敗）だけは、その記事を記録せず後で試す（記事のせいではない）。
 - 上限: 1 日 per_day 件（既定 600・試行は成功も失敗も数える）・1 分 per_minute 件（既定 6。maintenance の 1 分ごとの巡回が 1 回に取る件数）・ページ 2MB・本文 6 万文字・同じホストへは 3 秒あける。
-- 順番（重要度）: 近い重複の数 × 3 ＋ 取り出した物の数 ＋ 新しさ（0〜2）。直近 14 日の新着の記事（kind=news・代表の記事だけ）から。
+- 順番（重要度）: 近い重複の数 × 3 ＋ 取り出した物の数 ＋ 新しさ（0〜2）＋ 分析（analysis.py）を待っている記事（extract_v=0）なら ANALYSIS_BONUS。直近 14 日の新着の記事（kind=news・代表の記事だけ）から。
 - 保存: Zstandard で圧縮した BLOB（news_body）。結果は Write Coordinator に積み（stage_body）、まとめ書きで書く。
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin, urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, not_, or_, select
 
 from noesis import db as news_db
 from noesis import funnel, net, politeness, probe, rest, settings, writer, ztext
@@ -29,6 +29,7 @@ logger = logging.getLogger("noesis.bodies")
 
 KINDS = ("news",)
 CANDIDATE_DAYS = 14
+ANALYSIS_BONUS = 10.0      # 分析を待っている記事（extract_v=0）の重要度に足す点。本文が先に取れて、分析が本文を使える（2026-12-01 利用者の許可）
 PAGE_MAX_BYTES = 2 * 1024 * 1024
 BODY_MAX_CHARS = 60_000
 MIN_CHARS = 200
@@ -185,6 +186,41 @@ def used_today(db, now: datetime | None = None) -> int:
     return int(saved) + writer.get().bodies_today(since)
 
 
+# ---- 分析が本文を待つ（2026-12-01） ----
+
+def _fetchable():
+    """本文の取得の対象になる記事の条件（candidates と同じ。これ以外は本文を取りに行かないので分析は待たない）。"""
+    return and_(NewsItem.kind.in_(KINDS), NewsItem.dup_of.is_(None), NewsItem.url.like("http%"), NewsItem.url.not_like("%://news.google.com/%"))
+
+
+def _wait_hours() -> float:
+    """分析が本文を待つ時間。本文の取得が切・上限 0・待ち時間 0 なら 0（待たない）。"""
+    cfg = config()
+    return 0 if not cfg["enabled"] or cfg["per_day"] <= 0 else cfg.get("analysis_wait_hours", 0)
+
+
+def analysis_ready_clause(now: datetime | None = None):
+    """分析の取り出しの対象にしてよい記事の条件（SQL）。本文の取得を試し終えた（body_state が 0 以外）・取得の対象外・公開から analysis_wait_hours たった、のどれか。
+    待たないときは None。"""
+    hours = _wait_hours()
+    if hours <= 0:
+        return None
+    since = ((now or datetime.now(_UTC)) - timedelta(hours=hours)).replace(tzinfo=None)
+    return or_(NewsItem.body_state != 0, not_(_fetchable()), NewsItem.published_at <= since)
+
+
+def analysis_ready(item, now: datetime | None = None) -> bool:
+    """analysis_ready_clause の Python 版（まだ DB に書いていない記事用）。"""
+    hours = _wait_hours()
+    if hours <= 0 or getattr(item, "body_state", 0) != 0:
+        return True
+    url = getattr(item, "url", "") or ""
+    if not (item.kind in KINDS and getattr(item, "dup_of", None) is None and url.startswith("http") and "://news.google.com/" not in url):
+        return True
+    published = item.published_at
+    return published is None or published.replace(tzinfo=None) <= ((now or datetime.now(_UTC)) - timedelta(hours=hours)).replace(tzinfo=None)
+
+
 # ---- 重要度 ----
 
 def candidates(db, limit: int, now: datetime | None = None) -> list[dict]:
@@ -195,16 +231,16 @@ def candidates(db, limit: int, now: datetime | None = None) -> list[dict]:
     dups = select(func.count()).select_from(d).where(d.c.dup_of == NewsItem.id).correlate(NewsItem).scalar_subquery()
     ae = news_db.ArticleEntity.__table__
     ents = select(func.count()).select_from(ae).where(ae.c.article_id == NewsItem.id).correlate(NewsItem).scalar_subquery()
-    rows = db.execute(select(NewsItem.id, NewsItem.url, NewsItem.published_at, dups, ents, NewsItem.source_key).where(
+    rows = db.execute(select(NewsItem.id, NewsItem.url, NewsItem.published_at, dups, ents, NewsItem.source_key, NewsItem.extract_v).where(
         NewsItem.kind.in_(KINDS), NewsItem.dup_of.is_(None), NewsItem.body_state == 0, NewsItem.published_at >= since,
         NewsItem.url.like("http%"), NewsItem.url.not_like("%://news.google.com/%")).order_by(NewsItem.published_at.desc()).limit(600)).all()
     coord = writer.get()
     out = []
-    for item_id, url, published, n_dups, n_ents, skey in rows:
+    for item_id, url, published, n_dups, n_ents, skey, ext_v in rows:
         if coord.has_unsaved_body(item_id):
             continue
         age = max(0.0, (now.replace(tzinfo=None) - published.replace(tzinfo=None)).total_seconds()) / (CANDIDATE_DAYS * 86400)
-        out.append({"id": item_id, "url": url, "source_key": skey, "score": 3 * int(n_dups or 0) + int(n_ents or 0) + 2 * (1 - min(age, 1.0))})
+        out.append({"id": item_id, "url": url, "source_key": skey, "score": 3 * int(n_dups or 0) + int(n_ents or 0) + 2 * (1 - min(age, 1.0)) + (0 if ext_v else ANALYSIS_BONUS)})
     out.sort(key=lambda r: -r["score"])
     return out[:limit]
 

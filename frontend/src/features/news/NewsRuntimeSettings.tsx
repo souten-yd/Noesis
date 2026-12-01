@@ -193,10 +193,13 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
             <label className={label}>1 日の件数の上限（件。取れなかった試行も数えます）
               <input type="number" min={0} max={5000} aria-label="本文の取り出しの 1 日の件数" data-testid="body-per-day" value={draft.body.per_day} disabled={dis}
-                onChange={(e) => set({ body: { ...draft.body, per_day: num(e.target.value, 0, 5000, 600) } })} className={`${field} mt-1 w-full`} /></label>
+                onChange={(e) => set({ body: { ...draft.body, per_day: num(e.target.value, 0, 5000, 2000) } })} className={`${field} mt-1 w-full`} /></label>
             <label className={label}>1 分の件数の上限（件）
               <input type="number" min={1} max={60} aria-label="本文の取り出しの 1 分の件数" data-testid="body-per-minute" value={draft.body.per_minute} disabled={dis}
                 onChange={(e) => set({ body: { ...draft.body, per_minute: num(e.target.value, 1, 60, 6) } })} className={`${field} mt-1 w-full`} /></label>
+            <label className={label}>分析が本文を待つ時間（時間。0 なら待たない。過ぎたら題と抜粋で分析します）
+              <input type="number" min={0} max={72} aria-label="分析が本文を待つ時間" data-testid="body-analysis-wait" value={draft.body.analysis_wait_hours} disabled={dis}
+                onChange={(e) => set({ body: { ...draft.body, analysis_wait_hours: num(e.target.value, 0, 72, 6) } })} className={`${field} mt-1 w-full`} /></label>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">既定は 1 日 600 件（新着は 1 日 約 800 件で、重要なものから先に取ります）・1 分 6 件（同じサイトへは 3 秒あけます）。増やすほど取得先のサイトへの通信が増えます。</p>
         </ExpertBlock>

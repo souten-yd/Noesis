@@ -137,7 +137,7 @@ export interface NewsRuntimeSettings {
   quiet: { enabled: boolean; start: string; end: string };
   rest: { enabled: boolean; start: string; end: string; mode: "keep_memory" | "stop_all" | "flush_at_limit" };
   storage: { flush_minutes: number; max_items: number; max_mb: number; log_file: boolean; access_log: boolean; compress_years: number; import_max_mb: number };
-  body: { enabled: boolean; per_day: number; per_minute: number };
+  body: { enabled: boolean; per_day: number; per_minute: number; analysis_wait_hours: number };
   /** 知識の地図（点・線の上限は limits。天井はサーバーの settings.MAP_LIMIT_CEIL）。 */
   map?: { window_days: number; weights: Record<string, number>; limits: MapLimits };
   translate: TranslateSettings;

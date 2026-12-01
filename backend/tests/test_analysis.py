@@ -29,6 +29,7 @@ def configure(analysis_changes=None, gateway=True, **llm_changes):
     cfg["llm"].update(llm_changes)
     if gateway:
         cfg["llm"]["gateway"] = {**cfg["llm"]["gateway"], "enabled": True, "base_url": GW_URL, "model": "auto"}
+    cfg["body"] = {**cfg["body"], "analysis_wait_hours": 0}      # 既存の試験は本文を待たない（待つ試験は下の「本文を待つ」が設定を戻す）
     cfg["llm"]["analysis"] = {**cfg["llm"]["analysis"], "relation_pass": False, "verify": False, "verify_add": False, **(analysis_changes or {})}      # 既存の試験は①だけ（②③は下の関係の判定の試験が入にする）
     settings.save(cfg)
 
@@ -380,9 +381,10 @@ def test_diagnostics_show_analysis_counts(admin_client, monkeypatch):
     configure()
     FakeGateway(monkeypatch)
     rows_of(3)
+    analysis._body_use.clear()      # プロセスの中の記録（ほかの試験の分を除く）
     run(analysis.run())
     sec = admin_client.get("/api/v1/diagnostics").json()["llm"]["analysis"]
-    assert sec["active"] and sec["model"] == MODEL and sec["runs"] == 1 and sec["done"] == 3 and sec["calls"] == 2 and sec["last"]["state"] == "done" and sec["waiting"] == 3
+    assert sec["active"] and sec["model"] == MODEL and sec["runs"] == 1 and sec["done"] == 3 and sec["calls"] == 2 and sec["last"]["state"] == "done" and sec["waiting"] == 3 and sec["body_use"] == {"articles": 3, "with_body": 0, "ratio": 0.0}
     from noesis import loadlog
 
     assert "analysis" in loadlog._ops
@@ -574,3 +576,90 @@ def test_diagnostics_show_stage_calls_and_verdicts(admin_client, monkeypatch):
     run(analysis.run())
     sec = admin_client.get("/api/v1/diagnostics").json()["llm"]["analysis"]
     assert sec["calls1"] == 1 and sec["calls3"] == 2 and sec["verdict_partial"] == 2 and sec["verify"] is True and sec["relation_pass"] is False and "ms1" in sec and sec["rel_added"] >= 1
+
+
+# ---- 本文を待ってから分析する（2026-12-01） ----
+
+def _body_wait(hours=6, **body):
+    cfg = settings.load()
+    cfg["body"] = {**cfg["body"], "analysis_wait_hours": hours, **body}
+    settings.save(cfg)
+
+
+def _item(url, *, kind="news", published=None, body_state=0, dup_of=None, title="t"):
+    from datetime import datetime, timezone
+
+    from tests.test_news import add
+
+    i = add(url, title=title, kind=kind, published=published or datetime.now(timezone.utc))
+    with news_db.session() as db:
+        row = db.get(NewsItem, i)
+        row.body_state, row.dup_of = body_state, dup_of
+        db.commit()
+    return i
+
+
+def test_analysis_waits_for_body_but_not_too_long(monkeypatch):
+    """目的: 本文の取得を待っている新着は分析しない。分析の対象は 取得を試し終えた（成功も失敗も）・取得の対象外（news 以外・重複・news.google.com・http でない）・公開から待ち時間（既定 6 時間）たった記事。
+    根拠: 判定済みの記事に本文が 1 件も無く、題＋抜粋だけで取り出していた（2026-12-01 の網羅率の評価）。本文を待ちすぎて分析が止まらないよう時間で打ち切る。"""
+    from datetime import datetime, timedelta, timezone
+
+    configure()
+    _body_wait()
+    now = datetime.now(timezone.utc)
+    fresh = _item("https://w.test/fresh")                                                  # 待つ
+    ok = _item("https://w.test/ok", body_state=1)                                          # 本文あり
+    failed = _item("https://w.test/failed", body_state=2)                                  # 取得に失敗＝試し終えた
+    old = _item("https://w.test/old", published=now - timedelta(hours=7))                  # 6 時間たった
+    almost = _item("https://w.test/almost", published=now - timedelta(hours=5))            # まだ待つ
+    gnews = _item("https://news.google.com/rss/x")                                         # 取得の対象外
+    other = _item("https://w.test/blog", kind="blog")                                      # news 以外は取得しない
+    dup = _item("https://w.test/dup", dup_of=ok)                                           # 重複は取得しない
+    got = {r["id"] for r in analysis._candidates(100)}
+    assert got == {ok, failed, old, gnews, other, dup} and fresh not in got and almost not in got
+    _body_wait(0)                                                                          # 待ち時間 0・本文の取得が切・上限 0 なら待たない
+    assert fresh in {r["id"] for r in analysis._candidates(100)}
+    for changes in ({"enabled": False}, {"per_day": 0}):
+        _body_wait(6, **changes)
+        assert fresh in {r["id"] for r in analysis._candidates(100)}
+
+
+def test_analysis_uses_body_when_present_and_excerpt_otherwise(monkeypatch):
+    """目的: 本文のある記事は本文を、無い記事（待ち時間が過ぎた）は題＋抜粋を分析に送る。診断に、直近 24 時間の分析の記事のうち本文を使えた割合が出る。"""
+    from datetime import datetime, timedelta, timezone
+
+    from noesis import bodies
+
+    gw = FakeGateway(monkeypatch)
+    configure()
+    _body_wait()
+    a = _item("https://w.test/a", body_state=1, title="WITHBODY")
+    b = _item("https://w.test/b", published=datetime.now(timezone.utc) - timedelta(hours=8), title="NOBODY")
+    _item("https://w.test/c")                                                               # 待つ記事は送らない
+    monkeypatch.setattr(bodies, "leads", lambda ids, chars: {a: "本文のみにある語ZZZ"})
+    analysis._body_use.clear()
+    out = run(analysis.run())
+    assert out["state"] == "done" and extracted_ids([a, b]) == {a, b}
+    sent = "\n".join(c["messages"][1]["content"] for c in gw.chats)
+    assert "本文のみにある語ZZZ" in sent and "NOBODY" in sent and "https://w.test/c" not in sent
+    assert analysis.body_use() == {"articles": 2, "with_body": 1, "ratio": 0.5}
+    assert analysis.body_use(now=__import__("time").time() + 25 * 3600) == {"articles": 0, "with_body": 0, "ratio": None}
+
+
+def test_body_candidates_prefer_articles_waiting_for_analysis_and_defaults():
+    """目的: 本文の取得の順番は、分析を待っている記事（extract_v=0）を重要度に足して優先する。既定は per_day 2,000・per_minute 6・分析の待ち 6 時間。
+    根拠: 本文が先に取れれば分析が本文を使える。取得の上限・同じホストへの 3 秒は変えない。"""
+    from datetime import datetime, timezone
+
+    from noesis import bodies
+
+    now = datetime.now(timezone.utc)
+    done = _item("https://p.test/done", published=now)
+    waiting = _item("https://p.test/waiting", published=now)
+    with news_db.session() as db:
+        db.get(NewsItem, done).extract_v = 1
+        db.commit()
+        got = bodies.candidates(db, 10, now)
+    assert [c["id"] for c in got] == [waiting, done] and got[0]["score"] - got[1]["score"] >= bodies.ANALYSIS_BONUS - 0.01
+    cfg = settings.load()["body"]
+    assert cfg == {"enabled": True, "per_day": 2000, "per_minute": 6, "analysis_wait_hours": 6} and bodies.HOST_PACE == 3.0

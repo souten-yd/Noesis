@@ -340,7 +340,7 @@ def test_settings_validation_and_diagnostics(admin_client, web):
                          headers={"X-Requested-With": "Noesis"})
     assert r.status_code == 200, r.text
     got = r.json()["settings"]
-    assert got["body"] == {"enabled": True, "per_day": 50, "per_minute": 3} and got["storage"]["compress_years"] == 2
+    assert got["body"] == {"enabled": True, "per_day": 50, "per_minute": 3, "analysis_wait_hours": 6} and got["storage"]["compress_years"] == 2
     bad = admin_client.put("/api/v1/news/settings", json={"body": {"per_minute": 0}}, headers={"X-Requested-With": "Noesis"})
     assert bad.status_code == 422
     add("記事", "https://n.test/a")
