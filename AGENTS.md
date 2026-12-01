@@ -53,6 +53,7 @@ ControlDeck（https://github.com/souten-yd/ControlDeck）と同じ決まりで�
 
 ## 試験（ローカルが先、CI は使わない）
 - まず開発の PC（Linux）で: 集中の試験 → 全体の試験 → 画面の build → E2E → 実機。`./hub.sh test`・`./hub.sh e2e`。
+- **試験は `./hub.sh tests run --suite backend|e2e` で流す**（囲い・時間の上限・結果の台帳。道具は ControlDeck の `tools/testharness`・設定は `testharness.toml`。関門は「新しく落ちた 0」・`tests failures`/`triage`/`quarantine` で放置しない）。E2E は `frontend/node_modules` を `cp -a` の写しで用意してから（常駐の node_modules を借りない・`npm ci` しない）。
 - GitHub Actions は自動では動かさない。要るときだけ手で起動する。CI を実機の確かめの代わりにしない。
 - 新しい試験の冒頭（docstring）に「目的」と「根拠（起きた不具合・日付・決まり）」を書く。外への通信・LLM は全部模擬。
 - 異常が起きたら、それを見つけられる診断（取得の履歴・設定の画面の状態）を足してから完了とする。

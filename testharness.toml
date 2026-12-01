@@ -1,0 +1,51 @@
+# テスト管理ハーネスの設定（Noesis）。道具は ControlDeck の tools/testharness/（標準ライブラリだけ）。コードは写さず呼ぶだけ。
+# 流し方: ./hub.sh tests run --suite backend|e2e   書式: ControlDeck の tools/testharness/testharness/config.py 冒頭
+[harness]
+repo = "Noesis"
+timeout = 60
+case_timeout = 300
+scope_prefix = "nstest-"
+tmp_prefix = "noesis-test-"
+# 常駐（8790 の本番）の checkout・データの下は掃除で絶対に止めない
+protect = ["Noesis-linux", "noesis"]
+base_branch = "main"
+base_links = [".venv"]
+env_path_keys = ["TMPDIR", "NOESIS_DATA"]
+
+[[sweep.shape]]
+name = "Noesis 検証用バックエンド"
+match = "\\bnoesis\\.cli\\s+run\\b"
+
+[suite.backend]
+command = ["{python}", "-m", "pytest", "-q", "-o", "faulthandler_timeout={case_timeout}", "--junitxml={out}/junit.xml"]
+cwd = "backend"
+result = "junit:{out}/junit.xml"
+strip_prefix = ["backend/"]
+dump_on_timeout = true
+[suite.backend.env]
+# 本番の置き場・ポートへ向かないように外す（conftest も一時へ差し替える）
+unset = ["NOESIS_DATA", "NOESIS_HOST", "NOESIS_PORT", "NOESIS_E2E_URL"]
+[suite.backend.rerun]
+mode = "ids"
+
+# 画面の E2E。一時の置き場・空きポートで検証用のバックエンドを起こす（常駐の 8790 には触れない）。
+# 事前に frontend/node_modules を cp -a の写しで用意する（symlink で借りない・npm ci もしない）。
+[suite.e2e]
+command = ["./hub.sh", "e2e", "--reporter=list,junit"]
+cwd = "."
+result = "junit:{out}/e2e.xml"
+ports = ["NOESIS_E2E_PORT"]
+timeout = 30
+artifacts = ["frontend/test-results/**/*.zip", "frontend/test-results/**/*.png"]
+[suite.e2e.env]
+unset = ["NOESIS_DATA", "NOESIS_HOST", "NOESIS_PORT"]
+NOESIS_E2E_NO_INSTALL = "1"
+PLAYWRIGHT_JUNIT_OUTPUT_FILE = "{out}/e2e.xml"
+[suite.e2e.rerun]
+mode = "grep"
+arg = "--grep"
+
+[catalog]
+tests = ["backend/tests/test_*.py", "frontend/e2e/*.spec.ts"]
+exclude = ["backend/tests/conftest.py"]
+similar = 0.5

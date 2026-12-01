@@ -2,6 +2,7 @@
 # Noesisの起動と試験の台本。
 #   ./hub.sh setup          .venv を作って依存を入れる（版は backend/pyproject.toml で固定）
 #   ./hub.sh test [args]    試験（pytest）
+#   ./hub.sh tests run|report|failures|catalog …  試験の管理（台帳・囲い。testharness.toml）
 #   ./hub.sh build          画面を build する（frontend で npm ci → tsc → vite build。できた frontend/dist をバックエンドが / 以下で配る）
 #   ./hub.sh icons          アイコン（frontend/icons/*.svg → frontend/public/*.png・packaging/qpkg/icons/*.png）を作り直す。PLAYWRIGHT_BROWSERS_PATH のブラウザで描く
 #   ./hub.sh e2e [args]     画面の E2E（Playwright）。一時の置き場でバックエンドを起こして流す（本物のデータには触れない）。
@@ -64,6 +65,15 @@ case "$cmd" in
     npm ci --no-audit --no-fund
     exec npm run build
     ;;
+  tests)
+    # 試験の管理（囲い・時間の上限・結果の台帳）。ControlDeck の tools/testharness を呼ぶだけ（道具は写さない）。
+    # 道具の場所は TESTHARNESS_TOOL（既定: 常駐の ControlDeck の checkout）。例: ./hub.sh tests run --suite backend
+    TOOL="${TESTHARNESS_TOOL:-/data1tb/ControlDeck/app-strata/tools/testharness}"
+    [ -d "$TOOL" ] || { echo "試験の道具が見つかりません: $TOOL（TESTHARNESS_TOOL で指定）" >&2; exit 1; }
+    cd "$ROOT"
+    need_venv
+    exec "$PY" "$TOOL" --config "$ROOT/testharness.toml" "$@"
+    ;;
   qpkg)
     need_venv
     exec "$ROOT/packaging/qpkg/build.sh"
@@ -76,7 +86,14 @@ case "$cmd" in
   e2e)
     need_venv
     command -v npm >/dev/null || { echo "npm が要ります（Node.js 22）" >&2; exit 1; }
-    "$0" build
+    if [ -n "${NOESIS_E2E_NO_INSTALL:-}" ]; then
+      # 試験の台帳（tests run）から流すとき: npm ci をしない（常駐の node_modules を空にしないため）。
+      # 先に frontend/node_modules を cp -a の写しで用意しておく（symlink で借りない）
+      [ -d "$ROOT/frontend/node_modules" ] || { echo "frontend/node_modules がありません（NOESIS_E2E_NO_INSTALL）。cp -a で写してください" >&2; exit 1; }
+      (cd "$ROOT/frontend" && npm run build)
+    else
+      "$0" build
+    fi
     cd "$ROOT/frontend"
     npx tsc -p tsconfig.e2e.json
     E2E_PORT="${NOESIS_E2E_PORT:-18787}"
