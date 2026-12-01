@@ -99,6 +99,8 @@
 
 **正本と写しの同期 段 R3（2026-12-01・feat/replication-r3）**: 予定した切り替え・自動の昇格・戻ったときの突き合わせ・好みの正本への自動の戻りが入った（`replication_switch.py`・`replication_merge.py`）。作り・設計との違い・確かめていないことは `docs/REPLICATION.md` 15 章。次: R4（画面。`GET /replication/state`・`POST /replication/switch`・`PUT /replication/settings` を使う）→ R5（QNAP の実機）。落とし穴: 昇格した写しの `repl_log` は「最後に取り込んだ seq」の続きから番号を振り直す（`rebase_log`。忘れると旧い正本が写しになったとき seq が合わない）／負けた側は役割を替える前に DB の印（applied_seq）を消す（古い続きを当てない）。
 
+**正本と写しの同期 段 R4（2026-12-02・feat/replication-r4）**: 画面・要対応・診断が入った。設定 → 同期（`ReplicationCard`。PeerCard の上）・写しの帯（`layouts/ReplicaBanner.tsx`）・要対応（area=peer は `/settings/peer` へ飛ぶ）。作りは `docs/REPLICATION.md` 16 章。次: R5（QNAP の実機）。落とし穴: 要対応の行は文言だけなので、既読は同期の欄（`DELETE /replication/notice`）でだけ押せる。診断の 60 秒の覚えは既読で `diagnostics.forget_notice()` が捨てる。
+
 **Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link。コミットのみ・常駐へ未導入）**: 実装・試験・E2E・文書まで済み（ARCHITECTURE 14.7・DESIGN 31・QPKG.md の手順）。次: ①PR・マージ・Release ②**QNAP に入れて PC を follower にして、診断の「相手の負荷」を実機で見る**（QNAP 実機の計測の重さ・30 日の大きさ・`/proc/diskstats` の物理ディスクの判定を確かめる）③実際の負荷を見て、遅い問い合わせ・処理の改善を始める ④（必要なら）follower の画面に写した記事・物を出す（今は `peer/mirror.sqlite3` に置くだけ。診断と `/peer/rows` で見る）。
 **N4 の受け口（2026-11-30・feat/n4-general-import）**: `GET /knowledge/manifest/{分野}`（中身の指紋の目録）を足した。ControlDeck の `knowledge/noesis_migrate.py` が一般の公開の知識を `POST /knowledge/documents` で移し、この目録で照合・再開する（ARCHITECTURE 14.6）。
 **知識の統合（2026-11-30）**: N2（分野ごとの DB・金庫・入口・スコープ・`/changes?shard=`）まで実装済み（コミットのみ・常駐へは未導入）。次は **N3（ControlDeck 側: 推論 PC の写しの ON/OFF と写す分野の選択。口は ARCHITECTURE 14.6 の「N3 へ渡す口」）** → N4 一般の RAG → N5 特許 → N6 規格（判定済み policy を連携の鍵で渡す）。落とし穴: 連携の鍵に `vault` を持たせるには、**つなぐ前に** 設定 `link.allow_vault` を true にする（つないだあとに変えても既存の鍵は変わらない。つなぎ直す）。

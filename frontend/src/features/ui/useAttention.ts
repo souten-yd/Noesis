@@ -8,7 +8,7 @@ import { useUpdateNotice } from "../../api/update";
 export interface AttentionItem { id: string; level: "error" | "warn" | "info"; title: string; hint?: string; to: string }
 
 /** 診断の知らせ（backend の diagnostics.problems）の area → 開く画面。取得先は取得先の管理、それ以外は診断。 */
-const AREA_TO: Record<string, string> = { fetch: "/sources", connectors: "/sources", funnel: "/sources", update: "/settings/update" };
+const AREA_TO: Record<string, string> = { fetch: "/sources", connectors: "/sources", funnel: "/sources", update: "/settings/update", peer: "/settings/peer" };
 
 /** 要対応を集める所は 1 つ（docs/UI-REDESIGN.md 2.4）。新しい API は作らず、画面がすでに読んでいる query を集める（同じ query は共有される）。
  *  失敗・止まっている取得先・AI の上限や鍵や成功率・つなぎ（別の Noesis・QNAP・ControlDeck）の失敗は、backend が diagnostics.problems に判定済みなので、

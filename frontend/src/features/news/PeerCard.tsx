@@ -30,7 +30,7 @@ export function PeerCard() {
   };
   const ps = p?.settings;
   return (
-    <Card id="peer-follow" title="別の Noesis を追う（QNAP を正本に）" hint="QNAP の Noesis（primary）の差分を、この Noesis が一方向に写します。この Noesis から相手へ書き戻すことはありません。開発用の PC で、QNAP の記事・知識・負荷を見て改善に使います。">
+    <Card id="peer-follow" title="つなぎ（相手の Noesis）" hint="最初に 1 回、相手の URL と番号でつなぎます。役割・遅れ・切り替えは上の「同期」に出ます。この機械が写しの間は、相手の差分を受け取り、画面で押した操作は正本へ送ります。">
       {!p && !q.isError && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {q.isError && <p className="text-xs text-red-600" role="alert">状態を読めませんでした。</p>}
       {p && !p.paired && (

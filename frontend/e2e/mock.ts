@@ -4,6 +4,7 @@ import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
 import type { LoadSummary, PeerStatus } from "../src/api/peer";
+import type { ReplBanner, ReplState } from "../src/api/replication";
 import type { BenchRun, QnapStatus, QnapUpdateInfo } from "../src/api/qnap";
 import type { Shard, ShardList } from "../src/api/knowledge";
 import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAnalysis, TrendStats } from "../src/api/analytics";
@@ -234,6 +235,37 @@ export const PEER_PAIRED: PeerStatus = {
   counts: { items: 4210, entities: 380, events: 41, rels: 920, docs: 64 }, load: { samples: 4300, latest: 1795000000 },
   history: [{ at: "2026-11-30T01:20:00Z", step: "news", ok: 1, detail: "取り込み 31 件・削除 0 件" }, { at: "2026-11-30T01:05:00Z", step: "shard:ideas_vault", ok: 0, detail: "相手が 403 を返しました：守る資料（金庫）を読む権限がありません" }],
 };
+
+/** 正本と写しの同期（docs/REPLICATION.md 15 章）の見本。mock の repl に入れる。 */
+const REPL_ME = (platform: string, name: string): ReplState["me"] => ({ platform, name, fingerprint: "1111-2222-3333-4444-5555", version: "0.2.9", cluster_id: "c1d2e3f4-0000-4000-8000-aaaaaaaaaaaa", latest: 48210, floor: 120, applied_seq: 48198, outbox: { pending: 0, failed: 0, oldest_at: "", last_error: "", last_ok: "" } });
+const REPL_BASE: ReplState = {
+  role: "none", epoch: 0, preferred: "", promote_seconds: 600, fence: null, promoted_at: "", last_seen_primary_seq: 0, switch: { phase: "", error: "", at: "" }, switching: false, peer: null, peer_error: "", unreachable_seconds: 0,
+  last: null, notice: null, merge: null, me: REPL_ME("linux", "pc-dev"), diverged: [], i_am_preferred: false, attention: [],
+};
+const BANNER_BASE: ReplBanner = { role: "none", fence: null, switching: false, phase: "", my_platform: "linux", my_name: "pc-dev", peer_platform: "", peer_name: "", pending: 0 };
+export type ReplScenario = "none" | "primary" | "replica" | "switching" | "promoted" | "diverged" | "unreachable" | "yield" | "outbox";
+export function replScenario(name: ReplScenario): { state: ReplState; banner: ReplBanner; peer: boolean } {
+  const qnap = { role: "primary" as const, epoch: 2, platform: "qnap", name: "qnap-nas", fingerprint: "aaaa-bbbb-cccc-dddd-eeee", latest: 48210, applied_seq: null, outbox_pending: 0, at: new Date(NOW - 20_000).toISOString(), version: "0.2.9" };
+  const pcReplica = { role: "replica" as const, epoch: 2, platform: "linux", name: "pc-dev", fingerprint: "1111-2222-3333-4444-5555", latest: 48198, applied_seq: 48198, outbox_pending: 0, at: new Date(NOW - 20_000).toISOString(), version: "0.2.9" };
+  const replica: ReplState = { ...REPL_BASE, role: "replica", epoch: 2, peer: qnap, me: { ...REPL_ME("linux", "pc-dev"), latest: 48198 } };
+  const bannerReplica: ReplBanner = { ...BANNER_BASE, role: "replica", peer_platform: "qnap", peer_name: "qnap-nas" };
+  switch (name) {
+    case "none": return { state: REPL_BASE, banner: BANNER_BASE, peer: false };
+    case "primary": return { state: { ...REPL_BASE, role: "primary", epoch: 2, preferred: "1111-2222-3333-4444-5555", i_am_preferred: true, peer: pcReplica, me: { ...REPL_ME("qnap", "qnap-nas"), latest: 48210, applied_seq: null } }, banner: { ...BANNER_BASE, my_platform: "qnap", my_name: "qnap-nas", role: "primary", peer_platform: "linux", peer_name: "pc-dev" }, peer: true };
+    case "replica": return { state: replica, banner: bannerReplica, peer: true };
+    case "outbox": return { state: { ...replica, me: { ...replica.me, outbox: { pending: 3, failed: 1, oldest_at: ago(0.2), last_error: "", last_ok: ago(0.1) } } }, banner: { ...bannerReplica, pending: 3 }, peer: true };
+    case "switching": return { state: { ...replica, switching: true, switch: { phase: "最後の変更まで追いついています", error: "", at: ago(0) } }, banner: { ...bannerReplica, switching: true, phase: "最後の変更まで追いついています" }, peer: true };
+    case "promoted": return { state: { ...REPL_BASE, role: "primary", epoch: 3, promoted_at: ago(1), me: { ...REPL_ME("linux", "pc-dev"), applied_seq: null }, peer: null, peer_error: "ConnectError",
+        notice: { at: ago(1), text: "相手の Noesis に届かないため、この Noesis が正本になりました（世代 3）。相手が戻ると、分かれた分を 1 つに合わせます" }, attention: ["相手の Noesis に届かないため、この Noesis が正本になりました（世代 3）。相手が戻ると、分かれた分を 1 つに合わせます"],
+        last: { at: ago(1), kind: "promote", reason: "auto", epoch: 3 } }, banner: { ...BANNER_BASE, role: "primary", peer_platform: "qnap", peer_name: "qnap-nas" }, peer: true };
+    case "diverged": return { state: { ...replica, epoch: 3, notice: { at: ago(2), text: "分かれていた間の書き込みを 1 つに合わせました（足した 41 件・重複で捨てた 6 件・足さない種類の変更 17 件）。設定の食い違い（勝った側の値を採りました）: sources。負けた側の前のデータは replication/diverged-* に 30 日残します" },
+        attention: ["分かれていた間の書き込みを 1 つに合わせました（足した 41 件・重複で捨てた 6 件・足さない種類の変更 17 件）。設定の食い違い（勝った側の値を採りました）: sources。負けた側の前のデータは replication/diverged-* に 30 日残します"],
+        last: { at: ago(2), kind: "merge", result: "負けた側として写しになりました", report: { added: { news_items: 38, entities: 3 }, duplicate: { news_items: 6 }, unresolved: {}, not_merged: { ana_daily: 12, news_actions_update: 5 }, config_conflicts: ["sources"] } },
+        diverged: [{ name: "diverged-20261201T210000-000123", at: ago(48), expires: new Date(NOW + 28 * 86_400_000).toISOString(), path: "replication/diverged-20261201T210000-000123" }] }, banner: bannerReplica, peer: true };
+    case "unreachable": return { state: { ...replica, peer: null, peer_error: "ConnectError", unreachable_seconds: 420, attention: ["正本の Noesis に 7 分届いていません。あと約 3 分続くと、この Noesis が自動で正本になります"] }, banner: bannerReplica, peer: true };
+    case "yield": return { state: { ...REPL_BASE, role: "primary", epoch: 2, fence: { kind: "yield" }, peer: { ...qnap, epoch: 3 }, me: { ...REPL_ME("linux", "pc-dev"), applied_seq: null }, attention: ["世代の高い相手の正本へ合わせている最中のため、この Noesis は書き込みを止めています（相手が戻ると自動で合わせます）"] }, banner: { ...BANNER_BASE, role: "primary", fence: "yield", peer_platform: "qnap", peer_name: "qnap-nas" }, peer: true };
+  }
+}
 export const QNAP_BASE: QnapStatus = {
   paired: false, enabled: false, url: "", name: "", scopes: [], qnap_version: "", paired_at: "", last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false, interval_minutes: 15,
   load: { samples: 0, latest: 0 }, recorder: {}, history: [], has_export: false,
@@ -366,6 +398,8 @@ export interface MockState {
   link: LinkStatus;
   /** 追う側の Noesis（別の Noesis を追う設定）と、負荷の記録 */
   peer: PeerStatus;
+  /** 正本と写しの同期の状態（見本は replScenario）。mock の POST /replication/switch が switching にする */
+  repl: { state: ReplState; banner: ReplBanner; outboxFailed?: boolean };
   qnap: QnapStatus;
   qnapUpdate: QnapUpdateInfo;
   /** QNAP のベンチマーク（住所を入れるまでは 409。測り始めると 2 回読んだあとに完了する） */
@@ -385,7 +419,7 @@ export interface MockState {
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), repl: structuredClone(replScenario("none")), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -457,7 +491,7 @@ const diagnostics = (state: MockState) => ({
     counts: { rows: { mt: 40, ja: 10 }, titles: 40, bodies: 6, today: 12, units: 300, fails: 9, fail_pct: 3.0, engines: { "quickmt-en-ja@c09e98b8:int8:beam2": 40 }, cache: 250 },
     run: { units: 120, cache_hits: 30, cache_hit_pct: 25, checked: 120, failed: 4, fail_pct: 3.3, reasons: { numbers: 3, english: 1 }, chars: 20000, seconds: 5, chars_per_sec: 4000, items: 12, ondemand: 1, load_ms: 440, load_error: "", last_at: ago(1), recent: [] },
     download: { phase: "done", message: "", done: 0, total: 0, file: "", error: "" } },
-  problems: state.diagProblems ? [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] : [],
+  problems: [...(state.diagProblems ? [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] : []), ...state.repl.state.attention.map((text) => ({ area: "peer", level: "warn", text }))],
 });
 
 export async function mockApi(page: Page, state: MockState): Promise<void> {
@@ -766,8 +800,18 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         { id: "llm", label: "LLM の入口", group: "manage", summary: "llm.py と台帳", screens: [], api: [], files: ["c"], tests: [], e2e: [], docs: [], routes: [{ id: "llm-openrouter", area: "llm", label: "x" }] }],
       groups: [{ id: "read", label: "読む" }, { id: "manage", label: "整える" }], stats: { features: 2, api: 1, screens: 1, files: 3, docs: 0, routes: 3 },
       unassigned: { api: [], screens: [], files: [], docs: [], tests: [], e2e: [] }, problems: [] });
+    if (is("GET", "/replication/state")) return json(route, state.repl.state);
+    if (is("GET", "/replication/banner")) return json(route, state.repl.banner);
+    if (is("GET", "/replication/outbox")) return json(route, { counts: state.repl.state.me.outbox, ops: state.repl.state.me.outbox.failed ? [{ id: "op-1", at: ago(5), kind: "news.item.action", method: "POST", path: "/news/items/9/action", user_id: 1, username: "admin", state: "failed", tries: 1, status: 404, detail: "正本で消えた記事への操作", failed_at: ago(4) }] : [] });
+    if (is("DELETE", /^\/replication\/outbox\/[\w-]+$/)) { const o = state.repl.state.me.outbox; state.repl.state = { ...state.repl.state, me: { ...state.repl.state.me, outbox: { ...o, failed: 0 } } }; return json(route, { dismissed: true }); }
+    if (is("POST", "/replication/switch")) { state.repl.state = { ...state.repl.state, switching: true, switch: { phase: "正本が書き込みを止めました。送り箱を空にしています", error: "", at: ago(0) } }; state.repl.banner = { ...state.repl.banner, switching: true, phase: "送り箱を空にしています" }; return json(route, { started: true, by: "self" }); }
+    if (is("PUT", "/replication/settings")) { const b = body as { preferred?: string; promote_minutes?: number }; const st = state.repl.state; state.repl.state = { ...st, preferred: b.preferred === "auto" ? "" : b.preferred ? "set" : st.preferred, i_am_preferred: b.preferred === "self" ? true : b.preferred === "peer" ? false : st.i_am_preferred, promote_seconds: b.promote_minutes ? b.promote_minutes * 60 : st.promote_seconds }; return json(route, state.repl.state); }
+    if (is("DELETE", "/replication/notice")) { state.repl.state = { ...state.repl.state, notice: null, attention: [] }; return json(route, { ok: true }); }
     if (is("GET", "/diagnostics")) return json(route, diagnostics(state));
-    if (is("GET", "/diagnostics/notice")) return json(route, state.diagProblems ? { message: "取得が止まった可能性のある取得先が 1 件あります", level: "warn", count: 1, items: [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] } : { message: null, level: null, count: 0 });
+    if (is("GET", "/diagnostics/notice")) {
+      const items = [...(state.diagProblems ? [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] : []), ...state.repl.state.attention.map((text) => ({ area: "peer", level: "warn", text }))];
+      return json(route, items.length ? { message: items[0].text, level: "warn", count: items.length, items } : { message: null, level: null, count: 0 });
+    }
     if (is("POST", "/diagnostics/selfcheck")) return json(route, { at: ago(0), ok: false, checks: [
       { name: "DB の整合（PRAGMA quick_check）", ok: true, detail: "ok", fix: "" }, { name: "全文検索（FTS）の整合", ok: true, detail: "記事 6 件・索引 6 件", fix: "" },
       { name: "LLM の鍵", ok: state.keySet, detail: state.keySet ? "入っています" : "未設定です", fix: "設定の AI の欄で OpenRouter の鍵を入れてください" }, { name: "時計", ok: true, detail: "ずれなし", fix: "" }] });

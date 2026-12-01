@@ -8,6 +8,7 @@ import { useAttention } from "../features/ui/useAttention";
 import { useNavStyle } from "../features/ui/useUiPrefs";
 import { DESTINATIONS, IconMenu, LEGACY_NAV, destinationOf } from "./nav";
 import { FindBox } from "./FindBox";
+import { ReplicaBanner } from "./ReplicaBanner";
 import { SectionSwitch } from "./SectionSwitch";
 import { useDrawerDrag } from "./useDrawerDrag";
 import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
@@ -137,6 +138,7 @@ export function AppLayout({ username }: { username: string }) {
             <Attention items={attention.items} />
           </div>
         )}
+        <ReplicaBanner />
         <main data-shell-main data-fill={fill || undefined} style={panY} className={`min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
           <SectionSwitch compact={fill} />
           <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>

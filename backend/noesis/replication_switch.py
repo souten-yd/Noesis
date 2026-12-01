@@ -36,6 +36,7 @@ SWITCH_SECONDS = float(os.environ.get("NOESIS_REPL_SWITCH_SECONDS", "120"))     
 RETURN_SECONDS = float(os.environ.get("NOESIS_REPL_RETURN_SECONDS", "300"))      # 好みの正本へ戻す前に、追いつきが続く時間
 PROMOTE_DEFAULT, PROMOTE_MIN = 600.0, 180.0
 DIVERGED_DAYS = 30
+UNREACHABLE_NOTICE = float(os.environ.get("NOESIS_REPL_UNREACHABLE_NOTICE", "300"))      # 正本に届かない時間がこれを超えたら要対応（既定 5 分）
 NOTICE_DAYS = 7
 
 _boot = time.monotonic()
@@ -73,7 +74,7 @@ def info() -> dict:
     finally:
         con.close()
     f = replication.fence_state(cfg)
-    return {"role": cfg["role"], "epoch": int(cfg["epoch"]), "cluster_id": cfg["cluster_id"], "version": __version__, "platform": config.platform(), "fingerprint": my_fingerprint(),
+    return {"role": cfg["role"], "epoch": int(cfg["epoch"]), "cluster_id": cfg["cluster_id"], "version": __version__, "platform": config.platform(), "fingerprint": my_fingerprint(), "name": _label(),
             "preferred": cfg["preferred"], "preferred_at": cfg["preferred_at"], "fence": {"kind": f["kind"], "until": f.get("until")} if f else None, "latest": latest,
             "applied_seq": int(applied) if applied != "" else None, "outbox_pending": outbox.counts()["pending"], "promoted_at": cfg["promoted_at"],
             "last_seen_primary_seq": int(cfg["last_seen_primary_seq"] or 0), "at": timeutil.now_iso()}
@@ -124,6 +125,10 @@ def attention() -> list[str]:
     f = replication.fence_state(cfg)
     if f and f.get("kind") == "yield":
         out.append("世代の高い相手の正本へ合わせている最中のため、この Noesis は書き込みを止めています（相手が戻ると自動で合わせます）")
+    n_un = unreachable_seconds(cfg)
+    if n_un >= UNREACHABLE_NOTICE:      # 正本に長く届かない（昇格までの時間の前に知らせる。届けば自動で消える）
+        left = max(0, int(promote_after()) - n_un)
+        out.append(f"正本の Noesis に {n_un // 60} 分届いていません。" + (f"あと約 {max(1, left // 60)} 分続くと、この Noesis が自動で正本になります" if left else "まもなくこの Noesis が自動で正本になります"))
     if _rt["merge_error"]:
         out.append(f"分かれていたデータの突き合わせが止まっています: {_rt['merge_error'][:100]}（自動で再試行します）")
     return out
@@ -133,14 +138,57 @@ def dismiss_notice() -> None:
     save({"notice": None})
 
 
+def _me(cfg: dict) -> dict:
+    """この機械の同期の数字（エキスパートの欄。世代・cluster_id・seq・floor・送り箱）。"""
+    con = replication.ro()
+    try:
+        latest, floor, applied = replication.latest_seq(con), int(replication.meta(con, "floor", "1")), replication.meta(con, "applied_seq", "")
+    finally:
+        con.close()
+    return {"platform": config.platform(), "name": _label(), "fingerprint": my_fingerprint(), "version": __version__, "cluster_id": cfg["cluster_id"], "latest": latest, "floor": floor,
+            "applied_seq": int(applied) if applied != "" else None, "outbox": outbox.counts()}
+
+
+def diverged_list() -> list[dict]:
+    """負けた側の前の DB（diverged-*）の置き場と期限（30 日。prune_diverged が消す）。"""
+    out = []
+    for p in sorted(replica.rep_dir().glob("diverged-*")):
+        try:
+            at = p.stat().st_mtime
+        except OSError:
+            continue
+        out.append({"name": p.name, "at": datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "expires": datetime.fromtimestamp(at + DIVERGED_DAYS * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "path": f"replication/{p.name}"})
+    return out
+
+
+def unreachable_seconds(cfg: dict | None = None) -> int:
+    """写しが正本に届いていない時間（秒）。正本・まだ一度も確かめていないときは 0。"""
+    cfg = cfg or load()
+    if cfg["role"] != "replica" or _rt["peer"] is not None and _rt["peer"].get("role") == "primary":
+        return 0
+    return max(0, int(time.monotonic() - _rt["primary_ok"]))
+
+
 def state() -> dict:
     """画面（R4）と診断が読む、切り替えの状態。"""
     cfg = load()
     f = replication.fence_state(cfg)
     return {"role": cfg["role"], "epoch": cfg["epoch"], "preferred": cfg["preferred"], "preferred_at": cfg["preferred_at"], "promote_seconds": int(promote_after()),
             "fence": {"kind": f["kind"], "until": f.get("until")} if f else None, "promoted_at": cfg["promoted_at"], "last_seen_primary_seq": cfg["last_seen_primary_seq"],
-            "switch": dict(_rt["switch"]), "peer": _rt["peer"], "peer_error": _rt["peer_error"], "last": cfg["last"], "notice": cfg["notice"], "merge": cfg["merge"],
+            "switch": dict(_rt["switch"]), "switching": busy(), "peer": _rt["peer"], "peer_error": _rt["peer_error"], "unreachable_seconds": unreachable_seconds(cfg),
+            "last": cfg["last"], "notice": cfg["notice"], "merge": cfg["merge"], "me": _me(cfg), "diverged": diverged_list(),
             "i_am_preferred": i_am_preferred(cfg, _rt["peer"]), "attention": attention()}
+
+
+def banner() -> dict:
+    """全部の利用者の画面の上の細い帯が読む、最小の状態（機密なし。写し・切り替え中・書き込み停止中だけ帯が出る）。"""
+    cfg = load()
+    f = replication.fence_state(cfg)
+    other = _rt["peer"] or {}
+    st = peer._state()  # noqa: SLF001
+    return {"role": cfg["role"], "fence": f["kind"] if f else None, "switching": busy(), "phase": _rt["switch"].get("phase", ""), "my_platform": config.platform(), "my_name": _label(),
+            "peer_platform": other.get("platform") or st.get("peer_platform", ""), "peer_name": other.get("name") or st.get("name", ""), "pending": outbox.counts()["pending"] if cfg["role"] == "replica" else 0}
 
 
 # ---- 相手の版 ----
@@ -187,10 +235,15 @@ class WriteFence:
 
 # ---- 相手へ届く道を渡し合う ----
 
+def _label() -> str:
+    """この機械の名前（hostname。画面で「QNAP『名前』」と見分けるのに使う）。"""
+    return " ".join((socket.gethostname() or "noesis").split())[:60]
+
+
 def _hello_body(cl_peer_name: str = "") -> dict:
     cfg = load()
     st = peer._state()  # noqa: SLF001
-    label = " ".join((socket.gethostname() or "noesis").split())[:60]
+    label = _label()
     return {"cluster_id": cfg["cluster_id"], "port": config.listen()[1], "name": label, "token": peer.mint_back_token(label), "sens": st.get("sensitivities") or ["public"],
             "fingerprint": my_fingerprint(), "version": __version__, "platform": config.platform()}
 
