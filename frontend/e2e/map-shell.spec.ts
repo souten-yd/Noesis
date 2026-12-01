@@ -1,5 +1,5 @@
-/** 知識の地図の作り直し（docs/UI-REDESIGN.md 3.4・段 5）: 地図が主の領域いっぱい・型の 3 つのボタンがいつも見える・選んだ物の板・殻の下の入力欄が「地図で探す」・エキスパートだけの部品。
- *  目的: ①地図が殻の上の行と下の入力欄の間をすきまなく埋め、横にも縦にもはみ出さない ②型のボタン（radiogroup）が最初から見える ③点を選ぶと板が出て（携帯は下・PC は右）、地図の操作を邪魔しない
+/** 知識の地図の作り直し（docs/UI-REDESIGN.md 3.4・段 5）: 地図が主の領域いっぱい・見え方の 3 つは歯車の板の中・選んだ物の板・殻の下の入力欄が「地図で探す」・エキスパートだけの部品。
+ *  目的: ①地図が殻の上の行と下の入力欄の間をすきまなく埋め、横にも縦にもはみ出さない ②地図の上は歯車だけ・見え方（radiogroup）は歯車の板の中の絵つきカードで 320・390・1280 に収まる ③点を選ぶと板が出て（携帯は下・PC は右）、地図の操作を邪魔しない
  *  ④探す欄は殻の入力欄で、打つと点を探して強調する ⑤確かさ・孤立した点・光・力・zip の書き出しは、エキスパートを入にしたときだけ出る。320・390・1280px × ライト・ダークで確かめる。
  *  根拠: 利用者の決定 2026-12-01（画面の作り直し 段 5）・AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test, type Page } from "@playwright/test";
@@ -14,7 +14,7 @@ for (const vp of VIEWPORTS) {
     test.describe(`知識の地図の殻 ${vp.name}px ${scheme}`, () => {
       test.use({ viewport: { width: vp.width, height: vp.height }, colorScheme: scheme, hasTouch: vp.width < 768 });
 
-      test("地図は主の領域いっぱい・型のボタンが見える・探す欄は「地図で探す」・点を選ぶと板（携帯は下・PC は右）", async ({ page }) => {
+      test("地図は主の領域いっぱい・歯車の板に見え方のカード・探す欄は「地図で探す」・点を選ぶと板（携帯は下・PC は右）", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
         await page.goto("/map");
@@ -30,25 +30,35 @@ for (const vp of VIEWPORTS) {
         expect(map.height, "地図が低すぎる").toBeGreaterThan(vp.height * 0.55);
         const scroll = await page.evaluate(() => { const m = document.querySelector("[data-shell-main]") as HTMLElement; return m.scrollHeight - m.clientHeight; });
         expect(scroll, "地図の画面が縦にスクロールする").toBeLessThanOrEqual(1);
-        // ②型の 3 つのボタンが最初から見え、地図の上に収まっている
-        const radios = page.getByTestId("map-preset").getByRole("radio");
-        await expect(radios).toHaveText(["全体", "関係の種類", "つながり"]);
-        for (let i = 0; i < 3; i++) {
-          await expect(radios.nth(i)).toBeVisible();
-          const b = (await radios.nth(i).boundingBox())!;
-          expect(b.x).toBeGreaterThanOrEqual(map.x - 1);
-          expect(b.x + b.width).toBeLessThanOrEqual(map.x + map.width + 1);
-          expect(b.y).toBeGreaterThanOrEqual(map.y - 1);
-          expect(b.height, "帯が太い").toBeLessThanOrEqual(36);      // 細い帯（2026-12-01）
-        }
+        // ②地図の上に残るのは歯車だけ（型の帯は無い）。見え方の 3 つは歯車の板の中の絵つきカード
+        await expect(page.getByTestId("map-preset")).toHaveCount(0);
         const gear = page.getByRole("button", { name: "地図の設定" });
         await expect(gear).toHaveAttribute("data-testid", "map-settings-toggle");
         expect((await gear.boundingBox())!.height, "設定の丸ボタンが太い").toBeLessThanOrEqual(36);
         const sw = page.getByTestId("section-switch");
         expect((await sw.boundingBox())!.height, "選ぶ並びが太い").toBeLessThanOrEqual(36);
+        await expect(page.getByTestId("map-count")).toContainText("銀河 · 点");
+        await shot(page, `map-full-${vp.name}-${scheme}`);
+        await gear.click();
+        const panelBox = (await page.getByTestId("map-settings").boundingBox())!;
+        const radios = page.getByTestId("map-preset").getByRole("radio");
+        await expect(radios).toHaveCount(3);
+        for (const [i, n] of ["銀河", "星座", "恒星系"].entries()) {
+          await expect(radios.nth(i)).toContainText(n);
+          await expect(radios.nth(i)).toBeVisible();
+          const b = (await radios.nth(i).boundingBox())!;
+          expect(b.x, "カードが板からはみ出す").toBeGreaterThanOrEqual(panelBox.x - 1);
+          expect(b.x + b.width, "カードが板からはみ出す").toBeLessThanOrEqual(panelBox.x + panelBox.width + 1);
+          expect(b.y).toBeGreaterThanOrEqual(panelBox.y - 1);
+        }
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-presets-${vp.name}-${scheme}`);
         await radios.nth(1).click();
         await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByTestId("map-count")).toContainText("星座 · 点");
         await radios.nth(0).click();
+        await gear.click();      // 板を閉じる
+        await expect(page.getByTestId("map-settings")).toHaveCount(0);
         // ④探す欄は殻の入力欄（携帯は下・PC は上）で、名前は「地図で探す」
         const search = page.getByTestId("map-search");
         await expect(search).toHaveAttribute("aria-label", "地図で探す");
