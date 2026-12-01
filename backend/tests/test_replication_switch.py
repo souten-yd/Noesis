@@ -184,3 +184,17 @@ def test_stale_tick_cannot_fence_a_machine_that_already_became_a_replica(isolate
     assert replication.load()["fence"] is None
     replication.save({"fence": {"kind": "yield", "winner_epoch": 2, "common_seq": 0, "since": 0}})      # 何かの拍子に残っても
     assert replication.fenced() is False and replication.is_passive() is True      # 写しは写しとして止まっているだけ
+
+
+def test_preferred_auto_picks_the_qpkg_machine_as_qnap(isolated_data, monkeypatch):
+    """好みの正本が空（自動）のときは platform=qnap の機械。QNAP の起動台本は env -i で QNAP_QPKG を落とす（#139）ので、NOESIS_INSTALL=qpkg でも qnap と見る。"""
+    cfg = replication.load()
+    assert cfg["preferred"] == ""
+    monkeypatch.delenv("QNAP_QPKG", raising=False)
+    monkeypatch.delenv("NOESIS_INSTALL", raising=False)
+    assert sw.i_am_preferred(cfg, {"platform": "linux"}) is False      # 普通の Linux は好みではない
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
+    assert sw.i_am_preferred(cfg, {"platform": "linux"}) is True      # QPKG の機械は QNAP として好みの正本
+    assert sw.i_am_preferred(cfg, {"platform": "qnap"}) is False      # 相手も QNAP なら決めない（指定が要る）
+    monkeypatch.delenv("NOESIS_INSTALL")
+    assert sw.i_am_preferred(cfg, {"platform": "qnap"}) is False      # Linux 側は、相手が QNAP でも自分を好みとは見ない
