@@ -32,7 +32,11 @@ def inside(path: Path) -> Path:
 
 def platform() -> str:
     """動いている場所。QPKG の起動台本（packaging/qpkg/shared/Noesis.sh）が QNAP_QPKG を渡していれば "qnap"、無ければ "linux"。画面の表示と、相手の判別に使う。"""
-    return "qnap" if os.environ.get("QNAP_QPKG", "").strip() else "linux"
+    # 起動台本は env -i で環境を空にしてから渡すので、QNAP_QPKG が落ちて QNAP が "linux" と名乗っていた（0.2.7・2026-12-02）。
+    # QPKG の導入の印（NOESIS_INSTALL=qpkg）でも見分ける。
+    if os.environ.get("QNAP_QPKG", "").strip() or os.environ.get("NOESIS_INSTALL", "").strip().lower() == "qpkg":
+        return "qnap"
+    return "linux"
 
 
 def listen() -> tuple[str, int]:
