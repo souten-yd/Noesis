@@ -234,3 +234,14 @@ def test_health_reports_platform(anon_client, monkeypatch):
     assert anon_client.get("/api/v1/health").json() == {"status": "ok", "version": anon_client.get("/api/v1/health").json()["version"], "platform": "linux"}
     monkeypatch.setenv("QNAP_QPKG", "Noesis")
     assert anon_client.get("/api/v1/health").json()["platform"] == "qnap"
+
+
+def test_platform_is_qnap_when_started_by_the_qpkg_script(monkeypatch):
+    """目的: QPKG の起動台本は env -i で環境を空にするので QNAP_QPKG が届かないことがあった（0.2.7 の QNAP が linux と名乗った）。導入の印 NOESIS_INSTALL=qpkg でも qnap と見分ける。"""
+    from noesis import config
+
+    monkeypatch.delenv("QNAP_QPKG", raising=False)
+    monkeypatch.setenv("NOESIS_INSTALL", "qpkg")
+    assert config.platform() == "qnap"
+    monkeypatch.setenv("NOESIS_INSTALL", "git")
+    assert config.platform() == "linux"
