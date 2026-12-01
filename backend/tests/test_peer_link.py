@@ -100,16 +100,15 @@ def test_incremental_delete_and_reset(duo):
     assert sync(follower)["ok"]
     c = mirror_counts(follower)
     assert c["items"] == 5 - 1 + 3      # 墓標で 1 件消え、3 件増えた
-    # reset: 相手が作り直された（cursor が相手の最新より大きい）→ 写しを空にして取り直す
-    mirror = follower.data / "peer" / "mirror.sqlite3"
-    db = sqlite3.connect(mirror)
-    db.execute("UPDATE kv SET value = '999999999' WHERE key = 'cur:news'")
+    # reset: 相手が作り直された（写しの applied_seq が相手の最新より大きい）→ 全部の取り直し（同じ DB・同じ id の写し。前の DB は 1 世代残る）
+    db = sqlite3.connect(follower.data / "news" / "news.sqlite3")
+    db.execute("UPDATE repl_meta SET v = '999999999' WHERE k = 'applied_seq'")
     db.commit()
     db.close()
+    before = follower.api("GET", "/peer").json()["replication"]["resets"]
     assert sync(follower)["ok"]
     assert mirror_counts(follower)["items"] == 7
-    hist = follower.api("GET", "/peer").json()["history"]
-    assert any("作り直された" in h["detail"] for h in hist)
+    assert follower.api("GET", "/peer").json()["replication"]["resets"] == before + 1
 
 
 def test_shard_documents_follow_with_tombstone(duo):

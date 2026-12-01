@@ -130,15 +130,15 @@ def test_summary_has_daily_ops_slow_and_cost(tmp_path):
     assert sm["series"]
 
 
-def test_fetch_is_paused_by_default_when_following(client, monkeypatch):
-    assert settings.load()["peer"]["stop_own_fetch"] is True      # 既定は止める
+def test_fetch_is_paused_only_while_a_replica(client):
+    """写し（replication.json の role=replica）の間だけ、自分の取得を止める（REPLICATION 1 章。設定 stop_own_fetch は使わない）。"""
+    from noesis import replication
+
     assert peer.fetch_paused() is False      # つないでいなければ止めない（従来どおり）
-    monkeypatch.setattr(peer, "enabled", lambda: True)
+    replication.save({"role": "replica"})
     assert peer.fetch_paused() is True
-    cfg = settings.load()
-    cfg["peer"]["stop_own_fetch"] = False
-    settings.save(cfg)
-    assert peer.fetch_paused() is False      # 設定で自分の取得も続けられる
+    replication.save({"role": "none"})
+    assert peer.fetch_paused() is False      # 止める・つなぎを解く＝独立に戻る
 
 
 @pytest.mark.parametrize("paused", [True, False])

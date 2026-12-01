@@ -93,9 +93,16 @@ def mode() -> str:
 
 def blocks_fetch() -> bool:
     """休止中の「すべて休む」では、集めない。"""
-    return active() and mode() == "stop_all"
+    return _replica() or (active() and mode() == "stop_all")
+
+
+def _replica() -> bool:
+    """写し（replication.json の role=replica）は取得も分析もしない（正本が作ったものを写す。REPLICATION 1 章）。"""
+    from noesis import replication
+
+    return replication.is_replica()
 
 
 def blocks_analysis() -> bool:
-    """休止中は、下ごしらえ・一言要約・まとめ・画像・集計を休む（どの動きでも）。"""
-    return active()
+    """休止中は、下ごしらえ・一言要約・まとめ・画像・集計を休む（どの動きでも）。写しは常に休む。"""
+    return _replica() or active()

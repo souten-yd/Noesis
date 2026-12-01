@@ -302,7 +302,7 @@ async def news_loop() -> None:
 
     await asyncio.sleep(FIRST_DELAY_SECONDS)
     while True:
-        if os.environ.get("NOESIS_AUTO") != "0":
+        if os.environ.get("NOESIS_AUTO") != "0" and not peer.fetch_paused():      # 写し（replication.json の role=replica）は取得も、ステーション・まとめの作成もしない
             try:
                 conf = settings.load()
                 if not settings.in_quiet(conf, datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():      # 追う側（peer.py）は相手が集めたものを写すので、自分では取りに行かない

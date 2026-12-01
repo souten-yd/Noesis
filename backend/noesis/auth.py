@@ -393,6 +393,21 @@ async def link_user(request: Request) -> AuthUser:
     return user
 
 
+async def peer_user(request: Request) -> AuthUser:
+    """追う側の Noesis（scope=peer のトークン）だけ。正本と写しの同期の API（/replication/*）が使う。読み取りだけ（GET）。session・ほかの権限は 403。"""
+    import asyncio
+
+    token = _bearer(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="トークンが要ります")
+    user = await asyncio.to_thread(token_user, token)
+    if user is None:
+        raise HTTPException(status_code=401, detail="トークンが正しくありません（取り消されたかもしれません）")
+    if user.scope != "peer":
+        raise HTTPException(status_code=403, detail="つないだ Noesis（追う側）のトークンではありません")
+    return user
+
+
 async def require_admin(user: AuthUser = Depends(current_user)) -> AuthUser:
     """設定・書き込み・トークンの管理。session のログインだけ（API トークンは通さない）。利用者はすべて管理者。"""
     if user.via != "session":

@@ -263,7 +263,7 @@ def peer_section() -> dict:
     from noesis import peer
 
     st = peer.public_status()
-    return {k: st[k] for k in ("paired", "enabled", "name", "last_ok", "last_attempt", "last_error", "lag", "fetch_paused", "stop_own_fetch")}
+    return {**{k: st[k] for k in ("paired", "enabled", "name", "last_ok", "last_attempt", "last_error", "lag", "fetch_paused", "stop_own_fetch", "attention")}, "replication": st["replication"]}
 
 
 def qnap_section() -> dict:
@@ -336,6 +336,8 @@ def problems(section: dict) -> list[dict]:
     if m["rss"] > RSS_TARGET:
         out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
     p = section.get("peer") or {}
+    if p.get("attention"):      # 自分で直せない（自動の再試行が続けて失敗・ディスクの空き・別の組）ときだけ。何が起きたか・どうなるかを 1 行で
+        out.append({"area": "peer", "level": "warn", "text": f"正本の Noesis の写しを取り込めません: {p['attention'][:110]}"})
     if p.get("enabled") and p.get("last_error"):
         out.append({"area": "peer", "level": "warn", "text": f"相手の Noesis との同期に失敗しています（{p['last_error'][:80]}）"})
     q = section.get("qnap") or {}

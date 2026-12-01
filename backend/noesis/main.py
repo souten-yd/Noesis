@@ -11,7 +11,8 @@ from pathlib import Path
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from noesis import __version__, analysis, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import replication
+from noesis import __version__, analysis, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -29,6 +30,8 @@ async def sampler() -> None:
 
 async def _analytics_ready() -> None:
     """起動の後、集計の表が無い（初回・移行）なら作る。失敗しても API は動く（読むとき再び試す）。"""
+    if replication.is_replica():      # 写しは集計を作らない（正本が作ったものを写す）
+        return
     try:
         await asyncio.to_thread(analytics.ensure)
     except Exception:  # noqa: BLE001
@@ -38,6 +41,9 @@ async def _analytics_ready() -> None:
 async def _tiers_ready() -> None:
     """起動の後、既存のニュースの文書を L1〜L3 の段に当てはめる（冪等。済んでいれば何も上がらない）。失敗しても API は動く。"""
     from noesis import db as news_db, docstore
+
+    if replication.is_replica():
+        return
 
     def do() -> int:
         with news_db.session() as db:
@@ -53,6 +59,7 @@ async def _tiers_ready() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await asyncio.to_thread(replica.boot)      # 写しの差し替えの途中で止まっていたら揃える・前の版の peer のつなぎを新しい同期へ移す（DB を開く前。replication.json を最初に読む）
     applied = await asyncio.to_thread(migration.apply_pending)      # 取り込みの予約があれば、DB を開く前に適用する（ARCHITECTURE 14.5）
     if applied is not None:
         logger.warning("データの取り込み: %s", {k: applied.get(k) for k in ("ok", "backup", "error")})
@@ -70,6 +77,7 @@ async def lifespan(app: FastAPI):
     if os.environ.get("NOESIS_AUTO") != "0" or os.environ.get("NOESIS_PEER_LOOPS") == "1":      # 負荷の計測と相手との同期（試験では動かさない。2 つ起こす実機の確かめだけ NOESIS_PEER_LOOPS=1）
         tasks.append(asyncio.create_task(loadlog.loop()))
         tasks.append(asyncio.create_task(peer.loop()))
+        tasks.append(asyncio.create_task(replica.loop()))      # 写しのニュースの DB を 15 秒ごとに正本へ追いつかせる（写しでなければ何もしない）
         tasks.append(asyncio.create_task(qnap_machine.loop()))
     udp = await discovery.start()
     try:
@@ -147,6 +155,7 @@ def create_app() -> FastAPI:
     api.include_router(knowledge_router.router)
     api.include_router(load_router.router)
     api.include_router(peer_router.router)
+    api.include_router(replication_router.router)
     api.include_router(qnap_router.router)
     api.include_router(connectors_router.router)
     api.include_router(connectors_router.documents)

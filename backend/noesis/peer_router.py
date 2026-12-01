@@ -1,7 +1,7 @@
 """追う側（follower）の API（/api/v1/peer）。管理者だけ。peer.py。
 
 GET /peer（状態）・POST /peer/pair（URL と相手の画面の番号でつなぐ）・POST /peer/sync（いますぐ）・PUT /peer/enabled（止める・再開）・POST /peer/resync（取り直し）・
-DELETE /peer（つなぎを解く。purge=true で写しも消す）・GET /peer/load（相手の負荷の要約）・GET /peer/load/export（JSON）・GET /peer/rows（写した物・辺・記事の見本）。
+DELETE /peer（つなぎを解く。purge=true で写しも消す）・GET /peer/load（相手の負荷の要約）・GET /peer/load/export（JSON）。ニュースの DB の写しは replica.py（同じ DB・同じ id）。
 primary へ書く道具は無い（つなぐときの POST 1 回を除く）。
 """
 from __future__ import annotations
@@ -78,10 +78,3 @@ async def load(hours: int = 24, days: int = 30, user: AuthUser = Depends(require
 async def load_export(days: int = 30, user: AuthUser = Depends(require_admin)):
     body = json.dumps(await asyncio.to_thread(loadlog.export, peer.load_store(), days=max(1, min(days, 365))), ensure_ascii=False, separators=(",", ":"))
     return Response(body, media_type="application/json", headers={"Content-Disposition": 'attachment; filename="noesis-peer-load.json"'})
-
-
-@router.get("/rows")
-async def rows(kind: str = "items", limit: int = 20, user: AuthUser = Depends(require_admin)):
-    if kind not in ("items", "entities", "events", "rels"):
-        raise HTTPException(status_code=422, detail="kind は items・entities・events・rels です")
-    return await asyncio.to_thread(peer.sample_rows, kind, max(1, min(limit, 200)))

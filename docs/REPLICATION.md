@@ -6,6 +6,8 @@
 - **どちらかの電源が切れていることがある**。それでもデータの整合と抜けが無いように同期する。
 - 正本が落ちたときの切り替えは**自動**（利用者の決定「自動で操作して」）。
 
+- 2026-12-01 利用者の方針「ユーザの負担を最小限にしつつ、堅牢性を保って」: 利用者の操作は「最初に 1 回つなぐ（番号を入れる）」だけ。役割・世代・取り込み・取り直し・遅れの回復は全部自動で、確認の画面や選択肢を増やさない。失敗は自動で再試行し、自分で直せないときだけ要対応に 1 行（何が起きたか・どうなるか）。前の peer のつなぎは、つなぎ直しなしで新しい同期へ移る。取り込み・取り直しは、kill・電源断・ディスクいっぱいのどの時点で止まっても前の状態か次の状態のどちらかだけ（半端を残さない）。空きが足りなければ取り直しを始めず要対応へ。
+
 この文書が設計の正。`ARCHITECTURE.md` 14.7（一方向の写し `peer`）は、この仕組みに置き換える（段 R1 で写しの置き場 `peer/mirror.sqlite3` をやめ、写しの側も同じ DB を持つ）。
 
 ---
@@ -150,3 +152,48 @@
 
 - QNAP（TS-253Be・J3455）での 210MB の全部の取り直しの時間と、続きの取り込みの CPU・読み書き。
 - 54 表すべてに trigger を足したときの正本の書き込みの重さ（分析の集計の表は書き込みが多い。重ければ派生の表は「全部の取り直し」だけで写し、続きの取り込みから外す案を R1 で測って決める）。
+
+---
+
+## 13. R1 の実装の状況（2026-12-01・feat/replication-r1）
+
+**入った物**: `replication.py`（役割の設定・repl_log・配る側）・`replica.py`（写しの取り込み・取り直し・復帰・見張り）・`replication_router.py`（API）。`peer.py` は、つなぐ番号・鍵・知識の分野・負荷の同期だけを持ち、ニュースの DB は replica へ渡す（`peer/mirror.sqlite3` の rows と `/peer/rows` は無くした）。
+
+| 項目 | 実装 |
+|---|---|
+| 役割の設定 | `data_dir/replication.json`（`role` none｜primary｜replica・`epoch`・`cluster_id`・`preferred`・`peer{url,name,enabled}`・`applied_seq`）。writer.write_file で原子的に。`replica.boot()` が起動の最初（DB を開く前）に、差し替えの途中の復帰（recover）→ 前の peer の移行を行う。正本の API を初めて呼ばれた機械は primary になる（cluster_id・epoch=1）。正本のままの機械は写しにしない（つなぐ番号を使う前に断る）。写しは配らない（409） |
+| 変更の記録 | `repl_log(seq AUTOINCREMENT, tbl, pk, op, at, UNIQUE(tbl,pk))`。同期する表は `sqlite_master` から自動で作る（今の DB で 51 表。`change_log`・`repl_*`・`jobs`・`news_tr_cache`・全文検索の表と影の表を除く）ので、表を足せば trigger も増える。pk は主キーの JSON の配列（`json_array`。複合キーも同じ。主キーが無い表は rowid）。trigger は insert・update（主キーが変わったら古い方の墓標も）・delete の 3 つ。圧縮は「古い行を DELETE して INSERT」（下の落とし穴）。`repl_meta`（floor・applied_seq・cluster_id・epoch・mute）・`repl_docs`（設定の文書）。古い DB には `db._open` の `replication.install` が冪等に足す。墓標は 90 日（`TOMBSTONE_DAYS`）で、書き手のまとめ書きの中で消し、消した最大の seq を `floor` にする |
+| 配る API（scope=peer のトークンだけ・GET） | `GET /api/v1/replication/status`（役割・世代・cluster_id・latest・floor・設定の文書の版）・`/changes?since=&limit=`（`{epoch, cluster_id, since, until, latest, has_more, reset, rows:[{seq, tbl, pk, op, row}]}`。1 ページは最大 2000 行・約 8MB）・`/configs`（設定の文書の全部）・`/snapshot`（全部の取り直しの写真。`VACUUM INTO` を流して返す。見出しに `X-Repl-Seq・Sha256・Bytes・Counts・Cluster・Epoch`）。認証は新しい `auth.peer_user`（`route_verify.AUTH_DEPS` に追加） |
+| reset の条件 | since が floor より小さい（0 を含む）・最新より大きい。応答は `reset=true`・rows 空 |
+| 許されない区分 | トークンの区分の外の行（`sensitivity` 列のある表）と、それを指す行（`entity_id`・`subject_id`・`object_id`・`claim_id`・`measurement_id`・`document_id` が許されない行を指す。別名・カード・引用・測定の条件など）は、中身を出さず `delete` で渡す（写しに古い写しがあっても消える）。写真は同じ決まりで消した版 |
+| 設定の文書 | `sources`・`connectors`・`channels`・`prefs`（`news/*.json`）と `users`（auth の利用者。パスワードの hash を含む）。配るとき（5 秒に 1 回まで）中身の hash を見て、変わっていれば版を上げて `config:<名前>` を repl_log に載せる。写しは DB の取り込みより先にファイル・users を置く（冪等）。利用者が 0 人の文書では置き換えない。**写しの手元にだけある利用者は消える**（同じ利用者でログインできるため） |
+| 写しの取り込み | 1 ページ = 1 トランザクション（`BEGIN IMMEDIATE`。行と `repl_meta.applied_seq` を同時に確定）。取り込みの接続だけ `foreign_keys=OFF`。upsert は「UPDATE して無ければ INSERT」（FTS の update trigger を動かすため）。主キー以外の UNIQUE の衝突は後回しにして繰り返し、解けなければページごと戻して全部の取り直しへ。手元に無い表の行も同じ（黙って読み飛ばさない）。取り込みの間は `repl_meta.mute` で trigger の記録を止める。追いついたら `foreign_key_check`（上限 2 万件）の数を `fk_violations` に残す |
+| 全部の取り直し | 写真を `replication/incoming` へ受け取り（前に空き `size + max(64MB, 10%)` を確かめ、足りなければ始めず要対応）→ sha256・大きさ・`quick_check`・表ごとの件数を確かめ → 印（applied_seq・cluster_id・epoch）を書く → 書き手のスレッドで差し替え（`swap.json` を置き、前の DB を checkpoint(TRUNCATE) して `before-<時刻>` へ・写真を置く・WAL を残さない・前の `before-*` は消して 1 世代）。動いている間の失敗はその場で前の DB を戻す。kill・電源断は次の起動の `recover` が、状態（news・incoming・before）から前か次へ揃える |
+| 自動 | `replica.loop` が 15 秒ごと（続きがあれば続けて・1 回の枠 25 秒）。失敗は 30 秒から 5 分まで延ばす。連続 6 回の失敗・ディスクの空き・別の組・世代が古いは `attention`（診断の要対応に 1 行。条件が変われば自動で消える） |
+| 取得・分析 | role=replica の間、`rest.blocks_fetch`・`blocks_analysis`・`service.news_loop`・`maintenance.tick`・`analysis.run`・起動時の集計と段の移行を止める（手動の「更新」も `started:false`）。設定 `peer.stop_own_fetch` は使わない |
+| peer の置き換え | `peer.pair` が役割を replica にして DB の印（applied_seq）を消す＝次の同期で必ず取り直し。止める（`PUT /peer/enabled false`）＝役割 none（独立）・再開＝また写し（取り直し）。つなぎを解く＝役割 none。前の版でつないでいた状態は、起動で `migrate_legacy_peer` が `replication.json`（replica）にして `mirror.sqlite3` の rows を捨てる（番号・トークンはそのまま。最初の取り直しで手元の DB は写しになり、前の DB は `before-*` に残る） |
+
+**設計と違えたところ**
+- 設計 2 章の「54 表」は固定でなく、表の一覧は実行時に作る（今の DB で同期する表は 51。設計の 54 は除外の表を数えていた）。
+- `repl_log` の先頭に seq=1 の印（`op='origin'`）を置き、`floor` の初期値を 1 にした（基準の無い `since=0` の写しは取り直しにするため。正本の DB が作り直され seq が戻った場合も `since > latest` で取り直し）。
+- `replication.json` の `applied_seq` は目安で、正は DB の `repl_meta.applied_seq`（行と同じトランザクション）。ページごとには書かない（QNAP の書き込みを増やさない）。
+- 設定の文書は `ver`（整数）で比べ、「更新した世代」は持たない（R3 の食い違いの扱いで足す）。`/replication/configs` を足した（取り直しのあとに全部を取るため）。
+- 写しが取り込むときの trigger の止め方は、設計に無かった `repl_meta.mute`（取り込みのトランザクションの中だけ立つ）。
+- `settings.peer.sync_news`・`sync_things` は、両方 false のときだけ「ニュースの DB を写さない」。個別の選択はできない（DB 全体の写しのため）。
+- 取り直しの写真は `replication.build_snapshot`（`VACUUM INTO` を使い、`migration.export` は使わない。大きさと件数・hash を見出しに付けるため。差し替えの作りは migration の apply とは別: こちらは起動を待たずに動く）。
+
+**測定（開発 PC・外へ通信しない・同じ入力の前後）**
+- trigger の重さ（`scratchpad/perf.py`・5,000 件の DB に 1,000 件を取り込む／分析の集計 `analytics.rebuild_in` を 3 回。各 3 回の中央値）: 記事 1,000 件の取り込み 0.25〜0.29 秒 → 0.26〜0.30 秒（+0〜+10%・雑音の範囲）。集計の作り直し（`ana_*` 約 2,700 行）0.23 秒 → 0.34 秒（+0.11 秒・+48%）。この作り直しで repl_log は約 20,000 行（うち `ana_*` が 13,000 行）。
+- 判断: 取り込みの増分は小さく、集計の作り直しは数が多くても 0.1 秒台。作り直しは設定が変わったときと手動だけで、定常の追加の集計（`analytics.apply`）は変わった行だけ。**派生の表（`ana_*`）を続きの取り込みから外す案は採らない**（実装の量に見合う効果が無く、外すと写しの集計が取り直しまで古くなる）。作り直しの直後は派生の行が全部また届く（約 2 万行・取り込み 1.4 秒）。
+- 取り直し（開発 PC・21,909 行・31MB）: 写真を作る 0.31 秒。続きの取り込みは 1,000 行のページで約 15,000 行/秒（読み取り 0.47 秒・書き込み 1.44 秒）。
+- 2 台の試験で kill -9 は、取り込みのページが 50 行のとき applied_seq が進み始めた直後に撃った（約 10,500 行のうち途中で止まり、再開して全表の件数・全行の hash が一致）。
+
+**確かめていないこと**
+- QNAP（TS-253Be）の実機での取り直し（約 210MB）・続きの取り込みの時間・CPU・読み書き。本番の DB の大きさでの trigger の重さ（常駐には触れていないので、合成のデータだけ）。
+- 差し替えの途中での kill -9 / 電源断は、状態を作って `recover` を動かす単体の試験で確かめた（実プロセスを差し替えの最中に撃つ試験は無い）。ディスクが本当にいっぱいになる状況は、空きを偽る試験と ENOSPC の処理の読み取りだけ。
+- 知識の分野（既存の `/changes?shard=`）と金庫の許可を通した写しは、既存の試験のまま（R1 では変えていない）。
+- 画面（R4）・送り箱（R2）・切り替えと昇格（R3）は未実装。写しの画面の操作（保存・既読など）は、R2 まで写しの DB に書かれ、次の取り直しで前の DB（`before-*`）へ退避される。
+
+**落とし穴（HANDOFF にも）**
+- trigger の中の `INSERT OR REPLACE` は、引き金の文に `ON CONFLICT DO UPDATE`・`OR IGNORE` などがあると**上書きされ**、UNIQUE で元の書き込みごと落ちる・記録が落ちる（SQLite の trigger の決まり）。repl_log の trigger は DELETE → INSERT にした。**既存の `change_log` の trigger（`changes.install`）は `INSERT OR REPLACE` のまま**で、記事・物・辺・イベントへ upsert を使うコードが入ると同じ不具合になる（今は使っていない。写しの取り込みは UPDATE → INSERT で避けた）。
+- 別のプロセスが認証 DB を書き換えている間は、起きているサーバーの接続が 1 回だけ `disk I/O error` になることがある（試験の準備は、サーバーを起こす前に利用者を作る）。
