@@ -5,6 +5,7 @@ import { NewsSourcesSettings } from "../news/NewsSourcesSettings";
 import { KnowledgeCard } from "../news/KnowledgeCard";
 import { LinkCard } from "../news/LinkCard";
 import { PeerCard } from "../news/PeerCard";
+import { ReplicationCard } from "../news/ReplicationCard";
 import { QnapMachineCard } from "../news/QnapMachineCard";
 import { QnapBenchCard } from "../news/QnapBenchCard";
 import { TranslateCard } from "../news/TranslateCard";
@@ -46,7 +47,7 @@ export const ITEMS: SettingItem[] = [
   { id: "translate", title: "翻訳", hint: "英語の記事を日本語に", group: "read", render: () => <TranslateCard /> },
   // つなぐ
   { id: "link", title: "ControlDeck", hint: "重い分析を任せる PC", group: "connect", render: () => <LinkCard /> },
-  { id: "peer", title: "QNAP の Noesis", hint: "データの正本", group: "connect", render: () => <PeerCard /> },
+  { id: "peer", title: "同期（QNAP の Noesis）", hint: "正本と写し・切り替え", group: "connect", render: () => <><ReplicationCard /><PeerCard /></> },
   { id: "assistant", title: "アシスタント", hint: "QNAP の小さな AI・記憶", group: "connect" },
   // アプリ
   { id: "update", title: "更新", group: "app", render: () => <UpdateCard /> },

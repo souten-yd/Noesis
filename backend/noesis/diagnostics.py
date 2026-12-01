@@ -360,6 +360,11 @@ def build(db) -> dict:
     return section
 
 
+def forget_notice() -> None:
+    """60 秒の覚えを捨てる（要対応を既読にしたとき、印がすぐ消えるように）。"""
+    _notice_cache.update(at=0.0, value=None)
+
+
 def notice(db) -> dict:
     """ホームの上に出す一行（問題のあるときだけ）。60 秒覚える（ホームを開くたびに調べない）。"""
     now = time.monotonic()

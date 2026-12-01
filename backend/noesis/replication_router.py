@@ -23,7 +23,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from noesis import auth, outbox, replication, replication_ops, replication_switch as sw
-from noesis.auth import AuthUser, require_admin
+from noesis.auth import AuthUser, current_user, require_admin
 from noesis.auth import peer_user as _peer_user
 
 logger = logging.getLogger("noesis.replication")
@@ -197,6 +197,12 @@ class SettingsBody(BaseModel):
     promote_minutes: int | None = None
 
 
+@router.get("/banner")
+async def banner(user: AuthUser = Depends(current_user)):
+    """画面の上の細い帯（この機械は写しです・切り替え中・書き込み停止中）。ログインした利用者なら誰でも（機密を含まない）。"""
+    return await asyncio.to_thread(sw.banner)
+
+
 @router.get("/state")
 async def state(user: AuthUser = Depends(require_admin)):
     return await asyncio.to_thread(sw.state)
@@ -220,5 +226,8 @@ async def settings(body: SettingsBody, user: AuthUser = Depends(require_admin)):
 
 @router.delete("/notice")
 async def dismiss_notice(user: AuthUser = Depends(require_admin)):
+    from noesis import diagnostics
+
     await asyncio.to_thread(sw.dismiss_notice)
+    diagnostics.forget_notice()
     return {"ok": True}
