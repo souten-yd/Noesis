@@ -288,3 +288,9 @@
 - 入力欄は殻に 1 つ（`FindBox`）。携帯は殻の最後の段（案 B ではタブの上の段・fixed にしない）、PC は上の行（Ctrl+K / ⌘K で focus）。`/find` 以外では、押す（携帯）と `/find` へ、送ると `/find?q=`。`/find` では語は URL の `?q=` が正本（打つと 300ms 後に履歴を積まず URL へ）。同じ入力欄の要素が `/find` へ移っても残るので、押した直後にそのまま打てる。名前は `/find` のとき「アーカイブ全体を検索」（以前のニュースの検索の名前を引き継ぐ）、ほかは「探す」。
 - キーボード: `useShellMetrics` が visualViewport を見て、innerHeight より 120px 以上低ければ殻の高さ（`--nh-inner-h`）を visualViewport の高さにし、下の Safe Area を 0 にする（`<html data-keyboard>`）。実機の iPhone は未確認（visualViewport を差し替えた模擬だけ）。
 - 消したもの: ニュースの上の「検索を開く」と虫めがね（新しい今週・古いデザインの両方）。`/?q=` は `/find?q=` へ送る。分析の急に増えた語のリンクも `/find?q=`。ニュースの中の検索の実装（入力欄・`q` の状態）は段 9 まで残す（呼ぶボタンは無い）。
+- **段 5（知識）**: 実装済み（`pages/KnowledgeMap.tsx`・`layouts/AppLayout.tsx`・`SectionSwitch.tsx`・`FindBox.tsx`・`stores/index.ts` の `useMapSearch`・`components/ui.tsx` の `Sheet` の `modal`）。`/map` のときだけ主の領域（`data-shell-main`）は縦の flex・スクロールなしで、地図が選ぶ並び（地図｜物｜出来事｜主題の入口）の下から下の入力欄の直前まで余白なしで広がる（地図は `absolute inset-0`。描画・更新の間隔は変えていない）。浮かべるのは上（型の 3 つのボタン＝`map-preset` の radiogroup・つまみ）と下（件数・ローカルの戻る／深さ・探した結果）だけ。型は銀河・関係を読む・流星（`getByRole("radio")`）。自分で保存した型は つまみ の「自分の型」。
+- 点を押すと「選んだ物の板」（`map-sheet`・`Sheet` に `modal={false}` を足した。背景で覆わず後ろの地図をそのまま押せる。携帯は下・PC は右 440px）。中は `map-selected`・`map-open-card`・`map-local-open`（「周りだけ見る」。押すと板は閉じてローカルの絵と深さが見える）・`map-expand`。名前は板の題（`map-selected` の中には無い）。
+- 探す欄は殻の入力欄が `/map` のとき「地図で探す」になる（`map-search`。語は `useMapSearch` で地図と共有。URL には出さない。送る操作は無く、打つとすぐ探す。探し始めたら つまみ は閉じる）。「強調｜絞る」（`mode-*`）は語があるときだけ出る。
+- つまみ（`map-settings`）の中: 見かた（`map-howto`・`map-howto-meteor`）・まとまり（`map-groups`・`map-group`。押すと閉じる）・自分の型・表示（大きさ・線・名前）・色・絞り込みと凡例（期間・物の種類・関係の型）。**エキスパートだけ**: 光（`map-set-glow`）・力の 3 つと「夜の配置へ戻す」・確かさ（`map-filters` の中）・孤立した点（`map-iso`）・zip の書き出し（`export-*`）。エキスパートを切ると確かさ・孤立した点の条件は外す。
+- 呼び方: 地図の中の「Things」を「物」に直した（「物の種類」「関係のある物 N 件のうち…」）。ほかの画面の言い回しは別の段で。
+- 実機の iPhone・Safari では未確認（板の高さ・つまみの高さ・キーボードが出たとき）。

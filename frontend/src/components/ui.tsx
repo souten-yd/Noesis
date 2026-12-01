@@ -226,19 +226,27 @@ export function ListRow({ title, hint, lead, value, to, onClick, tone, chevron, 
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 /** 開いている間だけ中身を描く。背景（scrim）・Esc・つまみを下へ引く・× で閉じる。md 以上は右の欄（幅 440px）。
  *  開いたら板の中へ focus を移し、閉じたら元の所へ戻す（キーボード・読み上げ）。Tab は板の中で回る。 */
-export function Sheet({ open, onClose, title, children, footer, testId = "sheet" }: {
+export function Sheet({ open, onClose, title, children, footer, testId = "sheet", modal = true }: {
   open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; testId?: string;
+  /** false: 背景で覆わず、後ろの画面（地図など）を操作できる。focus も奪わない（Esc・× で閉じる）。既定は true */
+  modal?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [drag, setDrag] = useState<number | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !modal) return;
     const before = document.activeElement as HTMLElement | null;
     ref.current?.focus();
     return () => before?.focus?.();
-  }, [open]);
+  }, [open, modal]);
   useEffect(() => { if (!open) setDrag(null); }, [open]);
+  useEffect(() => {      // 背景で覆わない板は focus を奪わないので、Esc は画面全体で受ける
+    if (!open || modal) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, modal, onClose]);
   if (!open) return null;
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); onClose(); return; }
@@ -256,11 +264,11 @@ export function Sheet({ open, onClose, title, children, footer, testId = "sheet"
     onPointerCancel: () => setDrag(null),
   };
   return createPortal(
-    <div className="fixed inset-0 z-50" data-testid={`${testId}-root`}>
-      <div className="nh-scrim absolute inset-0 bg-scrim" onClick={onClose} data-testid={`${testId}-scrim`} />
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKey} data-testid={testId}
+    <div className={`fixed inset-0 z-50 ${modal ? "" : "pointer-events-none"}`} data-testid={`${testId}-root`}>
+      {modal && <div className="nh-scrim absolute inset-0 bg-scrim" onClick={onClose} data-testid={`${testId}-scrim`} />}
+      <div ref={ref} role="dialog" aria-modal={modal} aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKey} data-testid={testId}
         style={drag ? { transform: `translate3d(0, ${drag}px, 0)` } : undefined}
-        className="nh-sheet safe-bottom absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-3xl bg-white shadow-float outline-none dark:bg-zinc-900 md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[440px] md:rounded-none md:rounded-l-3xl">
+        className={`nh-sheet safe-bottom pointer-events-auto absolute inset-x-0 bottom-0 flex max-h-[88dvh] flex-col rounded-t-3xl bg-white shadow-float outline-none dark:bg-zinc-900 md:inset-y-0 md:left-auto md:right-0 md:max-h-none md:w-[440px] md:rounded-none md:rounded-l-3xl`}>
         <div className="grid h-[22px] shrink-0 touch-none place-items-center md:hidden" {...grab} aria-hidden><span className="h-[5px] w-[38px] rounded-full bg-zinc-300 dark:bg-zinc-700" /></div>
         <div className="flex shrink-0 items-center gap-2 px-5 pb-2 pt-1 md:pt-4">
           <h2 id={titleId} className="min-w-0 flex-1 break-words text-lg font-bold leading-tight">{title}</h2>

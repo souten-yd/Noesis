@@ -106,6 +106,7 @@ export function AppLayout({ username }: { username: string }) {
   const iconBtn = "grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800";
   const here = destinationOf(location.pathname).id;
   const tabs = navStyle === "tabs";
+  const fill = location.pathname === "/map";      // 知識の地図は主の領域いっぱい（余白なし・スクロールしない。段 5）
   // 横の動きは自分で受ける（メニューを引く）。縦のスクロールだけブラウザに任せる。
   const panY = { touchAction: "pan-y pinch-zoom" } as const;
   return (
@@ -136,8 +137,8 @@ export function AppLayout({ username }: { username: string }) {
             <Attention items={attention.items} />
           </div>
         )}
-        <main data-shell-main style={panY} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
-          <SectionSwitch />
+        <main data-shell-main data-fill={fill || undefined} style={panY} className={`min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
+          <SectionSwitch compact={fill} />
           <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
         </main>
         {/* 携帯: 下の入力欄「探す」。flex の最後の段（fixed にしない）。案 A は下の Safe Area を自分で持つ。案 B ではタブの上の段 */}
