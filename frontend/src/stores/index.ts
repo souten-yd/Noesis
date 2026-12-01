@@ -66,3 +66,7 @@ export const useToasts = create<ToastState>((set) => ({
   },
   dismiss: (id) => set((st) => ({ toasts: st.toasts.filter((t) => t.id !== id) })),
 }));
+
+// ---- 知識の地図で探す語（殻の下の入力欄 layouts/FindBox.tsx と、地図 pages/KnowledgeMap.tsx で共有する） ----
+interface MapSearchState { q: string; setQ: (q: string) => void }
+export const useMapSearch = create<MapSearchState>((set) => ({ q: "", setQ: (q) => set({ q }) }));

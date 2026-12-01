@@ -3,7 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import type Graph from "graphology";
 import type Sigma from "sigma";
 import { REL_COLOR, REL_LABEL, REL_TYPES, exportZip, neighbors, type GraphEdge, type GraphNode, type RelType } from "../api/kg";
-import { PageHeader } from "../components/ui";
+import { Sheet } from "../components/ui";
+import { useExpertOn } from "../features/ui/useUiPrefs";
+import { useMapSearch } from "../stores";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, type OverviewNode } from "../api/things";
 import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, sizeCap, type Pos } from "../features/knowledge/mapLayout";
@@ -14,8 +16,8 @@ import { Card, field, ghost, primary } from "../features/news/settingsUi";
  *    保存が無い（まだ夜の計算が済んでいない）ときは、まとまりごとの塊（mapLayout.layoutOverview）で出す。あとから足す点は、つながる点の近くへ置く。
  *  - 銀河の見た目（2026-11-25）: 点の半径は 2〜9（重要度を平方根で縮め上位 5% で頭打ち）。色＝既定はまとまりごと（Nebula のパレット）・設定で種類ごと。背景はダークが深い紺・ライトが白に近い灰。
  *    線は 1 色の灰青・半透明で細く、背景の canvas に描く（sigma は透明度を無視するため）。触れた点（ホバー・タップ）と選んだ点は、つながる点と線を明るく（線は関係の型の色）・ほかを薄く。
- *    重要度の高い点はやわらかく光る（canvas・加算の合成）。左上の「設定」の枠: 表示の型（銀河・関係を読む・自分で保存）・表示・色・絞り込み・力（変えると画面で短く再配置）。型・設定は端末の localStorage。
- *  - 検索: 語を入れると「強調」（一致は大きく・ほかは薄く）か「絞る」（一致と近傍だけ）を選べ、一致した点へ寄る。全体に無い一致は近傍ごと足す。
+ *    重要度の高い点はやわらかく光る（canvas・加算の合成）。上の「つまみ」の板（段 5。型の 3 つのボタンは地図の上にいつも出す）: 表示の型（銀河・関係を読む・自分で保存）・表示・色・絞り込み・力（変えると画面で短く再配置）。型・設定は端末の localStorage。
+ *  - 検索: 殻の下の入力欄「地図で探す」（FindBox・useMapSearch）に語を入れると「強調」（一致は大きく・ほかは薄く）か「絞る」（一致と近傍だけ）を選べ、一致した点へ寄る。全体に無い一致は近傍ごと足す。
  *  - ローカル: 選んだ点の周りを、深さ 1〜3 のつまみで（点を押す → 「ローカルで見る」）。小さな絵なので、画面側で ForceAtlas2 を回して置く。「全体へ戻る」で最初の絵へ。
  *  - 名前の出し方: 重要度の大きい 24 点はいつも、ほかは大きな点から順に、拡大するほど細かく（sigma の名前の間引き）。
  *  描画は sigma.js（WebGL）＋ graphology を地図を開いたときに遅延読み込み（版固定）。 */
@@ -143,7 +145,13 @@ export default function KnowledgeMapPage() {
   const [msg, setMsg] = useState("");
   const [view, setView] = useState<"overview" | "local">("overview");
   const [depth, setDepth] = useState(1);
-  const [q, setQ] = useState("");
+  const q = useMapSearch((s) => s.q);      // 探す欄は殻の下の入力欄（layouts/FindBox.tsx）。語はここで共有する
+  const setQ = useMapSearch((s) => s.setQ);
+  const expert = useExpertOn();
+  const [sheet, setSheet] = useState(false);      // 選んだ物の板
+  useEffect(() => { if (q.trim()) setPanel(false); }, [q]);      // 探し始めたら、つまみは閉じて地図と結果を見せる
+  useEffect(() => () => setQ(""), [setQ]);      // 地図を離れたら探す語を空に
+  useEffect(() => { if (!expert) { setMinConf(0); setShowIso(false); } }, [expert]);      // エキスパートを切ったら、見えなくなる絞り込みも外す
   const [mode, setMode] = useState<Mode>("highlight");
   const [hits, setHits] = useState<Set<number>>(new Set());
   const [group, setGroup] = useState<number | null>(null);
@@ -492,6 +500,7 @@ export default function KnowledgeMapPage() {
         hlEdges.current = new Set(key && g.hasNode(key) ? g.edges(key) : []);
         focusCache.current = { key: "#", nodes: new Set(), edges: new Set(), lab: new Set() };
         setSelected(key ? nodes.current.get(Number(key)) ?? null : null);
+        setSheet(!!key);
         sg!.refresh();
       };
       el.__tap = (id: number) => pick(String(id));
@@ -662,6 +671,7 @@ export default function KnowledgeMapPage() {
     setGroup(null);
     await draw(ns, es, null, true, false);
     setSelected(nodes.current.get(id) ?? null);
+    setSheet(false);      // ローカルの絵が見えるよう、板は閉じる（選んだ点は残る）
     selId.current = String(id);      // 始めの点を選んだ印（色と、つながる線の強調）
     hlEdges.current = new Set(graphRef.current?.hasNode(String(id)) ? graphRef.current.edges(String(id)) : []);
     sigmaRef.current?.refresh();
@@ -676,6 +686,7 @@ export default function KnowledgeMapPage() {
     setGroup(null);
     setMsg("");
     setSelected(null);
+    setSheet(false);
     pos.current = new Map(home.current.pos);
     void draw(home.current.nodes, home.current.edges, home.current.pos, false, home.current.world);
   };
@@ -744,137 +755,162 @@ export default function KnowledgeMapPage() {
   const o = overview.data;
   const used = useMemo(() => [...new Set([...nodes.current.values()].map((n) => n.type))], [counts.n, view]);
 
-  return (
-    <div className="mx-auto min-w-0 max-w-5xl space-y-3 p-2 md:p-6" data-testid="map-page">
-      <PageHeader title="知識の地図" lead="関係のある Things が銀河のように広がります。点を押すと、つながる点と線が明るくなります。">
-        {/* 長い説明は畳む（狭い画面で地図が下へ押し出されないように）。中身は前と同じ */}
-        <details className="mt-1 text-xs text-zinc-500" data-testid="map-howto">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
-          <p className="leading-relaxed">銀河のように、関係のある Things が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（左上の「設定」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。語で探すと一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
-          <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。左上の「設定」の型から「流星」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（銀河は重要度が主）。</p>
-        </details>
-      </PageHeader>
+  const sameCfg = (a: MapCfg, b: MapCfg) => (Object.keys(a) as (keyof MapCfg)[]).every((k) => a[k] === b[k]);
+  const knob = "min-h-11 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
+  const pill = "pointer-events-auto max-w-full rounded-xl border border-zinc-300 bg-white/90 px-2.5 py-1.5 text-[11px] leading-snug text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
 
-      <section className="space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" aria-label="探す">
-        <div className="flex flex-wrap items-center gap-2">
-          <input type="search" aria-label="Things を探す" data-testid="map-search" placeholder="語で探す（例: Qwen）" value={q} onChange={(e) => setQ(e.target.value)} className={`${field} min-w-0 flex-1`} />
-          <div role="radiogroup" aria-label="探し方" className="flex gap-1" data-testid="map-mode">
-            {([["highlight", "強調"], ["filter", "絞る"]] as const).map(([id, label]) => (
-              <button key={id} type="button" role="radio" aria-checked={mode === id} data-testid={`mode-${id}`} onClick={() => setMode(id)}
-                className={`min-h-11 rounded-lg border px-3 text-xs ${mode === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
-            ))}
-          </div>
+  return (
+    <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden border-t border-zinc-200/80 dark:border-zinc-800/80" style={{ background: theme.current.bg }} data-testid="map-page">
+      <h1 className="sr-only">知識の地図</h1>      {/* 見える題は選ぶ並びの「地図」。読み上げ用に残す */}
+      <div ref={box} data-testid="map-canvas" data-no-swipe data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="absolute inset-0 touch-none" />
+
+      {/* 上: 型の 3 つのボタン（いつも見える）とつまみ。地図の上に浮かべる（押せる所だけ pointer-events を受ける） */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start gap-2 p-2">
+        <div role="radiogroup" aria-label="表示の型" data-testid="map-preset" className="pointer-events-auto flex min-w-0 flex-1 gap-1 rounded-xl border border-zinc-300 bg-white/90 p-0.5 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 md:max-w-sm">
+          {BUILTIN.map(([n, c]) => {
+            const on = sameCfg(cfg, c);
+            return (
+              <button key={n} type="button" role="radio" aria-checked={on} onClick={() => applyCfg(c)}
+                className={`nh-press min-h-11 min-w-0 flex-1 whitespace-nowrap rounded-lg px-1.5 text-xs ${on ? "bg-accent-600 font-semibold text-white dark:bg-accent-500" : "text-zinc-700 dark:text-zinc-300"}`}>{n}</button>
+            );
+          })}
         </div>
-        {q.trim() && <p className="num text-[11px] text-zinc-500" data-testid="map-hits" role="status">{found.isFetching ? "探しています…" : `一致 ${found.data?.total ?? 0} 件${(found.data?.total ?? 0) > 100 ? "（上位 100 件を表示）" : ""}${mode === "filter" ? "・一致と近傍だけを表示" : "・一致を強調"}`}</p>}
-        {q.trim() && results.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" data-testid="map-results">
-            {results.map((r) => <li key={r.id}><button type="button" data-testid="map-result" onClick={() => void enterLocal(r.id, 1)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{r.name}<span className="num text-zinc-500">{r.article_count}</span></button></li>)}
-          </ul>
-        )}
-        {view === "overview" && (o?.communities.length ?? 0) > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1" data-testid="map-groups"><span className="shrink-0 whitespace-nowrap text-[11px] text-zinc-500">まとまり:</span>
-            {o!.communities.slice(0, 14).map((c) => (
-              <button key={c.id} type="button" data-testid="map-group" aria-pressed={group === c.id} onClick={() => void openGroup(c.id)}
-                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs hover:border-accent-600 ${group === c.id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{c.name}<span className="num text-zinc-500">{c.size}</span></button>
-            ))}
-            <Link to="/moc" className="min-h-11 shrink-0 whitespace-nowrap content-center px-2 text-xs text-accent-700 underline dark:text-accent-300">主題の入口へ</Link>
+        <button type="button" data-testid="map-settings-toggle" aria-expanded={panel} onClick={() => setPanel((v) => !v)} className={`pointer-events-auto shrink-0 ${knob}`}>{panel ? "閉じる" : "つまみ"}</button>
+      </div>
+
+      {panel && (
+        <div data-testid="map-settings" className="absolute left-2 right-2 top-[3.75rem] z-20 max-h-[calc(100%-4.5rem)] space-y-3 overflow-y-auto overscroll-contain rounded-2xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 shadow-float backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200 md:left-auto md:w-96">
+          {/* 長い説明は畳む。最初に開いたときの案内はここ（見かた） */}
+          <details className="text-xs text-zinc-500" data-testid="map-howto">
+            <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-1 font-medium text-accent-700 dark:text-accent-300">地図の見かた</summary>
+            <p className="leading-relaxed">銀河のように、関係のある物が広がります（配置は夜に計算して保存。大きな点は離れ、関係の薄い点は外側へ、点が 1 つだけつながる点はつながる点の周りに放射状に付きます）。色はまとまりごと（下の「色」で種類ごとにも）・点の大きさは重要度（検索・カードを開いた回数・最近の記事・関係の中心。上限あり）・光る点ほど重要です。点に触れる（押す）とつながる点と線が明るくなり、線の色は関係の型になります。下の入力欄「地図で探す」に語を入れると一致を強調するか絞り込み、まとまりや点を押すと中を開きます。</p>
+            <p className="mt-1 leading-relaxed" data-testid="map-howto-meteor">丸と丸は重ならず、間が空きます（点が多いと全体では小さく見えるので、拡げて見てください）。上の型で「流星」を選ぶと、関係の数が多い点ほど大きく中心に近く、大きい点どうしは離れ、小さい点はつながる大きい点の周りに集まります（銀河は重要度が主）。</p>
+          </details>
+          {view === "overview" && (o?.communities.length ?? 0) > 0 && (
+            <div className="space-y-1" data-testid="map-groups"><p className="font-semibold">まとまりで見る</p>
+              <div className="flex flex-wrap gap-1.5">
+                {o!.communities.slice(0, 14).map((c) => (
+                  <button key={c.id} type="button" data-testid="map-group" aria-pressed={group === c.id} onClick={() => { setPanel(false); void openGroup(c.id); }}
+                    className={`inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs hover:border-accent-600 ${group === c.id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{c.name}<span className="num text-zinc-500">{c.size}</span></button>
+                ))}
+                <Link to="/moc" className="inline-flex min-h-11 items-center whitespace-nowrap px-2 text-xs text-accent-700 underline dark:text-accent-300">主題の入口へ</Link>
+              </div>
+            </div>
+          )}
+          <fieldset className="space-y-1.5"><legend className="font-semibold">自分の型</legend>
+            {presets.length > 0 && (
+              <div className="flex flex-wrap gap-1">{presets.map(([n, c]) => (
+                <span key={n} className="inline-flex gap-1">
+                  <button type="button" data-testid="map-preset-apply" aria-pressed={sameCfg(cfg, c)} onClick={() => applyCfg(c)} className="min-h-11 rounded-md border border-zinc-300 px-2 aria-pressed:border-accent-600 aria-pressed:font-semibold dark:border-zinc-700">{n}</button>
+                  <button type="button" data-testid="map-preset-delete" aria-label={`${n} を消す`} onClick={() => { const next = presets.filter(([m]) => m !== n); setPresets(next); saveJson(LS_PRESETS, next); }} className="min-h-11 rounded-md border border-zinc-300 px-2 dark:border-zinc-700">消す</button>
+                </span>))}
+              </div>
+            )}
+            <div className="flex gap-1.5">
+              <input aria-label="型の名前" data-testid="map-preset-name" value={presetName} maxLength={20} onChange={(e) => setPresetName(e.target.value)} placeholder="いまの見え方に名前をつけて保存" className={`${field} min-w-0 flex-1`} />
+              <button type="button" data-testid="map-preset-save" disabled={!presetName.trim() || BUILTIN.some(([n]) => n === presetName.trim())} onClick={savePreset} className={ghost}>保存</button>
+            </div>
+            <p className="text-[11px] text-zinc-500">端末に保存します（ほかの端末へは行きません）。</p>
+          </fieldset>
+          <fieldset className="space-y-1.5"><legend className="font-semibold">表示</legend>
+            <Slide label="点の大きさ" value={cfg.nodeScale} min={0.5} max={2.5} step={0.05} testid="map-set-size" onChange={(v) => setCfg((c) => ({ ...c, nodeScale: v }))} />
+            <Slide label="線の透明度" value={cfg.edgeAlpha} min={0.03} max={0.6} step={0.01} testid="map-set-edge" onChange={(v) => setCfg((c) => ({ ...c, edgeAlpha: v }))} />
+            <Slide label="名前の量" value={cfg.labels} min={0} max={1} step={0.05} testid="map-set-labels" onChange={(v) => setCfg((c) => ({ ...c, labels: v }))} />
+            {expert && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" data-testid="map-set-glow" checked={cfg.glow} onChange={(e) => setCfg((c) => ({ ...c, glow: e.target.checked }))} />重要な点を光らせる</label>}
+          </fieldset>
+          <fieldset className="space-y-1.5"><legend className="font-semibold">色</legend>
+            <div role="radiogroup" aria-label="色の分け方" className="flex gap-1.5">
+              {([["cluster", "まとまりごと"], ["kind", "種類ごと"]] as const).map(([id, label]) => (
+                <button key={id} type="button" role="radio" aria-checked={cfg.color === id} data-testid={`map-color-${id}`} onClick={() => setCfg((c) => ({ ...c, color: id }))}
+                  className={`min-h-11 flex-1 rounded-lg border px-2 ${cfg.color === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="space-y-1.5"><legend className="font-semibold">絞り込み・凡例</legend>
+            <section className="space-y-2" aria-label="絞り込みと凡例" data-testid="map-filters">
+              <div className="grid gap-2 sm:grid-cols-3">
+                <label className="text-[11px] text-zinc-500">期間（線の最後の記事）<select aria-label="期間" value={period} onChange={(e) => setPeriod(Number(e.target.value))} className={`${field} mt-0.5 w-full`}>{PERIODS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
+                <label className="text-[11px] text-zinc-500">物の種類<select aria-label="物の種類" value={kind} onChange={(e) => setKind(e.target.value)} className={`${field} mt-0.5 w-full`}><option value="">すべて</option>{(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((t) => <option key={t} value={t}>{ENTITY_TYPE_LABEL[t]}</option>)}</select></label>
+                {expert && <label className="text-[11px] text-zinc-500">確かさ<select aria-label="確かさ" value={minConf} onChange={(e) => setMinConf(Number(e.target.value))} className={`${field} mt-0.5 w-full`}>{CONFS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>}
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="関係の型" data-testid="map-legend">
+                {REL_TYPES.map((t) => (
+                  <button key={t} type="button" aria-pressed={active.has(t)} data-testid={`legend-${t}`} onClick={() => toggle(t)}
+                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs ${active.has(t) ? "border-zinc-400 font-semibold dark:border-zinc-500" : "border-zinc-200 text-zinc-400 line-through dark:border-zinc-800"}`}>
+                    <span aria-hidden className="inline-block h-0.5 w-4" style={{ backgroundColor: REL_COLOR[t], borderTop: t === "co_occurs" ? "2px dashed" : undefined }} />{REL_LABEL[t]}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="map-node-legend" aria-label="点の色（種類）">
+                {used.map((t) => <span key={t} className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: (dark ? NODE_COLOR_DARK : NODE_COLOR)[t] }} />{ENTITY_TYPE_LABEL[t] ?? t}</span>)}
+                {expert && <label className="ml-auto inline-flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-testid="map-iso" checked={showIso} onChange={(e) => setShowIso(e.target.checked)} />孤立した点も表示（{o?.isolated.length ?? 0}）</label>}
+              </div>
+            </section>
+          </fieldset>
+          {expert && (
+            <fieldset className="space-y-1.5"><legend className="font-semibold">力（変えると、画面で短く並べ直します）</legend>
+              <Slide label="中心へ引く力" value={cfg.center} min={0.05} max={2} step={0.05} testid="map-set-center" onChange={(v) => { setCfg((c) => ({ ...c, center: v })); scheduleRelayout(); }} />
+              <Slide label="反発する力" value={cfg.repel} min={0.5} max={12} step={0.5} testid="map-set-repel" onChange={(v) => { setCfg((c) => ({ ...c, repel: v })); scheduleRelayout(); }} />
+              <Slide label="リンクの距離" value={cfg.linkDist} min={0.5} max={3} step={0.1} testid="map-set-dist" onChange={(v) => { setCfg((c) => ({ ...c, linkDist: v })); scheduleRelayout(); }} />
+              <button type="button" data-testid="map-set-reset" onClick={resetLayout} className={ghost}>夜の配置へ戻す</button>
+            </fieldset>
+          )}
+          {expert && <ExportPanel ids={() => [...nodes.current.keys()]} hasMap={counts.n > 0} />}
+        </div>
+      )}
+
+      {overview.isLoading && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-loading">全体の地図を読み込み中…</p>}
+      {o && o.nodes.length === 0 && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-empty">まだ関係がありません。記事から物と関係が取り出されると、ここに全体の地図が出ます。</p>}
+      {overview.isError && <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm" data-testid="map-error">全体の地図を読み込めませんでした。</p>}
+      {busy && <span role="status" className="absolute right-3 top-16 rounded-md bg-zinc-100 px-2 py-1 text-[11px] dark:bg-zinc-800">読み込み中…</span>}
+
+      {/* 下: 探した結果・ローカルの戻る／深さ・件数。地図の上に浮かべる */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-start gap-1.5 p-2">
+        {msg && <p role="status" className={`${pill} text-amber-700 dark:text-amber-400`} data-testid="map-msg">{msg}</p>}
+        {q.trim() && (
+          <div className={`${pill} space-y-1.5`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="num min-w-0 flex-1" data-testid="map-hits" role="status">{found.isFetching ? "探しています…" : `一致 ${found.data?.total ?? 0} 件${(found.data?.total ?? 0) > 100 ? "（上位 100 件を表示）" : ""}${mode === "filter" ? "・一致と近傍だけを表示" : "・一致を強調"}`}</p>
+              <div role="radiogroup" aria-label="探し方" className="flex gap-1" data-testid="map-mode">
+                {([["highlight", "強調"], ["filter", "絞る"]] as const).map(([id, label]) => (
+                  <button key={id} type="button" role="radio" aria-checked={mode === id} data-testid={`mode-${id}`} onClick={() => setMode(id)}
+                    className={`min-h-11 rounded-lg border px-3 text-xs ${mode === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
+                ))}
+              </div>
+            </div>
+            {results.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5" data-testid="map-results">
+                {results.map((r) => <li key={r.id}><button type="button" data-testid="map-result" onClick={() => void enterLocal(r.id, 1)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-xs hover:border-accent-600 dark:border-zinc-700">{r.name}<span className="num text-zinc-500">{r.article_count}</span></button></li>)}
+              </ul>
+            )}
           </div>
         )}
         {view === "local" && (
-          <div className="flex flex-wrap items-center gap-3" data-testid="map-local">
+          <div className={`${pill} flex flex-wrap items-center gap-3`} data-testid="map-local">
             <button type="button" data-testid="map-back" onClick={backToOverview} className={ghost}>全体へ戻る</button>
             <label className="flex items-center gap-2 text-xs">深さ <input type="range" min={1} max={5} step={1} value={depth} data-testid="map-depth" aria-label="ローカルの深さ" disabled={busy}
               onChange={(e) => { const d = Number(e.target.value); void enterLocal(localRoot.current, d); }} className="w-28" /><span className="num w-4">{depth}</span></label>
           </div>
         )}
-      </section>
-
-      <div className="relative overflow-hidden rounded-2xl border border-zinc-200 dark:border-zinc-800" style={{ background: theme.current.bg }}>
-        <div ref={box} data-testid="map-canvas" data-no-swipe data-nodes={counts.n} data-edges={counts.e} data-view={view} data-big={BIG_LABELS} data-hits={hits.size} data-mode={mode} role="img" aria-label={`知識の地図（点 ${counts.n}・線 ${counts.e}）`} className="h-[58vh] min-h-80 w-full touch-none" />
-        <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)]">
-          <button type="button" data-testid="map-settings-toggle" aria-expanded={panel} onClick={() => setPanel((v) => !v)}
-            className="min-h-11 rounded-lg border border-zinc-300 bg-white/90 px-3 text-xs font-semibold text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200">{panel ? "設定を閉じる" : "設定"}</button>
-          {panel && (
-            <div data-testid="map-settings" className="mt-1 max-h-[calc(58vh-3.5rem)] w-72 max-w-full space-y-3 overflow-y-auto rounded-xl border border-zinc-300 bg-white/95 p-3 text-xs text-zinc-800 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-200">
-              <fieldset className="space-y-1.5"><legend className="font-semibold">表示の型</legend>
-                <div className="flex gap-1.5">
-                  <select aria-label="表示の型" data-testid="map-preset" value="" onChange={(e) => { const hit = [...BUILTIN, ...presets].find(([n]) => n === e.target.value); if (hit) applyCfg(hit[1]); }} className={`${field} min-w-0 flex-1`}>
-                    <option value="">型を選ぶ…</option>{[...BUILTIN, ...presets].map(([n]) => <option key={n} value={n}>{n}</option>)}
-                  </select>
-                </div>
-                <div className="flex gap-1.5">
-                  <input aria-label="型の名前" data-testid="map-preset-name" value={presetName} maxLength={20} onChange={(e) => setPresetName(e.target.value)} placeholder="名前をつけて保存" className={`${field} min-w-0 flex-1`} />
-                  <button type="button" data-testid="map-preset-save" disabled={!presetName.trim() || BUILTIN.some(([n]) => n === presetName.trim())} onClick={savePreset} className={ghost}>保存</button>
-                </div>
-                {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map(([n]) => <button key={n} type="button" data-testid="map-preset-delete" onClick={() => { const next = presets.filter(([m]) => m !== n); setPresets(next); saveJson(LS_PRESETS, next); }} className="min-h-11 rounded-md border border-zinc-300 px-2 dark:border-zinc-700">{n} を消す</button>)}</div>}
-                <p className="text-[11px] text-zinc-500">端末に保存します（ほかの端末へは行きません）。</p>
-              </fieldset>
-              <fieldset className="space-y-1.5"><legend className="font-semibold">表示</legend>
-                <Slide label="点の大きさ" value={cfg.nodeScale} min={0.5} max={2.5} step={0.05} testid="map-set-size" onChange={(v) => setCfg((c) => ({ ...c, nodeScale: v }))} />
-                <Slide label="線の透明度" value={cfg.edgeAlpha} min={0.03} max={0.6} step={0.01} testid="map-set-edge" onChange={(v) => setCfg((c) => ({ ...c, edgeAlpha: v }))} />
-                <Slide label="名前の量" value={cfg.labels} min={0} max={1} step={0.05} testid="map-set-labels" onChange={(v) => setCfg((c) => ({ ...c, labels: v }))} />
-                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" data-testid="map-set-glow" checked={cfg.glow} onChange={(e) => setCfg((c) => ({ ...c, glow: e.target.checked }))} />重要な点を光らせる</label>
-              </fieldset>
-              <fieldset className="space-y-1.5"><legend className="font-semibold">色</legend>
-                <div role="radiogroup" aria-label="色の分け方" className="flex gap-1.5">
-                  {([["cluster", "まとまりごと"], ["kind", "種類ごと"]] as const).map(([id, label]) => (
-                    <button key={id} type="button" role="radio" aria-checked={cfg.color === id} data-testid={`map-color-${id}`} onClick={() => setCfg((c) => ({ ...c, color: id }))}
-                      className={`min-h-11 flex-1 rounded-lg border px-2 ${cfg.color === id ? "border-accent-600 bg-accent-600/10 font-semibold" : "border-zinc-300 dark:border-zinc-700"}`}>{label}</button>
-                  ))}
-                </div>
-              </fieldset>
-              <fieldset className="space-y-1.5"><legend className="font-semibold">絞り込み・凡例</legend>
-                <section className="space-y-2" aria-label="絞り込みと凡例" data-testid="map-filters">
-        <div className="grid gap-2 sm:grid-cols-3">
-          <label className="text-[11px] text-zinc-500">期間（線の最後の記事）<select aria-label="期間" value={period} onChange={(e) => setPeriod(Number(e.target.value))} className={`${field} mt-0.5 w-full`}>{PERIODS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
-          <label className="text-[11px] text-zinc-500">Things の種類<select aria-label="Things の種類" value={kind} onChange={(e) => setKind(e.target.value)} className={`${field} mt-0.5 w-full`}><option value="">すべて</option>{(Object.keys(ENTITY_TYPE_LABEL) as EntityType[]).map((t) => <option key={t} value={t}>{ENTITY_TYPE_LABEL[t]}</option>)}</select></label>
-          <label className="text-[11px] text-zinc-500">確かさ<select aria-label="確かさ" value={minConf} onChange={(e) => setMinConf(Number(e.target.value))} className={`${field} mt-0.5 w-full`}>{CONFS.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
-        </div>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="関係の型" data-testid="map-legend">
-          {REL_TYPES.map((t) => (
-            <button key={t} type="button" aria-pressed={active.has(t)} data-testid={`legend-${t}`} onClick={() => toggle(t)}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-2.5 text-xs ${active.has(t) ? "border-zinc-400 font-semibold dark:border-zinc-500" : "border-zinc-200 text-zinc-400 line-through dark:border-zinc-800"}`}>
-              <span aria-hidden className="inline-block h-0.5 w-4" style={{ backgroundColor: REL_COLOR[t], borderTop: t === "co_occurs" ? "2px dashed" : undefined }} />{REL_LABEL[t]}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="map-node-legend" aria-label="点の色（種類）">
-          {used.map((t) => <span key={t} className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300"><span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: (dark ? NODE_COLOR_DARK : NODE_COLOR)[t] }} />{ENTITY_TYPE_LABEL[t] ?? t}</span>)}
-          <label className="ml-auto inline-flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-testid="map-iso" checked={showIso} onChange={(e) => setShowIso(e.target.checked)} />孤立した点も表示（{o?.isolated.length ?? 0}）</label>
-        </div>
-      </section>
-              </fieldset>
-              <fieldset className="space-y-1.5"><legend className="font-semibold">力（変えると、画面で短く並べ直します）</legend>
-                <Slide label="中心へ引く力" value={cfg.center} min={0.05} max={2} step={0.05} testid="map-set-center" onChange={(v) => { setCfg((c) => ({ ...c, center: v })); scheduleRelayout(); }} />
-                <Slide label="反発する力" value={cfg.repel} min={0.5} max={12} step={0.5} testid="map-set-repel" onChange={(v) => { setCfg((c) => ({ ...c, repel: v })); scheduleRelayout(); }} />
-                <Slide label="リンクの距離" value={cfg.linkDist} min={0.5} max={3} step={0.1} testid="map-set-dist" onChange={(v) => { setCfg((c) => ({ ...c, linkDist: v })); scheduleRelayout(); }} />
-                <button type="button" data-testid="map-set-reset" onClick={resetLayout} className={ghost}>夜の配置へ戻す</button>
-              </fieldset>
-            </div>
-          )}
-        </div>
-        {overview.isLoading && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-loading">全体の地図を読み込み中…</p>}
-        {o && o.nodes.length === 0 && <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-500" data-testid="map-empty">まだ関係がありません。記事から Things と関係が取り出されると、ここに全体の地図が出ます。</p>}
-        {overview.isError && <p role="alert" className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm" data-testid="map-error">全体の地図を読み込めませんでした。</p>}
-        {busy && <span role="status" className="absolute right-3 top-3 rounded-md bg-zinc-100 px-2 py-1 text-[11px] dark:bg-zinc-800">読み込み中…</span>}
+        <p className={`num ${pill}`} data-testid="map-count" role="status">点 {counts.n} · 線 {counts.e}{counts.hidden ? `（絞り込みで ${counts.hidden} 本を隠しています）` : ""}
+          {view === "overview" && o ? ` · 関係のある物 ${o.totals.with_relations} 件のうち、主要な ${o.totals.shown_nodes} 点${o.truncated ? "（上限で切っています。まとまり・検索で中を開けます）" : ""}` : ""}</p>
       </div>
-      <p className="num text-xs text-zinc-500" data-testid="map-count" role="status">点 {counts.n} · 線 {counts.e}{counts.hidden ? `（絞り込みで ${counts.hidden} 本を隠しています）` : ""}
-        {view === "overview" && o ? ` · 関係のある Things ${o.totals.with_relations} 件のうち、主要な ${o.totals.shown_nodes} 点${o.truncated ? "（上限で切っています。まとまり・検索で中を開けます）" : ""}` : ""}</p>
-      {msg && <p role="status" className="text-xs text-amber-700 dark:text-amber-400" data-testid="map-msg">{msg}</p>}
 
-      {selected && (
-        <div className="space-y-2 rounded-2xl border border-accent-600 bg-white p-3 dark:bg-zinc-900" data-testid="map-selected">
-          <p className="break-words text-sm font-semibold">{selected.name} <span className="ml-1 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{ENTITY_TYPE_LABEL[selected.type] ?? selected.type}</span>
-            <span className="num ml-2 text-[11px] font-normal text-zinc-500">記事 {selected.article_count} 件 · 関係 {selected.degree}</span></p>
-          <div className="flex flex-wrap gap-2">
-            <Link to={`/entities/${selected.id}`} data-testid="map-open-card" className={`${primary} inline-flex items-center`}>知識カードを開く</Link>
-            <button type="button" data-testid="map-local-open" disabled={busy} onClick={() => void enterLocal(selected.id, view === "local" ? depth : 1)} className={ghost}>ローカルで見る</button>
-            <button type="button" data-testid="map-expand" disabled={busy} onClick={() => void expand(selected.id)} className={ghost}>周りを広げる</button>
+      {/* 選んだ物の板（携帯は下・PC は右）。地図を操作できるよう、背景で覆わない */}
+      <Sheet open={sheet && !!selected} onClose={() => setSheet(false)} modal={false} testId="map-sheet" title={selected?.name ?? ""}>
+        {selected && (
+          <div className="space-y-3 pb-1" data-testid="map-selected">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
+              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{ENTITY_TYPE_LABEL[selected.type] ?? selected.type}</span>
+              <span className="num">記事 {selected.article_count} 件 · 関係 {selected.degree}</span></p>
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/entities/${selected.id}`} data-testid="map-open-card" className={`${primary} inline-flex items-center`}>知識カードを開く</Link>
+              <button type="button" data-testid="map-local-open" disabled={busy} onClick={() => { void enterLocal(selected.id, view === "local" ? depth : 1); }} className={ghost}>周りだけ見る</button>
+              <button type="button" data-testid="map-expand" disabled={busy} onClick={() => void expand(selected.id)} className={ghost}>周りを広げる</button>
+            </div>
           </div>
-        </div>
-      )}
-
-      <ExportPanel ids={() => [...nodes.current.keys()]} hasMap={counts.n > 0} />
+        )}
+      </Sheet>
     </div>
   );
 }

@@ -1,0 +1,141 @@
+/** 知識の地図の作り直し（docs/UI-REDESIGN.md 3.4・段 5）: 地図が主の領域いっぱい・型の 3 つのボタンがいつも見える・選んだ物の板・殻の下の入力欄が「地図で探す」・エキスパートだけの部品。
+ *  目的: ①地図が殻の上の行と下の入力欄の間をすきまなく埋め、横にも縦にもはみ出さない ②型のボタン（radiogroup）が最初から見える ③点を選ぶと板が出て（携帯は下・PC は右）、地図の操作を邪魔しない
+ *  ④探す欄は殻の入力欄で、打つと点を探して強調する ⑤確かさ・孤立した点・光・力・zip の書き出しは、エキスパートを入にしたときだけ出る。320・390・1280px × ライト・ダークで確かめる。
+ *  根拠: 利用者の決定 2026-12-01（画面の作り直し 段 5）・AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
+import { expect, test, type Page } from "@playwright/test";
+import { mockApi, newState } from "./mock";
+import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
+
+const tap = (page: Page, id: number) => page.evaluate((i) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __tap(n: number): void }).__tap(i), id);
+const box = async (page: Page, testId: string) => (await page.getByTestId(testId).boundingBox())!;
+
+for (const vp of VIEWPORTS) {
+  for (const scheme of SCHEMES) {
+    test.describe(`知識の地図の殻 ${vp.name}px ${scheme}`, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, colorScheme: scheme, hasTouch: vp.width < 768 });
+
+      test("地図は主の領域いっぱい・型のボタンが見える・探す欄は「地図で探す」・点を選ぶと板（携帯は下・PC は右）", async ({ page }) => {
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/map");
+        const cv = page.getByTestId("map-canvas");
+        await expect(cv).toHaveAttribute("data-ready", "true");
+        await expect(cv).toHaveAttribute("data-nodes", "7");
+        // ①主の領域いっぱい: 地図の幅は主の領域と同じ・下の端は主の領域の下の端と同じ（下の入力欄の直前まで）。ページ全体はスクロールしない
+        const main = (await page.locator("[data-shell-main]").boundingBox())!;
+        const map = await box(page, "map-page");
+        expect(Math.abs(map.width - main.width), "地図の幅が主の領域と違う").toBeLessThanOrEqual(1);
+        expect(Math.abs(map.x + map.width - (main.x + main.width))).toBeLessThanOrEqual(1);
+        expect(Math.abs(map.y + map.height - (main.y + main.height)), "地図の下に余白がある").toBeLessThanOrEqual(1);
+        expect(map.height, "地図が低すぎる").toBeGreaterThan(vp.height * 0.55);
+        const scroll = await page.evaluate(() => { const m = document.querySelector("[data-shell-main]") as HTMLElement; return m.scrollHeight - m.clientHeight; });
+        expect(scroll, "地図の画面が縦にスクロールする").toBeLessThanOrEqual(1);
+        // ②型の 3 つのボタンが最初から見え、地図の上に収まっている
+        const radios = page.getByTestId("map-preset").getByRole("radio");
+        await expect(radios).toHaveText(["銀河", "関係を読む", "流星"]);
+        for (let i = 0; i < 3; i++) {
+          await expect(radios.nth(i)).toBeVisible();
+          const b = (await radios.nth(i).boundingBox())!;
+          expect(b.x).toBeGreaterThanOrEqual(map.x - 1);
+          expect(b.x + b.width).toBeLessThanOrEqual(map.x + map.width + 1);
+          expect(b.y).toBeGreaterThanOrEqual(map.y - 1);
+          expect(b.height).toBeGreaterThanOrEqual(43);      // 押せる高さ
+        }
+        await radios.nth(1).click();
+        await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
+        await radios.nth(0).click();
+        // ④探す欄は殻の入力欄（携帯は下・PC は上）で、名前は「地図で探す」
+        const search = page.getByTestId("map-search");
+        await expect(search).toHaveAttribute("aria-label", "地図で探す");
+        await expect(search).toHaveAttribute("placeholder", /地図で探す/);
+        const sb = (await search.boundingBox())!;
+        if (vp.width < 768) expect(sb.y, "携帯は下の入力欄").toBeGreaterThan(map.y + map.height - 1);
+        else expect(sb.y + sb.height, "PC は上の検索欄").toBeLessThanOrEqual(map.y + 1);
+        await search.fill("qwen");
+        await expect(page.getByTestId("map-hits")).toContainText("一致 1 件");
+        await expect(cv).toHaveAttribute("data-hits", "1");
+        await search.fill("");
+        await expect(cv).toHaveAttribute("data-hits", "0");
+        await expect(page.getByTestId("map-hits")).toHaveCount(0);      // 打っていないときは出さない
+        // ③点を選ぶと板が出る。背景で覆わず（scrim なし）、別の点もそのまま選べる
+        await tap(page, 2);
+        const sheet = page.getByTestId("map-sheet");
+        await expect(sheet).toBeVisible();
+        await expect(page.getByTestId("map-sheet")).toContainText("Qwen 3.5");
+        await expect(page.getByTestId("map-sheet-scrim")).toHaveCount(0);
+        await expect(page.getByTestId("map-open-card")).toBeVisible();
+        await expect(page.getByTestId("map-local-open")).toBeVisible();
+        await expect(page.getByTestId("map-expand")).toBeVisible();
+        // 板は下（PC は右）から滑り込むので、動きが終わった位置を測る
+        if (vp.width < 768) {
+          await expect.poll(async () => { const b = (await sheet.boundingBox())!; return Math.abs(b.y + b.height - vp.height); }, { message: "携帯の板は下" }).toBeLessThanOrEqual(1);
+          const sh = (await sheet.boundingBox())!;
+          expect(Math.abs(sh.width - vp.width)).toBeLessThanOrEqual(1);
+          expect(sh.height, "板が大きすぎる").toBeLessThan(vp.height * 0.5);
+        } else {
+          await expect.poll(async () => { const b = (await sheet.boundingBox())!; return Math.abs(b.x + b.width - vp.width); }, { message: "PC の板は右" }).toBeLessThanOrEqual(1);
+          expect((await sheet.boundingBox())!.width).toBeLessThanOrEqual(441);
+        }
+        await tap(page, 1);
+        await expect(page.getByTestId("map-sheet")).toContainText("llama.cpp");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-selected-${vp.name}-${scheme}`);
+        // 板を閉じても地図の絵は残り、×で閉じる。もう一度点を押すと開く
+        await page.getByTestId("map-sheet-close").click();
+        await expect(sheet).toHaveCount(0);
+        await tap(page, 2);
+        await expect(sheet).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(sheet).toHaveCount(0);
+        // 「周りだけ見る」を押すと板は閉じて、ローカルの絵と深さのつまみが見える
+        await tap(page, 2);
+        await page.getByTestId("map-local-open").click();
+        await expect(cv).toHaveAttribute("data-view", "local");
+        await expect(sheet).toHaveCount(0);
+        await expect(page.getByTestId("map-depth")).toBeVisible();
+        await shot(page, `map-local-shell-${vp.name}-${scheme}`);
+        await page.getByTestId("map-back").click();
+        await expect(cv).toHaveAttribute("data-view", "overview");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-full-${vp.name}-${scheme}`);
+        expect(state.unhandled).toEqual([]);
+      });
+
+      test("つまみ: ふだんは見かた・まとまり・表示・色・絞り込み。確かさ・孤立した点・光・力・書き出しはエキスパートだけ", async ({ page }) => {
+        const state = newState();
+        await mockApi(page, state);
+        await page.goto("/map");
+        await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
+        await expect(page.getByTestId("map-settings")).toHaveCount(0);
+        await page.getByTestId("map-settings-toggle").click();
+        const knob = page.getByTestId("map-settings");
+        await expect(knob).toBeVisible();
+        for (const id of ["map-howto", "map-groups", "map-filters", "map-color-cluster", "legend-uses", "map-set-size", "map-set-edge", "map-set-labels", "map-preset-name"]) await expect(page.getByTestId(id), id).toBeVisible();
+        const kb = (await knob.boundingBox())!, main = (await page.locator("[data-shell-main]").boundingBox())!;
+        expect(kb.x).toBeGreaterThanOrEqual(0);
+        expect(kb.x + kb.width).toBeLessThanOrEqual(vp.width + 1);
+        expect(kb.y + kb.height).toBeLessThanOrEqual(main.y + main.height + 1);
+        for (const id of ["map-iso", "map-set-glow", "map-set-center", "map-set-repel", "map-set-dist", "map-set-reset", "export-form", "export-button"]) await expect(page.getByTestId(id), `${id} はエキスパートだけ`).toHaveCount(0);
+        await expect(page.getByTestId("map-filters").getByLabel("確かさ")).toHaveCount(0);
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-knob-${vp.name}-${scheme}`);
+        expect(state.unhandled).toEqual([]);
+      });
+
+      test("エキスパートを入にすると、つまみに確かさ・孤立した点・光・力・書き出しが出る", async ({ page }) => {
+        const state = newState();
+        state.prefs.ui.expert = true;
+        await mockApi(page, state);
+        await page.goto("/map");
+        await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
+        await page.getByTestId("map-settings-toggle").click();
+        for (const id of ["map-iso", "map-set-glow", "map-set-center", "map-set-repel", "map-set-dist", "map-set-reset", "export-form", "export-button"]) await expect(page.getByTestId(id), id).toBeAttached();
+        await expect(page.getByTestId("map-filters").getByLabel("確かさ")).toBeVisible();
+        await page.getByTestId("map-set-reset").scrollIntoViewIfNeeded();
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `map-knob-expert-${vp.name}-${scheme}`);
+        expect(state.unhandled).toEqual([]);
+      });
+    });
+  }
+}

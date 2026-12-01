@@ -8,6 +8,12 @@ import { mockApi, newState } from "./mock";
 import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
+/** つまみ（小さな板）を開く（開いていれば何もしない）。まとまり・見かた・絞り込み・凡例・色・自分の型は、この中。 */
+const openKnob = async (page: Page) => {
+  const t = page.getByTestId("map-settings-toggle");
+  if ((await t.getAttribute("aria-expanded")) !== "true") await t.click();
+  await expect(page.getByTestId("map-settings")).toBeVisible();
+};
 const tap = (page: Page, id: number) => page.evaluate((i) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __tap(n: number): void }).__tap(i), id);
 /** 試験用の旗の数（hit 一致・dim 薄く・off 隠す・big いつも名前を出す点・sizeMax/sizeMin 点の大きさの幅）。 */
 const stat = (page: Page, key: "hit" | "dim" | "off" | "big" | "sizeMax" | "sizeMin" | "edgeColors" | "isoShown" | "glowNodes") => page.evaluate((k) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __stat(): Record<string, number> }).__stat()[k], key);
@@ -95,6 +101,7 @@ for (const vp of SIZES) {
 
       test("知識の地図: 最初は全体・検索は強調と絞り・ローカルは深さ 1〜3・絞り込みと凡例", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;      // 確かさ・孤立した点・光は、エキスパートだけ（段 5）
         await mockApi(page, state);
         await page.goto("/map");
         const cv = page.getByTestId("map-canvas");
@@ -102,11 +109,12 @@ for (const vp of SIZES) {
         await expect(cv).toHaveAttribute("data-view", "overview");
         await expect(cv).toHaveAttribute("data-nodes", "7");      // 検索なしで最初から全体（孤立した点は隠れている）
         await expect(cv).toHaveAttribute("data-edges", "7");
-        await expect(page.getByTestId("map-count")).toContainText("関係のある Things 7 件のうち、主要な 7 点");
+        await expect(page.getByTestId("map-count")).toContainText("関係のある物 7 件のうち、主要な 7 点");
         expect(state.calls.filter((c) => c.path === "/things/map/overview").length).toBe(1);
         expect(state.calls.some((c) => c.path === "/graph/neighbors")).toBe(false);      // 全体はサーバーの 1 回で出る
+        await expect(page.getByTestId("map-settings")).toHaveCount(0);      // つまみは閉じて始まる
+        await openKnob(page);
         await expect(page.getByTestId("map-group")).toHaveCount(1);
-        await page.getByTestId("map-settings-toggle").click();
         await expect(page.getByTestId("map-node-legend")).toContainText("ソフト");
         await expectNoHorizontalOverflow(page);
         await shot(page, `map-overview-${vp.name}-${scheme}`);
@@ -126,21 +134,24 @@ for (const vp of SIZES) {
         await page.getByTestId("map-color-kind").click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-color-cluster").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveText(["型を選ぶ…", "銀河", "関係を読む", "流星"]);
+        const preset = page.getByTestId("map-preset");
+        await expect(preset.getByRole("radio")).toHaveText(["銀河", "関係を読む", "流星"]);
+        await expect(preset.getByRole("radio", { name: "銀河" })).toHaveAttribute("aria-checked", "true");      // 既定は銀河
         await page.getByTestId("map-preset-name").fill("試しの型");
         await page.getByTestId("map-preset-save").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(5);
-        await page.getByTestId("map-preset").selectOption("流星");      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
+        await expect(page.getByTestId("map-preset-apply")).toHaveText(["試しの型"]);      // 自分で保存した型は、つまみの中
+        await preset.getByRole("radio", { name: "流星" }).click();      // 型「流星」: 流星の座標で描き直す（この見本には流星の座標が無いので、近くに置く）。点の数は変わらず、地図は動き続ける
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-ready", "true");
         await expect(page.getByTestId("map-howto-meteor")).toContainText("流星");
-        await page.getByTestId("map-preset").selectOption("関係を読む");
+        await preset.getByRole("radio", { name: "関係を読む" }).click();
         await expect(page.getByTestId("map-color-kind")).toHaveAttribute("aria-checked", "true");
-        await page.getByTestId("map-preset").selectOption("銀河");
+        await preset.getByRole("radio", { name: "銀河" }).click();
         await expect(page.getByTestId("map-color-cluster")).toHaveAttribute("aria-checked", "true");
         await page.getByTestId("map-preset-delete").click();
-        await expect(page.getByTestId("map-preset").locator("option")).toHaveCount(4);
+        await expect(page.getByTestId("map-preset-apply")).toHaveCount(0);
         // 検索: 強調（一致は明るく・ほかは薄く）
         await page.getByTestId("map-search").fill("qwen");
+        await expect(page.getByTestId("map-settings")).toHaveCount(0);      // 探し始めたら、つまみは閉じて結果を見せる
         await expect(page.getByTestId("map-hits")).toContainText("一致 1 件・一致を強調");
         await expect(cv).toHaveAttribute("data-hits", "1");
         expect(await stat(page, "hit")).toBe(1);
@@ -157,6 +168,7 @@ for (const vp of SIZES) {
         await expect(cv).toHaveAttribute("data-hits", "0");
         await expect(cv).toHaveAttribute("data-nodes", "7");
         // 絞り込み（型・確かさ・期間）
+        await openKnob(page);
         await page.getByTestId("legend-co_occurs").click();
         await expect(page.getByTestId("map-count")).toContainText("1 本を隠しています");
         await page.getByTestId("legend-co_occurs").click();
@@ -166,12 +178,13 @@ for (const vp of SIZES) {
         await page.getByTestId("map-filters").getByLabel("期間").selectOption("90");
         await expect(page.getByTestId("map-count")).toContainText("1 本を隠しています");      // 200 日前が最後の「推測」の線
         await page.getByTestId("map-filters").getByLabel("期間").selectOption("0");
-        await page.getByTestId("map-filters").getByLabel("Things の種類").selectOption("org");
+        await page.getByTestId("map-filters").getByLabel("物の種類").selectOption("org");
         await expect(cv).toHaveAttribute("data-nodes", "1");
-        await page.getByTestId("map-filters").getByLabel("Things の種類").selectOption("");
+        await page.getByTestId("map-filters").getByLabel("物の種類").selectOption("");
+        await page.getByTestId("map-settings-toggle").click();      // つまみを閉じる（下の結果・深さを隠さない）
         // ローカル: 点を押す → ローカルで見る → 深さ 1〜3
         await tap(page, 2);
-        await expect(page.getByTestId("map-selected")).toContainText("Qwen 3.5");
+        await expect(page.getByTestId("map-sheet")).toContainText("Qwen 3.5");
         await page.getByTestId("map-local-open").click();
         await expect(cv).toHaveAttribute("data-view", "local");
         await expect(cv).toHaveAttribute("data-nodes", "4");
@@ -216,6 +229,7 @@ for (const vp of SIZES) {
         await mockApi(page, state);
         await page.goto("/map");
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-nodes", "7");
+        await openKnob(page);
         await page.getByTestId("map-group").first().click();
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-hits", "7");
         expect(state.calls.some((c) => c.path === "/things/map/community/1")).toBe(true);
@@ -231,7 +245,7 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-nodes", "7");
         await expect(page.getByTestId("map-count")).toContainText("点 7");
         await tap(page, 2);
-        await expect(page.getByTestId("map-selected")).toContainText("Qwen 3.5");
+        await expect(page.getByTestId("map-sheet")).toContainText("Qwen 3.5");
         await shot(page, `map-nolayout-${vp.name}-${scheme}`);
         expect(state.unhandled).toEqual([]);
       });
@@ -266,8 +280,10 @@ for (const vp of SIZES) {
 
       test("Obsidian の書き出し: 押したときだけ zip を受け取る。機密の区分は既定で含めない", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;      // zip の書き出しはエキスパートだけ（段 5）。つまみの中にある
         await mockApi(page, state);
         await page.goto("/map");
+        await openKnob(page);
         await expect(page.getByTestId("export-form")).toBeVisible();
         expect(state.calls.some((c) => c.path === "/kg/export")).toBe(false);      // 開いただけでは書き出さない
         await shot(page, `export-${vp.name}-${scheme}`);
@@ -334,6 +350,7 @@ test.describe(`全体の地図の重さ（${N.toLocaleString()} 点）`, () => {
     info.annotations.push({ type: "perf", description: `全体 ${N} 点: 開くまで ${ready}ms・1 コマ 平均 ${frame.avg.toFixed(1)}ms・最大 ${frame.max.toFixed(1)}ms` });
     console.log(`PERF 全体 ${N} 点: 開くまで ${ready}ms・1 コマ 平均 ${frame.avg.toFixed(1)}ms・最大 ${frame.max.toFixed(1)}ms`);
     expect(frame.avg).toBeLessThan(N > 1500 ? 200 : 60);      // 5,000 点はヘッドレス（GPU なしのソフトウェア描画）の目安。実機の GPU はこれより軽い
+    await openKnob(page);
     await page.getByTestId("map-group").first().click();
     await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-hits", String(Math.min(300, Math.ceil(N / 24))));
     await shot(page, `map-big-group-${N}`);

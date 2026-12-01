@@ -3,14 +3,14 @@ import { destinationOf, sectionOf } from "./nav";
 import { useLegacyMenu } from "./useShellHooks";
 
 /** まとめた行き先（知識・動き・設定）の上に出る「選ぶ並び」。道は変えず、同じ行き先の中のページを 1 手で行き来する（docs/UI-REDESIGN.md 2.1）。 */
-export function SectionSwitch() {
+export function SectionSwitch({ compact = false }: { compact?: boolean }) {
   const { pathname } = useLocation();
   const legacy = useLegacyMenu();
   const dest = destinationOf(pathname);
   if (!dest.sections || legacy) return null;
   const cur = sectionOf(pathname);
   return (
-    <div className={`mx-auto min-w-0 px-3 pt-3 md:px-7 md:pt-5 ${cur?.max ?? "max-w-3xl"}`}>
+    <div className={`mx-auto w-full min-w-0 shrink-0 px-3 pt-3 md:px-7 md:pt-5 ${compact ? "pb-2" : cur?.max ?? "max-w-3xl"}`}>
       <nav aria-label={`${dest.label}の中`} data-testid="section-switch" className="flex w-full gap-0.5 rounded-xl bg-zinc-100 p-0 dark:bg-zinc-800 md:inline-flex md:w-auto">
         {dest.sections.map((s) => {
           const on = s === cur;
