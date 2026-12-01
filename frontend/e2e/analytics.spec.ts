@@ -2,7 +2,7 @@
  *  320・390・1280 × ライト・ダークで、横にはみ出さず、グラフが描かれること。ホームの上位 5。API は模擬（見本の数字）。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, isDark, shot } from "./helpers";
+import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, isDark, shot } from "./helpers";
 
 for (const vp of VIEWPORTS) {
   for (const scheme of SCHEMES) {
@@ -12,6 +12,7 @@ for (const vp of VIEWPORTS) {
       test("数字・グラフ・ホットトピックが出て、はみ出さない", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
+        await expertOn(page);      // 取得先の分析（sec-sources・sources-table・heatmap）はエキスパートだけ（段 7）
         await page.goto("/analytics");
         await expect(page.getByTestId("analytics-page")).toBeVisible();
         expect(await isDark(page)).toBe(scheme === "dark");
@@ -54,11 +55,11 @@ test.describe("分析の操作", () => {
     const last = (p: string) => [...state.calls].reverse().find((c) => c.path === p);
     await page.getByTestId("filter-range").getByRole("radio", { name: "30 日" }).click();
     await expect.poll(() => state.calls.some((c) => c.path === "/analytics/series" && c.method === "GET")).toBe(true);
-    await page.getByTestId("trend-by").getByRole("radio", { name: "チャンネル" }).click();
+    await page.getByTestId("trend-by").getByRole("radio", { name: "分野" }).click();
     await page.getByTestId("trend-metric").getByRole("radio", { name: "重複を除く" }).click();
     await page.getByTestId("filter-lang").getByRole("radio", { name: "日本語" }).click();
     await page.getByTestId("filter-kind").getByRole("radio", { name: "更新" }).click();
-    await expect(page.getByTestId("trend-chart")).toHaveAttribute("aria-label", /チャンネル別/);
+    await expect(page.getByTestId("trend-chart")).toHaveAttribute("aria-label", /分野別/);
     expect(JSON.stringify(last("/analytics/series"))).toBeTruthy();
     const seriesCalls = state.calls.filter((c) => c.path === "/analytics/series").length;
     expect(seriesCalls).toBeGreaterThan(3);

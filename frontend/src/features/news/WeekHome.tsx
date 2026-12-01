@@ -61,7 +61,8 @@ function MovesRow() {
   const changes = useWatchChanges();
   const d = changes.data;
   if (!d || !d.watched || d.changed === 0) return null;
-  const names = d.items.filter((i) => !i.quiet).slice(0, 3).map((i) => i.thing.name).join(" · ");
+  const top = d.items.filter((i) => !i.quiet).slice(0, 2);   // 先頭 2 件。名前と、あれば変化点の 1 行目
+  const names = top.map((i) => (i.change_points[0] ? `${i.thing.name}: ${i.change_points[0].line}` : i.thing.name)).join(" / ");
   return (
     <section aria-labelledby="wk-moves">
       <div className="wk-sec"><h2 id="wk-moves">動き</h2></div>

@@ -95,7 +95,7 @@ for (const vp of SIZES) {
         await sec.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `analytics-arrivals-${vp.name}-${scheme}`);
-        await sec.getByRole("link", { name: /イベント V1/ }).click();
+        await sec.getByRole("link", { name: /出来事 V1/ }).click();
         await expect(page.getByTestId("event-page")).toBeVisible();
         expect(state.unhandled).toEqual([]);
       });
