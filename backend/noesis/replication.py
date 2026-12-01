@@ -45,7 +45,10 @@ REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "
 SENS_TABLES = ("entities", "claims", "measurements", "documents")
 CONFIGS = ("sources", "connectors", "channels", "prefs", "users")
 _CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json"}
-DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": "", "peer": {"url": "", "name": "", "enabled": True}, "applied_seq": 0, "updated_at": ""}
+# 段 R3 で足した項目: fence（書き込みを止めている印。kind=switch｜yield）・promoted_at・last_seen_primary_seq（昇格のとき最後に取り込んでいた seq＝相手と最後に合っていた seq）・
+# promote_seconds（0 は既定の 10 分）・preferred_at（好みの正本を決めた時刻。新しい方を採る）・notice（要対応に出す知らせ 1 行）・merge（突き合わせの途中の印）・last（直近の切り替え・突き合わせの結果）・peer_seen（相手の版と最後に届いた時刻）
+DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": "", "peer": {"url": "", "name": "", "enabled": True}, "applied_seq": 0, "updated_at": "",
+           "fence": None, "promoted_at": "", "last_seen_primary_seq": 0, "promote_seconds": 0, "preferred_at": "", "notice": None, "merge": None, "last": None, "peer_seen": None}
 _NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%SZ','now')"
 _MUTE = "(SELECT 1 FROM repl_meta WHERE k = 'mute') IS NULL"
 _cfg_lock = threading.Lock()
@@ -98,13 +101,25 @@ def load() -> dict:
 def save(patch: dict) -> dict:
     """patch を重ねて書く（原子的。writer.write_file）。"""
     with _cfg_lock:
-        cur = load()
-        new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
-        if "peer" in patch:
-            new["peer"] = {**cur["peer"], **patch["peer"]}
-        new["updated_at"] = timeutil.now_iso()
-        writer.write_file(config_path(), json.dumps(new, ensure_ascii=False, indent=1), name="replication.config", user=False)
-        return new
+        return _save_locked(patch)
+
+
+def _save_locked(patch: dict) -> dict:
+    cur = load()
+    new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
+    if "peer" in patch:
+        new["peer"] = {**cur["peer"], **patch["peer"]}
+    new["updated_at"] = timeutil.now_iso()
+    writer.write_file(config_path(), json.dumps(new, ensure_ascii=False, indent=1), name="replication.config", user=False)
+    return new
+
+
+def save_if(cond, patch: dict) -> dict | None:
+    """いまの設定が条件に合うときだけ書く（読むのと書くのを同じ錠の中で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
+    with _cfg_lock:
+        if not cond(load()):
+            return None
+        return _save_locked(patch)
 
 
 def role() -> str:
@@ -114,6 +129,27 @@ def role() -> str:
 def is_replica() -> bool:
     """写しか（取得・分析をしない。rest.blocks_fetch・blocks_analysis・service が見る。stat 1 回）。"""
     return load()["role"] == "replica"
+
+
+def fence_state(cfg: dict | None = None) -> dict | None:
+    """書き込みを止めている印（段 R3。予定した切り替えの間・突き合わせで負けた側）。切り替えの印は期限（until・エポック秒）で自然に切れる。突き合わせで負けた側（yield）は、勝った側が戻すまで解けない。"""
+    cfg = cfg or load()
+    f = cfg.get("fence")
+    if not isinstance(f, dict) or cfg.get("role") != "primary":      # 止めは正本のもの（写しは止める物が無い。役割が替わったあとに古い止めが残っても効かない）
+        return None
+    if f.get("kind") == "switch" and time.time() > float(f.get("until") or 0):
+        return None
+    return f
+
+
+def fenced() -> bool:
+    return fence_state() is not None
+
+
+def is_passive() -> bool:
+    """取得・分析・保守をしない機械か: 写し、または書き込みを止めている正本（段 R3）。"""
+    cfg = load()
+    return cfg["role"] == "replica" or fence_state(cfg) is not None
 
 
 def ensure_primary() -> dict:
@@ -332,6 +368,24 @@ def status() -> dict:
         con.close()
 
 
+def status_readonly() -> dict:
+    """GET /replication/status の中身（段 R3）。役割が何でも 200 で返し、役割を変えない（ensure_primary と違い、none を primary にしない）。写しなら latest は手元の記録の最後。"""
+    from noesis import __version__, config
+
+    cfg = load()
+    out = {"role": cfg["role"], "epoch": cfg["epoch"], "cluster_id": cfg["cluster_id"], "platform": config.platform(), "version": __version__, "at": timeutil.now_iso(),
+           "fenced": fence_state(cfg) is not None}
+    con = ro()
+    try:
+        out.update(latest=latest_seq(con), floor=int(meta(con, "floor", "1")), tables=len(sync_tables(q_sqlite(con))), tombstone_days=TOMBSTONE_DAYS)
+        if cfg["role"] == "primary":
+            refresh_configs()
+            out["configs"] = {r["name"]: r["ver"] for r in con.execute("SELECT name, ver FROM repl_docs")}
+    finally:
+        con.close()
+    return out
+
+
 def changes(since: int, limit: int, allowed: frozenset[str]) -> dict:
     """設計 3 章の形: {epoch, cluster_id, since, until, latest, has_more, reset, rows:[{seq, tbl, pk, op, row}]}。"""
     cfg = ensure_primary()
@@ -468,3 +522,82 @@ def build_snapshot(allowed: frozenset[str]) -> dict:
 
 def free_bytes() -> int:
     return shutil.disk_usage(data_dir()).free
+
+
+# ---- 役割の入れ替え（段 R3）で DB の記録を揃える ----
+
+def rebase_log(seq: int, *, keep_local: bool) -> int:
+    """repl_log を、seq の続きから番号を振る状態に揃える（floor=seq。これより前の since の写しは全部の取り直し）。書き手のスレッドで 1 トランザクション。
+    keep_local=True（写しが正本へ昇格するとき）: 写しの手元だけの書き込み（正本へ送る待ちの仮の反映・trigger が記録した行）は、新しい番号で記録し直す＝次の写しへ配られる（失われず、配られない食い違いも残らない）。
+    戻りは記録し直した行数。"""
+    from noesis import db as news_db
+
+    def do() -> int:
+        with news_db.engine().begin() as c:
+            local = c.exec_driver_sql("SELECT tbl, pk, op FROM repl_log WHERE tbl <> '_origin' ORDER BY seq").fetchall() if keep_local else []
+            c.exec_driver_sql("DELETE FROM repl_log")
+            c.exec_driver_sql("DELETE FROM sqlite_sequence WHERE name = 'repl_log'")
+            c.exec_driver_sql("INSERT INTO sqlite_sequence (name, seq) VALUES ('repl_log', ?)", (int(seq),))
+            c.exec_driver_sql("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('floor', ?)", (str(int(seq)),))
+            for tbl, pk, op in local:
+                c.exec_driver_sql(f"INSERT INTO repl_log (tbl, pk, op, at) VALUES (?, ?, ?, {_NOW_SQL})", (tbl, pk, op))
+            return len(local)
+    return writer.run("news.replication.rebase", do, user=False)
+
+
+def set_marks(applied_seq: int | None, cluster_id: str, epoch: int) -> None:
+    """DB の印（applied_seq・cluster_id・epoch。写しの正）を書く。applied_seq=None は印を消す（次の同期で必ず全部の取り直し）。"""
+    from noesis import db as news_db
+
+    def do() -> None:
+        with news_db.engine().begin() as c:
+            if applied_seq is None:
+                c.exec_driver_sql("DELETE FROM repl_meta WHERE k IN ('applied_seq', 'cluster_id', 'epoch')")
+                return
+            for k, v in (("applied_seq", str(int(applied_seq))), ("cluster_id", cluster_id), ("epoch", str(int(epoch)))):
+                c.exec_driver_sql("INSERT OR REPLACE INTO repl_meta (k, v) VALUES (?, ?)", (k, v))
+    writer.run("news.replication.marks", do, user=False)
+
+
+def applied_ops_export(limit: int = 5000) -> list[dict]:
+    """正本が受けた写しの操作の id（新しい順に limit 件）。役割が入れ替わるとき、新しい正本へ引き継ぐ（同じ操作を 2 回当てない）。"""
+    con = ro()
+    try:
+        return [dict(r) for r in con.execute("SELECT id, at, kind, user_id, state, status, detail FROM repl_applied_ops WHERE state != 'applying' ORDER BY at DESC LIMIT ?", (max(1, min(int(limit), 20000)),))]
+    finally:
+        con.close()
+
+
+def applied_ops_import(rows: list[dict]) -> int:
+    """相手の覚えを足す（無い id だけ。あるものは自分の覚えを守る）。足した件数。"""
+    from noesis import db as news_db
+
+    clean = [r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str) and len(r["id"]) == 36]
+
+    def do() -> int:
+        n = 0
+        with news_db.engine().begin() as c:
+            for r in clean:
+                if c.exec_driver_sql("SELECT 1 FROM repl_applied_ops WHERE id = ?", (r["id"],)).first() is None:
+                    c.exec_driver_sql("INSERT INTO repl_applied_ops (id, at, kind, user_id, state, status, detail) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                      (r["id"], str(r.get("at") or timeutil.now_iso()), str(r.get("kind", ""))[:60], int(r.get("user_id") or 0), str(r.get("state") or "applied"), int(r.get("status") or 0), str(r.get("detail") or "")[:300]))
+                    n += 1
+        return n
+    return writer.run("news.replication.ops_import", do, user=False)
+
+
+def forbidden_total(allowed: frozenset[str]) -> int:
+    """この区分の範囲では写しへ渡せない行の数（許されない区分の行と、それを指す行）。0 でなければ、写しへ役割を渡すと行が失われる（予定した切り替えは断る）。"""
+    con = ro()
+    try:
+        tabs = sync_tables(q_sqlite(con))
+        bad = _forbidden(con, tabs, allowed)
+        n = sum(len(v) for v in bad.values())
+        for name, tab in tabs.items():
+            for col, target in tab["refs"].items():
+                if bad[target]:
+                    marks = ",".join("?" * len(bad[target]))
+                    n += con.execute(f"SELECT COUNT(*) FROM {_qi(name)} WHERE {_qi(col)} IN ({marks})", tuple(bad[target])).fetchone()[0]
+        return n
+    finally:
+        con.close()

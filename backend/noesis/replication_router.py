@@ -20,11 +20,22 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from starlette.background import BackgroundTask
 
-from noesis import auth, outbox, replication, replication_ops
-from noesis.auth import AuthUser, peer_user, require_admin
+from pydantic import BaseModel
+
+from noesis import auth, outbox, replication, replication_ops, replication_switch as sw
+from noesis.auth import AuthUser, require_admin
+from noesis.auth import peer_user as _peer_user
 
 logger = logging.getLogger("noesis.replication")
 router = APIRouter(prefix="/replication", tags=["replication"])
+
+
+async def peer_user(request: Request, user: AuthUser = Depends(_peer_user)) -> AuthUser:
+    """scope=peer の鍵だけ（auth.peer_user）＋相手が付けてきた版を覚える（段 R3。正本が写しの版を知る）。"""
+    v = request.headers.get("x-noesis-version")
+    if v:
+        await asyncio.to_thread(sw.note_peer_version, v)
+    return user
 
 
 async def _run(fn, *a):
@@ -34,9 +45,24 @@ async def _run(fn, *a):
         raise HTTPException(status_code=exc.status, detail=exc.message) from None
 
 
+async def status_user(request: Request) -> AuthUser:
+    """status だけは、つないだ Noesis（scope=peer）に加えて、つないだ ControlDeck（scope=link）も読める（読むだけ・機密を含まない）。changes・snapshot・configs・ops は peer だけ。"""
+    token = auth._bearer(request)  # noqa: SLF001
+    user = await asyncio.to_thread(auth.token_user, token) if token else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="トークンが正しくありません（無い・取り消された）")
+    if user.scope not in ("peer", "link"):
+        raise HTTPException(status_code=403, detail="つないだ Noesis か ControlDeck のトークンが要ります")
+    v = request.headers.get("x-noesis-version")
+    if v and user.scope == "peer":
+        await asyncio.to_thread(sw.note_peer_version, v)
+    return user
+
+
 @router.get("/status")
-async def status(user: AuthUser = Depends(peer_user)):
-    return await _run(replication.status)
+async def status(user: AuthUser = Depends(status_user)):
+    """役割・世代・cluster_id・最新の seq・機械の種類（platform）・版。読むだけ（役割が無い機械を正本にしない）。"""
+    return await asyncio.to_thread(replication.status_readonly)
 
 
 @router.get("/changes")
@@ -89,3 +115,110 @@ async def dismiss_outbox(op_id: str, user: AuthUser = Depends(require_admin)):
     if not await asyncio.to_thread(outbox.dismiss, op_id):
         raise HTTPException(status_code=404, detail="送れなかった操作に、その id はありません")
     return {"dismissed": True}
+
+
+# ---- 段 R3: 役割の切り替え・突き合わせ（道は scope=peer の鍵。相手の機械だけが呼ぶ） ----
+
+@router.get("/info")
+async def info(user: AuthUser = Depends(peer_user)):
+    """役割に関わらず返す、この機械の状態（相手が生存・役割・世代を確かめる）。"""
+    return await _run(sw.info)
+
+
+def _host(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+@router.post("/hello")
+async def hello(body: dict, request: Request, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.hello, _host(request), body)
+
+
+@router.post("/switch/begin")
+async def switch_begin(body: dict, request: Request, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.sw_begin, auth.allowed_sensitivities(user), _host(request), body)
+
+
+@router.get("/switch/status")
+async def switch_status(id: str, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.sw_status, id)
+
+
+@router.post("/switch/prepare")
+async def switch_prepare(body: dict, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.sw_prepare, str(body.get("id", "")), int(body.get("applied_seq", -1)))
+
+
+@router.post("/switch/finish")
+async def switch_finish(body: dict, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.sw_finish, str(body.get("id", "")), int(body.get("to_epoch", 0)))
+
+
+@router.post("/switch/abort")
+async def switch_abort(body: dict, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.sw_abort, str(body.get("id", "")))
+
+
+@router.post("/switch/request")
+async def switch_request(body: dict, request: Request, user: AuthUser = Depends(peer_user)):
+    """正本から「あなたが正本になって」と頼まれる（写し側）。"""
+    return await _run(sw.request_from_primary, _host(request), body)
+
+
+@router.post("/yield")
+async def yield_(body: dict, request: Request, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.do_yield, _host(request), body)
+
+
+@router.get("/diverged")
+async def diverged(since: int = 0, limit: int = 300, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.diverged_page, auth.allowed_sensitivities(user), since, limit)
+
+
+@router.get("/applied_ops")
+async def applied_ops(user: AuthUser = Depends(peer_user)):
+    return {"ops": await asyncio.to_thread(replication.applied_ops_export)}
+
+
+@router.post("/demote")
+async def demote(body: dict, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.do_demote, body)
+
+
+@router.post("/prefer")
+async def prefer(body: dict, user: AuthUser = Depends(peer_user)):
+    return await _run(sw.prefer, body)
+
+
+# ---- 管理者（画面の「いま切り替える」・好みの正本・自動の昇格までの時間） ----
+
+class SettingsBody(BaseModel):
+    preferred: str | None = None      # self・peer・auto
+    promote_minutes: int | None = None
+
+
+@router.get("/state")
+async def state(user: AuthUser = Depends(require_admin)):
+    return await asyncio.to_thread(sw.state)
+
+
+@router.post("/switch")
+async def switch_now(user: AuthUser = Depends(require_admin)):
+    return await _run(sw.request_switch)
+
+
+@router.put("/settings")
+async def settings(body: SettingsBody, user: AuthUser = Depends(require_admin)):
+    if body.preferred is not None:
+        await _run(sw.set_preferred, body.preferred)
+    if body.promote_minutes is not None:
+        if not 3 <= body.promote_minutes <= 1440:
+            raise HTTPException(status_code=422, detail="自動の昇格までの時間は 3〜1440 分です")
+        await _run(sw.set_promote_minutes, body.promote_minutes)
+    return await asyncio.to_thread(sw.state)
+
+
+@router.delete("/notice")
+async def dismiss_notice(user: AuthUser = Depends(require_admin)):
+    await asyncio.to_thread(sw.dismiss_notice)
+    return {"ok": True}

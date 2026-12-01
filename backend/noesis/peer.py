@@ -30,6 +30,7 @@ import httpx
 from noesis import timeutil
 from noesis import egress, link, loadlog, outbox, secretbox, settings, writer
 from noesis import config
+from noesis import __version__
 from noesis.config import data_dir
 from noesis.knowledge import intake, pool, registry
 from noesis.knowledge.registry import ShardError
@@ -147,7 +148,7 @@ def fetch_paused() -> bool:
     """自分の自動の取得（ニュース・connector）を止めるか: 写し（replication.json の role=replica）のとき。止めるのは常に（設計 1 章）。"""
     from noesis import replication
 
-    return replication.is_replica()
+    return replication.is_passive()
 
 
 def normalize_url(raw: str) -> str:
@@ -168,8 +169,8 @@ def normalize_url(raw: str) -> str:
 class _Client:
     """相手への GET と、写しの操作を送る POST（/replication/ops だけ。段 R2）。つなぐときの POST は pair() が別に 1 回だけ行う。"""
 
-    def __init__(self, base: str, token: str) -> None:
-        self._http = egress.lan_sync_client(base_url=base, timeout=HTTP_TIMEOUT, headers={"Authorization": f"Bearer {token}", "User-Agent": "Noesis-peer/1"})
+    def __init__(self, base: str, token: str, timeout: float = HTTP_TIMEOUT) -> None:
+        self._http = egress.lan_sync_client(base_url=base, timeout=timeout, headers={"Authorization": f"Bearer {token}", "User-Agent": "Noesis-peer/1", "X-Noesis-Version": __version__})      # 版を付ける（相手が知る。段 R3）
 
     def get(self, path: str, **params) -> dict:
         try:
@@ -237,12 +238,12 @@ class _Client:
         self._http.close()
 
 
-def make_client() -> _Client:
+def make_client(timeout: float = HTTP_TIMEOUT) -> _Client:
     st = _state()
     token = secretbox.get_secret(TOKEN_NAME)
     if not st.get("url") or not token:
         raise PeerError("まだ相手とつないでいません", 409)
-    return _Client(st["url"], token)
+    return _Client(st["url"], token, timeout)
 
 
 def _flush_then_sync(cl: _Client, deadline: float) -> dict:
@@ -328,6 +329,43 @@ def _clear_applied() -> None:
         with news_db.engine().begin() as conn:
             conn.exec_driver_sql("DELETE FROM repl_meta WHERE k IN ('applied_seq', 'cluster_id', 'epoch')")
     writer.run("news.replication.mark", do, user=False)
+
+
+def set_back_channel(url: str, name: str, token: str, *, sens: list[str] | None = None, fingerprint: str = "") -> None:
+    """役割を変えずに、もう一方の Noesis への行き先と鍵を覚える（段 R3）。正本は写しへ、写しは正本へ届く道を持つ＝役割が入れ替わっても、突き合わせても、同じ道を使う。
+    相手が自分で送ってきたもの（hello・切り替え・突き合わせ）だけが入る。つなぐ番号の道（pair）とは別。"""
+    secretbox.set_secret(TOKEN_NAME, token)
+    _save_state({"url": url, "name": name, "enabled": True, "last_error": "", **({"sensitivities": sens} if sens else {}), **({"peer_fingerprint": fingerprint} if fingerprint else {})})
+    from noesis import replication
+
+    replication.save({"peer": {"url": url, "name": name, "enabled": True}})
+
+
+def back_credentials() -> tuple[str, str] | None:
+    """(URL, 鍵)。つないでいなければ None。"""
+    st = _state()
+    token = secretbox.get_secret(TOKEN_NAME)
+    return (st["url"], token) if st.get("url") and token else None
+
+
+def mint_back_token(name: str) -> str:
+    """相手がこの Noesis へ届くための鍵（scope=peer）を作る。1 つを使い回す（取り消されたら作り直す）。写しの機械が、hello・切り替え・突き合わせのときに相手へ渡す。"""
+    from noesis import auth
+
+    have = secretbox.get_secret("peer_back_token")
+    if have and auth.token_user(have) is not None:
+        return have
+    row = auth._db().execute("SELECT id FROM users WHERE active = 1 ORDER BY id LIMIT 1").fetchone()  # noqa: SLF001
+    if row is None:
+        raise PeerError("利用者がいないため、相手へ渡す鍵を作れません", 409)
+    sens = ",".join(_state().get("sensitivities") or ["public"])
+    token = auth.create_token(int(row[0]), f"Noesis: {name or 'peer'}"[:60], scope="peer", sens=sens)
+
+    def save() -> None:
+        auth._db().execute("INSERT INTO link_peers (token_id, name, public_key, fingerprint, created_at, kind) VALUES (?, ?, '', '', ?, 'noesis')", (token["id"], (name or "peer")[:60], _now()))  # noqa: SLF001
+    writer.run("auth.link_peer", save)
+    secretbox.set_secret("peer_back_token", token["token"])
+    return token["token"]
 
 
 def unpair(purge: bool = False) -> dict:
@@ -460,6 +498,10 @@ def _sync_shard(cl: _Client, sid: str, deadline: float) -> dict:
 @loadlog.timed("peer_sync")
 def sync_once(*, only: str = "") -> dict:
     """1 回の同期（同期の関数。async からは to_thread）。段ごとに成否を返す。同時に 2 つは走らない（走っていれば busy）。"""
+    from noesis import replication
+
+    if replication.load()["role"] == "primary":      # 正本は、写しから取らない（正本にある相手の道は、切り替え・突き合わせの連絡用）
+        return {"ok": True, "skipped": True, "steps": {}}
     if not _run_lock.acquire(blocking=False):
         return {"busy": True}
     t0 = time.monotonic()
@@ -589,7 +631,7 @@ def public_status(st: dict | None = None) -> dict:
     st = _state() if st is None else st
     ok = bool(st.get("url")) and secretbox.has_secret(TOKEN_NAME)
     cfg = settings.load()
-    from noesis import replica, replication
+    from noesis import replica, replication, replication_switch
 
     rt = replica.runtime()
     cur = (replica.applied_seq() or 0) if replication_active() else 0
@@ -609,7 +651,7 @@ def public_status(st: dict | None = None) -> dict:
             "lag": {"news": max(0, latest - cur)}, "cursors": {"news": cur, "load": int(_kv("cur:load", "0"))}, "counts": counts(),
             "replication": {"role": replication.load()["role"], "epoch": replication.load()["epoch"], "cluster_id": replication.load()["cluster_id"][:8], "attention": rt["attention"], "error": rt["error"], "fails": rt["fails"],
                             "last_ok": rt["last_ok"], "caught_up_at": rt["caught_up_at"], "pages": rt["pages"], "rows": rt["rows"], "resets": rt["resets"], "reset_seconds": rt["reset_seconds"],
-                            "fk_violations": rt["fk_violations"], "fk_checked_at": rt["fk_checked_at"], "page_ms": rt["page_ms"], "outbox": outbox.counts()},
+                            "fk_violations": rt["fk_violations"], "fk_checked_at": rt["fk_checked_at"], "page_ms": rt["page_ms"], "outbox": outbox.counts(), "switch": replication_switch.state()},
             "load": {"samples": store.count(), "latest": store.latest()}, "history": hist, "settings": cfg["peer"]}
 
 

@@ -344,6 +344,8 @@ def problems(section: dict) -> list[dict]:
     ob = (p.get("replication") or {}).get("outbox") or {}
     if ob.get("failed"):      # 正本が断った操作（消えた記事への操作・権限の無い操作）。捨てずに残してある
         out.append({"area": "peer", "level": "warn", "text": f"正本へ送れなかった操作が {ob['failed']} 件あります（捨てずに残しています。設定 → 同期で確かめて消せます）"})
+    for line in ((p.get("replication") or {}).get("switch") or {}).get("attention", []):      # 自動の昇格・切り替え・突き合わせの結果の知らせ（段 R3）
+        out.append({"area": "peer", "level": "warn", "text": line})
     if p.get("enabled") and p.get("last_error"):
         out.append({"area": "peer", "level": "warn", "text": f"相手の Noesis との同期に失敗しています（{p['last_error'][:80]}）"})
     q = section.get("qnap") or {}

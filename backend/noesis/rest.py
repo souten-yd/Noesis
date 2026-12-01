@@ -100,7 +100,7 @@ def _replica() -> bool:
     """写し（replication.json の role=replica）は取得も分析もしない（正本が作ったものを写す。REPLICATION 1 章）。"""
     from noesis import replication
 
-    return replication.is_replica()
+    return replication.is_passive()
 
 
 def blocks_analysis() -> bool:
