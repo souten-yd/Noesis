@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noesis 画面の見本 — 一覧</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<div class="doc">
+<header class="doc-head">
+  <h1>Noesis 画面の見本<span class="muted" style="font-weight:500"> — 一覧</span></h1>
+  <nav class="doc-nav" aria-label="見本のページ"><a href='index.html' aria-current="page">一覧</a><a href='home.html'>今週（トップ）</a><a href='read.html'>記事を読む</a><a href='find.html'>探す・たずねる</a><a href='map.html'>知識の地図</a><a href='settings.html'>設定</a><a href='shell.html'>殻・要対応</a><a href='parts.html'>部品と状態</a></nav>
+  <div class="doc-theme" role="radiogroup" aria-label="見本の色">
+    <label><input type="radio" name="th" id="th-auto" checked>自動</label>
+    <label><input type="radio" name="th" id="th-light">ライト</label>
+    <label><input type="radio" name="th" id="th-dark">ダーク</label>
+  </div>
+</header>
+<p class="doc-lead">Noesis の画面の作り直しの見本。設計の文書は <code>docs/UI-REDESIGN.md</code>。どのページも、iPhone（390 × 844）と PC（1280 × 800）の枠を並べている。枠の中は絵で、押しても画面は変わらない（設定のエキスパートの切り替えと、右上のライト・ダークだけ動く）。記事の題や数は見本のための作り物。</p>
+<div style='display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;max-width:1200px'><a class='card' href='home.html' style='display:block'><b style='font-size:16px'>今週（トップ）</b><p class='small muted' style='margin-top:4px'>ニュースステーションを中心にしたトップ。iPhone と PC。</p></a><a class='card' href='read.html' style='display:block'><b style='font-size:16px'>記事を読む</b><p class='small muted' style='margin-top:4px'>下から出る板（iPhone）と右の欄（PC）。指の位置のメニュー。</p></a><a class='card' href='find.html' style='display:block'><b style='font-size:16px'>探す・たずねる</b><p class='small muted' style='margin-top:4px'>1 つの入力欄で、記事・物・出来事・資料。根拠つきの答え。</p></a><a class='card' href='map.html' style='display:block'><b style='font-size:16px'>知識の地図</b><p class='small muted' style='margin-top:4px'>画面いっぱいの地図。銀河・関係を読む・流星は 1 回押すだけ。</p></a><a class='card' href='settings.html' style='display:block'><b style='font-size:16px'>設定（普段とエキスパート）</b><p class='small muted' style='margin-top:4px'>普段は 12 行。エキスパートの切り替えは押せる。</p></a><a class='card' href='shell.html' style='display:block'><b style='font-size:16px'>殻・要対応</b><p class='small muted' style='margin-top:4px'>メニュー・要対応の板・下のタブにした場合との比べ。</p></a><a class='card' href='parts.html' style='display:block'><b style='font-size:16px'>部品と状態</b><p class='small muted' style='margin-top:4px'>色・文字・ボタン・一覧・読み込み中・空・失敗。</p></a></div>
+<div class='notes'><section><h3>見かた</h3><ul><li>このフォルダの中だけで動く（外部のフォント・画像・スクリプトは読まない。JavaScript も使っていない）。</li><li>右上の「自動・ライト・ダーク」で色を切り替える。自動は OS の設定に従う。</li><li>幅 320px のときは、390px の絵の左右の余白が 16 → 12px になり、分野の札と記事の題が先に折り返す（文書の 4 章）。</li></ul></section><section><h3>新しい行き先（5 つ）</h3><ul><li>今週: ニュースステーション・まとめ・新着・アーカイブ。</li><li>探す: 探す・たずねる（アシスタントの入口）。</li><li>知識: 地図・物・出来事・主題の入口。</li><li>動き: 見張り（ウォッチ）・話題の動き（分析）。</li><li>設定: 表示・読むもの・つなぐ・アプリ ＋ エキスパート（AI・集める・ためる・調べる）。</li></ul></section></div>
+</div>
+</body>
+</html>
