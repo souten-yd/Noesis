@@ -21,7 +21,7 @@ from qnapnewshub.sources import ConfigError
 DESIGNS = ("week", "broadcast", "magazine", "newspaper", "finance", "text")
 # 旧い名前の移し替え（保存済みの「紙面」は経済紙、「コンパクト」はテキスト一覧として扱う）
 LEGACY_DESIGNS = {"paper": "finance", "compact": "text"}
-DEFAULT_DISPLAY = {"design": "week", "accent": "", "font_size": "m", "density": "normal", "images": True, "columns": "auto",
+DEFAULT_DISPLAY = {"design": "week", "design_v": 2, "accent": "", "font_size": "m", "density": "normal", "images": True, "columns": "auto",
                    "ticker": True, "onair": True, "numbers": True, "reduce_motion": False, "home_items": 5}
 DEFAULT_UI = {"expert": False, "nav_style": "menu"}
 NAV_STYLES = ("menu", "tabs")
@@ -63,13 +63,19 @@ def _strings(value: object, label: str) -> list[str]:
     return out
 
 
-def normalize(raw: object) -> dict:
+def normalize(raw: object, *, stored: bool = False) -> dict:
+    """stored=True は保存済みの値を読むとき（古い既定の broadcast を week と読む）。保存のとき（False）は選んだ値をそのまま使う。"""
     if not isinstance(raw, dict):
         raise ConfigError("設定の形が違います")
     display_in, taste_in = raw.get("display", {}), raw.get("taste", {})
     if not isinstance(display_in, dict) or not isinstance(taste_in, dict):
         raise ConfigError("display・taste は表です")
     display = dict(DEFAULT_DISPLAY)
+    # 段 2（2026-12-01）で既定を broadcast → week にした。それより前に保存された broadcast は、ほとんどが「既定のまま」
+    # （画面は prefs 全体を保存するので、別の設定を変えただけでも broadcast が残る）。利用者の決定「既定は新しいトップ」に合わせ、
+    # design_v の無い broadcast は week と読む（読むだけで書き換えない）。これ以降に選んだ broadcast は design_v=2 つきで残る。
+    if stored and display_in.get("design_v") != 2 and str(display_in.get("design", "")) == "broadcast":
+        display_in = {**display_in, "design": "week"}
     for key, allowed in CHOICES.items():
         if key in display_in:
             if key == "design":
@@ -132,7 +138,7 @@ def normalize(raw: object) -> dict:
 
 def load(user_id: int) -> dict:
     try:
-        return normalize(_all().get(str(user_id)) or {})
+        return normalize(_all().get(str(user_id)) or {}, stored=True)
     except ConfigError:
         return normalize({})
 
@@ -148,7 +154,7 @@ def save(user_id: int, raw: object) -> dict:
         if isinstance(raw, dict) and "ui" not in raw:
             # ui を知らない古い画面（display・taste だけを送る）が、エキスパートや移動の仕方を既定へ戻さないように、保存済みの ui を残す
             try:
-                prefs["ui"] = normalize(everything.get(str(user_id)) or {})["ui"]
+                prefs["ui"] = normalize(everything.get(str(user_id)) or {}, stored=True)["ui"]
             except ConfigError:
                 pass
         everything[str(user_id)] = prefs

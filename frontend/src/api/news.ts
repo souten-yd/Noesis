@@ -44,6 +44,8 @@ export type NewsDesign = "week" | "broadcast" | "magazine" | "newspaper" | "fina
 /** 旧い名前の移し替え: 保存済みの「紙面」は経済紙、「コンパクト」はテキスト一覧として扱う。 */
 export const LEGACY_DESIGNS: Record<string, NewsDesign> = { paper: "finance", compact: "text" };
 export interface NewsDisplay {
+  /** 段 2 以降に選んだデザインの印（無い broadcast は古い既定として week と読まれる。backend/prefs.py） */
+  design_v?: number;
   design: NewsDesign; accent: string; font_size: "s" | "m" | "l"; density: "relaxed" | "normal" | "tight"; images: boolean;
   columns: "auto" | "1" | "2" | "3"; ticker: boolean; onair: boolean; numbers: boolean; reduce_motion: boolean;
   /** ホームのニュースのカードに出す記事の数（1〜10） */
@@ -57,7 +59,7 @@ export interface NewsUi { expert: boolean; nav_style: "menu" | "tabs" }
 export const DEFAULT_UI: NewsUi = { expert: false, nav_style: "menu" };
 export interface NewsPrefs { display: NewsDisplay; taste: NewsTaste; ui: NewsUi }
 export const DEFAULT_PREFS: NewsPrefs = {
-  display: { design: "week", accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: false, home_items: 5 },
+  display: { design: "week", design_v: 2, accent: "", font_size: "m", density: "normal", images: true, columns: "auto", ticker: true, onair: true, numbers: true, reduce_motion: false, home_items: 5 },
   taste: { strength: 0.5, use_chat: true, half_life_days: 30, mute_terms: [], mute_sources: [], dim_read: true },
   ui: DEFAULT_UI,
 };

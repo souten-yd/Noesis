@@ -280,11 +280,35 @@ def test_prefs_default_is_week_but_saved_design_is_kept(client):
 
     a = login(client, "newsprefs-keep")
     assert a.get("/api/v1/news/prefs").json()["display"]["design"] == "week"          # 保存が無い利用者は week
-    got = a.put("/api/v1/news/prefs", json={"display": {"design": "broadcast"}}, headers=CSRF_HEADERS).json()
+    got = a.put("/api/v1/news/prefs", json={"display": {"design": "broadcast", "design_v": 2}}, headers=CSRF_HEADERS).json()
     assert got["display"]["design"] == "broadcast"                                  # 古いデザインを選んだ値は、そのまま残る
     assert a.get("/api/v1/news/prefs").json()["display"]["design"] == "broadcast"
     assert a.put("/api/v1/news/prefs", json={"display": {"design": "week"}}, headers=CSRF_HEADERS).json()["display"]["design"] == "week"
-    assert prefs.normalize({"display": {"design": "broadcast"}})["display"]["design"] == "broadcast"
+    assert prefs.normalize({"display": {"design": "broadcast", "design_v": 2}})["display"]["design"] == "broadcast"
+
+
+def test_saved_old_default_broadcast_opens_as_week_but_new_choice_is_kept(client):
+    """目的: 段 2 より前に保存された broadcast（ほとんどが既定のまま）は「今週」で開く。段 2 以降に選んだ broadcast は残す。
+    根拠: 利用者の決定 2026-12-01「既定は新しいトップ、古いデザインはエキスパートで選べる」（docs/UI-REDESIGN.md 7 章 2）。
+    画面は prefs 全体を保存するので、別の設定を変えただけの人も broadcast が保存されていて、新しいトップが届かなかった（段 2 のレビュー）。
+    読むだけで保存は書き換えない（QNAP の書き込みを増やさない）。"""
+    import json
+
+    from qnapnewshub import prefs
+    from tests.conftest import CSRF_HEADERS
+
+    a = login(client, "newsprefs-old")
+    uid = str(user_id("newsprefs-old"))
+    everything = prefs._all()  # noqa: SLF001
+    everything[uid] = {"display": {"design": "broadcast", "font_size": "l"}, "taste": {}}        # 段 2 より前の保存の形
+    prefs._path().parent.mkdir(parents=True, exist_ok=True)  # noqa: SLF001
+    prefs._path().write_text(json.dumps(everything), encoding="utf-8")  # noqa: SLF001
+    got = a.get("/api/v1/news/prefs").json()["display"]
+    assert got["design"] == "week" and got["font_size"] == "l" and got["design_v"] == 2
+    assert json.loads(prefs._path().read_text())[uid]["display"]["design"] == "broadcast"       # noqa: SLF001  読むだけで書かない
+    chosen = a.put("/api/v1/news/prefs", json={"display": {"design": "broadcast"}}, headers=CSRF_HEADERS).json()
+    assert chosen["display"]["design"] == "broadcast"                                           # 画面から選び直したものは残る
+    assert a.get("/api/v1/news/prefs").json()["display"]["design"] == "broadcast"
 
 
 def test_taste_strength_changes_ranking():
