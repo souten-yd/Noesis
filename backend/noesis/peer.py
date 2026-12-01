@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from noesis import timeutil
-from noesis import egress, link, loadlog, secretbox, settings, writer
+from noesis import egress, link, loadlog, outbox, secretbox, settings, writer
 from noesis import config
 from noesis.config import data_dir
 from noesis.knowledge import intake, pool, registry
@@ -166,7 +166,7 @@ def normalize_url(raw: str) -> str:
 # ---- 通信（読み取りだけ） ----
 
 class _Client:
-    """相手への GET だけ。書き込みの道具を持たない（follower は primary へ書かない）。つなぐときの POST は pair() が別に 1 回だけ行う。"""
+    """相手への GET と、写しの操作を送る POST（/replication/ops だけ。段 R2）。つなぐときの POST は pair() が別に 1 回だけ行う。"""
 
     def __init__(self, base: str, token: str) -> None:
         self._http = egress.lan_sync_client(base_url=base, timeout=HTTP_TIMEOUT, headers={"Authorization": f"Bearer {token}", "User-Agent": "Noesis-peer/1"})
@@ -187,6 +187,25 @@ class _Client:
                         pass
                     raise PeerError(f"相手が {r.status_code} を返しました{('：' + detail) if detail else ''}", r.status_code)
                 return json.loads(data)
+        except egress.EgressRejected as exc:
+            raise PeerError(f"相手へは接続しませんでした（{exc}）", 502) from None
+        except httpx.HTTPError as exc:
+            raise PeerError(f"相手につながりません（{type(exc).__name__}）。URL と、相手が起きているかを確かめてください", 502) from None
+
+    def post(self, path: str, payload: dict) -> dict:
+        """写しの操作を正本へ送る POST（段 R2。/replication/ops だけ。送り箱 outbox が使う）。応答の形は get と同じ。"""
+        try:
+            r = self._http.post(path, json=payload)
+            if len(r.content) > MAX_BODY:
+                raise PeerError("相手の応答が大きすぎます")
+            if r.status_code >= 400:
+                detail = ""
+                try:
+                    detail = str(r.json().get("detail", ""))[:200]
+                except (ValueError, AttributeError):
+                    pass
+                raise PeerError(f"相手が {r.status_code} を返しました{('：' + detail) if detail else ''}", r.status_code)
+            return r.json()
         except egress.EgressRejected as exc:
             raise PeerError(f"相手へは接続しませんでした（{exc}）", 502) from None
         except httpx.HTTPError as exc:
@@ -226,13 +245,26 @@ def make_client() -> _Client:
     return _Client(st["url"], token)
 
 
+def _flush_then_sync(cl: _Client, deadline: float) -> dict:
+    """正本へ送る操作（送り箱）が先、続いて取り込み（届いた分は、正本の変更として戻ってくる）。送れなくても取り込みは続ける（送り箱が理由を覚え、次の回に再送する）。"""
+    from noesis import replica
+
+    sent = 0
+    if outbox.counts()["pending"]:
+        try:
+            sent = int(outbox.flush(cl).get("sent", 0))
+        except Exception:  # noqa: BLE001
+            logger.exception("送り箱の送りが失敗しました")
+    return {**replica.sync(cl, deadline), "sent": sent}
+
+
 def sync_news_step(deadline: float) -> dict:
     """ニュースの DB の写し（replica.sync）を 1 回。replica.loop（15 秒ごと）と peer.sync_once の news の段が使う。"""
     from noesis import replica
 
     cl = make_client()
     try:
-        return replica.sync(cl, deadline)
+        return _flush_then_sync(cl, deadline)
     finally:
         cl.close()
 
@@ -494,7 +526,7 @@ def replication_active() -> bool:
 def _news_step(cl: _Client, deadline: float) -> dict:
     from noesis import replica
 
-    res = replica.sync(cl, deadline)
+    res = _flush_then_sync(cl, deadline)
     if not res.get("ok", True):
         raise PeerError(res.get("error", "写しの取り込みに失敗しました"), 502)
     return res
@@ -577,7 +609,7 @@ def public_status(st: dict | None = None) -> dict:
             "lag": {"news": max(0, latest - cur)}, "cursors": {"news": cur, "load": int(_kv("cur:load", "0"))}, "counts": counts(),
             "replication": {"role": replication.load()["role"], "epoch": replication.load()["epoch"], "cluster_id": replication.load()["cluster_id"][:8], "attention": rt["attention"], "error": rt["error"], "fails": rt["fails"],
                             "last_ok": rt["last_ok"], "caught_up_at": rt["caught_up_at"], "pages": rt["pages"], "rows": rt["rows"], "resets": rt["resets"], "reset_seconds": rt["reset_seconds"],
-                            "fk_violations": rt["fk_violations"], "fk_checked_at": rt["fk_checked_at"], "page_ms": rt["page_ms"]},
+                            "fk_violations": rt["fk_violations"], "fk_checked_at": rt["fk_checked_at"], "page_ms": rt["page_ms"], "outbox": outbox.counts()},
             "load": {"samples": store.count(), "latest": store.latest()}, "history": hist, "settings": cfg["peer"]}
 
 
