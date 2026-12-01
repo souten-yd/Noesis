@@ -86,6 +86,19 @@ test.describe("探す（操作）", () => {
     expect(state.unhandled).toEqual([]);
   });
 
+  test("金庫を読む権限が無い利用者でも、公開の資料は出る（資料のまとまりを失敗にしない）", async ({ page }) => {
+    // 目的: 探すは守る資料も含めて探す（include_vault=true）。権限が無いと backend は 403 を返すので、公開の資料だけで探し直す。
+    // 根拠: 段 4 のレビュー（2026-12-01）。403 のままだと、権限の無い利用者には資料のまとまりが丸ごと誤りになっていた。
+    const state = newState({ noVault: true });
+    await mockApi(page, state);
+    await page.goto("/find?q=llama");
+    const docs = page.getByTestId("find-group-docs");
+    await expect(docs).toContainText("llama.cpp の導入の覚え書き");
+    await expect(docs).not.toContainText("量子化の案");
+    const calls = state.calls.filter((c) => c.path === "/knowledge/search").map((c) => (c.body as { include_vault: boolean }).include_vault);
+    expect(calls).toEqual([true, false]);
+  });
+
   test("種類を選ぶとその種類だけ出る。打つと URL が変わる（履歴は積まない）", async ({ page }) => {
     await mockApi(page, newState());
     await page.goto("/find?q=llama");

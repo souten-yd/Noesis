@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./client";
+import { ApiError, api } from "./client";
 
 /** 知識の分野（backend/qnapnewshub/knowledge_router.py）。画面は本人のログインなので、守る資料の分野（金庫）も include_vault=true で読む。 */
 export type ShardState = "resident" | "index_only" | "dormant";
@@ -47,7 +47,17 @@ export const useKnowledgeSearch = (q: string, limit = 8) =>
   useQuery({
     queryKey: ["knowledge-search", q, limit],
     enabled: q.trim() !== "",
-    queryFn: () => api<{ hits: KnowledgeHit[]; skipped: unknown[]; shards: string[] }>("/knowledge/search", { method: "POST", json: { q: q.trim(), limit, include_vault: true } }),
+    // 金庫（守る資料）は読む権限のある人だけ。権限が無ければ 403 になるので、公開の資料だけで探し直す（資料のまとまりを丸ごと失敗にしない）
+    queryFn: async () => {
+      type Out = { hits: KnowledgeHit[]; skipped: unknown[]; shards: string[] };
+      const run = (include_vault: boolean) => api<Out>("/knowledge/search", { method: "POST", json: { q: q.trim(), limit, include_vault } });
+      try {
+        return await run(true);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 403) return run(false);
+        throw e;
+      }
+    },
     staleTime: 30_000,
     retry: false,
   });
