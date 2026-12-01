@@ -48,7 +48,7 @@ const READING: MapCfg = { nodeScale: 1.15, edgeAlpha: 0.35, labels: 0.85, color:
 const METEOR: MapCfg = { ...GALAXY, layout: "meteor" };
 const BUILTIN: [string, MapCfg][] = [["銀河", GALAXY], ["星座", READING], ["恒星系", METEOR]];
 /** 見え方の 1 行の説明。中身（MapCfg・mapgrav の meteor_layout）と合わせる: 銀河＝重要度が主・まとまりの色、星座＝線を関係の型で色分け・名前を多く、恒星系＝関係の数が主（多い点が中心・小さい点は親の周り）。 */
-const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものを中心に、周りを回る" };
+const PRESET_NOTE: Record<string, string> = { "銀河": "大事なものが中心に。まとまりごとの色", "星座": "線の色で関係の種類を読む", "恒星系": "つながりの多いものが中心、周りに集まる" };
 /** 見え方の小さな絵（点と線だけの SVG。外の画像は使わない）。 */
 const PresetArt = ({ name }: { name: string }) => (
   <svg viewBox="0 0 48 32" aria-hidden="true" className="h-8 w-full">
