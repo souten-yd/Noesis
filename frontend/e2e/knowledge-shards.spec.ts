@@ -3,7 +3,7 @@
  *  根拠: 計画 N2（2026-11-29）、docs/DESIGN.md「知識の分野」、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」・「UI は普段使うものだけ・詳細はエキスパート」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -15,7 +15,7 @@ for (const vp of SIZES) {
       test("一覧は件数と状態だけ・守る資料に印・状態を切り替えられる", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "shards");
         const card = page.locator("section", { has: page.locator("#knowledge-shards") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("shard-list").locator("li")).toHaveCount(9);
@@ -34,13 +34,14 @@ for (const vp of SIZES) {
         await expect(card.getByTestId("shard-count-economy")).toHaveText("0 件");
       });
 
-      test("エキスパートを開くと大きさと開閉が出て、分野を足せる", async ({ page }) => {
+      test("エキスパートを入にすると大きさと開閉が出て、分野を足せる", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);
+        await openSetting(page, "shards");
         const card = page.locator("section", { has: page.locator("#knowledge-shards") });
         await card.scrollIntoViewIfNeeded();
-        await card.getByTestId("shards-expert").locator("summary").click();
+        await expect(card.getByTestId("shards-expert")).toBeVisible();
         await expect(card.getByTestId("shard-detail-papers")).toContainText("索引");
         await expect(card.getByTestId("shard-detail-general")).toContainText("本体");
         await expectNoHorizontalOverflow(page);

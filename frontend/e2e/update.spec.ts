@@ -16,7 +16,7 @@ for (const vp of SIZES) {
       test("新しい版あり: ノートは安全に表示され、確認の画面を経て更新が始まる", async ({ page }) => {
         const state = available();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await page.goto("/settings/update");
         const card = page.locator("section", { has: page.locator("#app-update") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("update-current")).toHaveText("0.1.1");
@@ -53,7 +53,7 @@ for (const vp of SIZES) {
       test("新しい版なし・試験版の切り替え・今すぐ確認", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await page.goto("/settings/update");
         const card = page.locator("section", { has: page.locator("#app-update") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("update-latest")).toContainText("最新です");
@@ -70,7 +70,7 @@ for (const vp of SIZES) {
       test("前回の結果（成功・失敗とログ）と、お休み中・Linux の表示", async ({ page }) => {
         const ok = newState({ update: { ...structuredClone(UPDATE_BASE), last: { kind: "update", from: "0.1.0", to: "0.1.1", rc: 10, at: new Date().toISOString(), ok: true, message: "更新しました（0.1.0 → 0.1.1）", log: "" } } });
         await mockApi(page, ok);
-        await page.goto("/settings");
+        await page.goto("/settings/update");
         await expect(page.getByTestId("update-last")).toContainText("更新しました");
         await page.getByTestId("update-last").scrollIntoViewIfNeeded();
         await shot(page, `update-result-ok-${vp.name}-${scheme}`);
@@ -78,7 +78,7 @@ for (const vp of SIZES) {
         const ng = newState({ update: { ...structuredClone(UPDATE_BASE), last: { kind: "update", from: "0.1.0", to: "0.1.1", rc: 3, at: new Date().toISOString(), ok: false, message: "更新に失敗しました（インストーラーの終了コード 3）", log: "ERROR: disk full" } } });
         const p2 = await page.context().newPage();
         await mockApi(p2, ng);
-        await p2.goto("/settings");
+        await p2.goto("/settings/update");
         await expect(p2.getByTestId("update-last")).toContainText("失敗しました");
         await expect(p2.getByTestId("update-log")).toContainText("disk full");
         await p2.getByTestId("update-last").scrollIntoViewIfNeeded();
@@ -89,14 +89,14 @@ for (const vp of SIZES) {
         rest.update.rest = { active: true, ends_at: "2026-11-25T06:00:00" };
         const p3 = await page.context().newPage();
         await mockApi(p3, rest);
-        await p3.goto("/settings");
+        await p3.goto("/settings/update");
         await expect(p3.getByTestId("update-rest")).toContainText("06:00");
         await expect(p3.getByRole("button", { name: "更新する" })).toBeDisabled();
 
         const linux = newState({ update: { ...structuredClone(UPDATE_BASE), install: "linux", can_install: false, latest: UPDATE_LATEST, update_available: true, manual_steps: ["./hub.sh setup && ./hub.sh build"] } });
         const p4 = await page.context().newPage();
         await mockApi(p4, linux);
-        await p4.goto("/settings");
+        await p4.goto("/settings/update");
         await expect(p4.getByTestId("update-manual")).toContainText("自動では入れません");
         await expect(p4.getByRole("button", { name: "更新する" })).toHaveCount(0);
         await p4.getByTestId("update-manual").scrollIntoViewIfNeeded();

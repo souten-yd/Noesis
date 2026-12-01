@@ -3,7 +3,7 @@
  *  根拠: docs/UI-REDESIGN.md 2.1・2.2・7 章 1（利用者の決定 2026-12-01）。案 A のとき下のタブが無いこと（2026-11 の決まり）は試験として残す。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, isDark, shot, touchSession } from "./helpers";
+import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, isDark, openSetting, shot, touchSession } from "./helpers";
 
 for (const vp of VIEWPORTS) {
   for (const scheme of SCHEMES) {
@@ -196,7 +196,7 @@ test.describe("案 B（下のタブ）", () => {
   test("設定の「移動の仕方」で切り替えると下のタブが出て、押すと移り、読み直しても残る。メニューも残る", async ({ page }) => {
     const state = newState({ diagProblems: true });
     await mockApi(page, state);
-    await page.goto("/settings");
+    await openSetting(page, "display");      // 移動の仕方は「文字の大きさ」の項目の画面
     await expect(page.getByTestId("bottom-tabs")).toHaveCount(0);      // 既定は案 A
     await page.getByTestId("nav-style").getByRole("radio", { name: "下のタブ" }).click();
     await expect.poll(() => state.prefs.ui.nav_style).toBe("tabs");
@@ -214,6 +214,7 @@ test.describe("案 B（下のタブ）", () => {
     await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "設定" }).last().click();
+    await page.getByTestId("setting-display").click();
     await page.getByTestId("nav-style").getByRole("radio", { name: "メニュー" }).click();
     await expect(page.getByTestId("bottom-tabs")).toHaveCount(0);      // 案 A へ戻せる
     expect(state.unhandled).toEqual([]);
@@ -256,9 +257,10 @@ test.describe("前のメニューに戻す", () => {
 
   test("エキスパートのときだけ出て、入れると 9 つのメニューに戻る", async ({ page }) => {
     await mockApi(page, newState());
-    await page.goto("/settings");
+    await openSetting(page, "display");
     await expect(page.getByTestId("legacy-menu")).toHaveCount(0);
-    await page.getByTestId("expert-mode").getByRole("radio", { name: "入" }).click();
+    await expertOn(page);
+    await openSetting(page, "display");
     await page.getByTestId("legacy-menu").check();
     await expect(page.getByTestId("section-switch")).toHaveCount(0);
     await page.getByRole("button", { name: "メニューを開く" }).click();

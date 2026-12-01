@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useCancelPairing, useLink, useRevokePeer, useStartPairing, type PairingStart } from "../../api/link";
 import { useNewsSettings, useSaveNewsSettings } from "../../api/news";
 import { useToasts } from "../../stores";
-import { Card, ghost, primary } from "./settingsUi";
+import { Card, ExpertBlock, ghost, primary } from "./settingsUi";
 
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだ来ていません");
 const KEY_LABEL: Record<string, string> = { openrouter: "OpenRouter の鍵" };
@@ -29,16 +29,16 @@ function LinkScope() {
   const set = (k: "allow_confidential" | "allow_vault", v: boolean) =>
     save.mutate({ ...cur, link: { ...lk, [k]: v } }, { onSuccess: () => toast("保存しました。いまつないでいる相手の範囲は変わりません。つなぎ直すと効きます", "info"), onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });
   return (
-    <details className="text-xs" data-testid="link-scope">
-      <summary className="cursor-pointer text-zinc-500">つなぐ相手に許す範囲（エキスパート）</summary>
-      <div className="mt-2 space-y-2">
+    <ExpertBlock testId="link-scope">
+      <p className="text-xs font-medium text-zinc-600 dark:text-zinc-300">つなぐ相手に許す範囲</p>
+      <div className="space-y-2 text-xs">
         <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_confidential} disabled={save.isPending} onChange={(e) => set("allow_confidential", e.target.checked)} data-testid="link-allow-confidential" />
           <span>機密（confidential）の記事・文書の読み取りを許す</span></label>
         <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_vault} disabled={save.isPending} onChange={(e) => set("allow_vault", e.target.checked)} data-testid="link-allow-vault" />
           <span>知識の金庫（vault）の分野の読み書きを許す（ControlDeck の機密の文書を金庫へ移すときに要ります。金庫の文書は Noesis の LLM には入りません）</span></label>
         <p className="text-zinc-500">この範囲は、つなぐときの鍵に入ります。変えたら、ControlDeck 側で切断して、新しい番号でつなぎ直してください。</p>
       </div>
-    </details>
+    </ExpertBlock>
   );
 }
 

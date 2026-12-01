@@ -1,7 +1,7 @@
 /** 翻訳: 設定の節（モデルの取得・対訳表・試し訳）・記事の「機械翻訳」の印と原文の切り替え・本文の訳の要求・診断の節。 */
 import { expect, test } from "@playwright/test";
 import { HOME, ITEMS, mockApi, newState } from "./mock";
-import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const MT_ITEM = { ...ITEMS[0], id: 1, title: "Faster quantization lands in llama.cpp", summary: "軽い量子化が入りました。", translated: true, mt_summary: true, summary_original: "A faster quantization path lands.",
   mt: { title: "llama.cpp にさらに速い量子化", summary: "軽い量子化が入りました。", engine: "quickmt-en-ja@c09e98b8:int8:beam2", hq: false, at: "2026-11-25T01:00:00Z", body: false, partial: false } };
@@ -33,7 +33,7 @@ for (const vp of VIEWPORTS) {
       test("設定の翻訳: モデルを取得・対訳表・試し訳", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "translate");
         const card = page.locator("#news-translate");
         await card.scrollIntoViewIfNeeded();
         await expect(page.getByTestId("tr-model")).toContainText("まだ入っていません");

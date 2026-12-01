@@ -3,16 +3,6 @@ import { Toggle } from "../models/formControls";
 import { useHubSettings, useSaveHubSettings, type HubSettings } from "../../api/auth";
 import { DEFAULT_PREFS, LEGACY_DESIGNS, useNewsChannels, useNewsPrefs, useSaveChannels, useSavePrefs, type ChannelsConfig, type NewsChannel, type NewsDesign, type NewsDisplay, type NewsPrefs, type NewsTaste } from "../../api/news";
 import { useToasts } from "../../stores";
-import { NewsSourcesSettings } from "./NewsSourcesSettings";
-import { KnowledgeCard } from "./KnowledgeCard";
-import { LinkCard } from "./LinkCard";
-import { PeerCard } from "./PeerCard";
-import { QnapMachineCard } from "./QnapMachineCard";
-import { QnapBenchCard } from "./QnapBenchCard";
-import { TranslateCard } from "./TranslateCard";
-import { UpdateCard } from "./UpdateCard";
-import { MigrationCard } from "./MigrationCard";
-import { NewsRuntimeCards } from "./NewsRuntimeSettings";
 import { Card, field, ghost, primary } from "./settingsUi";
 
 /** 語の入力（Enter か読点・カンマで追加、× で外す）。 */
@@ -84,7 +74,7 @@ function ChannelEditor({ channel, index, total, kinds, palette, disabled, onChan
 }
 
 /** チャンネル（検索テーマ）の編集。保存は「保存」ボタン（形の検査はサーバー）。変更は settings.manage の人だけ。 */
-function ChannelsCard() {
+export function ChannelsCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
   const toast = useToasts((s) => s.show);
@@ -162,20 +152,16 @@ const SELECT = <T extends string>(label: string, value: T, options: [T, string][
     <select value={value} onChange={(e) => onChange(e.target.value as T)} className={`${field} mt-1 w-full`}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
 );
 
-/** 表示（利用者ごと）と好み（利用者ごと）。変更はすぐ保存する。 */
-function PrefsCards() {
+/** 表示（利用者ごと）。変更はすぐ保存する。 */
+export function DisplayCard() {
   const { data } = useNewsPrefs();
   const save = useSavePrefs();
   const prefs: NewsPrefs = data ?? DEFAULT_PREFS;
   const expert = data?.ui.expert ?? false;
-  const [muteSources, setMuteSources] = useState<string[]>([]);
-  useEffect(() => setMuteSources(prefs.taste.mute_sources), [prefs.taste.mute_sources]);
   if (!data) return null;      // 読み込む前に押した操作が、後から届く保存済みの値で巻き戻らないようにする
   const display = (patch: Partial<NewsDisplay>) => save.mutate({ ...prefs, display: { ...prefs.display, ...patch } });
-  const taste = (patch: Partial<NewsTaste>) => save.mutate({ ...prefs, taste: { ...prefs.taste, ...patch } });
-  const d = prefs.display, t = prefs.taste;
+  const d = prefs.display;
   return (
-    <>
       <Card id="news-display" title="表示のデザイン" hint="この設定はあなたのアカウントに保存されます（端末ごとではありません）。">
         {!expert && <p className="text-xs text-zinc-500">トップのデザイン（前のトップに戻す・古い 5 つの形）は、エキスパートモードを入にすると選べます。</p>}
         {expert && <div role="radiogroup" aria-label="デザイン" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -206,6 +192,20 @@ function PrefsCards() {
           <Toggle label="動きを減らす" hint="テロップ・点滅を止めます（OS の設定でも止まります）" value={d.reduce_motion} onChange={(v) => display({ reduce_motion: v })} />
         </div>
       </Card>
+  );
+}
+
+/** 好み（利用者ごと）。変更はすぐ保存する。 */
+export function TasteCard() {
+  const { data } = useNewsPrefs();
+  const save = useSavePrefs();
+  const prefs: NewsPrefs = data ?? DEFAULT_PREFS;
+  const [muteSources, setMuteSources] = useState<string[]>([]);
+  useEffect(() => setMuteSources(prefs.taste.mute_sources), [prefs.taste.mute_sources]);
+  if (!data) return null;      // 読み込む前に押した操作が、後から届く保存済みの値で巻き戻らないようにする
+  const taste = (patch: Partial<NewsTaste>) => save.mutate({ ...prefs, taste: { ...prefs.taste, ...patch } });
+  const t = prefs.taste;
+  return (
       <Card id="news-taste" title="好み" hint="おすすめの順位と、出さない記事の設定です（あなたのアカウントに保存されます）。">
         <label className="block text-xs text-zinc-500">おすすめの強さ（新しさ重視 ⇔ 好み重視）: <span className="num">{Math.round(t.strength * 100)}%</span>
           <input type="range" aria-label="おすすめの強さ" min={0} max={1} step={0.05} value={t.strength} onChange={(e) => taste({ strength: Number(e.target.value) })} className="mt-1 block w-full" /></label>
@@ -217,11 +217,10 @@ function PrefsCards() {
         <TermsInput label="ミュートの語" value={t.mute_terms} onChange={(v) => taste({ mute_terms: v })} placeholder="題・抜粋にあれば出さない語" />
         <TermsInput label="ミュートのソース" value={muteSources} onChange={(v) => { setMuteSources(v); taste({ mute_sources: v }); }} placeholder="出どころの名前（例: Phoronix）" />
       </Card>
-    </>
   );
 }
 
-function ArchiveCard() {
+export function ArchiveCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
   const toast = useToasts((s) => s.show);
@@ -249,7 +248,7 @@ function ArchiveCard() {
 
 
 /** 待ち受け（host・port）。変えたら再起動で効く。既定は 127.0.0.1（この機器だけ）。LAN に出すのは利用者の判断。 */
-function HubCard() {
+export function HubCard() {
   const { data } = useHubSettings();
   const save = useSaveHubSettings();
   const toast = useToasts((s) => s.show);
@@ -274,27 +273,5 @@ function HubCard() {
       <Toggle label="https のときだけ cookie を送る（secure）" hint="TLS の後ろで使うときに入れます" value={draft.cookie_secure} onChange={(v) => setDraft({ ...draft, cookie_secure: v })} />
       <button type="button" onClick={commit} disabled={!dirty || save.isPending} className={primary}>保存</button>
     </Card>
-  );
-}
-
-/** 設定 → ニュース。チャンネル・ソース・更新・LLM・表示・好み・アーカイブ。 */
-export function NewsSettings() {
-  return (
-    <>
-      <ChannelsCard />
-      <NewsSourcesSettings />
-      <NewsRuntimeCards />
-      <TranslateCard />
-      <PrefsCards />
-      <ArchiveCard />
-      <HubCard />
-      <KnowledgeCard />
-      <LinkCard />
-      <PeerCard />
-      <QnapMachineCard />
-      <QnapBenchCard />
-      <UpdateCard />
-      <MigrationCard />
-    </>
   );
 }

@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 15 本、API: 198 本、ファイル: 229 件、資料: 12 件、ルートマップのルート: 31 本
+- 機能: 25 件、画面: 16 本、API: 198 本、ファイル: 231 件、資料: 12 件、ルートマップのルート: 31 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 1・E2E 0 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -25,7 +25,7 @@
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 16 | 5 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 8 | 12 | 0 | 0 | 2 |
-| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 0 | 1 | 3 |
+| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 3 | 1 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 2 | 0 | 0 | 2 |
 
 ## 整える
@@ -34,10 +34,10 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 22 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 7 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings` | 2 | 5 | 10 | 12 | 0 | 0 |
+| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 10 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 8 | 11 | 7 | 9 | 0 | 1 |
 | 更新（`update`） | - | 6 | 6 | 1 | 0 | 2 | 3 |
-| データの移行（`migration`） | - | 7 | 5 | 1 | 0 | 0 | 2 |
+| データの移行（`migration`） | - | 7 | 5 | 1 | 1 | 0 | 2 |
 
 ## つなぐ
 
@@ -155,6 +155,7 @@
 - API（9 本）: `/knowledge/documents`（3）、`/knowledge/manifest`（1）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
 - ファイル（9 件）: `backend/qnapnewshub/`（1）、`backend/qnapnewshub/knowledge/`（7）、`frontend/src/api/`（1）
 - 試験（backend 3 件）: `test_knowledge_search.py`、`test_knowledge_shards.py`、`test_route_map.py`
+- E2E（1 件）: `knowledge-shards.spec.ts`
 - 資料: `docs/KNOWLEDGE.md`
 - ルートマップ（3 本）: `ui-api-knowledge`、`link-write`、`store-knowledge`
 
@@ -191,11 +192,11 @@
 
 整える。設定の画面・設定の保存（更新・LLM・RAG・お休み）
 
-- 画面: `/settings`（`frontend/src/pages/Settings.tsx`）
+- 画面: `/settings`（`frontend/src/pages/Settings.tsx`）、`/settings/:item`（`frontend/src/pages/SettingsItem.tsx`）
 - API（2 本）: `/news/settings`（2）
-- ファイル（5 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/pages/`（1）
+- ファイル（7 件）: `backend/qnapnewshub/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（1）、`frontend/src/pages/`（2）
 - 試験（backend 10 件）: `test_events.py`、`test_loadlog.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
-- E2E（12 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`knowledge-shards.spec.ts`、`link.spec.ts`、`migration.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`real.spec.ts`、`settings.spec.ts`、`shell.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- E2E（4 件）: `diagnostics.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`shell.spec.ts`
 
 ### 診断（`diagnostics`）
 
@@ -225,6 +226,7 @@
 - API（7 本）: `/migration`（1）、`/migration/export`（2）、`/migration/pending`（1）、`/migration/stage`（1）、`/migration/upload`（2）
 - ファイル（5 件）: `backend/qnapnewshub/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
 - 試験（backend 1 件）: `test_migration.py`
+- E2E（1 件）: `migration.spec.ts`
 - ルートマップ（2 本）: `ui-api-admin`、`store-migration`
 
 ### ControlDeck とのつなぎ（`link`）

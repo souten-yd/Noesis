@@ -3,7 +3,7 @@
  *  根拠: 2026-11-29 利用者の依頼（デスクトップの全データを QNAP へ移す）、docs/ARCHITECTURE.md 14.5、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -15,7 +15,7 @@ for (const vp of SIZES) {
       test("書き出しは選んだ「鍵を含める」を送る", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "migration");
         const card = page.locator("section", { has: page.locator("#data-migration") });
         await card.scrollIntoViewIfNeeded();
         const keys = card.getByRole("checkbox", { name: /暗号化の鍵・秘密・API トークンを含める/ });
@@ -31,7 +31,7 @@ for (const vp of SIZES) {
       test("取り込み: 検査の結果と置き換えの警告を見せ、確認するまで予約しない。予約は取り消せる", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "migration");
         const card = page.locator("section", { has: page.locator("#data-migration") });
         await card.scrollIntoViewIfNeeded();
         await card.locator('input[type="file"]').setInputFiles({ name: "x.tar.gz", mimeType: "application/gzip", buffer: Buffer.from("x") });

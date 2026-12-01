@@ -139,3 +139,39 @@ for (const vp of VIEWPORTS) {
     });
   }
 }
+
+for (const scheme of SCHEMES) {
+  test.describe(`知識の地図 板が出たら選んだ点を寄せる 390px ${scheme}`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true });
+
+    // 目的: 携帯で点を選ぶと下から板が出て点が隠れていた（段 5 の続き）。板が出たら、選んだ点が板の上の見える領域の中央へ寄ること。
+    // 根拠: 利用者の指摘（段 6 の依頼 7）。点の画面上の位置を sigma から読み、板の上端より上・見える領域の中央付近にあることを確かめる。
+    test("点を選ぶと、点は板の上の見える領域の中央に来る", async ({ page }) => {
+      await mockApi(page, newState());
+      await page.goto("/map");
+      const cv = page.getByTestId("map-canvas");
+      await expect(cv).toHaveAttribute("data-ready", "true");
+      for (const id of [1, 2, 3]) {
+        await tap(page, id);
+        const sheet = page.getByTestId("map-sheet");
+        await expect(sheet).toBeVisible();
+        await page.waitForTimeout(600);      // 板の動きとカメラの寄せ（250ms）が終わるまで
+        const r = await page.evaluate((i) => {
+          const el = document.querySelector("[data-testid=map-canvas]") as unknown as HTMLElement & { __sigma: { graphToViewport(p: { x: number; y: number }): { x: number; y: number } }; __graph: { getNodeAttributes(k: string): { x: number; y: number } } };
+          const a = el.__graph.getNodeAttributes(String(i));
+          const p = el.__sigma.graphToViewport({ x: a.x, y: a.y });
+          const c = el.getBoundingClientRect();
+          const top = (document.querySelector("[data-testid=map-sheet]") as HTMLElement).getBoundingClientRect().top;
+          return { y: c.top + p.y, x: c.left + p.x, canvasTop: c.top, sheetTop: top };
+        }, id);
+        expect(r.y, `点 ${id} が板の下に隠れている`).toBeLessThan(r.sheetTop - 8);
+        const mid = r.canvasTop + (r.sheetTop - r.canvasTop) / 2;
+        expect(Math.abs(r.y - mid), `点 ${id} が見える領域の中央から遠い`).toBeLessThanOrEqual(24);
+        expect(r.x).toBeGreaterThan(0);
+        expect(r.x).toBeLessThan(390);
+        if (id === 2) await shot(page, `map-select-390-${scheme}`);
+        await page.getByTestId("map-sheet-close").click();
+      }
+    });
+  });
+}

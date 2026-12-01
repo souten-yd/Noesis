@@ -1,7 +1,7 @@
 import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagFunnel, type DiagPoint, type Diagnostics, type FunnelCounts } from "../api/diag";
 import { useToasts } from "../stores";
 import { ErrorNote, LoadingRows, PageHeader } from "../components/ui";
-import { Card, ghost, primary } from "../features/news/settingsUi";
+import { Card, ghost, primary, ExpertBlock } from "../features/news/settingsUi";
 import { OwnLoadCard, PeerLoadCard, QnapLoadCard } from "../features/news/LoadCards";
 import { FeatureMapCard, RouteMapCard } from "../features/maps/MapsCards";
 
@@ -48,8 +48,7 @@ function FunnelCard({ f }: { f: DiagFunnel }) {
     <Card id="diag-funnel" title="収集の漏斗" hint="発見 → 落とした → 保存 → 本文 → 下ごしらえ（要約）→ 抽出。日ごとの流量です（今日の本文は昨日の記事かもしれません）。">
       <p className="num text-xs font-medium" data-testid="funnel-line">{f.line}</p>
       {f.no_new.length > 0 && <ul className="space-y-1" data-testid="funnel-no-new">{f.no_new.map((x) => <li key={x.id} className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs">{x.id}: {x.days} 日で {n(x.found)} 件見つけて、新しく保存した物は 0 件です（切る候補）</li>)}</ul>}
-      <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="funnel-expert">
-        <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+      <ExpertBlock testId="funnel-expert">
         <div className="space-y-3 pt-2">
           <div className="overflow-x-auto"><table className="w-full min-w-[26rem] text-xs" data-testid="funnel-days"><caption className="pb-1 text-left text-zinc-500">日ごと（直近 {f.days} 日）</caption><thead>{head}</thead>
             <tbody>{f.by_day.map((d) => <tr key={d.day} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="num whitespace-nowrap px-1.5 py-1 text-left font-normal">{d.day.slice(5)}</th>{cells({ ...d, reasons: {} })}</tr>)}</tbody></table></div>
@@ -63,7 +62,7 @@ function FunnelCard({ f }: { f: DiagFunnel }) {
           {reasons.length > 0 && <div data-testid="funnel-reasons"><p className="text-zinc-500 text-xs">落とした・失敗した理由（{f.days} 日の合計）</p>
             <ul className="num mt-1 grid gap-x-4 text-xs sm:grid-cols-2">{reasons.map(([k, v]) => { const [stage, r] = k.split(":"); return <li key={k} className="flex justify-between gap-2"><span className="min-w-0 break-words text-zinc-500">{lab[stage] ?? stage}・{why[r] ?? r}</span><span>{n(v)}</span></li>; })}</ul></div>}
         </div>
-      </details>
+      </ExpertBlock>
     </Card>
   );
 }

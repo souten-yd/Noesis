@@ -654,6 +654,26 @@ export default function KnowledgeMapPage() {
     void sg.getCamera().animate({ x: (maxOf(xs) + minOf(xs)) / 2, y: (maxOf(ys) + minOf(ys)) / 2, ratio: Math.min(1, Math.max(0.06, Math.max(w, h) * 1.35 + 0.04)) }, { duration: 250 });
   };
 
+  /** 携帯: 板が下から出ると選んだ点が板に隠れるので、板の上の見える領域の中央へ地図を寄せる（カメラの動かし方は fitTo と同じ・250ms。描画の間隔は変えない）。 */
+  useEffect(() => {
+    if (!sheet || !selected || window.innerWidth >= 768) return;
+    const raf = requestAnimationFrame(() => {
+      const sg = sigmaRef.current, g = graphRef.current, panel = document.querySelector<HTMLElement>('[data-testid="map-sheet"]'), canvas = box.current;
+      const key = String(selected.id);
+      if (!sg || !g || !panel || !canvas || !g.hasNode(key)) return;
+      const c = canvas.getBoundingClientRect();
+      const visibleH = Math.min(c.height, window.innerHeight - panel.offsetHeight - c.top);
+      if (visibleH < 60) return;      // 見える所がほとんど無いときは動かさない
+      const a = g.getNodeAttributes(key);
+      const now = sg.graphToViewport({ x: a.x as number, y: a.y as number });
+      const want = { x: c.width / 2, y: visibleH / 2 };
+      const from = sg.viewportToFramedGraph(now), to = sg.viewportToFramedGraph(want);
+      const cam = sg.getCamera().getState();
+      void sg.getCamera().animate({ x: cam.x + (from.x - to.x), y: cam.y + (from.y - to.y) }, { duration: 250 });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [sheet, selected]);
+
   const fromNeighbors = (res: Awaited<ReturnType<typeof neighbors>>): { ns: NodeRec[]; es: GraphEdge[] } => ({
     ns: [...res.seeds.map((n) => toRec(n, false, cfgRef.current.layout)), ...res.levels.flatMap((l) => l.nodes.map((n) => ({ ...toRec(n, false, cfgRef.current.layout), lvl: l.depth })))], es: res.levels.flatMap((l) => l.edges) });
 

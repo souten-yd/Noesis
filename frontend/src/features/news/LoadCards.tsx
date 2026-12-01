@@ -1,6 +1,6 @@
 import { useOwnLoad, usePeer, usePeerLoad, type LoadPoint, type LoadSummary } from "../../api/peer";
 import { useQnap, useQnapLoad } from "../../api/qnap";
-import { Card, ghost } from "./settingsUi";
+import { Card, ghost, ExpertBlock } from "./settingsUi";
 
 const bytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1 << 10 ? `${Math.round(n / (1 << 10))} KB` : `${n} B`);
 const num = (n: number) => n.toLocaleString("ja-JP");
@@ -40,8 +40,7 @@ function LoadView({ s, prefix }: { s: LoadSummary; prefix: string }) {
         <div data-testid={`${prefix}-slow-top`} className="text-xs"><p className="font-medium text-zinc-500">遅い問い合わせ（24 時間・合計時間の上位 3）</p>
           <ul className="num mt-1 space-y-0.5">{s.slow.slice(0, 3).map((q) => <li key={q.sql} className="break-all"><span className="font-mono text-[11px]">{q.sql}</span> <span className="text-zinc-500">{num(q.n)} 回・合計 {q.ms} ms・最大 {q.max_ms} ms</span></li>)}</ul></div>
       )}
-      <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid={`${prefix}-expert`}>
-        <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+      <ExpertBlock testId={`${prefix}-expert`}>
         <div className="space-y-3 pt-2">
           <div className="overflow-x-auto"><table className="w-full min-w-[32rem] text-xs" data-testid={`${prefix}-daily`}><caption className="pb-1 text-left text-zinc-500">日ごと（最大・平均・合計）</caption>
             <thead><tr>{["日", "CPU 平均/最大", "RSS 最大", "空き 最小", "書き込み", "読み込み", "SQL 回数/ms", "待ち 最大"].map((h) => <th key={h} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500 first:text-left">{h}</th>)}</tr></thead>
@@ -60,7 +59,7 @@ function LoadView({ s, prefix }: { s: LoadSummary; prefix: string }) {
           {Object.keys(s.funnel).length > 0 && <p className="num text-xs text-zinc-500" data-testid={`${prefix}-funnel`}>取得の件数（24 時間）: {Object.entries(s.funnel).map(([k, v]) => `${k} ${num(v)}`).join(" · ")}</p>}
           <p className="num text-xs text-zinc-500" data-testid={`${prefix}-cost`}>計測の重さ: 1 点 {s.cost.self_ms_avg} ms の CPU・SQL フック {s.cost.hook_ms_per_min} ms/分（常駐の CPU の約 {s.cost.cpu_share_pct}%）· 記録 {num(s.info.samples)} 点・{bytes(s.info.file_bytes)}</p>
         </div>
-      </details>
+      </ExpertBlock>
     </>
   );
 }

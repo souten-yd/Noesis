@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useAddShard, useSetShardOptions, useSetShardState, useShards, type Shard, type ShardState } from "../../api/knowledge";
 import { Segmented } from "../../components/ui";
 import { useToasts } from "../../stores";
-import { Card, field, ghost, primary } from "./settingsUi";
+import { useExpertOn } from "../ui/useUiPrefs";
+import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 
 const STATE_ITEMS = [["resident", "常駐"], ["index_only", "索引のみ"], ["dormant", "休止"]] as const;
 const num = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("ja-JP"));
@@ -12,7 +13,7 @@ const mb = (b: number | undefined) => (b == null ? "—" : b < 1024 * 1024 ? `${
  *  守る資料の分野（金庫）には印を付ける（Noesis の外部 LLM に触れない・本人と連携の鍵 vault だけが読める）。 */
 export function KnowledgeCard() {
   const toast = useToasts((s) => s.show);
-  const [expert, setExpert] = useState(false);
+  const expert = useExpertOn();
   const q = useShards(expert);
   const setState = useSetShardState(), add = useAddShard(), setOpt = useSetShardOptions();
   const [newId, setNewId] = useState(""), [newLabel, setNewLabel] = useState(""), [newVault, setNewVault] = useState(false);
@@ -43,8 +44,7 @@ export function KnowledgeCard() {
           ))}
         </ul>
       )}
-      <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="shards-expert" onToggle={(e) => setExpert((e.target as HTMLDetailsElement).open)}>
-        <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+      <ExpertBlock testId="shards-expert">
         {s && (
           <div className="mt-2 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -65,7 +65,7 @@ export function KnowledgeCard() {
             <button type="button" className={ghost} onClick={() => q.refetch()}>件数を読み直す</button>
           </div>
         )}
-      </details>
+      </ExpertBlock>
     </Card>
   );
 }

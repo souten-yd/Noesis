@@ -8,7 +8,7 @@ import { useUpdateNotice } from "../../api/update";
 export interface AttentionItem { id: string; level: "error" | "warn" | "info"; title: string; hint?: string; to: string }
 
 /** 診断の知らせ（backend の diagnostics.problems）の area → 開く画面。取得先は取得先の管理、それ以外は診断。 */
-const AREA_TO: Record<string, string> = { fetch: "/sources", connectors: "/sources", funnel: "/sources", update: "/settings#app-update" };
+const AREA_TO: Record<string, string> = { fetch: "/sources", connectors: "/sources", funnel: "/sources", update: "/settings/update" };
 
 /** 要対応を集める所は 1 つ（docs/UI-REDESIGN.md 2.4）。新しい API は作らず、画面がすでに読んでいる query を集める（同じ query は共有される）。
  *  失敗・止まっている取得先・AI の上限や鍵や成功率・つなぎ（別の Noesis・QNAP・ControlDeck）の失敗は、backend が diagnostics.problems に判定済みなので、
@@ -28,10 +28,10 @@ export function useAttention(): { items: AttentionItem[]; count: number; level: 
   else if (notice?.message) items.push({ id: "diag", level: notice.level === "error" ? "error" : "warn", title: notice.message, hint: "診断で原因を見る", to: "/diagnostics" });
   const skipped = (sources ?? []).filter((s) => s.skipped);
   if (skipped.length) items.push({ id: "sources-skipped", level: "warn", title: `いま取得していない取得先が ${skipped.length} 件あります`, hint: skipped.slice(0, 2).map((s) => `${s.label}: ${s.skipped}`).join(" / "), to: "/sources" });
-  if (link?.pairing) items.push({ id: "link-pairing", level: "warn", title: "つなぐ相手の承認を待っています", hint: "番号を出しています。相手の機器で入れてください", to: "/settings" });
-  if (migration?.pending) items.push({ id: "migration-pending", level: "warn", title: "データの移行が途中です", hint: "再起動すると適用されます", to: "/settings" });
-  else if (migration?.last && !migration.last.ok) items.push({ id: "migration-failed", level: "error", title: "データの移行に失敗しました", to: "/settings" });
-  if (update?.message) items.push({ id: "update", level: "info", title: update.message, hint: "更新を開く", to: "/settings#app-update" });
+  if (link?.pairing) items.push({ id: "link-pairing", level: "warn", title: "つなぐ相手の承認を待っています", hint: "番号を出しています。相手の機器で入れてください", to: "/settings/link" });
+  if (migration?.pending) items.push({ id: "migration-pending", level: "warn", title: "データの移行が途中です", hint: "再起動すると適用されます", to: "/settings/migration" });
+  else if (migration?.last && !migration.last.ok) items.push({ id: "migration-failed", level: "error", title: "データの移行に失敗しました", to: "/settings/migration" });
+  if (update?.message) items.push({ id: "update", level: "info", title: update.message, hint: "更新を開く", to: "/settings/update" });
 
   const rank = { error: 0, warn: 1, info: 2 } as const;
   items.sort((a, b) => rank[a.level] - rank[b.level]);

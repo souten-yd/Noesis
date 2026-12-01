@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useExpertOn } from "../ui/useUiPrefs";
 
 /** 設定 → ニュースの共通の見た目（カード・入力・ボタン）。 */
 export const card = "rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 md:p-5";
@@ -16,3 +17,16 @@ export function Card({ id, title, hint, children }: { id: string; title: string;
   );
 }
 
+
+/** エキスパートのときだけ出す細かい項目（全体のエキスパートモードに従う。docs/UI-REDESIGN.md 2.3）。切のときは何も出さない。
+ *  以前の「詳細（エキスパート）」の折りたたみ（カードごとに 13 か所）の代わり。 */
+export function ExpertBlock({ testId, children }: { testId: string; children: ReactNode }) {
+  const on = useExpertOn();
+  if (!on) return null;
+  return (
+    <div data-testid={testId} className="space-y-3 rounded-xl border border-dashed border-zinc-300 px-3 py-3 dark:border-zinc-700">
+      <p className="text-[11px] font-semibold text-zinc-500">エキスパート</p>
+      {children}
+    </div>
+  );
+}

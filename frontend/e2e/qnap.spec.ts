@@ -4,7 +4,7 @@
  *  根拠: 2026-11-30 利用者「QNAP の更新を外部から操作できるように。推論 PC からデータ取得や同期も。負荷計測やその結果の計測も」。AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」「UI は普段使うものだけ・詳細はエキスパート」。 */
 import { expect, test } from "@playwright/test";
 import { QNAP_PAIRED, mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -16,7 +16,8 @@ for (const vp of SIZES) {
       test("つなぐ → 更新を確かめる → 確認して更新 → エキスパート → つなぎを解く", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);      // QNAP の機械はエキスパートの項目。細かい欄（記録・モデル・履歴）もエキスパートのときだけ
+        await openSetting(page, "qnap");
         const card = page.locator("section", { has: page.locator("#qnap-machine") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("qnap-pair-form")).toBeVisible();
@@ -42,7 +43,7 @@ for (const vp of SIZES) {
         await expect(card.getByTestId("qnap-updating")).toContainText("Downloading");
         expect(state.calls.filter((c) => c.method === "POST" && c.path === "/qnap/update")).toHaveLength(1);
         expect(state.calls.find((c) => c.method === "POST" && c.path === "/qnap/update")?.body).toMatchObject({ confirm: true });
-        await card.getByTestId("qnap-expert").locator("summary").click();
+        await expect(card.getByTestId("qnap-expert")).toBeVisible();
         await expect(card.getByTestId("qnap-recorder")).toContainText("まとめ書き 60 分ごと");
         await expect(card.getByTestId("qnap-models")).toContainText("gemma-4-e2b.gguf");
         await expect(card.getByTestId("qnap-history")).toContainText("ConnectError");
@@ -61,10 +62,12 @@ for (const vp of SIZES) {
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("qnap-load-line")).toContainText("CPU 平均 4.1%");
         await expect(card.getByTestId("qnap-load-cpu")).toBeVisible();
-        await expect(card.getByTestId("qnap-load-daily")).toBeHidden();
+        await expect(card.getByTestId("qnap-load-daily")).toHaveCount(0);      // 詳細はエキスパートのときだけ
         await expectNoHorizontalOverflow(page);
         await shot(page, `qnap-load-${vp.name}-${scheme}`);
-        await card.getByTestId("qnap-load-expert").locator("summary").click();
+        await expertOn(page);
+        await page.goto("/diagnostics");
+        await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("qnap-load-daily")).toBeVisible();
         await expect(card.getByTestId("qnap-load-export")).toHaveAttribute("href", "/api/v1/qnap/load/export");
         await expectNoHorizontalOverflow(page);
@@ -88,7 +91,8 @@ for (const vp of SIZES) {
       test("住所だけで測る（鍵なし）→ 測定中 → 前回の結果 → エキスパート（設定・比較の表・取得）", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await expertOn(page);
+        await openSetting(page, "qnap");
         const card = page.locator("section", { has: page.locator("#qnap-bench") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("bench-address-form")).toBeVisible();      // ペアリングしていなくても住所だけで始められる
@@ -105,7 +109,7 @@ for (const vp of SIZES) {
         await shot(page, `qnap-bench-running-${vp.name}-${scheme}`);
         await expect(card.getByTestId("bench-last")).toContainText("完了", { timeout: 15000 });
         await expect(card.getByTestId("bench-status")).toContainText("4.4 tok/s");
-        await card.getByTestId("bench-expert").locator("summary").click();
+        await expect(card.getByTestId("bench-expert")).toBeVisible();
         await card.getByTestId("bench-threads").fill("2");
         await card.getByTestId("bench-mtp").selectOption("mtp-gemma-4-E2B-it.gguf");
         await card.getByTestId("bench-set-translate").check();

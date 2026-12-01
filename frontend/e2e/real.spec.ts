@@ -78,8 +78,9 @@ for (const [width, height, scheme] of [[390, 844, "light"], [1280, 800, "dark"]]
     await expect(page.locator("[data-news-card]", { hasText: "NAS で動かす" })).toHaveCount(1);
 
     // 設定: 鍵（本物の暗号化の保存）
-    await page.goto("/settings");
+    await page.goto("/settings/llm");
     await expect(page.getByTestId("llm-stats")).toBeVisible();
+    await page.goto("/settings/key");
     if (firstRun) {
       await expect(page.getByTestId("key-status")).toContainText("未設定");
       await page.locator('input[name="openrouter-key"]').fill(FAKE_KEY);

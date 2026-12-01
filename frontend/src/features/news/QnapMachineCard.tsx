@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQnap, useQnapApplyUpdate, useQnapCheckUpdate, useQnapData, useQnapEnabled, useQnapPair, useQnapSync, useQnapUnpair, useQnapUpdateInfo, type QnapUpdateInfo } from "../../api/qnap";
 import { useToasts } from "../../stores";
-import { Card, field, ghost, primary } from "./settingsUi";
+import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだありません");
 const num = (n: number) => n.toLocaleString("ja-JP");
@@ -51,8 +51,7 @@ export function QnapMachineCard() {
             {info?.available && latest && <button type="button" className={primary} disabled={busy || apply.isPending} onClick={() => setConfirm("update")} data-testid="qnap-update-go">v{latest} に更新する</button>}
           </div>
           {info && !info.available && !info.latest_error && <p className="text-xs text-zinc-500" data-testid="qnap-uptodate">QNAP は最新です（v{info.current_version}）。</p>}
-          <details className="rounded-xl border border-zinc-200 px-3 py-2 dark:border-zinc-700" data-testid="qnap-expert">
-            <summary className="min-h-11 cursor-pointer content-center text-xs font-medium text-accent-700 dark:text-accent-300">詳細（エキスパート）</summary>
+          <ExpertBlock testId="qnap-expert">
             <div className="space-y-2 pt-2 text-xs">
               <p className="num text-zinc-500">同期は {p.interval_minutes} 分ごと · 権限 {p.scopes.join("・") || "—"} · 前の版 {u?.previous_version ? `v${u.previous_version}` : "—"}</p>
               <p className="num text-zinc-500" data-testid="qnap-recorder">QNAP の記録: メモリに {num(p.recorder.pending_samples ?? 0)} 点 · まとめ書き {p.recorder.flush_minutes ?? "—"} 分ごと · ディスク {gb(p.recorder.disk_bytes ?? 0)} · 保持 {p.recorder.keep_days ?? "—"} 日・{p.recorder.max_mb ?? "—"}MB（間隔は QNAP の画面で変えます）</p>
@@ -63,7 +62,7 @@ export function QnapMachineCard() {
                 <button type="button" className={ghost} onClick={() => setConfirm("unpair")}>つなぎを解く</button>
               </div>
             </div>
-          </details>
+          </ExpertBlock>
         </>
       )}
       {confirm && (

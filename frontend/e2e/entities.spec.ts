@@ -3,7 +3,7 @@
  *  根拠: ARCHITECTURE 3・5.1（Entity・Claim・予算と割り当て・モデルの切り替え）、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
-import { SCHEMES, expectNoHorizontalOverflow, openArticle, shot } from "./helpers";
+import { SCHEMES, expectNoHorizontalOverflow, openArticle, openSetting, shot } from "./helpers";
 
 const SIZES = [{ name: "320", width: 320, height: 700 }, { name: "1280", width: 1280, height: 900 }] as const;
 
@@ -70,7 +70,7 @@ for (const vp of SIZES) {
       test("設定: 予算と割り当て（合計の検査）・次のモデルと有料の注意", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "budget");
         const budget = page.locator("section", { has: page.locator("#news-budget") });
         await expect(budget.getByTestId("quota-sum")).toContainText("合計 800 / 1 日の上限 800");
         await expect(budget.getByTestId("quota-prep")).toHaveValue("300");
@@ -82,6 +82,9 @@ for (const vp of SIZES) {
         await budget.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-budget-${vp.name}-${scheme}`);
+        await budget.getByRole("button", { name: "保存" }).click();
+        await expect.poll(() => state.settings.llm.quota.prep).toBe(350);
+        await openSetting(page, "llm");      // 次のモデルは「使う AI と順番」の画面
         const chain = page.getByTestId("model-chain");
         await chain.getByRole("button", { name: "モデルを足す" }).click();
         await chain.getByLabel("2 番目のモデル", { exact: true }).fill("vendor/paid-model");
@@ -91,7 +94,7 @@ for (const vp of SIZES) {
         await chain.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-model-chain-${vp.name}-${scheme}`);
-        await budget.getByRole("button", { name: "保存" }).click();
+        await page.locator("section", { has: page.locator("#news-llm") }).getByRole("button", { name: "保存" }).click();
         await expect.poll(() => state.settings.llm.fallback_models).toEqual(["vendor/second:free"]);
         expect(state.settings.llm.quota.prep).toBe(350);
         expect(state.unhandled).toEqual([]);
@@ -100,7 +103,7 @@ for (const vp of SIZES) {
       test("ゲートウェイ: 接続を試してモデルを選べ、鍵は伏せ字で値が画面に残らない。順番と行き先ごとの成績が出る", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/settings");
+        await openSetting(page, "key");
         const card = page.locator("section", { has: page.locator("#news-gateway") });
         await card.getByText("ゲートウェイを使う").click();
         await card.getByTestId("gateway-url").fill("http://gateway.example.test:8765/api/v1/llm/v1");
