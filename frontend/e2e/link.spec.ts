@@ -21,6 +21,7 @@ for (const vp of SIZES) {
         const card = page.locator("section", { has: page.locator("#link-controldeck") });
         await card.scrollIntoViewIfNeeded();
         await expect(card.getByTestId("link-fingerprint")).toHaveText("1a2b-3c4d-5e6f-7a8b-9c0d");
+        await expect(card.getByTestId("link-platform")).toContainText("Linux");
         await expect(card.getByTestId("link-empty")).toBeVisible();
         await expectNoHorizontalOverflow(page);
         await shot(page, `link-empty-${vp.name}-${scheme}`);

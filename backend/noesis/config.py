@@ -30,6 +30,11 @@ def inside(path: Path) -> Path:
     return resolved
 
 
+def platform() -> str:
+    """動いている場所。QPKG の起動台本（packaging/qpkg/shared/Noesis.sh）が QNAP_QPKG を渡していれば "qnap"、無ければ "linux"。画面の表示と、相手の判別に使う。"""
+    return "qnap" if os.environ.get("QNAP_QPKG", "").strip() else "linux"
+
+
 def listen() -> tuple[str, int]:
     """待ち受けの host・port。環境変数 NOESIS_HOST・NOESIS_PORT、無ければ hub.json（設定の API で変える）、無ければ 127.0.0.1:8790。"""
     from noesis import hubconf
