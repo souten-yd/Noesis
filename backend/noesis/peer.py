@@ -352,12 +352,6 @@ def mint_back_token(name: str) -> str:
     """相手がこの Noesis へ届くための鍵（scope=peer）を作る。1 つを使い回す（取り消されたら作り直す）。写しの機械が、hello・切り替え・突き合わせのときに相手へ渡す。"""
     from noesis import auth
 
-    have = secretbox.get_secret("peer_back_token")
-    if have and auth.token_user(have) is not None:
-        return have
-    row = auth._db().execute("SELECT id FROM users WHERE active = 1 ORDER BY id LIMIT 1").fetchone()  # noqa: SLF001
-    if row is None:
-        raise PeerError("利用者がいないため、相手へ渡す鍵を作れません", 409)
     from noesis import settings
 
     allowed = list(_state().get("sensitivities") or ["public"])      # つないだときに相手から許された範囲。正本として配る側の設定（link.allow_*）も足す（足さないと、元の正本へ戻る取り直しで機密の行が落ちる）
@@ -366,6 +360,17 @@ def mint_back_token(name: str) -> str:
         if lk.get(flag) and name_ not in allowed:
             allowed.append(name_)
     sens = ",".join(allowed)
+    have = secretbox.get_secret("peer_back_token")
+    if have:
+        user = auth.token_user(have)
+        if user is not None and set(user.sens.split(",")) == set(allowed):
+            return have
+        if user is not None:      # 設定（link.allow_*）が変わった。古い区分の鍵を使い続けると、渡すべき行が落ちる（2026-12-02）
+            tid = user.token_id
+            writer.run("auth.revoke_back_token", lambda: auth._db().execute("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL AND scope = 'peer'", (_now(), tid)))  # noqa: SLF001 - auth.revoke_token は read の鍵だけを消す
+    row = auth._db().execute("SELECT id FROM users WHERE active = 1 ORDER BY id LIMIT 1").fetchone()  # noqa: SLF001
+    if row is None:
+        raise PeerError("利用者がいないため、相手へ渡す鍵を作れません", 409)
     token = auth.create_token(int(row[0]), f"Noesis: {name or 'peer'}"[:60], scope="peer", sens=sens)
 
     def save() -> None:
