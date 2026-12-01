@@ -15,9 +15,9 @@ from urllib.parse import urlsplit
 import pytest
 from sqlalchemy import delete
 
-from qnapnewshub import db as news_db
-from qnapnewshub import feedgen, fetchlog, presets, service, sourcemgr, sources
-from qnapnewshub.db import NewsFetchLog
+from noesis import db as news_db
+from noesis import feedgen, fetchlog, presets, service, sourcemgr, sources
+from noesis.db import NewsFetchLog
 from tests.conftest import CSRF_HEADERS
 
 

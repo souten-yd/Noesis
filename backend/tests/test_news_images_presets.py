@@ -17,10 +17,10 @@ import httpx
 import pytest
 from sqlalchemy import delete
 
-from qnapnewshub import writer
-from qnapnewshub import channels, home, images, presets, prefs, router, sources, store
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsAction, NewsItem
+from noesis import writer
+from noesis import channels, home, images, presets, prefs, router, sources, store
+from noesis import db as news_db
+from noesis.db import NewsAction, NewsItem
 from tests.conftest import login
 from tests.test_news import add
 
@@ -61,7 +61,7 @@ def _mock_client(handler):
 
 
 def test_fetch_page_image_reads_only_the_head_and_follows_redirects(monkeypatch):
-    from qnapnewshub import egress
+    from noesis import egress
 
     big = b"<html><head>" + b"x" * (images.READ_BYTES + 10) + b'<meta property="og:image" content="https://i.test/late.png"></head>'
 
@@ -178,7 +178,7 @@ def test_google_news_items_resolve_to_original_url_for_the_image(monkeypatch):
     gnews_url = "https://news.google.com/rss/articles/CBMiAAAA?oc=5"
     ok = add(gnews_url, title="g1", source_key="search:ai:gnews-ja")
     fail = add("https://news.google.com/rss/articles/CBMiBBBB?oc=5", title="g2", source_key="search:ai:gnews-ja")
-    from qnapnewshub import gnews
+    from noesis import gnews
 
     async def fake_resolve(url, client=None):
         return "https://real.test/article" if url == gnews_url else None
@@ -245,7 +245,7 @@ def test_own_repo_items_hidden_from_list_home_channels_and_digest(own_owner):
         assert mine not in seen and other in seen
         assert all(r["id"] != mine for r in home.export_rows(db, 1))
     assert not channels.matches(updates, kind="release", source_key="github:example-owner/example-repo", title="x")
-    from qnapnewshub import digest
+    from noesis import digest
 
     with news_db.session() as db:
         groups = digest.gather(db, "daily", NOW + timedelta(hours=1))
@@ -316,7 +316,7 @@ def test_changed_search_channels_detects_term_lang_and_new_channels():
 
 
 def test_refresh_with_channel_ids_fetches_only_those_searches(monkeypatch):
-    from qnapnewshub import service
+    from noesis import service
 
     seen: list[str] = []
 

@@ -16,12 +16,12 @@ SCRIPT = Path(__file__).resolve().parents[2] / "packaging" / "qpkg" / "shared" /
 
 
 def make_qpkg(root: Path, *, python_ok: bool = True) -> Path:
-    for part in ("python/bin", "site/pkg", "app/qnapnewshub", "web/assets"):
+    for part in ("python/bin", "site/pkg", "app/noesis", "web/assets"):
         (root / part).mkdir(parents=True, exist_ok=True)
     (root / "python/bin/python3").write_text("#!/bin/sh\n" + ("exit 0\n" if python_ok else "exit 1\n"))
     (root / "python/bin/python3").chmod(0o755)
     (root / "site/pkg/mod.py").write_text("x = 1\n" * 100)
-    (root / "app/qnapnewshub/__init__.py").write_text("")
+    (root / "app/noesis/__init__.py").write_text("")
     (root / "web/index.html").write_text("<html></html>")
     (root / "web/assets/a.js").write_text("a")
     (root / "web/link").symlink_to("index.html")
@@ -40,7 +40,7 @@ def test_stages_everything_into_ram(tmp_path):
     q, ram = make_qpkg(tmp_path / "qpkg"), tmp_path / "ram"
     r = stage(q, ram)
     assert r["ROOT"] == str(ram / "run-0.1.1") and r["TMP"] == str(ram / "tmp")
-    for rel in ("python/bin/python3", "site/pkg/mod.py", "app/qnapnewshub/__init__.py", "web/index.html", "web/assets/a.js"):
+    for rel in ("python/bin/python3", "site/pkg/mod.py", "app/noesis/__init__.py", "web/index.html", "web/assets/a.js"):
         assert (ram / "run-0.1.1" / rel).is_file()
     assert (ram / "run-0.1.1" / "web/link").is_symlink()
     assert os.access(ram / "run-0.1.1/python/bin/python3", os.X_OK)
@@ -93,8 +93,8 @@ def test_clean_removes_everything(tmp_path):
 
 
 def test_start_script_uses_the_staged_root():
-    """QnapNewsHub.sh が、展開した置き場（RUN_ROOT）から python・依存・画面・一時ファイルを使う（ディスクの置き場を直に指さない）。"""
-    sh = (SCRIPT.parent / "QnapNewsHub.sh").read_text()
-    assert 'PY="$RUN_ROOT/python/bin/python3"' in sh and 'PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site"' in sh and 'NEWSHUB_WEB="$RUN_ROOT/web"' in sh
+    """Noesis.sh が、展開した置き場（RUN_ROOT）から python・依存・画面・一時ファイルを使う（ディスクの置き場を直に指さない）。"""
+    sh = (SCRIPT.parent / "Noesis.sh").read_text()
+    assert 'PY="$RUN_ROOT/python/bin/python3"' in sh and 'PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site"' in sh and 'NOESIS_WEB="$RUN_ROOT/web"' in sh
     assert "TMPDIR" in sh and "SQLITE_TMPDIR" in sh and "ram_clean" in sh
-    assert 'NEWSHUB_QPKG_ROOT="$QPKG_ROOT"' in sh      # 更新（入れ替え）はディスクの置き場に対して行う
+    assert 'NOESIS_QPKG_ROOT="$QPKG_ROOT"' in sh      # 更新（入れ替え）はディスクの置き場に対して行う

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
-/** ControlDeck との連携（backend/qnapnewshub/link_router.py）。管理者だけ。鍵の値は出てこない（名前と時刻だけ）。 */
+/** ControlDeck との連携（backend/noesis/link_router.py）。管理者だけ。鍵の値は出てこない（名前と時刻だけ）。 */
 export interface LinkPeer { id: number; name: string; fingerprint: string; created_at: string; last_seen_at: string; revoked: boolean; kind?: "controldeck" | "noesis" }
 export interface LinkSecret { name: string; received_at: string; peer_id: number; peer: string; present: boolean }
 export interface LinkJobs { queued: number; leased: number; expired: number; dead: number; done_24h: number; queued_by_kind: Record<string, number> }

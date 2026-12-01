@@ -10,7 +10,7 @@ import stat
 
 import pytest
 
-from qnapnewshub import config, llm, secretbox
+from noesis import config, llm, secretbox
 from tests.test_news_llm_prep import fake_key
 
 

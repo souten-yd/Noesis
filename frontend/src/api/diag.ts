@@ -3,7 +3,7 @@ import { api } from "./client";
 import type { LinkJobs } from "./link";
 import type { UpdateLast } from "./update";
 
-/** 診断（backend/qnapnewshub/diagnostics.py）。管理者だけ。鍵・URL の秘密は含まれない。 */
+/** 診断（backend/noesis/diagnostics.py）。管理者だけ。鍵・URL の秘密は含まれない。 */
 export interface DiagSource { key: string; name: string; kind: string; ok: boolean | null; reason: string; error: string; last_ok_at: string; last_at: string; interval_min: number; interval_auto: boolean; backoff: boolean; hit_rate: number | null; hits_304: number; conditional: number; new_7d: number; fail_streak: number; stalled: boolean; problems: string[]; budget_blocked: boolean; budget_problems: string[]; budget_skips_7d: number; fix: string }
 export interface DiagModel { model: string; ok: number; fail: number; success_pct: number | null; rate_limited: number; avg_ms: number; ja_pct: number | null; quality_fail: number; truncated: number; paid: boolean; provider: "openrouter" | "gateway"; last_ok_at: string }
 export interface DiagPoint { t: string; write_bytes: number; read_bytes: number; wchar: number; cpu_pct: number; rss: number }
@@ -47,7 +47,7 @@ export interface Diagnostics {
   funnel?: DiagFunnel;
   problems: { area: string; level: "error" | "warn"; text: string }[];
 }
-/** 収集の漏斗（backend/qnapnewshub/funnel.py）。日ごとの流量。reasons は「段:理由」→ 件数。 */
+/** 収集の漏斗（backend/noesis/funnel.py）。日ごとの流量。reasons は「段:理由」→ 件数。 */
 export interface FunnelCounts { found: number; dropped: number; saved: number; metric: number; body_ok: number; body_fail: number; prepped: number; prep_fail: number; extracted: number; reasons: Record<string, number> }
 export interface DiagFunnel {
   line: string; days: number; today: FunnelCounts; week: FunnelCounts; by_day: ({ day: string } & Omit<FunnelCounts, "reasons">)[];

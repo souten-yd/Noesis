@@ -1,4 +1,4 @@
-/** ニュースステーション API の型と取得（backend/qnapnewshub/station_router.py と対）。 */
+/** ニュースステーション API の型と取得（backend/noesis/station_router.py と対）。 */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type { EntityType } from "./news";

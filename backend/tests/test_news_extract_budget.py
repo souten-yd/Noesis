@@ -13,9 +13,9 @@ import sqlite3
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import db as news_db
-from qnapnewshub import entities, extract, llm, llm_models, prep, settings, writer
-from qnapnewshub.db import ArticleEntity, Claim, Entity, EntityAlias, NewsItem
+from noesis import db as news_db
+from noesis import entities, extract, llm, llm_models, prep, settings, writer
+from noesis.db import ArticleEntity, Claim, Entity, EntityAlias, NewsItem
 from tests.test_news_llm_prep import Server, chat, fake_key, keyed, rows_of, run  # noqa: F401  (keyed は fixture)
 
 MODEL_A = "vendor/a-model:free"
@@ -658,7 +658,7 @@ def test_diagnostics_show_provider_stats_and_gateway_down_warning(admin_client, 
 def test_llm_try_reports_checks_without_writing_or_leaking(monkeypatch, capsys):
     """目的: llm-try（評価用の CLI）が、記事の DB を読むだけで、送った件数・検査の結果・物と facts を表示し、鍵を出さず、何も書かない。ゲートウェイの URL が無ければ断る。
     根拠: 利用者 2026-11-24「取り出しを 1 回だけ流せる CLI を足して」。本物での評価は司令塔が行う。"""
-    from qnapnewshub import llm_try
+    from noesis import llm_try
 
     ids, _ = rows_of(3)
     seen = {}
@@ -667,7 +667,7 @@ def test_llm_try_reports_checks_without_writing_or_leaking(monkeypatch, capsys):
         seen.update(base=base, key=key)
         return chat(body_for(body["messages"], good))
     monkeypatch.setattr(llm, "_post_gateway", post)
-    monkeypatch.setenv("NEWSHUB_LLM_TRY_KEY", GW_KEY)
+    monkeypatch.setenv("NOESIS_LLM_TRY_KEY", GW_KEY)
     assert llm_try.run("gateway", GW_URL, "auto", 3) == 0
     out = capsys.readouterr().out
     assert "送った記事: 3 件" in out and "物: Qwen 3.5（model）" in out and "取り出し済み 3 件" in out and GW_KEY not in out and seen["key"] == GW_KEY
@@ -675,5 +675,5 @@ def test_llm_try_reports_checks_without_writing_or_leaking(monkeypatch, capsys):
     with news_db.session() as db:
         assert db.query(Entity).count() == 0
     assert llm_try.run("gateway", "", "auto", 3) == 1 and "URL" in capsys.readouterr().out
-    monkeypatch.delenv("NEWSHUB_LLM_TRY_KEY")
+    monkeypatch.delenv("NOESIS_LLM_TRY_KEY")
     assert llm_try.run("openrouter", "", "x/y:free", 3) == 2

@@ -13,9 +13,9 @@ import json
 
 from sqlalchemy import select
 
-from qnapnewshub import auto_resolve, entity_merge, llm, settings, wikidata
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Entity, EntityMerge, EntityWikidata, MergeCandidate, ResolveJudgement, WikidataCache
+from noesis import auto_resolve, entity_merge, llm, settings, wikidata
+from noesis import db as news_db
+from noesis.db import Entity, EntityMerge, EntityWikidata, MergeCandidate, ResolveJudgement, WikidataCache
 from tests.test_events import Srv
 from tests.test_kg import H, art, ent_id
 from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixture)
@@ -214,7 +214,7 @@ def test_disabled_and_rest_mode_do_nothing(client, monkeypatch):
     assert _run(auto_resolve.run(force=True))["skipped"] == "off"
     cfg["llm"]["resolve_enabled"] = True
     settings.save(cfg)
-    monkeypatch.setattr("qnapnewshub.rest.blocks_analysis", lambda: True)
+    monkeypatch.setattr("noesis.rest.blocks_analysis", lambda: True)
     assert _run(auto_resolve.run(force=True))["skipped"] == "rest"
     assert fake.calls == []
 

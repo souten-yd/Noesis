@@ -28,13 +28,13 @@ def main() -> None:
     ap.add_argument("--entities", type=int, default=5000)
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
-    os.environ["NEWSHUB_DATA"] = a.dir
-    os.environ.setdefault("NEWSHUB_AUTO", "0")
+    os.environ["NOESIS_DATA"] = a.dir
+    os.environ.setdefault("NOESIS_AUTO", "0")
     from sqlalchemy import func, select, text
 
-    from qnapnewshub import db as news_db
-    from qnapnewshub import kg, kg_view, things
-    from qnapnewshub.db import Entity, Relationship
+    from noesis import db as news_db
+    from noesis import kg, kg_view, things
+    from noesis.db import Entity, Relationship
 
     rng = random.Random(a.seed)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -59,7 +59,7 @@ def main() -> None:
         t = time.perf_counter()
         kg.sync_documents(db, full=True)
         db.commit()
-        print(f"文書の対応: {time.perf_counter() - t:.1f}s（{db.scalar(select(func.count()).select_from(__import__('qnapnewshub.db', fromlist=['Document']).Document))} 件）")
+        print(f"文書の対応: {time.perf_counter() - t:.1f}s（{db.scalar(select(func.count()).select_from(__import__('noesis.db', fromlist=['Document']).Document))} 件）")
         t = time.perf_counter()
         out = kg.rebuild_cooccur(db, now)
         db.commit()
@@ -107,8 +107,8 @@ def main() -> None:
         o = things.overview(db, scopes, limit=1500)
         import json as _json
         print(f"  応答 {len(_json.dumps(o, ensure_ascii=False).encode()) / 1000:.0f}KB・点 {len(o['nodes'])}・線 {len(o['edges'])}・まとまり {len(o['communities'])}・全体の関係のある点 {o['totals']['with_relations']}")
-    measure("context（ランダム）", [lambda db, i=i: things.context(db, db.get(__import__('qnapnewshub.db', fromlist=['Entity']).Entity, i), scopes) for i in rand * 2])
-    measure("context（ハブ上位 5）", [lambda db, i=i: things.context(db, db.get(__import__('qnapnewshub.db', fromlist=['Entity']).Entity, i), scopes) for i in hubs * 10])
+    measure("context（ランダム）", [lambda db, i=i: things.context(db, db.get(__import__('noesis.db', fromlist=['Entity']).Entity, i), scopes) for i in rand * 2])
+    measure("context（ハブ上位 5）", [lambda db, i=i: things.context(db, db.get(__import__('noesis.db', fromlist=['Entity']).Entity, i), scopes) for i in hubs * 10])
     measure("カード（kg_view.card・ハブ）", [lambda db, i=i: kg_view.card(db, i, scopes) for i in hubs * 4])
     measure("まとまりの中（community_members）", [lambda db, i=i: things.community_members(db, i, scopes) for i in range(1, 11)])
 

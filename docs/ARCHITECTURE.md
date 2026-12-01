@@ -1,4 +1,4 @@
-# QnapNewsHub — AI ニュース・ナレッジ分析基盤（設計 v2・2026-11-24）
+# Noesis — AI ニュース・ナレッジ分析基盤（設計 v2・2026-11-24）
 
 利用者の構想（2026-11-24、「これをベースにしてさらにブラッシュアップして」）を土台に、それまでの設計（`DESIGN.md`・`KNOWLEDGE.md`・`research-free-llm-batch.md`）と実装（1 段: ニュースの核・認証・下ごしらえ）をまとめ直したもの。**この文書が正**。`DESIGN.md`・`KNOWLEDGE.md` は経緯として残す（食い違えばこちら）。
 
@@ -7,7 +7,7 @@
 
 | 役割 | 中身 |
 |---|---|
-| Noesis（旧 ニュースハブ） | 世界中のニュース・技術情報を集める（24 時間・取りこぼさない） |
+| Noesis（旧称 ニュースハブ） | 世界中のニュース・技術情報を集める（24 時間・取りこぼさない） |
 | Knowledge Hub | 事実・技術・ノウハウを長くためる（根拠・時刻・履歴つき） |
 | Intelligence Hub | トレンド・イベント・変化を見つける |
 | Research Hub | ControlDeck の Web 調査と、ためた知識を一緒に使う。調査の結果もためる |
@@ -325,7 +325,7 @@
 | 3 LLM の判断 | 決まらない組を **20 組ずつ**、用途 `resolve`（既存の割り当て・予備・ゲートウェイ→OpenRouter の順番。`llm_task.ask`）。材料: 両方の名前・種類・別名・Wikidata の説明・記事の題 3 件・関係の相手 5 件。答えは JSON `{n, verdict: same/different/unsure, confidence, reason}` | **same で確かさ 0.85 以上**（種類のまとまりが違う組は 0.92）。different は「違う」にして二度と聞かない。unsure・確かさの低い same は記録して 14 日あける。別の QID の組は聞かない・寄せない |
 
 - **守り**: 機密（confidential）・AI_USE が allowed 以外の物は、Wikidata にも外部の LLM にも送らない（規則の段だけ）。お休みモード・設定 `llm.resolve_enabled` が切・夜の窓の外では動かない。記事の題は `<data>` の枠の中の信用しないデータ（枠を閉じる記号は無害にする・道具なし・JSON だけを返させ、範囲外の n・理由の無い same などは捨てる）。
-- **Wikidata の使い方**（MediaWiki の API:Etiquette・Wikimedia の User-Agent policy・Wikidata:Data access で確かめた〔2026-11-26〕。出典は DESIGN 24）: 読み取りの固い上限は無いが、直列・まとめる・`maxlag`・429 と `Retry-After` を守る。実装は **2 秒に 1 回**（`PACE`。1.1 秒では十数回で 429、1.5 秒でも 30 回ほどで 429 が出た〔実測〕）・1 回の取りまとめ 60 回・**1 晩 500 回**・結果は `wikidata_cache` に覚える（見つからなかった結果も 30 日・見つかった結果は 90 日）・429 は Retry-After が 90 秒以下なら待って 2 回まで続ける・「検索が混んでいる」（cirrussearch-too-busy-error）は 5 秒・20 秒あけて 2 回やり直す・それ以上は止める。User-Agent は `QnapNewsHub/<版> (open-source self-hosted news reader; low-volume entity lookup)`（Wikimedia は連絡先を推奨するが、公開のリポジトリに利用者の連絡先は入れない。止められたら診断に理由が出る）。
+- **Wikidata の使い方**（MediaWiki の API:Etiquette・Wikimedia の User-Agent policy・Wikidata:Data access で確かめた〔2026-11-26〕。出典は DESIGN 24）: 読み取りの固い上限は無いが、直列・まとめる・`maxlag`・429 と `Retry-After` を守る。実装は **2 秒に 1 回**（`PACE`。1.1 秒では十数回で 429、1.5 秒でも 30 回ほどで 429 が出た〔実測〕）・1 回の取りまとめ 60 回・**1 晩 500 回**・結果は `wikidata_cache` に覚える（見つからなかった結果も 30 日・見つかった結果は 90 日）・429 は Retry-After が 90 秒以下なら待って 2 回まで続ける・「検索が混んでいる」（cirrussearch-too-busy-error）は 5 秒・20 秒あけて 2 回やり直す・それ以上は止める。User-Agent は `Noesis/<版> (open-source self-hosted news reader; low-volume entity lookup)`（Wikimedia は連絡先を推奨するが、公開のリポジトリに利用者の連絡先は入れない。止められたら診断に理由が出る）。
 - **LLM の呼び出し**: 1 晩 15 回（最大 300 組）・1 回の取りまとめ 5 回。用途 `resolve` の既定の割り当ては 40（card 150→130・予備 70→50。割り当ての無い古い設定は 0 で予備から借りて動く）。
 - **記録と戻し**: すべて `entity_merges`（`mode`＝段: auto・wikidata・llm・confirmed、`basis`＝根拠〔QID と説明・LLM の確かさと理由〕）。`undo` は段によらず同じ（Wikidata の照合の行も戻る）。戻した組は「違う」になり、どの段も二度と寄せない。画面（Things）は「最近自動で寄せたもの」（段・根拠・戻す）と、判断待ちの組の数だけ。確定・却下のボタンは無い（API の `confirm`・`dismiss` は互換のため残す）。診断に段ごとの寄せた数・戻した数・Wikidata の照合の数・今夜の使用量・止まった理由。
 - 夜の仕事: `kg_job.run` の最後で `auto_resolve.run` を取得の回ごとに 1 回ぶん進める（1 晩の上限の中で何回かに分かれる）。状態は `news_meta.resolve_state`。
@@ -350,7 +350,7 @@
 - 無料の LLM が 1 日 1〜2 回、数字と新しく出た物を材料に「今日の傾向」を数行で解説（根拠の数字と記事へのリンクつき）。
 
 ### 7・7.5 の実装と、設計と違った点（分析の第 1 版・2026-11-24）
-`backend/qnapnewshub/analytics.py`・`analytics_router.py`、画面 `frontend/src/pages/Analytics.tsx`。
+`backend/noesis/analytics.py`・`analytics_router.py`、画面 `frontend/src/pages/Analytics.tsx`。
 - **集計の表**（news.sqlite3 の `ana_count`・`ana_topic`・`ana_topic_src`・`ana_fetch`・`ana_meta`）。日・時間の区切りは地域の時刻、記事の日時は `published_at`。
   `ana_count` は日ごと・時間ごと（時間は 100 日分だけ）に、分け方（all・kind・channel・source・lang・origin）× 分類 × 言語ごとの n（記事）・indep（近い重複を除く）・img（画像あり）。
   `ana_topic` は語の日ごと（40 日）・時間ごと（72 時間）。`ana_topic_src` は語 × 取得先（72 時間・独立した出どころの数のため）。`ana_fetch` は取得先 × 日の成否・304・新着。
@@ -378,7 +378,7 @@
 - 秘密の会話・特許の流れからの調査は送らない（ControlDeck の守りの規則のまま）。
 
 ### 8 章（検索）・3 章（本文）・9 章（圧縮）の実装と、設計と違った点（v0.2 後半・2026-11-24）
-`backend/qnapnewshub/searchindex.py`（索引）・`bodies.py`（本文の取り出し）・`ztext.py`（Zstandard）・`maintenance.py`（作り直し・圧縮・本文の 1 分ごとの巡回）。
+`backend/noesis/searchindex.py`（索引）・`bodies.py`（本文の取り出し）・`ztext.py`（Zstandard）・`maintenance.py`（作り直し・圧縮・本文の 1 分ごとの巡回）。
 - **索引は 2 つ**（FTS5・中身を持たない表 `content='' contentless_delete=1`）: `news_fts_tri`（trigram。日本語の部分一致）と `news_fts_word`（`porter unicode61`。英語の語幹）。列は 題・概要（日本語）・物の名前・抜粋・出どころ。BM25 の重みは 題 6・物 3・概要 2・抜粋 1・出どころ 1。
   **設計の「今の FTS5 に trigram を足す」は、「今の索引（題・抜粋・出どころの 3 列の外部コンテンツ・trigram）を、5 列の中身なしの 2 つに置き換える」になった**（物の名前の列が要るため。外部コンテンツ表は存在しない列を持てない）。
 - **語の振り分け**: ASCII の語 → 英語の索引（語幹で一致。1 件も無く、全部が 3 文字以上なら trigram の部分一致に落とす）／ASCII 以外で 3 文字以上 → trigram／それ以外（2 文字以下の日本語など）→ LIKE（題・概要・抜粋・出どころ）。両方の索引の語があれば 2 つの表を rowid で結び、BM25 を足す。
@@ -394,7 +394,7 @@
   それ以外の失敗（404・時間切れ・本文が 200 文字未満）も「取れない」と記録して二度と試さない（一時的な失敗でも）。
 - **保存の圧縮（9 章）**: 設定 `storage.compress_years`（既定 1・0 で無効）より古い記事の抜粋（`summary`）を Zstandard で `news_cold` へ移し、`summary` を空にして `cold=1`・索引からは抜粋を外す（題・概要・物・出どころは残る）。画面・API は抜粋を戻して出す（`store.hydrate`）。1 回 2,000 件。
   古い（圧縮した）記事の取り直しは何もしない。**圧縮しても DB のファイルは縮まない**（空いたページは次の記事が使う。縮めるには VACUUM が要るが、全体を書き直すので自動ではしない）。
-- **SQLite のページのキャッシュ**を 256MB に（`NEWSHUB_SQLITE_CACHE_MB`。使った分だけ確保される。9 章の 256〜512MB の目安の下の端）。
+- **SQLite のページのキャッシュ**を 256MB に（`NOESIS_SQLITE_CACHE_MB`。使った分だけ確保される。9 章の 256〜512MB の目安の下の端）。
 - 試験の追加: `tests/test_search_storage.py`（16 件）。診断: 「検索と本文・圧縮」の節（索引の状態・本文の今日の使用・成否・取れない理由・圧縮の効果）。
 
 
@@ -470,12 +470,12 @@ QNAP 相当（Celeron J3455・AVX 無し・SSE4.2・GPU 無し）向けに 3 つ
 ### 9 章の追加: 読み書きの最小化（2026-11-30・feat/qnap-io-memory）
 - **まとめ書きの間隔は選択制**（`settings.FLUSH_CHOICES`。既定 60 分）。選択肢にない古い値は近い選択肢へ寄せる（同じ近さなら長い方）。溜まった件数・量の上限は既存の `max_items`・`max_mb`（画面で選べるようにした）。
 - **状態**: `Coordinator.status()`（未書き出しの件数・見積りバイト・最古の経過・最後に書いた時刻と理由・次の予定・間隔・上限）。`GET /diagnostics/write-status`・診断の storage。SIGTERM は lifespan で負荷の点を積んでから `writer.shutdown`。
-- **読み込みの削減（`filecache.py`）**: settings・channels・sources・hub の `load()` は、呼び出しが 50 か所以上あり、そのつどファイルを開いて JSON を解き検査していた。ファイルの状態（inode・mtime・大きさ）が同じあいだは検査済みの値（deepcopy）を返す（stat 1 回だけ）。無いファイルも覚える。`writer.write_file` が書いた直後に捨てる。**測り**: 待機の Noesis（NEWSHUB_AUTO=0＋負荷・同期の常駐）を strace で 110 秒見ると、`news/settings.json` を開く呼びが 12 回（取得の常駐を加えるともっと増える）。試験 `test_settings_reads_collapse` は 3,000 回の load() の読み込みを、以前の 3,000 回から 0 回（初回を除く）にした。足した行数は filecache 約 50 行＋呼び出し側 4 か所の差し替え。
+- **読み込みの削減（`filecache.py`）**: settings・channels・sources・hub の `load()` は、呼び出しが 50 か所以上あり、そのつどファイルを開いて JSON を解き検査していた。ファイルの状態（inode・mtime・大きさ）が同じあいだは検査済みの値（deepcopy）を返す（stat 1 回だけ）。無いファイルも覚える。`writer.write_file` が書いた直後に捨てる。**測り**: 待機の Noesis（NOESIS_AUTO=0＋負荷・同期の常駐）を strace で 110 秒見ると、`news/settings.json` を開く呼びが 12 回（取得の常駐を加えるともっと増える）。試験 `test_settings_reads_collapse` は 3,000 回の load() の読み込みを、以前の 3,000 回から 0 回（初回を除く）にした。足した行数は filecache 約 50 行＋呼び出し側 4 か所の差し替え。
 - **書き込み・読み込みの量を測る**: loadlog の 1 分の点（`io_wb`・`io_wc`・`io_rb`・`io_rc`・`disk_*`）から 1 時間ごとに集計（`loadlog.io_hourly`）。まとめ書きは処理の印 `flush` として数える（回数と時間）。
 - **メモリ上の実行・16GB の予算**: docs/QPKG.md「メモリ上の実行（tmpfs）と読み書きの最小化」。
 
 ### 9 章の実装と、設計と違った点（v0.1・2026-11-24）
-`backend/qnapnewshub/writer.py`（Write Coordinator）・`rest.py`（お休みモード）・`logbuf.py`・`metrics.py`・`diagnostics.py`。
+`backend/noesis/writer.py`（Write Coordinator）・`rest.py`（お休みモード）・`logbuf.py`・`metrics.py`・`diagnostics.py`。
 - **積むもの**: 記事（新規・更新）・取得の履歴・下ごしらえ／画像／一言要約の結果・LLM の呼び出しの回数・API トークンの最終使用。これらは 30 分（設定 `storage.flush_minutes`）・1,000 件・128MB のどれかでまとめて 1 トランザクションに書く。**30 分の数え始めは「最初に積んだ時刻」**（空のうちは起きない＝待機中の CPU も書き込みも 0）。
 - **即時に書くもの**（ただし必ず書き手のスレッド経由・`writer.run`）: 設定・好み・ミュート・取得先／チャンネルの設定・秘密・認証（ログイン・トークン）・記事への操作・まとめ（digest）の保存。記事への操作が、まだ書いていない記事に付いたときは、先にバッファを書いてから操作を書く。
 - **新しい記事の id は積むときに割り当てる**（最大 id ＋ 1。未保存のまま画面が持つ id で、そのまま書ける）。
@@ -511,7 +511,7 @@ QNAP 相当（Celeron J3455・AVX 無し・SSE4.2・GPU 無し）向けに 3 つ
 RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出し / サイトからの RSS の発見 / **ETag・Last-Modified の条件付きの取得**（変わっていなければ本文を取らない）/ **更新の頻度に合わせた間隔（Adaptive Polling）** / 失敗・制限での間隔の延長（バックオフ）/ 重複の除去（URL・GUID・SimHash・意味の近さは ControlDeck）/ 出どころの種類（公式・報道・SNS・コミュニティ）/ 健全性の確認（止まった・XML の異常・失敗）。有料の記事・アクセスの制限・ロボット確認はすり抜けない。本文を保存できない記事は、取れる概要と元の URL だけ。
 
 ### 10 章の実装と、設計と違った点（v0.1・2026-11-24）
-`backend/qnapnewshub/polling.py`（取得先ごとの状態・間隔）・`dedup.py`（重複）・`portability.py`（CSV・OPML）・`net.py` の `http_get_conditional`・`sources.py` の `FetchMeta`・`sourcemgr.py` の `infer_origin`。
+`backend/noesis/polling.py`（取得先ごとの状態・間隔）・`dedup.py`（重複）・`portability.py`（CSV・OPML）・`net.py` の `http_get_conditional`・`sources.py` の `FetchMeta`・`sourcemgr.py` の `infer_origin`。
 - **条件付きの取得は RSS・Atom（`rss:` の取得先）だけ**。GitHub・Hacker News・フォーラム・Google ニュースの検索・一覧の巡回は、API かページなので対象外（毎回取る）。304 は成功に数え、履歴の `status` に 304 を残し、本文を解析しない。解析に失敗した応答の ETag は覚えない。
 - **状態の置き場**: `news/fetch-state.json`（メモリが正。Write Coordinator のまとめ書きのとき、記事と同じ瞬間に書く）。強制終了では最大 30 分の分（ETag と次の予定）が戻る。再起動の直後は、保存した最後の取得の時刻から続ける（起動のたびに全部を取りに行かない）。
 - **Adaptive Polling**: 新着が出た取得の間隔の指数平均の半分を次の間隔にする（出る頻度の 2 倍で見に行く）。履歴が無いうちは 1.5 倍ずつ伸び縮み。範囲は基準の 1/2〜8 倍。基準は取得先ごとの間隔か設定の既定。**固定**は設定 `fixed`（基準のまま。失敗でだけ延ばす）。「次の取得の予定」は最後の取得の時刻 ＋ いまの間隔（取得先の管理の画面）。
@@ -621,10 +621,10 @@ RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出�
 - SSRF（私的な IP・リダイレクトの各段）・XML（外部の実体・過大な展開を禁止）・HTML（スクリプトを無効に）・API の認証（読み取りと書き込みを分ける）・AI の出力は JSON Schema で検査・事実と主張に出どころ・トランザクションと冪等性・整合性のある世代のバックアップ・著作権（保存と書き出しの対象を制御）。
 
 ### 13 章の実装: 更新の守り（0.1.1）
-アプリの更新（docs/UPDATE.md）は、Release の manifest の **Ed25519 署名**・名前・版・大きさ・sha256 をすべて確かめてからだけ入れる。取得は https・GitHub のホストだけ・リダイレクトの各段を検査・300MB まで。操作は管理者の session だけ（API トークンは不可）。試験用の差し替えは `NEWSHUB_INSTALL=qpkg-sim` のときだけ効く。
+アプリの更新（docs/UPDATE.md）は、Release の manifest の **Ed25519 署名**・名前・版・大きさ・sha256 をすべて確かめてからだけ入れる。取得は https・GitHub のホストだけ・リダイレクトの各段を検査・300MB まで。操作は管理者の session だけ（API トークンは不可）。試験用の差し替えは `NOESIS_INSTALL=qpkg-sim` のときだけ効く。
 
 ## 14. アプリ
-QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPad の PWA・夜の表示・自動起動・データを残す更新・App Center での停止と再開・LAN・HTTPS（Tailscale などと）・アイコンは QNAP・PWA・iOS で共通（案「Knowledge Hub」: 点と線のつながりの図）。用意するもの: SVG の元・favicon・apple-touch-icon（180）・PWA（192・512）・maskable・QPKG（QDK の決まりの通常・無効・80px）。
+Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPad の PWA・夜の表示・自動起動・データを残す更新・App Center での停止と再開・LAN・HTTPS（Tailscale などと）・アイコンは QNAP・PWA・iOS で共通（案「Knowledge Hub」: 点と線のつながりの図）。用意するもの: SVG の元・favicon・apple-touch-icon（180）・PWA（192・512）・maskable・QPKG（QDK の決まりの通常・無効・80px）。
 
 ### 14.5 データの移行（デスクトップ → QNAP・全データごと。feat/data-migration・2026-11-29）
 管理者が画面（設定 →「データの移行」）か CLI で 1 つのファイル（tar.gz）に書き出し、移す先で取り込む。実装は `migration.py`（API は `migration_router.py`・CLI は `cli.py` の backup-*）。
@@ -658,7 +658,7 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 **デスクトップ → QNAP の手順**: ① デスクトップの画面で「書き出す」（鍵を含める）→ ファイルを QNAP の PC へ。② QNAP の画面で（管理者を作ってログイン）「ファイルを選ぶ」→ 中身（記事・Things・イベント・取得先の数）を確かめて「取り込みを予約する」。③ App Center でアプリを停止 → 開始。④ 設定の「データの移行」に結果が出る。退避した `restore-backup-<時刻>/` は、確かめたあと手で消してよい。⑤ 翻訳モデルは設定の「翻訳」で取得し直す。CLI では `./hub.sh backup-export --out FILE [--no-secrets]`・`backup-inspect FILE`・`backup-import FILE [--apply-now]`・`backup-verify FILE --data-dir DIR`。
 
 ### 14.6 知識の分野（N2・2026-11-30・feat/n2-knowledge-shards。計画 `PLAN-integrated-knowledge.md` 1.6〜1.6.2）
-ニュース以外の資料（論文・特許・規格・自分のアイデアなど）の**正本の器と口**。ニュースの表・Things・辺は今の DB のまま（動きは変えない）。PC のデータの移行は N4〜N6（まだ入れない）。コードは `backend/qnapnewshub/knowledge/` と `knowledge_router.py`。
+ニュース以外の資料（論文・特許・規格・自分のアイデアなど）の**正本の器と口**。ニュースの表・Things・辺は今の DB のまま（動きは変えない）。PC のデータの移行は N4〜N6（まだ入れない）。コードは `backend/noesis/knowledge/` と `knowledge_router.py`。
 - **分野**（`registry.py`・設定は `data/knowledge/shards.json`・0600）: general・papers・patents_public・software・law・economy（公開）／standards・patents_vault・ideas_vault（**金庫**＝守る資料）。名前は ControlDeck の分野（general・patents・standards）に合わせ、特許は公報（公開）と案件・アイデア（金庫）に分けた。分野は API・設定の画面で足せる。**金庫かどうかは作るときに決まり、後から公開へは変えられない**（名前が `_vault` で終わる・`standards` は常に金庫。fail-closed）。
 - **3 層**（調査 3 章）: 分野ごとに `data/knowledge/<分野>/index.sqlite3`（**索引**。題・識別子・区分・policy・要旨・全文検索〔**bigram の 1 つの索引**＝`docs_bi`。CJK の連なりを Python で 2 文字ずつに切って空白で区切り `porter unicode61 remove_diacritics 2` の中身を持たない FTS5 に入れる。英数字の語はそのまま語幹で入る。問いは空白で語に分け、語ごとの BM25（最良を 1 に正規化）の和＋句の一致の加点で、**合う語の数が多い順→点の順**＝`shardstore.search_text`。1 字の語は索引で引かず候補に含まれるかで数え、全部が 1 字なら LIKE。句は `searchindex.phrase` を使い回す。2026-11-30 の評価でニュースの写し 13,302 件の 2 字の語だけの問いが Recall@10 0.00→0.99・索引 49.5→15.0 MB〕・チャンクごとの埋め込み INT8・分野ごとの変更の記録 change_log）と `body.sqlite3`（**本体**。本文・チャンク・チャンクの全文検索 `chunks_bi`〔rowid = doc_id×2^24+ord〕）。**古い DB は開くとき 1 回だけ**正本の行から bigram の索引を 1 つの取引で作り直し、古い trigram の表（`docs_fts`・`chunks_fts`・`*_fts_word`）を捨てる（印は meta の `fts`。途中で落ちたら元のまま次に開くとき再開。ファイルの縮小〔VACUUM〕はしない）。共通の物（Things）と辺は今の DB。
 - **状態と開閉**（`pool.py`）: 常駐（索引も本体も開いたまま）・索引のみ（索引は開いたまま。本体は要るときだけ開き、LRU で閉じる＝同時に開く数の上限 `max_open_bodies`（既定 3）と使われない秒数 `idle_seconds`（既定 120））・休止（何も開かない。読み書きは 409。中身は残る）。分野の DB を開く道は `pool.acquire` だけ。
@@ -687,7 +687,7 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 | 自分の取得 | つないで有効の間は、自動のニュース取得・connector を止める（設定 `peer.stop_own_fetch`・既定 true。`service.news_loop` が `peer.fetch_paused()` を見る）。同じ記事を 2 回取りに行かない。手動の「更新」は止めない。「止める」にすると自分の取得も戻る |
 
 **負荷の計測（`loadlog.py`。primary で常に・軽く）**
-- 1 分に 1 点（`NEWSHUB_LOAD_INTERVAL` は試験用）。項目: CPU（プロセス＝1 コア 100%・機械全体 `/proc/stat`）・メモリ（RSS・機械の総量と空き）・ディスク（プロセス `/proc/self/io` の量と回数・機械全体 `/proc/diskstats` の物理ディスクの量と回数）・DB の大きさ（news.sqlite3＋WAL・知識の分野）・SQLite の問い合わせ（ニュース DB の engine のフックで回数・合計の時間・遅いものの上位 3。値は記録せず、IN の並び・リテラルは丸める）・処理ごとの時間と回数（`@loadlog.timed("…")`: fetch・body・prep・prep_backfill・extract・cards・index・compact・translate・connectors・digest・shard_state・peer_sync）・取得の件数（`funnel.today_totals()` の 1 分ごとの増え）・待ち行列（未保存の数）。
+- 1 分に 1 点（`NOESIS_LOAD_INTERVAL` は試験用）。項目: CPU（プロセス＝1 コア 100%・機械全体 `/proc/stat`）・メモリ（RSS・機械の総量と空き）・ディスク（プロセス `/proc/self/io` の量と回数・機械全体 `/proc/diskstats` の物理ディスクの量と回数）・DB の大きさ（news.sqlite3＋WAL・知識の分野）・SQLite の問い合わせ（ニュース DB の engine のフックで回数・合計の時間・遅いものの上位 3。値は記録せず、IN の並び・リテラルは丸める）・処理ごとの時間と回数（`@loadlog.timed("…")`: fetch・body・prep・prep_backfill・extract・cards・index・compact・translate・connectors・digest・shard_state・peer_sync）・取得の件数（`funnel.today_totals()` の 1 分ごとの増え）・待ち行列（未保存の数）。
 - **重ならない**: プロセスの読みは `metrics` の関数を使い回し、取得の件数は `funnel`、待ちは `writer` を呼ぶ。`metrics` の 5 分の点（24 時間・メモリだけ）は診断のグラフ用に残し、こちらは「30 日・ディスクに残る・相手へ配る」記録。
 - **保存**: 別の小さな SQLite `news/loadlog.sqlite3`（1 点＝数の列＋ extra の JSON）。書き込みは **Write Coordinator のまとめ書き**（`stage_state`。既定 30 分に 1 回・1 トランザクション）。1 分ごとにはメモリに積むだけで、お休み中・HDD の休止を妨げない（積む上限 2,880 点＝2 日、超えたら古い方から捨てる）。配るとき（`GET /load/samples`）はファイルの分とメモリの分を合わせて返す。**保持**: 既定 30 日（`load.keep_days`）・64MB（`load.max_mb`。超えたら書くとき古い方から削る）。
 - **自分のコスト**: 1 点ごとに測るのにかかった CPU 時間（`self_ms`）と SQL フックの合計の時間（`hook_ms`）を残し、診断の「計測の重さ」に出す。実測（開発 PC）: 1 点 約 0.15ms の CPU（1 分に 0.00025%）・フックは問い合わせ 1 回あたり数 µs。1 点の大きさは約 0.8KB（処理・遅い問い合わせが多い分）で、30 日で最大 約 35MB（上限 64MB の中）。
@@ -720,7 +720,7 @@ QnapNewsHub。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone �
 推論 PC の Noesis（ゲートウェイが使える環境）で、物・関係の取り出しを「空いたときにまとめて」行う経路（`analysis.py`）。QNAP（ゲートウェイ無し）では動かず、今までどおり。
 - **採用値の根拠**（~/ControlDeck-評価/ の「Radiance の並列数と 1 回の記事数」「関係の取り出しのモデル比較」の実測）: 取り出しだけ（`prep.build_prompt(extract_only=True)`）・思考オフ・1 回 2 記事・8 並列が最良（並列は 12-01 に max_num_seqs を替えて再起動して測り直し、9 本が最良: 8 本 65・9 本 81・12 本 66・16 本 71・20 本 80 記事/分。Radiance の max_num_seqs も 9）。本番の全部入り（訳・話題・取り出しを 1 回）より関係の P 28→66%・R 10→25%、108 記事/分。思考オフはゲートウェイの本文に `chat_template_kwargs.enable_thinking=false`・`reasoning.enabled=false`・`reasoning_effort="none"` を足す（足さないと思考が出力枠を使い切り、本文が空になる）。
 - **設定** `llm.analysis`（既定は入・上の採用値。画面は「分析用の取り出し」。数値はエキスパートの中）と `llm.gateway.thinking`（既定は真＝モデルの既定のまま。Strata の Inkling は Qwen 用の思考オフの引数で動かないため。Radiance をふだんの下ごしらえに使うなら偽に）。分析が「働く」のは設定が入・取り出しが入・ゲートウェイの URL あり（`prep.analysis_active`。`gateway.enabled` は問わない＝ふだんの訳は OpenRouter のまま、取り出しだけ推論 PC へ）のとき。働くとき、ふだんの下ごしらえ（`prep.run`）は訳・話題・概要だけ、夜の取り出し直し（`run_backfill`）は動かない（二重に取り出さない）。
-- **仕事の間隔**: `analysis.loop` が起動 2 分後から 5 分ごとに `run` を呼ぶ（`NEWSHUB_AUTO!=0` のときだけ。1 回が長引いたら終わってから数える。重ならない）。
+- **仕事の間隔**: `analysis.loop` が起動 2 分後から 5 分ごとに `run` を呼ぶ（`NOESIS_AUTO!=0` のときだけ。1 回が長引いたら終わってから数える。重ならない）。
 - **走る条件**（ControlDeck の `GET {gateway}/status` = `active_requests`・`background_requests`・`last_foreground_at`・`loaded`・`now`）: active_requests==0 かつ 前景から idle_minutes（既定 10）以上（前景がまだ無い null も空き）のときだけ、モデルが loaded なら走る／loaded でなく swap_when_idle なら `POST /models/{model}/load` で載せてから走る（載っていても前景が 10 分以内なら走らない＝OpenCode の手順の合間は処理中 0 になるので、そこへ 8 本を流し込まない）／それ以外・status が使えない（404 など）→ 何もせず次の回へ。
 - **前景に譲る**: 新しい塊を送る直前に毎回 status を読み、active_requests>0・`last_foreground_at` が走り始めの `now` より新しい・status が読めない、のどれかなら新しい塊を送らず終わる（送り済みの塊は待つ。残りの記事は未済のまま次の回が拾う）。通信の失敗が 3 回続いたらその回をやめる。
 - **走り方**: 本文は `llm.analysis.lead_chars`（既定 7000 字。D1 の実測で 1500→7000 字にすると物 R 63→71%・P は同じ。訳のふだんの下ごしらえは頭 1500 字のまま）まで送る。extract_v=0 の記事を新しい順に max_per_run（既定 2000）件まで選び（まだ書いていない印・新着を重ねる）、2 記事ずつ `asyncio.Semaphore(parallel)` で流し、合格しない記事だけ strict で 1 回やり直し、結果は `prep._apply_extract_only`（Write Coordinator のまとめ書き）。やり直しても合格しない記事はそのプロセスの間は選ばない。

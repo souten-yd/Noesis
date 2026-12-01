@@ -40,12 +40,12 @@ BUDGET = {"server_s": 1.0, "draw_s": 2.0, "fps": 30.0}
 # ---- 合成データ ----
 
 def build_synthetic(data_dir: Path, n_conn: int, n_iso: int, edge_ratio: float, seed: int) -> dict:
-    """関係のある点 n_conn・孤立した点 n_iso の記事の DB を data_dir/news に作る（NEWSHUB_DATA を data_dir にして呼ぶ）。"""
-    os.environ["NEWSHUB_DATA"] = str(data_dir)
-    os.environ.setdefault("NEWSHUB_AUTO", "0")
+    """関係のある点 n_conn・孤立した点 n_iso の記事の DB を data_dir/news に作る（NOESIS_DATA を data_dir にして呼ぶ）。"""
+    os.environ["NOESIS_DATA"] = str(data_dir)
+    os.environ.setdefault("NOESIS_AUTO", "0")
     from sqlalchemy import text
 
-    from qnapnewshub import db as news_db
+    from noesis import db as news_db
 
     rng = random.Random(seed)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -117,10 +117,10 @@ def _rss_mb() -> float:
 
 def measure_server_one(data_dir: str, size: int, runs: int) -> dict:
     """このプロセスで 1 つの点の数を測る（呼ぶ側が点の数ごとに別のプロセスにする＝ピークのメモリがその数のものになる）。"""
-    os.environ["NEWSHUB_DATA"] = data_dir
-    os.environ.setdefault("NEWSHUB_AUTO", "0")
-    from qnapnewshub import db as news_db
-    from qnapnewshub import settings, things
+    os.environ["NOESIS_DATA"] = data_dir
+    os.environ.setdefault("NOESIS_AUTO", "0")
+    from noesis import db as news_db
+    from noesis import settings, things
 
     news_db.engine()
     base = _rss_mb()
@@ -178,11 +178,11 @@ def measure_browser(data_dir: Path, sizes: list[int], browser: str, port: int, t
     if not (ROOT / "frontend" / "dist" / "index.html").exists():
         print("frontend/dist がありません。先に画面を build してください（cd frontend && npx tsc -b && npx vite build）。--no-browser で飛ばせます", file=sys.stderr)
         return []
-    env = {**os.environ, "NEWSHUB_DATA": str(data_dir), "NEWSHUB_AUTO": "0", "NEWSHUB_HOST": "127.0.0.1", "NEWSHUB_PORT": str(port)}
+    env = {**os.environ, "NOESIS_DATA": str(data_dir), "NOESIS_AUTO": "0", "NOESIS_HOST": "127.0.0.1", "NOESIS_PORT": str(port)}
     user, pw = "benchuser", "bench-" + "".join(random.Random(os.getpid()).choices("abcdefghijklmnop", k=12))
-    subprocess.run([sys.executable, "-c", f"from qnapnewshub import auth; auth.create_admin({user!r}, {pw!r})"], cwd=ROOT / "backend", env=env, check=True, capture_output=True)
+    subprocess.run([sys.executable, "-c", f"from noesis import auth; auth.create_admin({user!r}, {pw!r})"], cwd=ROOT / "backend", env=env, check=True, capture_output=True)
     log = open(tmp / "server.log", "w", encoding="utf-8")
-    srv = subprocess.Popen([sys.executable, "-m", "qnapnewshub.cli", "run"], cwd=ROOT / "backend", env=env, stdout=log, stderr=subprocess.STDOUT)
+    srv = subprocess.Popen([sys.executable, "-m", "noesis.cli", "run"], cwd=ROOT / "backend", env=env, stdout=log, stderr=subprocess.STDOUT)
     try:
         for _ in range(80):
             try:
@@ -197,14 +197,14 @@ def measure_browser(data_dir: Path, sizes: list[int], browser: str, port: int, t
             return []
         # 点の数ごとに設定（map.limits）を書き換える: サーバーは呼ぶたびに設定のファイルを読む
         cfgs = []
-        from qnapnewshub import settings
+        from noesis import settings
 
         for s in sizes:
             ceil = settings.MAP_LIMIT_CEIL
             cfgs.append({"size": s, "limits": {"nodes": min(s, ceil["nodes"]), "edges": min(s * 3, ceil["edges"]), "isolated": 0, "community_nodes": 1000, "community_edges": 5000}})
         spec = tmp / "spec.json"
         spec.write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "user": user, "password": pw, "browser": browser, "gl": gl, "settings_path": str(data_dir / "news" / "settings.json"), "cases": cfgs}), encoding="utf-8")
-        p = subprocess.run([node, "scripts/map-bench.mjs", str(spec)], cwd=ROOT / "frontend", capture_output=True, text=True, timeout=3600, env={**os.environ, "NEWSHUB_DATA": str(data_dir)})
+        p = subprocess.run([node, "scripts/map-bench.mjs", str(spec)], cwd=ROOT / "frontend", capture_output=True, text=True, timeout=3600, env={**os.environ, "NOESIS_DATA": str(data_dir)})
         if p.stderr.strip():
             print(p.stderr.strip()[-3000:], file=sys.stderr, flush=True)
         if p.returncode != 0:
@@ -267,7 +267,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="知識の地図の点・線の上限の実測")
     ap.add_argument("--sizes", default=",".join(str(s) for s in SIZES))
     ap.add_argument("--dir", default="", help="作業の置き場（既定は一時。終わったら消す）")
-    ap.add_argument("--real", default="", help="実データの写しの置き場（NEWSHUB_DATA の形。本物は渡さない）")
+    ap.add_argument("--real", default="", help="実データの写しの置き場（NOESIS_DATA の形。本物は渡さない）")
     ap.add_argument("--out", default="", help="結果の置き場（既定は ./map-bench-結果/）")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--browser", default="chromium", choices=["chromium", "firefox", "webkit"])
@@ -278,7 +278,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     a = ap.parse_args()
     sizes = sorted({int(x) for x in a.sizes.split(",") if x.strip()})
-    work = Path(a.dir) if a.dir else Path(tempfile.mkdtemp(prefix="newshub-mapbench-"))
+    work = Path(a.dir) if a.dir else Path(tempfile.mkdtemp(prefix="noesis-mapbench-"))
     work.mkdir(parents=True, exist_ok=True)
     out_dir = Path(a.out) if a.out else Path.cwd() / "map-bench-結果"
     out_dir.mkdir(parents=True, exist_ok=True)

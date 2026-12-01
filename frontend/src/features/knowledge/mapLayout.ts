@@ -66,7 +66,7 @@ export function scatterOutside(ids: number[], reach: number): Map<number, Pos> {
 }
 
 /** 点の半径（世界の単位。夜の配置の座標と同じ単位）。幅は 2〜9（最大は最小の約 4.5 倍）。重要度を cap（上位 5% の値）で割って平方根で縮め、cap 以上は頭打ち。
- *  backend/qnapnewshub/mapgrav.py の radius と同じ式（式を変えたら両方を直す。試験が文字列で確かめる）。 */
+ *  backend/noesis/mapgrav.py の radius と同じ式（式を変えたら両方を直す。試験が文字列で確かめる）。 */
 export const RADIUS_MIN = 2;
 export const RADIUS_MAX = 9;
 export const radiusOf = (importance: number, cap = 1) => RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * Math.min(1, cap > 0 ? Math.sqrt(Math.max(0, importance) / cap) : 0);
@@ -85,7 +85,7 @@ export const CLUSTER_DARK = ["#6ea8ff", "#a78bfa", "#f472b6", "#fbbf24", "#22d3e
 export const CLUSTER_LIGHT = ["#2563eb", "#7c3aed", "#db2777", "#d97706", "#0891b2", "#e11d48", "#059669", "#6d28d9"];
 export const NO_CLUSTER = { dark: "#8a8fb0", light: "#7c819b" };
 
-/** 丸の縁の最小の間隔（世界の単位）。backend/qnapnewshub/mapgrav.py の OVERLAP_GAP と同じ値（試験が文字列で確かめる）。 */
+/** 丸の縁の最小の間隔（世界の単位）。backend/noesis/mapgrav.py の OVERLAP_GAP と同じ値（試験が文字列で確かめる）。 */
 export const OVERLAP_GAP = 3;
 export interface Disc { x: number; y: number; r: number }
 

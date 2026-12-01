@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from sqlalchemy import create_engine, inspect, text
 
-from qnapnewshub import db as news_db
+from noesis import db as news_db
 
 
 def _old_db(path) -> None:

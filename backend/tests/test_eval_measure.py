@@ -10,7 +10,7 @@ import sqlite3
 
 import pytest
 
-from qnapnewshub import ztext
+from noesis import ztext
 from tools.eval_measure import draft, score, sheet
 from tools.eval_measure import sample as smp
 from tools.eval_measure.common import body_hash, locate, read_jsonl, write_jsonl

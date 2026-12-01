@@ -12,9 +12,9 @@ import time
 
 import pytest
 
-from qnapnewshub import changes, loadlog, peer, service, settings
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Entity, Relationship
+from noesis import changes, loadlog, peer, service, settings
+from noesis import db as news_db
+from noesis.db import Entity, Relationship
 
 
 def _row(t: int, extra: dict | None = None, **kw) -> dict:
@@ -159,13 +159,13 @@ def test_news_loop_skips_fetch_only_when_paused(client, monkeypatch, paused):
     async def none(*a, **k):
         return []
 
-    monkeypatch.setenv("NEWSHUB_AUTO", "1")
+    monkeypatch.setenv("NOESIS_AUTO", "1")
     monkeypatch.setattr(service, "refresh", fake_refresh)
     monkeypatch.setattr(service, "due_keys", lambda *a, **k: ["k"])
     monkeypatch.setattr(service, "FIRST_DELAY_SECONDS", 0)
     monkeypatch.setattr(peer, "fetch_paused", lambda: paused)
     monkeypatch.setattr(service.connectors, "run_due", none)
-    import qnapnewshub.digest as digest
+    import noesis.digest as digest
 
     monkeypatch.setattr(digest, "run_due", none)
     monkeypatch.setattr(service.asyncio, "sleep", fake_sleep)

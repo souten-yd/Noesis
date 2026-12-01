@@ -22,7 +22,7 @@ from . import metrics
 
 PATHS = ("fulltext", "seeds", "neighbors", "meet", "ppr", "context", "tools")
 PATH_LABEL = {"fulltext": "① 全文だけ", "seeds": "② 種", "neighbors": "③ 種＋周り 1 段", "meet": "③' 種＋会合の展開", "ppr": "④ 種＋局所 PPR", "context": "⑤ 物の文脈", "tools": "⑥ ⑤＋変化・比較の道具"}
-H = {"X-Requested-With": "NewsHub"}
+H = {"X-Requested-With": "Noesis"}
 SEED_LIMIT = 10
 EXPAND_FROM = 3       # 種の物のうち、周りへ広げる数
 EXPAND_MAX = 30
@@ -104,7 +104,7 @@ class Run:
 
     def call(self, method: str, url: str, **kw):
         """1 回の呼び出し。キャッシュを捨てて時間を測る。(JSON, ミリ秒)。"""
-        from qnapnewshub import rcache
+        from noesis import rcache
 
         rcache.reset()
         t = time.perf_counter()
@@ -285,7 +285,7 @@ class Run:
         return metrics.dedupe(refs), txt, ms
 
     def _text_call(self, body: dict) -> tuple[str, float]:
-        from qnapnewshub import rcache
+        from noesis import rcache
 
         rcache.reset()
         t = time.perf_counter()
@@ -320,7 +320,7 @@ class Run:
                         refs.append(f"clm:{p['claim_id']}")
                     if p.get("doc"):
                         refs.append(f"doc:{p['doc']}")
-        from qnapnewshub import bench, watch
+        from noesis import bench, watch
 
         text = watch.text(ch) + "\n" + bench.compare_text(cp)
         return metrics.dedupe(refs), text, ms1 + ms2

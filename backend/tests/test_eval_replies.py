@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from qnapnewshub import db as ndb
+from noesis import db as ndb
 from tools.eval_extract import replies
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)

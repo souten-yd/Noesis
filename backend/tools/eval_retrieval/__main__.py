@@ -33,12 +33,12 @@ def main(argv: list[str] | None = None) -> int:
     if not db_path.is_file():
         print(f"{db_path} がありません（--data は news/news.sqlite3 を含む置き場）", file=sys.stderr)
         return 2
-    default = (Path.home() / ".local" / "share" / "qnapnewshub").resolve()
-    if os.environ.get("NEWSHUB_ALLOW_REAL_DATA") != "1" and data == default:
+    default = (Path.home() / ".local" / "share" / "noesis").resolve()
+    if os.environ.get("NOESIS_ALLOW_REAL_DATA") != "1" and data == default:
         print("本物の置き場は指せません。コピーを --data に渡してください", file=sys.stderr)
         return 2
-    os.environ["NEWSHUB_DATA"] = str(data)
-    os.environ["NEWSHUB_AUTO"] = "0"      # 取得・まとめ書きの見張りは動かさない（外へ通信しない）
+    os.environ["NOESIS_DATA"] = str(data)
+    os.environ["NOESIS_AUTO"] = "0"      # 取得・まとめ書きの見張りは動かさない（外へ通信しない）
     qpath = Path(a.questions).expanduser()
     from . import build_questions, checks, report, runner
 
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
 
     import sqlite3
     from fastapi.testclient import TestClient
-    from qnapnewshub.main import app
+    from noesis.main import app
 
     c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     cnt = lambda t: c.execute(f"SELECT count(*) FROM {t}").fetchone()[0]  # noqa: E731
@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         user = "evalbot-" + secrets.token_hex(3)
         r = client.post("/api/v1/auth/setup", json={"username": user, "password": pw})
         if r.status_code != 200:      # すでに管理者がいる置き場（コピーの使い回し）: 評価用の利用者を足してログインする
-            from qnapnewshub import auth
+            from noesis import auth
 
             auth.create_user(user, pw)
             r = client.post("/api/v1/auth/login", json={"username": user, "password": pw})

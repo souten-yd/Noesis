@@ -11,7 +11,7 @@ import socket
 
 import pytest
 
-from qnapnewshub import discovery
+from noesis import discovery
 
 QUERY = json.dumps({"q": discovery.MAGIC_Q, "v": discovery.PROTOCOL}).encode()
 
@@ -55,7 +55,7 @@ def test_ignores_malformed_queries(monkeypatch, data):
 def test_reply_never_contains_secrets(monkeypatch, tmp_path):
     """答えの鍵は決まった 6 つだけ。トークン・番号・ユーザー名・データの置き場のパス・秘密の値を含まない。"""
     monkeypatch.setattr(discovery, "interface_addresses", lambda: ["192.0.2.10"])
-    from qnapnewshub import link, secretbox
+    from noesis import link, secretbox
 
     secretbox.set_secret("openrouter", "sk-or-v1-" + "q" * 24)
     link.start_pairing(1)
@@ -89,23 +89,23 @@ def test_rate_limit_per_source_and_global(monkeypatch):
 
 
 def test_loopback_listen_does_not_answer(monkeypatch):
-    monkeypatch.setenv("NEWSHUB_HOST", "127.0.0.1")
-    monkeypatch.setenv("NEWSHUB_DISCOVERY_PORT", "18788")
+    monkeypatch.setenv("NOESIS_HOST", "127.0.0.1")
+    monkeypatch.setenv("NOESIS_DISCOVERY_PORT", "18788")
     assert asyncio.run(discovery.start()) is None
     assert discovery.status() == {"lan": False, "discovery_port": 18788, "answering": False, "urls": []}
     assert discovery.candidate_urls("127.0.0.1", 8790) == []
 
 
 def test_discovery_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("NEWSHUB_HOST", "0.0.0.0")
-    monkeypatch.setenv("NEWSHUB_DISCOVERY_PORT", "off")
+    monkeypatch.setenv("NOESIS_HOST", "0.0.0.0")
+    monkeypatch.setenv("NOESIS_DISCOVERY_PORT", "off")
     assert asyncio.run(discovery.start()) is None
     assert discovery.status()["answering"] is False
 
 
 def test_hubconf_discovery_port_validation():
-    from qnapnewshub import hubconf
-    from qnapnewshub.sources import ConfigError
+    from noesis import hubconf
+    from noesis.sources import ConfigError
 
     assert hubconf.normalize({})["discovery_port"] == 8790
     assert hubconf.normalize({"discovery_port": 0})["discovery_port"] == 0
@@ -116,12 +116,12 @@ def test_hubconf_discovery_port_validation():
 
 def test_real_udp_round_trip_on_loopback_address(monkeypatch):
     """実際の UDP の往復: 127.0.0.2 に待ち受けを張り、問い → 答え。違う形には答えない（1 秒待っても来ない）。"""
-    monkeypatch.setenv("NEWSHUB_HOST", "127.0.0.2")      # 127.0.0.1 以外なので「LAN に出している」扱い
-    monkeypatch.setenv("NEWSHUB_PORT", "18787")
+    monkeypatch.setenv("NOESIS_HOST", "127.0.0.2")      # 127.0.0.1 以外なので「LAN に出している」扱い
+    monkeypatch.setenv("NOESIS_PORT", "18787")
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.2", 0))
         udp_port = probe.getsockname()[1]
-    monkeypatch.setenv("NEWSHUB_DISCOVERY_PORT", "off")
+    monkeypatch.setenv("NOESIS_DISCOVERY_PORT", "off")
     monkeypatch.setattr(discovery, "configured_port", lambda: udp_port if udp_port >= 1024 else 0)
 
     async def run() -> tuple[dict, bool]:
@@ -159,8 +159,8 @@ def test_link_screen_shows_lan_urls(admin_client, monkeypatch):
     """「つなぐ」の画面（GET /link）に、LAN の URL の候補と発見の応答の状態が出る。127.0.0.1 待ち受けなら候補は空。"""
     admin = admin_client
     assert admin.get("/api/v1/link").json()["lan"]["urls"] == []
-    monkeypatch.setenv("NEWSHUB_HOST", "0.0.0.0")
-    monkeypatch.setenv("NEWSHUB_PORT", "8790")
+    monkeypatch.setenv("NOESIS_HOST", "0.0.0.0")
+    monkeypatch.setenv("NOESIS_PORT", "8790")
     monkeypatch.setattr(discovery, "interface_addresses", lambda: ["192.0.2.10"])
     lan = admin.get("/api/v1/link").json()["lan"]
     assert lan["urls"] == ["http://192.0.2.10:8790"] and lan["answering"] is True and lan["discovery_port"] == 8790

@@ -1,7 +1,7 @@
 ######################################################################
-# QnapNewsHub の package_routines（QDK 2.5.3）。
+# Noesis の package_routines（QDK 2.5.3）。
 # - プログラム（python・site・app・web）は QPKG の置き場に入れ、更新のたびに入れ替える。
-# - データ（記事・設定・暗号化した鍵）は QPKG の外の置き場（既定は .qpkg/QnapNewsHub-data）に置き、更新でも消さない。
+# - データ（記事・設定・暗号化した鍵）は QPKG の外の置き場（既定は .qpkg/Noesis-data）に置き、更新でも消さない。
 #   QPKG を消してもデータは残す（消すときは手で。docs/QPKG.md）。
 ######################################################################
 
@@ -15,14 +15,14 @@ pkg_pre_install(){
 }
 
 pkg_post_install(){
-    DATA=$($CMD_GETCFG QnapNewsHub Data_Dir -d "" -f /etc/config/qpkg.conf)
+    DATA=$($CMD_GETCFG Noesis Data_Dir -d "" -f /etc/config/qpkg.conf)
     if [ -z "$DATA" ]; then
-        DATA="${SYS_QPKG_DIR%/*}/QnapNewsHub-data"
-        $CMD_SETCFG QnapNewsHub Data_Dir "$DATA" -f /etc/config/qpkg.conf
+        DATA="${SYS_QPKG_DIR%/*}/Noesis-data"
+        $CMD_SETCFG Noesis Data_Dir "$DATA" -f /etc/config/qpkg.conf
     fi
     $CMD_MKDIR -p "$DATA"
     $CMD_CHMOD 700 "$DATA"
-    $CMD_CHMOD 755 "$SYS_QPKG_DIR/QnapNewsHub.sh"
+    $CMD_CHMOD 755 "$SYS_QPKG_DIR/Noesis.sh"
     # 待ち受けの番号は 8790 に固定（qpkg.cfg。QDK の register_qpkg が入れるたびに qpkg.conf の Web_Port・Service_Port へ書く。
     # 2026-12-01 利用者の決定: 8790 に固定・8787 は使わない。QNAP の別のアプリが 8787・8788 を使っていたため）
     return 0

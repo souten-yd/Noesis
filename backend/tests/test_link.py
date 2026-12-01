@@ -25,9 +25,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from qnapnewshub import artifacts, auth, changes, jobs, link, secretbox, sources, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Artifact, Embedding, Entity, Event, EventArticle, Job, NewsItem
+from noesis import artifacts, auth, changes, jobs, link, secretbox, sources, writer
+from noesis import db as news_db
+from noesis.db import Artifact, Embedding, Entity, Event, EventArticle, Job, NewsItem
 from tests.conftest import CSRF_HEADERS
 from tests.test_writer import items
 
@@ -99,7 +99,7 @@ def _reset_link():
 
 def save_items(n: int, start: int = 0) -> list[int]:
     writer.get()
-    from qnapnewshub import store
+    from noesis import store
 
     store.stage_items(items(n, start))
     writer.flush("test")
@@ -267,7 +267,7 @@ def test_link_token_cannot_call_any_management_api(client, cd):
             checked += 1
     assert checked >= 25      # 管理系・書き込み系を実際に何本も確かめた
     # link_user の付いた書き込みは、その API だけ（session・読み取りトークンは入れない）
-    from qnapnewshub import knowledge_router
+    from noesis import knowledge_router
 
     link_routes = {(m, r.path) for r in api_routes(client.app) if (auth.link_user in _calls(r.dependant) or knowledge_router.knowledge_writer in _calls(r.dependant)) for m in r.methods}
     assert link_routes == allowed_writes - {("POST", "/api/v1/link/pair")}
@@ -285,7 +285,7 @@ def test_sealed_secret_roundtrip_stores_encrypted_and_never_leaks(client, cd, ca
         r = cd.send_secret("openrouter", value)
     assert r.status_code == 200 and r.json() == {"ok": True, "name": "openrouter"}
     assert secretbox.get_secret("openrouter_key") == value and client.get("/api/v1/news/openrouter-key").json() == {"set": True}
-    from qnapnewshub import config
+    from noesis import config
 
     assert value not in (config.data_dir() / "secrets.json").read_text()
     shown = [client.get("/api/v1/link").text, client.get("/api/v1/diagnostics").text, client.get("/api/v1/diagnostics/bundle").text, r.text, caplog.text]
@@ -323,7 +323,7 @@ def test_sealed_secret_rejects_tamper_wrong_slot_wrong_recipient_and_unknown_nam
 def test_hub_key_is_stable_and_stored_encrypted(client):
     a = link.hub_identity()
     assert link.hub_identity() == a and len(base64.b64decode(a["public_key"])) == 32 and len(a["fingerprint"]) == 24
-    from qnapnewshub import config
+    from noesis import config
 
     assert "link_x25519" in json.loads((config.data_dir() / "secrets.json").read_text())      # 暗号化した置き場の中
 
@@ -332,7 +332,7 @@ def test_hub_key_is_stable_and_stored_encrypted(client):
 
 def test_changes_only_persisted_cursor_monotonic_and_pagination(client, cd, fast):
     """目的: 差分は保存済みだけ・cursor は単調に増え続きから取れる・更新も新しい番号で出る・limit で区切れる。根拠: ARCHITECTURE 9（未保存を保存済みとして扱わない）。"""
-    from qnapnewshub import store
+    from noesis import store
 
     store.stage_items(items(5))
     assert cd.get("/changes").json()["changes"] == []      # 未保存は出ない
@@ -361,7 +361,7 @@ def test_changes_only_persisted_cursor_monotonic_and_pagination(client, cd, fast
 
 def test_changes_report_deletes_archives_entities_events_and_filters(client, cd, fast):
     """目的: 古い記事の削除（prune）は op=delete、重複に畳まれた記事は op=archive、物・イベントも出る。種類・チャンネルの絞り込みが効く。"""
-    from qnapnewshub import store
+    from noesis import store
 
     store.stage_items(items(4) + [sources.make_item(kind="release", source="R", source_key="gh:r", title="リリース", url="https://r.test/1", summary="")])
     writer.flush("test")
@@ -633,7 +633,7 @@ def test_image_is_stored_by_hash_replaces_the_article_image_and_is_served(client
     sha = hashlib.sha256(data).hexdigest()
     r = cd.put_image(ids[0], data)
     assert r.json()["sha256"] == sha and r.json()["url"] == f"/api/v1/artifacts/images/{sha}.png" and r.json()["duplicate"] is False
-    from qnapnewshub import config
+    from noesis import config
 
     assert (config.data_dir() / "artifacts" / "images" / f"{sha}.png").read_bytes() == data
     assert cd.put_image(ids[0], data).json()["duplicate"] is True      # 同じ中身は何もしない

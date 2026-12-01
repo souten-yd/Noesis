@@ -72,10 +72,10 @@ export function UpdateCard() {
       )}
       {job.phase === "error" && <p role="alert" data-testid="update-job-error" className="rounded-xl border border-red-500/50 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-800 dark:text-red-300">{job.message}（入れていません）</p>}
       {s.last && (
-        <div data-testid="update-last" className={`rounded-xl border px-3 py-2 text-xs ${s.last.ok ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300" : "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300"}`}>
-          <p className="font-semibold">{s.last.ok ? "✓ " : "✗ "}{s.last.message}</p>
+        <div data-testid="update-last" className={`rounded-xl border px-3 py-2 text-xs ${s.last.ok ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300" : s.last.superseded ? "border-zinc-500/40 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300" : "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300"}`}>
+          <p className="font-semibold">{s.last.ok ? "✓ " : s.last.superseded ? "・ " : "✗ "}{s.last.message}</p>
           <p className="num opacity-80">{when(s.last.at)}</p>
-          {!s.last.ok && s.last.log && <pre data-testid="update-log" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">{s.last.log}</pre>}
+          {!s.last.ok && !s.last.superseded && s.last.log && <pre data-testid="update-log" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">{s.last.log}</pre>}
         </div>
       )}
 

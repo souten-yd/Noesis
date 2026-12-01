@@ -15,9 +15,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import bodies, maintenance, searchindex, settings, writer, ztext
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsBody, NewsCold, NewsItem
+from noesis import bodies, maintenance, searchindex, settings, writer, ztext
+from noesis import db as news_db
+from noesis.db import NewsBody, NewsCold, NewsItem
 
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -62,7 +62,7 @@ def test_bm25_ranks_title_hits_above_excerpt_hits(admin_client):
 
 def test_entity_names_and_source_are_searchable(admin_client):
     """目的: 物の名前（要素の取り出し）と出どころも索引の対象。"""
-    from qnapnewshub import entities
+    from noesis import entities
 
     i = add("新しいチップの話", "https://a.test/1", source="ひみつ通信")
     with news_db.session() as db:
@@ -293,7 +293,7 @@ def test_redirect_to_another_host_checks_robots_there(admin_client, web):
 
 def test_quiet_and_rest_modes_do_not_fetch(admin_client, web, monkeypatch):
     """目的: お休みモード中は本文を取りに行かない（通信も書き込みも増やさない）。"""
-    from qnapnewshub import rest
+    from noesis import rest
 
     add("記事", "https://n.test/a")
     web.pages["https://n.test/a"] = html()
@@ -303,7 +303,7 @@ def test_quiet_and_rest_modes_do_not_fetch(admin_client, web, monkeypatch):
 
 def test_lead_replaces_excerpt_in_the_prep_prompt(admin_client, web):
     """目的: 下ごしらえ（LLM）への入力は、本文があれば抜粋の代わりに本文の頭（既定 1,500 文字）。"""
-    from qnapnewshub import prep, store
+    from noesis import prep, store
 
     i = add("本文のある記事", "https://news.test/a", summary="短い抜粋")
     web.pages["https://news.test/a"] = html()
@@ -337,11 +337,11 @@ def test_settings_validation_and_diagnostics(admin_client, web):
     """目的: 本文の取り出しの上限・圧縮の年数が設定で変えられ、範囲外は断る。診断に本文の成否・圧縮の効果・索引の状態が出る。"""
     r = admin_client.put("/api/v1/news/settings", json={**admin_client.get("/api/v1/news/settings").json()["settings"],
                                                          "body": {"enabled": True, "per_day": 50, "per_minute": 3}, "storage": {"compress_years": 2}},
-                         headers={"X-Requested-With": "NewsHub"})
+                         headers={"X-Requested-With": "Noesis"})
     assert r.status_code == 200, r.text
     got = r.json()["settings"]
     assert got["body"] == {"enabled": True, "per_day": 50, "per_minute": 3} and got["storage"]["compress_years"] == 2
-    bad = admin_client.put("/api/v1/news/settings", json={"body": {"per_minute": 0}}, headers={"X-Requested-With": "NewsHub"})
+    bad = admin_client.put("/api/v1/news/settings", json={"body": {"per_minute": 0}}, headers={"X-Requested-With": "Noesis"})
     assert bad.status_code == 422
     add("記事", "https://n.test/a")
     web.pages["https://n.test/a"] = html()
@@ -350,5 +350,5 @@ def test_settings_validation_and_diagnostics(admin_client, web):
     sec = admin_client.get("/api/v1/diagnostics").json()["search"]
     assert sec["body"]["ok"] == 1 and sec["body"]["packed_bytes"] > 0 and sec["index"]["available"] and sec["compress_years"] == 2
     assert sec["index"]["docs"]["tri"] == 1
-    chk = admin_client.post("/api/v1/diagnostics/selfcheck", headers={"X-Requested-With": "NewsHub"}).json()
+    chk = admin_client.post("/api/v1/diagnostics/selfcheck", headers={"X-Requested-With": "Noesis"}).json()
     assert [c for c in chk["checks"] if "FTS" in c["name"]][0]["ok"]

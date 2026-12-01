@@ -11,9 +11,9 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
-from qnapnewshub import bench, changepoint, extract, watch
-from qnapnewshub import db as news_db
-from qnapnewshub.db import AnaEntity, Claim, Entity, MetricPoint, WatchItem
+from noesis import bench, changepoint, extract, watch
+from noesis import db as news_db
+from noesis.db import AnaEntity, Claim, Entity, MetricPoint, WatchItem
 from tests.test_kg import H, art, ent_id
 
 UTC = timezone.utc
@@ -55,7 +55,7 @@ def test_extract_clean_keeps_only_grounded_conditions():
         {"about": "Foo", "kind": "benchmark", "text": "80 tok/s", "value": "80", "cond": {"hw": "RX 9700", "engine": "llama.cpp", "quant": "Q8_0"}},
         {"about": "Foo", "kind": "release", "text": "出た", "cond": {"hw": "RX 9700"}}]}, src)
     assert got["facts"][0]["cond"] == {"hw": "RX 9700", "engine": "llama.cpp"} and "cond" not in got["facts"][1]
-    from qnapnewshub import prep
+    from noesis import prep
 
     assert '"cond"' not in prep.build_prompt([{"title": "T", "source": "S", "summary": "x", "id": 1}]) and extract.PROMPT_VERSION == "ex4"
 
@@ -120,7 +120,7 @@ def test_series_change_flags_jumps_only_with_enough_stable_points():
 def test_mention_surge_up_and_down(client):
     """目的: 言及の数（ana_entity の日ごと）が直近 3 日で前の 4 週の 3 倍以上なら増、逆に 1/3 以下なら減。少ない件数では言わない。"""
     art(1, [("Hot", "tech"), ("Cold", "tech")])
-    from qnapnewshub import analytics
+    from noesis import analytics
 
     today = analytics._now_local().date()  # noqa: SLF001
     with news_db.session() as db:
@@ -181,7 +181,7 @@ def test_watch_changes_report_metric_delta_versions_events_and_hide_confidential
     qid = ent_id("Qux")
     now = datetime.now(UTC)
     with news_db.session() as db:
-        from qnapnewshub.db import Document
+        from noesis.db import Document
 
         db.add_all([MetricPoint(subject="repo:o/Qux", metric="stars", value=100, unit="count", at=(now - timedelta(days=10)).replace(tzinfo=None), source="gh", cond="daily"),
                     MetricPoint(subject="repo:o/Qux", metric="stars", value=160, unit="count", at=(now - timedelta(days=1)).replace(tzinfo=None), source="gh", cond="daily"),
@@ -257,7 +257,7 @@ def test_parse_value_only_uses_adjacent_matching_number():
 def test_condition_similar_names_are_distinct():
     """目的: 似た別の機材・量子化を同じ条件にしない（正規化の完全一致）。
     根拠: 2026-11-26 Codex #42 の指摘（部分一致で RTX 4070 と 4070 Ti、Q4 と Q4_K_M が一致していた）。"""
-    from qnapnewshub import bench
+    from noesis import bench
 
     assert bench.cond_key("hw", "RTX 4070") != bench.cond_key("hw", "RTX 4070 Ti") != bench.cond_key("hw", "RTX 4070 Ti Super")
     assert bench.cond_key("quant", "Q4_K_M") != bench.cond_key("quant", "Q4_K_S") != bench.cond_key("quant", "Q4")

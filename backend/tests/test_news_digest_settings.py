@@ -15,10 +15,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import delete, select
 
-from qnapnewshub import writer
-from qnapnewshub import digest, gist, llm, service, settings, store
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsDigest, NewsItem
+from noesis import writer
+from noesis import digest, gist, llm, service, settings, store
+from noesis import db as news_db
+from noesis.db import NewsDigest, NewsItem
 from tests.conftest import user_id
 from tests.test_news import add
 
@@ -176,7 +176,7 @@ def test_news_loop_skips_fetch_in_quiet_hours(monkeypatch):
             raise asyncio.CancelledError      # 1 周したら止める（最初の待ち FIRST_DELAY は 0）
         await real_sleep(0)
 
-    monkeypatch.setenv("NEWSHUB_AUTO", "1")
+    monkeypatch.setenv("NOESIS_AUTO", "1")
     monkeypatch.setattr(service, "refresh", fake_refresh)
     monkeypatch.setattr(digest, "run_due", fake_due)
     monkeypatch.setattr(service, "FIRST_DELAY_SECONDS", 0)

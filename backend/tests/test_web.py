@@ -15,8 +15,8 @@ def web_client(tmp_path, monkeypatch):
     (root / "assets" / "app-abc123.js").write_text("console.log(1)", encoding="utf-8")
     (root / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("秘密", encoding="utf-8")
-    monkeypatch.setenv("NEWSHUB_WEB", str(root))
-    from qnapnewshub.main import create_app
+    monkeypatch.setenv("NOESIS_WEB", str(root))
+    from noesis.main import create_app
 
     with TestClient(create_app()) as c:
         yield c
@@ -45,8 +45,8 @@ def test_api_is_not_swallowed_and_traversal_is_refused(web_client):
 
 
 def test_without_build_the_api_still_works(tmp_path, monkeypatch):
-    monkeypatch.setenv("NEWSHUB_WEB", str(tmp_path / "nothing"))
-    from qnapnewshub.main import create_app
+    monkeypatch.setenv("NOESIS_WEB", str(tmp_path / "nothing"))
+    from noesis.main import create_app
 
     with TestClient(create_app()) as c:
         assert c.get("/api/v1/health").status_code == 200

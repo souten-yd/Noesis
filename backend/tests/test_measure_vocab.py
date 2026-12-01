@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from qnapnewshub import bench, measure_vocab as mv
+from noesis import bench, measure_vocab as mv
 
 
 def test_domains_have_all_fields_from_measurement_2_3():
@@ -153,8 +153,8 @@ def test_unit_key_normalizes_notation_and_unit_dim_is_shared():
 def test_measure_vocab_does_not_import_bench():
     """目的: 循環輸入を作らない（measure_vocab は標準ライブラリだけ、bench が委譲する側）。"""
     src = Path(mv.__file__).read_text(encoding="utf-8")
-    assert "from qnapnewshub import bench" not in src
-    assert "import qnapnewshub.bench" not in src
+    assert "from noesis import bench" not in src
+    assert "import noesis.bench" not in src
 
 
 def test_new_unit_families_share_dimension_and_base():

@@ -16,14 +16,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import create_engine, func, select, text
 
-from qnapnewshub import db as news_db
-from qnapnewshub import bench, extract, kg, kg_job, kg_view, llm, settings, sources, store, writer
-from qnapnewshub.auth import AuthUser
-from qnapnewshub.db import Claim, Document, Entity, EntityCard, EntityNote, Evidence, NewsDocument, NewsItem, Relationship
+from noesis import db as news_db
+from noesis import bench, extract, kg, kg_job, kg_view, llm, settings, sources, store, writer
+from noesis.auth import AuthUser
+from noesis.db import Claim, Document, Entity, EntityCard, EntityNote, Evidence, NewsDocument, NewsItem, Relationship
 from tests.test_events import Srv, run
 from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixture)
 
-H = {"X-Requested-With": "NewsHub"}
+H = {"X-Requested-With": "Noesis"}
 NOW = lambda: datetime.now(timezone.utc)  # noqa: E731
 _n = [0]
 
@@ -146,7 +146,7 @@ def test_confidential_document_derivatives_are_confidential(client):
     assert client.get("/api/v1/kg/documents").json()["total"] == 0 and client.get("/api/v1/kg/documents?confidential=true").json()["total"] == 1
     with pytest.raises(Exception):
         from fastapi import HTTPException
-        from qnapnewshub.kg_router import scopes_for
+        from noesis.kg_router import scopes_for
 
         try:
             scopes_for(AuthUser(id=1, username="t", via="token", scope="read"), True)
@@ -246,7 +246,7 @@ def test_relations_grounded_vs_inferred(client):
 def test_prompt_asks_relations_in_same_call_and_fits_output_budget():
     """目的: relations は下ごしらえと同じ 1 回の呼び出しに足す（呼び出しは増やさない・件数 20 のまま）。典型的な出力は 1 件あたり出力の上限（TOKENS_PER_ITEM）に収まる。最悪（全部最大）は超えうるが、その場合は
     JSON が切れて既存の再試行（欠けた記事だけ送り直し）が受ける。根拠: 利用者の指示「件数 20 のまま出力の上限に収まるか見積もって docs に」・research-free-llm-batch.md の実測（30 件で切れた）。"""
-    from qnapnewshub import prep
+    from noesis import prep
 
     items = [{"id": i, "title": f"t{i}", "source": "s", "summary": "x"} for i in range(1, 21)]
     prompt = prep.build_prompt(items)
@@ -534,7 +534,7 @@ def test_release_versions_are_changes_not_contradictions():
     """
     from datetime import datetime, timedelta
 
-    from qnapnewshub import kg
+    from noesis import kg
 
     t0 = datetime(2026, 11, 25, 9, 0)
     rows = kg.mark_series([

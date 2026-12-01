@@ -16,9 +16,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import events, llm, presets, station, store, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import StationWeek
+from noesis import events, llm, presets, station, store, writer
+from noesis import db as news_db
+from noesis.db import StationWeek
 from tests.conftest import CSRF_HEADERS, login
 from tests.test_events import NOW, item, seed
 from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixture)
@@ -146,7 +146,7 @@ def test_llm_unavailable_builds_from_articles_then_llm_replaces(client, monkeypa
     srv = Srv(lambda m, n: (429, "rate limit exceeded"))
     monkeypatch.setattr(llm, "_post", srv)
     monkeypatch.setattr(llm, "RETRY_DELAYS", (0.0, 0.0, 0.0))
-    from qnapnewshub import settings
+    from noesis import settings
 
     cfg = settings.load()
     cfg["llm"]["quota"].update(digest=0, spare=0)

@@ -5,7 +5,7 @@
 """
 import threading
 
-from qnapnewshub import net
+from noesis import net
 
 
 def test_same_host_waits_and_other_host_does_not(monkeypatch):

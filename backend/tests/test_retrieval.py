@@ -15,9 +15,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import auth, rcache, retrieval, settings
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Entity, EntityAlias, Relationship, ResearchRecord
+from noesis import auth, rcache, retrieval, settings
+from noesis import db as news_db
+from noesis.db import Entity, EntityAlias, Relationship, ResearchRecord
 from tests.conftest import CSRF_HEADERS
 from tests.test_kg import H, art, ent_id
 from tests.test_link import FakeControlDeck, _reset_link, add_event, cd  # noqa: F401  (cd・_reset_link は fixture)
@@ -437,7 +437,7 @@ def test_response_size_is_bounded_and_time_budget_stops_early(client):
         rel(db, a, b2)
         rel(db, b2, c)
         db.commit()
-        from qnapnewshub import kg_view
+        from noesis import kg_view
 
         out = kg_view.neighbors(db, [a], depth=3, scopes=["public"], deadline=0.0)
     assert len(out["levels"]) == 1 and out["truncated"] and out["stopped"] == 2      # 1 段目は返し、期限を過ぎたので 2 段目へは行かない
@@ -447,7 +447,7 @@ def test_response_size_is_bounded_and_time_budget_stops_early(client):
 def test_seeds_use_the_abstract_index_for_non_news_documents(client):
     """目的: ニュース以外の文書（論文など）は、題に語が無くても要旨（doc_fts の全文）に含まれれば種になり、段（tier）も返す。区分の範囲外の文書は出ない。
     根拠: v0.7 前半の docstore（doc_fts）を使い回す（同じ索引を書き直さない）・v0.6 の 1。"""
-    from qnapnewshub.db import Document
+    from noesis.db import Document
 
     with news_db.session() as db:
         db.add(Document(kind="paper", ident="arxiv:2601.55555", title="A study of caches", abstract="We evaluate speculative decoding throughput", sensitivity="public", ai_use="allowed", tier=1))

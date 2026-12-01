@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
-/** 更新（backend/qnapnewshub/updater.py）。確認・設定・更新・戻すは管理者だけ。 */
+/** 更新（backend/noesis/updater.py）。確認・設定・更新・戻すは管理者だけ。 */
 export interface UpdateRelease { version: string; tag: string; prerelease: boolean; notes: string; url: string; published_at: string; size: number }
 export interface UpdateJob { phase: "idle" | "downloading" | "verifying" | "flushing" | "installing" | "error"; kind: "" | "update" | "rollback"; target: string; message: string; percent: number; started_at: string }
-export interface UpdateLast { kind: "update" | "rollback"; from: string; to: string; rc: number; at: string; ok: boolean; message: string; log: string }
+export interface UpdateLast { kind: "update" | "rollback"; from: string; to: string; rc: number; at: string; ok: boolean; superseded?: boolean; message: string; log: string }
 export interface UpdateStatus {
   version: string; install: "qpkg" | "qpkg-sim" | "linux"; can_install: boolean; include_prerelease: boolean; checked_at: string; checking: boolean; error: string;
   latest: UpdateRelease | null; update_available: boolean; rollback: string | null; job: UpdateJob; last: UpdateLast | null;

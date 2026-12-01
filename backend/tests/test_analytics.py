@@ -13,9 +13,9 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from qnapnewshub import analytics, sources, store, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import AnaCount, AnaFetch, AnaTopic, AnaTopicSrc, NewsItem
+from noesis import analytics, sources, store, writer
+from noesis import db as news_db
+from noesis.db import AnaCount, AnaFetch, AnaTopic, AnaTopicSrc, NewsItem
 
 NOW = lambda: datetime.now(timezone.utc)  # noqa: E731
 
@@ -144,7 +144,7 @@ def test_api_reads_with_read_token_and_requires_login(client, anon_client):
         assert r.status_code == 200, (path, r.text)
         assert anon.get(f"/api/v1/analytics/{path}").status_code == 401
     assert anon.post("/api/v1/analytics/rebuild", headers={"Authorization": f"Bearer {token}"}).status_code == 403
-    assert client.post("/api/v1/analytics/rebuild", headers={"X-Requested-With": "NewsHub"}).status_code == 200
+    assert client.post("/api/v1/analytics/rebuild", headers={"X-Requested-With": "Noesis"}).status_code == 200
 
 
 def test_reads_do_not_write_and_idle_does_not_change_db(client):
@@ -189,7 +189,7 @@ def test_a_word_covered_by_a_longer_phrase_is_not_listed_twice():
     """目的: 「jensen」「huang」「jensen huang」のように同じ出来事の語が上位を埋めない。
     根拠: 2026-11-24 の実データの撮影で、新しく出てきた語の上位 6 つのうち 4 つが同じ人の名前だった。
     長い語の記事の数が短い語の 8 割以上なら、短い語を外す（ほかの文脈でも多く出る語は残す）。"""
-    from qnapnewshub.analytics import _drop_subsumed
+    from noesis.analytics import _drop_subsumed
 
     rows = [{"term": "jensen", "count": 9}, {"term": "huang", "count": 9}, {"term": "jensen huang", "count": 9},
             {"term": "nvidia", "count": 18}, {"term": "nvidia ceo", "count": 5}]

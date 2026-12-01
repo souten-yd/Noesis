@@ -215,7 +215,7 @@ export default function DiagnosticsPage() {
           <Row k="最後に確かめた" v={clock(d.update.checked_at)} />
           <Row k="確認の失敗" v={d.update.error || "なし"} />
           <Row k="ETag の当たり（GitHub の制限の節約）" v={`${d.update.etag_hits} / ${d.update.checks} 回`} />
-          <Row k="前回の更新" v={d.update.last ? `${d.update.last.ok ? "成功" : "失敗"}（${d.update.last.from} → ${d.update.last.to}）` : "なし"} id="update-last-diag" />
+          <Row k="前回の更新" v={d.update.last ? `${d.update.last.ok ? "成功" : d.update.last.superseded ? "過去の失敗（済み）" : "失敗"}（${d.update.last.from} → ${d.update.last.to}）` : "なし"} id="update-last-diag" />
         </dl>
       </Card>
 

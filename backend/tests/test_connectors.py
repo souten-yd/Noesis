@@ -15,12 +15,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import func, select
 
-from qnapnewshub import bodies, conn_impl, connectors, db as news_db, docstore, net, probe, rest, service, sources, writer
-from qnapnewshub.connector_terms import TERMS
-from qnapnewshub.db import Document, DocumentAlias, DocumentLink, DocumentPromotion, MetricPoint
+from noesis import bodies, conn_impl, connectors, db as news_db, docstore, net, probe, rest, service, sources, writer
+from noesis.connector_terms import TERMS
+from noesis.db import Document, DocumentAlias, DocumentLink, DocumentPromotion, MetricPoint
 from tests.test_kg import art
 
-H = {"X-Requested-With": "NewsHub"}
+H = {"X-Requested-With": "Noesis"}
 UTC = timezone.utc
 
 
@@ -128,7 +128,7 @@ def test_budget_stops_and_shows_in_diagnostics(monkeypatch):
     ok, why = connectors.gate("github_discover")
     assert not ok and "予算" in why and len(calls) == 1
     assert run(connectors.run_one("github_discover"))["ran"] is False and len(calls) == 1
-    from qnapnewshub import diagnostics
+    from noesis import diagnostics
 
     with news_db.session() as db:
         stops = diagnostics.connector_section(db)["budget_stops"]
@@ -185,7 +185,7 @@ def test_arxiv_feed_items_become_paper_documents():
 
 def test_news_documents_get_tiers_and_migration_is_idempotent():
     """既存のニュースの文書は L1〜L3（要素の取り出しが済んだ→L3・本文を取り出せた→L2・それ以外 L1）。移行は何度流しても同じで、昇格の記録は増えない。古い（段の列が無かった）状態からも同じ結果になる。"""
-    from qnapnewshub.db import NewsDocument, NewsItem
+    from noesis.db import NewsDocument, NewsItem
 
     extracted = art(1, [("Alpha", "tech")])
     plain = art(2, [])
@@ -228,7 +228,7 @@ def test_promote_only_goes_up_and_records_reason():
 
 def test_tier_follows_extraction_in_write_coordinator_flush():
     """まとめ書きの中で、要素の取り出し（extract_v の更新）が保存された記事の文書は、その場で L3 に上がる（夜の移行を待たない）。"""
-    from qnapnewshub.db import NewsDocument, NewsItem
+    from noesis.db import NewsDocument, NewsItem
 
     aid = art(1, [])
     with news_db.session() as db:
@@ -304,7 +304,7 @@ def test_openalex_and_crossref_and_s2_parse():
            "authorships": [{"author": {"display_name": "A B"}}], "primary_location": {"source": {"display_name": "arXiv"}}, "primary_topic": {"display_name": "NLP"}}
     rec = conn_impl.openalex_doc(row)
     assert rec["kind"] == "paper" and rec["meta"]["citations"] == 7 and rec["meta"]["authors"] == ["A B"] and rec["tier"] == 1
-    from qnapnewshub import docstore as ds
+    from noesis import docstore as ds
 
     assert ds.paper_idents(rec["ids"])[0] == "arxiv:2411.55555"
     cr = conn_impl.crossref_doc("10.1000/abc", {"title": ["Resolved"], "author": [{"given": "C", "family": "D"}], "container-title": ["J"], "issued": {"date-parts": [[2025, 3]]},
@@ -433,14 +433,14 @@ def test_optional_key_is_sent_but_never_returned(admin_client, monkeypatch):
     r = admin_client.put("/api/v1/connectors/github_discover/key", json={"value": secret}, headers=H)
     assert r.status_code == 200 and r.json() == {"has_key": True}
     assert secret not in admin_client.get("/api/v1/connectors").text
-    from qnapnewshub.config import data_dir
+    from noesis.config import data_dir
 
     assert secret not in (data_dir() / "secrets.json").read_text()
     assert connectors.auth_headers("github_discover") == {"Authorization": f"Bearer {secret}"}
     assert admin_client.put("/api/v1/connectors/hn/key", json={"value": secret}, headers=H).status_code == 422      # 鍵を使わない connector
     assert admin_client.delete("/api/v1/connectors/github_discover/key", headers=H).json() == {"has_key": False}
     assert connectors.auth_headers("github_discover") == {}
-    from qnapnewshub import diagnostics
+    from noesis import diagnostics
 
     with news_db.session() as db:
         assert secret not in json.dumps(diagnostics.bundle(db), ensure_ascii=False)
@@ -576,7 +576,7 @@ def test_api_is_admin_only_and_documents_listing(admin_client, anon_client):
     """connector の API は管理者だけ（未ログインは 401）。一覧は利用条件・予算・今日の使用を返す。設定は検査され、未確認は明示が要る。文書の一覧に L0 の URL も出る。"""
     from fastapi.testclient import TestClient
 
-    from qnapnewshub.main import app
+    from noesis.main import app
 
     with TestClient(app) as anon:
         assert anon.get("/api/v1/connectors").status_code == 401

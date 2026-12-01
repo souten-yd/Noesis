@@ -15,9 +15,9 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from qnapnewshub import db as news_db
-from qnapnewshub import qnap_bench, qnap_machine
-from qnapnewshub.db import NewsItem
+from noesis import db as news_db
+from noesis import qnap_bench, qnap_machine
+from noesis.db import NewsItem
 from tests.conftest import CSRF_HEADERS
 
 NOW = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -183,7 +183,7 @@ def test_address_must_be_a_plain_origin(client):
 
 def test_bench_endpoints_need_admin(qnap, anon_client):
     for method, path in (("GET", "/qnap/bench"), ("POST", "/qnap/bench"), ("POST", "/qnap/bench/address"), ("POST", "/qnap/bench/download"), ("GET", f"/qnap/bench/{RUN['id']}"), ("DELETE", f"/qnap/bench/{RUN['id']}")):
-        r = anon_client.request(method, "/api/v1" + path, json={} if method == "POST" else None, headers={"X-Requested-With": "NewsHub"})
+        r = anon_client.request(method, "/api/v1" + path, json={} if method == "POST" else None, headers={"X-Requested-With": "Noesis"})
         assert r.status_code in (401, 403, 422), (method, path, r.status_code)
     assert not qnap.calls
 

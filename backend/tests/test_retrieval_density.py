@@ -12,9 +12,9 @@ import json
 
 from sqlalchemy import select, text
 
-from qnapnewshub import retrieval, searchindex
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Claim, EntityAlias
+from noesis import retrieval, searchindex
+from noesis import db as news_db
+from noesis.db import Claim, EntityAlias
 from tests.test_kg import H, art, ent_id
 from tests.test_retrieval import ents, post, rel, _reset_cache  # noqa: F401  (_reset_cache は autouse の fixture)
 

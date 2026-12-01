@@ -14,9 +14,9 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from qnapnewshub import conn_v08, connectors, db as news_db, docstore, net, writer
-from qnapnewshub.connector_terms import TERMS
-from qnapnewshub.db import Document, DocumentLink, MetricPoint
+from noesis import conn_v08, connectors, db as news_db, docstore, net, writer
+from noesis.connector_terms import TERMS
+from noesis.db import Document, DocumentLink, MetricPoint
 from tests.test_connectors import H, enable, fake, fresh, run  # noqa: F401  (fresh は autouse の fixture)
 
 UTC = timezone.utc

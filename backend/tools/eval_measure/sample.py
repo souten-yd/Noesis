@@ -11,7 +11,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from qnapnewshub import ztext
+from noesis import ztext
 
 from .common import body_hash, write_jsonl
 

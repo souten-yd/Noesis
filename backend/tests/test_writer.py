@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select
 
-from qnapnewshub import db as news_db
-from qnapnewshub import diagnostics, rest, service, settings, sources, store, writer
-from qnapnewshub.db import NewsItem
+from noesis import db as news_db
+from noesis import diagnostics, rest, service, settings, sources, store, writer
+from noesis.db import NewsItem
 from tests.conftest import ADMIN_NAME, CSRF_HEADERS, login, user_id
 
 
@@ -174,8 +174,8 @@ def test_sigterm_flushes_the_buffer_before_exit(tmp_path):
     port = 18900 + os.getpid() % 500
     script.write_text(textwrap.dedent(f"""
         import threading, time, uvicorn
-        from qnapnewshub import sources, store
-        from qnapnewshub.main import app
+        from noesis import sources, store
+        from noesis.main import app
         def stage():
             time.sleep(1.5)
             store.stage_items([sources.make_item(kind="news", source="S", source_key="rss:s", title=f"記事 {{i}}", url=f"https://a.test/{{i}}") for i in range(7)])
@@ -183,7 +183,7 @@ def test_sigterm_flushes_the_buffer_before_exit(tmp_path):
         threading.Thread(target=stage, daemon=True).start()
         uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning")
     """))
-    env = {**os.environ, "NEWSHUB_DATA": str(data), "NEWSHUB_AUTO": "0", "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    env = {**os.environ, "NOESIS_DATA": str(data), "NOESIS_AUTO": "0", "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
     # 試験の実行環境によっては SIGTERM が塞がれて子に引き継がれる。子では開けてから起こす
     unblock = lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT})  # noqa: E731
     proc = subprocess.Popen([sys.executable, str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=unblock)
@@ -253,7 +253,7 @@ def test_rest_stop_all_refuses_fetch_and_analysis(fast, clock, monkeypatch):
     """目的: 「すべて休む」: 取得を始めない・下ごしらえをしない・保存もしない。根拠: 厳格な休止（15 章: アプリが原因の書き込み 0）。"""
     import asyncio
 
-    from qnapnewshub import prep
+    from noesis import prep
     set_rest(mode="stop_all")
     clock["t"] = datetime(2026, 11, 24, 3, 0)
     assert asyncio.run(service.refresh(force=True)) == {"started": False, "reason": "rest"}
@@ -334,7 +334,7 @@ def test_diagnostics_has_no_secrets(admin_client):
     c.put("/api/v1/news/sources", json={"rss": [{"name": "秘密つき", "url": f"https://feed.test/rss?token={SECRET_QUERY}"}]}, headers=CSRF_HEADERS)
     service._status["rss:https://feed.test/rss?token=" + SECRET_QUERY] = {"label": "秘密つき", "kind": "rss", "ok": False, "error": f"HTTP 500 https://feed.test/rss?token={SECRET_QUERY}", "at": "", "skipped": "", "count": 0}
     import logging
-    logging.getLogger("qnapnewshub.test").warning("失敗 %s Bearer %s", SECRET_KEY, token)
+    logging.getLogger("noesis.test").warning("失敗 %s Bearer %s", SECRET_KEY, token)
     store.stage_items(items(1))
     for path in ("/api/v1/diagnostics", "/api/v1/diagnostics/bundle", "/api/v1/diagnostics/notice"):
         text = c.get(path).text
@@ -395,6 +395,6 @@ def test_systemd_unit_content(tmp_path):
     assert out.returncode == 0, out.stderr
     unit = out.stdout
     assert "[Service]" in unit and "Restart=on-failure" in unit and "TimeoutStopSec=" in unit and "WantedBy=default.target" in unit
-    assert "ExecStart=" in unit and "cli run" in unit.replace("-m qnapnewshub.", "") or "qnapnewshub.cli run" in unit
+    assert "ExecStart=" in unit and "cli run" in unit.replace("-m noesis.", "") or "noesis.cli run" in unit
     assert "User=" not in unit and "SECRET" not in unit.upper() and "KEY=" not in unit
     assert not (tmp_path / ".config" / "systemd").exists()      # 実際には入れない

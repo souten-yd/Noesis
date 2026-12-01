@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
-/** 収集の connector（backend/qnapnewshub/connectors.py・connectors_router.py）。管理者だけ。鍵の値は返らない（has_key だけ）。 */
+/** 収集の connector（backend/noesis/connectors.py・connectors_router.py）。管理者だけ。鍵の値は返らない（has_key だけ）。 */
 export interface ConnectorTerms {
   id: string; status: "confirmed" | "partial" | "per_site" | "unconfirmed"; license: string; storage: string; redistribution: "allowed" | "conditional" | "forbidden" | "unknown";
   rate: string; tos_url: string; notes: string; checked_at: string; ai_use: string;

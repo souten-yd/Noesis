@@ -13,8 +13,8 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from qnapnewshub import db as ndb
-from qnapnewshub import ztext
+from noesis import db as ndb
+from noesis import ztext
 from tools.eval_extract import __main__ as cli
 from tools.eval_extract import dbread, gold, names, report, score
 

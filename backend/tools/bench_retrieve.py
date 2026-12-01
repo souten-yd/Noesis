@@ -30,14 +30,14 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--reuse", action="store_true", help="--dir に作ってある DB をそのまま測る（作り直さない）")
     a = ap.parse_args()
-    os.environ["NEWSHUB_DATA"] = a.dir
-    os.environ.setdefault("NEWSHUB_AUTO", "0")
+    os.environ["NOESIS_DATA"] = a.dir
+    os.environ.setdefault("NOESIS_AUTO", "0")
     from sqlalchemy import func, select, text
 
-    from qnapnewshub import db as news_db
-    from qnapnewshub import kg, kg_view, retrieval
-    from qnapnewshub.db import Relationship
-    from qnapnewshub.rcache import Budget
+    from noesis import db as news_db
+    from noesis import kg, kg_view, retrieval
+    from noesis.db import Relationship
+    from noesis.rcache import Budget
 
     rng = random.Random(a.seed)
     now = datetime.now(timezone.utc).replace(tzinfo=None)

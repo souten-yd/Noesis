@@ -11,8 +11,8 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from qnapnewshub import cli, db as news_db, kg, measure_extract, measure_store, ztext
-from qnapnewshub.db import Document, Measurement, MeasurementCond, MeasurementConflict, NewsBody, NewsItem
+from noesis import cli, db as news_db, kg, measure_extract, measure_store, ztext
+from noesis.db import Document, Measurement, MeasurementCond, MeasurementConflict, NewsBody, NewsItem
 from tests.test_kg import art
 from tests.test_watch_bench import fact
 
@@ -203,7 +203,7 @@ def test_compare_answer_is_unchanged(client):
 
 
 def _latest_article() -> int:
-    from qnapnewshub.db import NewsItem
+    from noesis.db import NewsItem
     with news_db.session() as db:
         return db.scalar(select(NewsItem.id).order_by(NewsItem.id.desc()))
 

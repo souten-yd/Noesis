@@ -15,9 +15,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import select
 
-from qnapnewshub import bench, llm, numeric, numeric_try, settings, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import Claim, NewsItem
+from noesis import bench, llm, numeric, numeric_try, settings, writer
+from noesis import db as news_db
+from noesis.db import Claim, NewsItem
 from tests.test_kg import art
 from tests.test_news_llm_prep import chat, keyed, run  # noqa: F401  (keyed は fixture)
 
@@ -191,8 +191,8 @@ def test_run_skips_unextracted_articles_disabled_and_daily_cap(monkeypatch, keye
 
 def test_full_body_is_used_when_available_and_second_look_after_body(monkeypatch, keyed):
     """目的: 本文が取れた記事は本文の全体から候補を選ぶ（抜粋に数字が無くても拾う）。抜粋で済んだ記事（num_v=1）は、本文が取れたらもう 1 回だけ見る（num_v=2）。"""
-    from qnapnewshub import ztext
-    from qnapnewshub.db import NewsBody
+    from noesis import ztext
+    from noesis.db import NewsBody
 
     a = _seed("Foo-7B notes", "Short excerpt without figures.")
     server = Server()
@@ -216,7 +216,7 @@ def test_backfill_only_at_night_for_old_articles_with_backfill_purpose(monkeypat
     old = _seed("Foo-7B old test", SUMMARY, hours=24 * 10)
     server = Server()
     monkeypatch.setattr(llm, "_post", server)
-    import qnapnewshub.numeric as nm
+    import noesis.numeric as nm
 
     class Clock(datetime):
         hour_value = 10
@@ -264,7 +264,7 @@ def test_numeric_try_counts_fields_and_writes_nothing(monkeypatch):
 def test_long_unit_spelling_is_normalized_before_clipping():
     """目的: LLM が単位を「tokens per second」と書いても、16 文字で切れて「tokens per secon」にならず tok/s に揃う。
     根拠: 2026-11-26 ローカル LLM で numeric-try を流したとき、単位が切れて比較の組（物・単位・条件）が分かれた。"""
-    from qnapnewshub import numeric
+    from noesis import numeric
 
     assert numeric._UNIT_MAP["tokens per second"] == "tok/s"
 
@@ -353,7 +353,7 @@ def test_truncated_reply_splits_the_batch_and_keeps_article_numbers(monkeypatch)
     import asyncio
     import json
 
-    from qnapnewshub import llm, llm_task
+    from noesis import llm, llm_task
 
     def art(i):
         q = f"Foo{i} reached {i}0 tok/s"

@@ -9,8 +9,8 @@ import json
 
 from sqlalchemy import func, select, text
 
-from qnapnewshub import cli, db as news_db, measure_store
-from qnapnewshub.db import Claim, Measurement, MeasurementCond, MeasurementConflict
+from noesis import cli, db as news_db, measure_store
+from noesis.db import Claim, Measurement, MeasurementCond, MeasurementConflict
 from tests.test_kg import art
 from tests.test_watch_bench import fact
 

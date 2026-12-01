@@ -5,36 +5,36 @@
 #   ./hub.sh build          画面を build する（frontend で npm ci → tsc → vite build。できた frontend/dist をバックエンドが / 以下で配る）
 #   ./hub.sh icons          アイコン（frontend/icons/*.svg → frontend/public/*.png・packaging/qpkg/icons/*.png）を作り直す。PLAYWRIGHT_BROWSERS_PATH のブラウザで描く
 #   ./hub.sh e2e [args]     画面の E2E（Playwright）。一時の置き場でバックエンドを起こして流す（本物のデータには触れない）。
-#                           ブラウザは PLAYWRIGHT_BROWSERS_PATH のものを使う（install はしない）。撮影は NEWSHUB_SHOTS_DIR にも写す
-#   ./hub.sh qpkg           QNAP の QPKG（x86_64）を作る → dist/QnapNewsHub_<版>_x86_64.qpkg（packaging/qpkg/build.sh。podman と QDK を使う）
+#                           ブラウザは PLAYWRIGHT_BROWSERS_PATH のものを使う（install はしない）。撮影は NOESIS_SHOTS_DIR にも写す
+#   ./hub.sh qpkg           QNAP の QPKG（x86_64）を作る → dist/Noesis_<版>_x86_64.qpkg（packaging/qpkg/build.sh。podman と QDK を使う）
 #   ./hub.sh release <版> [--prerelease] [--notes ノートのファイル] [--dry-run]
-#                           版の書き換えの確認 → test → build → qpkg → 署名（packaging/release/sign.py。秘密鍵は NEWSHUB_SIGNING_KEY・既定 ~/.keys/qnapnewshub-release.pem）
+#                           版の書き換えの確認 → test → build → qpkg → 署名（packaging/release/sign.py。秘密鍵は NOESIS_SIGNING_KEY・既定 ~/.keys/qnapnewshub-release.pem）
 #                           → gh release create。--dry-run は最後の gh release create を表示するだけ（docs/UPDATE.md）
-#   ./hub.sh run            127.0.0.1:8790 で起動（NEWSHUB_HOST / NEWSHUB_PORT か設定の API で変える）
-#   ./hub.sh install-service   systemd のユーザーの単位 qnapnewshub.service を ~/.config/systemd/user に書いて有効にする（root は使わない。停電のあと自動で起きる）
+#   ./hub.sh run            127.0.0.1:8790 で起動（NOESIS_HOST / NOESIS_PORT か設定の API で変える）
+#   ./hub.sh install-service   systemd のユーザーの単位 noesis.service を ~/.config/systemd/user に書いて有効にする（root は使わない。停電のあと自動で起きる）
 #   ./hub.sh uninstall-service 止めて、無効にして、単位を消す（データの置き場は消さない）
 #   ./hub.sh print-service     単位の中身だけを表示する（何も書かない）
 #   ./hub.sh create-admin   最初の管理者を作る（パスワードは対話で入力）
 #   ./hub.sh set-openrouter-key  OpenRouter の鍵を暗号化して保存
 #   ./hub.sh llm-try --provider gateway|openrouter --base <URL> --model <名前> --items <件数>
-#                           取り出しを 1 回だけ流して、検査の結果・物と facts を表示する（評価用。記事は NEWSHUB_DATA の DB の新しい順。鍵は環境変数 NEWSHUB_LLM_TRY_KEY。何も書かない）
+#                           取り出しを 1 回だけ流して、検査の結果・物と facts を表示する（評価用。記事は NOESIS_DATA の DB の新しい順。鍵は環境変数 NOESIS_LLM_TRY_KEY。何も書かない）
 #   ./hub.sh numeric-try --provider gateway|openrouter --base <URL> --model <名前> --items <件数> [--bench]
-#                           数値パス（numeric.py）を流して、候補の文のある記事・LLM が返した数値・検査を通った数値・条件の欄ごとの埋まり方を表示する（何も書かない。鍵は NEWSHUB_LLM_TRY_KEY か置き場の secretbox）
+#                           数値パス（numeric.py）を流して、候補の文のある記事・LLM が返した数値・検査を通った数値・条件の欄ごとの埋まり方を表示する（何も書かない。鍵は NOESIS_LLM_TRY_KEY か置き場の secretbox）
 #   ./hub.sh eval-retrieval --data <評価用 DB の置き場（コピー）> --questions <json> --out <md> [--build]
 #                           検索の評価の物差し（問いの集め・5 つの道・Recall/MRR/nDCG/文脈の密度/時間）。外へ通信しない・LLM は呼ばない。結果は公開しない（docs/DESIGN.md）
 #   ./hub.sh eval-measure <sample|draft|verify-sheet|check-gold|score> ...
 #                           抽出の独立した物差し（MEASUREMENT 5.1・5.2）。正解データの下書き・検証表・gold の検査・取り出しの採点。draft だけ環境変数 EVAL_MEASURE_LLM_URL・_MODEL・_KEY の LLM を呼ぶ。出力は評価の置き場へ（リポジトリに入れない）
 #   ./hub.sh eval-extract --data <DB の置き場か news.sqlite3（読み取り専用で開く）> --gold <正解の置き場> --out <md> [--json <json>] [--check-gold] [--replies <raw の json>...]
 #                           物・関係・主張の抽出の質の物差し（正解データと突き合わせ。物・関係の P・R・F1・種類・誤りの分類・記事数別・確かさの閾値ごとの表）。LLM は呼ばない・外へ通信しない。結果は公開しない。--replies は保存した LLM の返事（raw-*.json・full-*.json）を本番と同じ検査・後処理に通して採点する（前後・開発用/確認用）
-#   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NEWSHUB_DATA の DB に書く）
+#   ./hub.sh map-layout     知識の地図の配置（ForceAtlas2）と重要度を今すぐ計算して保存する（夜の仕事と同じ。NOESIS_DATA の DB に書く）
 #   ./hub.sh map-bench [--sizes 1500,3000,...] [--no-browser] [--browser chromium|firefox|webkit] [--real 実データの写し] [--out 置き場]
 #                           地図の点・線の上限の実測（サーバーの時間・応答の大きさ・メモリ・画面の描画と操作のフレーム）。結果は JSON と Markdown。本物のデータには触れない
-#   ./hub.sh route-map     情報の伝達ルートの地図 docs/ROUTE-MAP.md を backend/qnapnewshub/route_map.py から作り直す（手で編集しない。--check で古さの検査）
+#   ./hub.sh route-map     情報の伝達ルートの地図 docs/ROUTE-MAP.md を backend/noesis/route_map.py から作り直す（手で編集しない。--check で古さの検査）
 #   ./hub.sh feature-map   機能の地図 docs/FEATURE-MAP.md を feature_map.py とコードから作り直す（手で編集しない。--check でずれの検査）
 #   ./hub.sh route-verify  ルートマップの妥当性検証（地図がコードの実際と合っているか・関所を通らない道が無いか。既知の不合格は route_verify.KNOWN_GAPS。新しい不合格で終了コード 1）
 #   ./hub.sh git-setup     生成物の docs（ROUTE-MAP・FEATURE-MAP）のぶつかりを自動で解く git の合流の設定（merge driver regen）を登録する（clone ごとに 1 回。worktree とは共有）
 #   ./hub.sh check         関門（route-verify → route-map --check → feature-map --check → 試験）。どれか 1 つでも落ちたら終了コード 1。--fast は試験を飛ばす
-#   ./hub.sh <cli のコマンド>  python -m qnapnewshub.cli へそのまま渡す
+#   ./hub.sh <cli のコマンド>  python -m noesis.cli へそのまま渡す
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="$ROOT/.venv"
@@ -79,8 +79,8 @@ case "$cmd" in
     "$0" build
     cd "$ROOT/frontend"
     npx tsc -p tsconfig.e2e.json
-    E2E_PORT="${NEWSHUB_E2E_PORT:-18787}"
-    E2E_TMP="$(mktemp -d "${TMPDIR:-/tmp}/newshub-e2e-XXXXXX")"
+    E2E_PORT="${NOESIS_E2E_PORT:-18787}"
+    E2E_TMP="$(mktemp -d "${TMPDIR:-/tmp}/noesis-e2e-XXXXXX")"
     [ -n "$E2E_TMP" ] && [ -d "$E2E_TMP" ] || { echo "一時の置き場を作れませんでした" >&2; exit 1; }
     SERVER_PID=""
     cleanup() {
@@ -94,14 +94,14 @@ case "$cmd" in
     trap cleanup EXIT
     trap 'exit 130' INT TERM HUP PIPE      # 途中で切られても、起こしたバックエンドと一時の置き場を残さない
     if curl -fsS "http://127.0.0.1:$E2E_PORT/api/v1/health" >/dev/null 2>&1; then
-      echo "ポート $E2E_PORT はすでに使われています（NEWSHUB_E2E_PORT で変えられます）" >&2
+      echo "ポート $E2E_PORT はすでに使われています（NOESIS_E2E_PORT で変えられます）" >&2
       exit 1
     fi
     # 本番とは別の置き場・別のポートで起こす（外への取得の見張りは動かさない）
-    export NEWSHUB_DATA="$E2E_TMP/data" NEWSHUB_AUTO=0 NEWSHUB_HOST=127.0.0.1 NEWSHUB_PORT="$E2E_PORT"
+    export NOESIS_DATA="$E2E_TMP/data" NOESIS_AUTO=0 NOESIS_HOST=127.0.0.1 NOESIS_PORT="$E2E_PORT"
     (cd "$ROOT/backend" && "$PY" "$ROOT/frontend/e2e/seed_backend.py")
     cd "$ROOT/backend"
-    "$PY" -m qnapnewshub.cli run >"$E2E_TMP/server.log" 2>&1 &
+    "$PY" -m noesis.cli run >"$E2E_TMP/server.log" 2>&1 &
     SERVER_PID=$!
     cd "$ROOT/frontend"
     for _ in $(seq 1 60); do
@@ -110,7 +110,7 @@ case "$cmd" in
     done
     curl -fsS "http://127.0.0.1:$E2E_PORT/api/v1/health" >/dev/null || { echo "試験用のバックエンドが起きませんでした" >&2; cat "$E2E_TMP/server.log" >&2; exit 1; }
     set +e
-    NEWSHUB_E2E_URL="http://127.0.0.1:$E2E_PORT" npx playwright test "$@"
+    NOESIS_E2E_URL="http://127.0.0.1:$E2E_PORT" npx playwright test "$@"
     status=$?
     set -e
     exit $status
@@ -130,7 +130,7 @@ case "$cmd" in
       esac
     done
     # 1. 版の書き換えの確認（コード・パッケージ・画面の版がそろっていること。QPKG の版は build が __version__ から作る）
-    CODE_VER="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/backend/qnapnewshub/__init__.py")"
+    CODE_VER="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/backend/noesis/__init__.py")"
     PROJ_VER="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/backend/pyproject.toml" | head -n 1)"
     WEB_VER="$(sed -n 's/^  "version": "\(.*\)",/\1/p' "$ROOT/frontend/package.json" | head -n 1)"
     for v in "$CODE_VER" "$PROJ_VER" "$WEB_VER"; do
@@ -141,7 +141,7 @@ case "$cmd" in
     "$0" test
     "$0" build
     "$0" qpkg
-    Q="$ROOT/dist/QnapNewsHub_${VER}_x86_64.qpkg"
+    Q="$ROOT/dist/Noesis_${VER}_x86_64.qpkg"
     [ -f "$Q" ] || { echo ".qpkg ができていません: $Q" >&2; exit 1; }
     "$PY" "$ROOT/packaging/release/sign.py" "$Q"
     # 5. Release（ノートは日本語・更新の方法と戻し方・確かめていないこと）
@@ -175,22 +175,22 @@ case "$cmd" in
   run)
     need_venv
     cd "$ROOT/backend"
-    exec "$PY" -m qnapnewshub.cli run
+    exec "$PY" -m noesis.cli run
     ;;
   route-map)
     need_venv
     cd "$ROOT/backend"
-    exec "$PY" -W ignore -m qnapnewshub.route_map "$@"
+    exec "$PY" -W ignore -m noesis.route_map "$@"
     ;;
   feature-map)
     need_venv
     cd "$ROOT/backend"
-    exec "$PY" -W ignore -m qnapnewshub.feature_map "$@"
+    exec "$PY" -W ignore -m noesis.feature_map "$@"
     ;;
   route-verify)
     need_venv
     cd "$ROOT/backend"
-    exec "$PY" -W ignore -m qnapnewshub.route_verify "$@"
+    exec "$PY" -W ignore -m noesis.route_verify "$@"
     ;;
   git-setup)
     # 3 方向の合流を試し、ぶつかったら自分側（rebase では main 側）を取る。生成物は合流の後に作り直す（hub.sh check が古さを見つける）
@@ -202,9 +202,9 @@ case "$cmd" in
     # 関門: 1 つでも不合格なら止まる（`| tail && …` のように最後の行だけ見て進めない。終了コードで判断する）
     need_venv
     cd "$ROOT/backend"
-    echo "== route-verify"; "$PY" -W ignore -m qnapnewshub.route_verify || { echo "不合格: route-verify" >&2; exit 1; }
-    echo "== route-map --check"; "$PY" -W ignore -m qnapnewshub.route_map --check || { echo "不合格: route-map" >&2; exit 1; }
-    echo "== feature-map --check"; "$PY" -W ignore -m qnapnewshub.feature_map --check || { echo "不合格: feature-map" >&2; exit 1; }
+    echo "== route-verify"; "$PY" -W ignore -m noesis.route_verify || { echo "不合格: route-verify" >&2; exit 1; }
+    echo "== route-map --check"; "$PY" -W ignore -m noesis.route_map --check || { echo "不合格: route-map" >&2; exit 1; }
+    echo "== feature-map --check"; "$PY" -W ignore -m noesis.feature_map --check || { echo "不合格: feature-map" >&2; exit 1; }
     if [ "${1:-}" != "--fast" ]; then
       echo "== test"; "$PY" -m pytest -q || { echo "不合格: 試験" >&2; exit 1; }
     fi
@@ -212,7 +212,7 @@ case "$cmd" in
     ;;
   print-service|install-service|uninstall-service)
     UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-    UNIT="$UNIT_DIR/qnapnewshub.service"
+    UNIT="$UNIT_DIR/noesis.service"
     unit_text() {
       # 停止の合図（SIGTERM）でバッファを書き切る時間を TimeoutStopSec に取る。ログは journal へ（標準出力は捨てる）
       cat <<UNIT_EOF
@@ -224,8 +224,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=$ROOT/backend
-ExecStart=$PY -m qnapnewshub.cli run
-Environment=${NEWSHUB_DATA:+"NEWSHUB_DATA=$NEWSHUB_DATA"}
+ExecStart=$PY -m noesis.cli run
+Environment=${NOESIS_DATA:+"NOESIS_DATA=$NOESIS_DATA"}
 Restart=on-failure
 RestartSec=10
 KillSignal=SIGTERM
@@ -248,12 +248,12 @@ UNIT_EOF
         mkdir -p "$UNIT_DIR"
         unit_text | sed '/^Environment=$/d' > "$UNIT"
         systemctl --user daemon-reload
-        systemctl --user enable --now qnapnewshub.service
+        systemctl --user enable --now noesis.service
         echo "入れました: $UNIT"
-        echo "ログイン前から動かすには: loginctl enable-linger \$USER（あとで利用者が実行）。状態: systemctl --user status qnapnewshub.service"
+        echo "ログイン前から動かすには: loginctl enable-linger \$USER（あとで利用者が実行）。状態: systemctl --user status noesis.service"
         ;;
       uninstall-service)
-        systemctl --user disable --now qnapnewshub.service 2>/dev/null || true
+        systemctl --user disable --now noesis.service 2>/dev/null || true
         rm -f -- "$UNIT"
         systemctl --user daemon-reload 2>/dev/null || true
         echo "外しました（データの置き場は残しています）"
@@ -266,6 +266,6 @@ UNIT_EOF
   *)
     need_venv
     cd "$ROOT/backend"
-    exec "$PY" -m qnapnewshub.cli "$cmd" "$@"
+    exec "$PY" -m noesis.cli "$cmd" "$@"
     ;;
 esac

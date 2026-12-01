@@ -16,7 +16,7 @@ from pathlib import Path
 
 def _db_path(data: str) -> Path:
     base = Path(data).expanduser() if data else (
-        Path(os.environ["NEWSHUB_DATA"]).expanduser() if os.environ.get("NEWSHUB_DATA") else Path.home() / ".local" / "share" / "qnapnewshub")
+        Path(os.environ["NOESIS_DATA"]).expanduser() if os.environ.get("NOESIS_DATA") else Path.home() / ".local" / "share" / "noesis")
     return base.resolve() / "news" / "news.sqlite3"
 
 
@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sample")
     s.add_argument("--out", required=True)
-    s.add_argument("--data", default="", help="置き場（既定は NEWSHUB_DATA）。DB は読み取り専用で開く")
+    s.add_argument("--data", default="", help="置き場（既定は NOESIS_DATA）。DB は読み取り専用で開く")
     s.add_argument("--n", type=int, default=120)
     s.add_argument("--ratio", default="bench=3,price=1,spec=1")
     s.add_argument("--seed", type=int, default=1)

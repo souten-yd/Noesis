@@ -9,11 +9,11 @@ export const VIEWPORTS = [
 ] as const;
 export const SCHEMES = ["light", "dark"] as const;
 
-/** 撮影。test-results/shots/ と、NEWSHUB_SHOTS_DIR（あれば）の両方へ写す。
+/** 撮影。test-results/shots/ と、NOESIS_SHOTS_DIR（あれば）の両方へ写す。
  *  現れる動き（下から上がる・フェード）の途中を撮らないよう、動きは終わりの状態にして撮る。 */
 export async function shot(page: Page, name: string): Promise<void> {
   const file = `${name}.png`;
-  const dirs = [path.join("test-results", "shots"), process.env.NEWSHUB_SHOTS_DIR ?? ""].filter(Boolean);
+  const dirs = [path.join("test-results", "shots"), process.env.NOESIS_SHOTS_DIR ?? ""].filter(Boolean);
   for (const dir of dirs) {
     mkdirSync(dir, { recursive: true });
     await page.screenshot({ path: path.join(dir, file), fullPage: false, animations: "disabled" });

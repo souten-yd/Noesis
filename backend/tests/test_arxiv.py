@@ -14,8 +14,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
-from qnapnewshub import arxiv, conn_impl, connectors, db as news_db, polling, service, sources, store, writer
-from qnapnewshub.db import Document, DocumentLink, NewsItem
+from noesis import arxiv, conn_impl, connectors, db as news_db, polling, service, sources, store, writer
+from noesis.db import Document, DocumentLink, NewsItem
 
 UTC = timezone.utc
 NOW = datetime.now(UTC)
@@ -192,7 +192,7 @@ def test_mentions_fetch_only_missing_and_link(monkeypatch):
     """記事に出た ID のうち論文の文書が無いものだけ id_list で取る（すでにあるものは取らず、記事と結ぶだけ）。記事 → 論文は document_links の cites。
     arXiv の RSS の記事自身・存在しない ID（API が返さない）は結ばず、同じ ID を二度は問い合わせない。"""
     with news_db.session() as db:      # すでにある論文
-        from qnapnewshub import docstore
+        from noesis import docstore
 
         docstore.upsert(db, {"kind": "paper", "ids": {"arxiv": "2611.00101"}, "title": "Known", "tier": 1})
         db.commit()
@@ -233,8 +233,8 @@ def test_mention_daily_cap_and_batches(monkeypatch):
 
 def test_body_mentions_are_scanned(monkeypatch):
     """抜粋に無くても、取り出した本文（news_body）に出た ID を拾う。"""
-    from qnapnewshub import ztext
-    from qnapnewshub.db import NewsBody
+    from noesis import ztext
+    from noesis.db import NewsBody
 
     aid = mention_article(7, title="No id here")
     with news_db.session() as db:

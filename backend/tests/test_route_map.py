@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from qnapnewshub import egress, feature_map as fm, llm, proc, route_map, route_verify as rv
+from noesis import egress, feature_map as fm, llm, proc, route_map, route_verify as rv
 
 
 def run(coro):
@@ -55,7 +55,7 @@ def test_only_the_intended_routes_are_public():
 
 def test_work_in_progress_routes_skip_owner_and_guard_checks():
     # 目的: 作成中（wip）のルートは、owner のファイルがまだ無くても・守りが未実装でも検査を落とさない。マージしたら active にして検査を通す（ControlDeck の peer-link の例）
-    wip = route(id="later", channel="egress", guards=("lan_only",), owner=("backend/qnapnewshub/not_yet.py",), status="wip")
+    wip = route(id="later", channel="egress", guards=("lan_only",), owner=("backend/noesis/not_yet.py",), status="wip")
     findings = rv.check_owners([wip], route_map.REPO) + rv.check_guards([wip], route_map.REPO)
     assert all(f.ok for f in findings) and [f.check for f in findings] == ["wip_route"]
     assert [r.id for r in route_map.ROUTES if r.status == "wip"] == []      # いまは作成中の道は無い（peer-link は #79 で active）
@@ -65,7 +65,7 @@ def test_peer_link_goes_through_the_sync_lan_gate():
     # 目的: Noesis 同士のデータリンク（peer.py）の外向きの通信は egress.lan_sync_client の関所を通り、素の httpx を呼ばない。メタデータのアドレスは断る
     import pytest as _pytest
 
-    from qnapnewshub import peer
+    from noesis import peer
 
     assert not [f for f in rv.check_egress(route_map.ROUTES, route_map.REPO) if not f.ok]
     with _pytest.raises(egress.EgressRejected):
@@ -78,7 +78,7 @@ def test_peer_link_goes_through_the_sync_lan_gate():
 
 def make_tree(tmp_path: Path, files: dict[str, str]) -> Path:
     for rel, text in files.items():
-        path = tmp_path / "backend" / "qnapnewshub" / rel
+        path = tmp_path / "backend" / "noesis" / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(textwrap.dedent(text), encoding="utf-8")
     return tmp_path
@@ -95,30 +95,30 @@ def test_raw_httpx_outside_egress_fails(tmp_path):
     root = make_tree(tmp_path, {"a.py": "import httpx\nasync def f():\n    async with httpx.AsyncClient() as c:\n        await c.get('http://x')\n",
                                 "b.py": "import urllib.request\ndef g():\n    return urllib.request.urlopen('http://x')\n"})
     got = {(f.target, f.check) for f in rv.check_egress([], root) if not f.ok}
-    assert got == {("backend/qnapnewshub/a.py", "egress_raw_call"), ("backend/qnapnewshub/b.py", "egress_raw_call")}
+    assert got == {("backend/noesis/a.py", "egress_raw_call"), ("backend/noesis/b.py", "egress_raw_call")}
 
 
 def test_guard_user_must_be_an_egress_owner_on_the_map(tmp_path):
     # 目的: 関所（guarded_client・lan_client）を使うファイルは、地図の egress ルートの owner（地図に載っていない出口を作らない）
-    root = make_tree(tmp_path, {"a.py": "from qnapnewshub import egress\ndef f():\n    return egress.guarded_client()\n"})
+    root = make_tree(tmp_path, {"a.py": "from noesis import egress\ndef f():\n    return egress.guarded_client()\n"})
     assert [f.check for f in rv.check_egress([], root) if not f.ok] == ["guard_user_is_egress_owner"]
-    ok = route(channel="egress", guards=("ssrf_guard",), owner=("backend/qnapnewshub/a.py",))
+    ok = route(channel="egress", guards=("ssrf_guard",), owner=("backend/noesis/a.py",))
     assert [f for f in rv.check_egress([ok], root) if not f.ok] == []
 
 
 def test_private_llm_calls_and_foreign_endpoints_fail(tmp_path):
     # 目的: llm._post・_post_gateway の直呼び（予算・金庫の検査を通らない）と、llm.py の外の chat completions の宛先を落とす（調査の候補: llm_try・numeric_try）
-    root = make_tree(tmp_path, {"t.py": "from qnapnewshub import llm\nasync def f():\n    return await llm._post_gateway('u', {}, 'k', 1)\n",
+    root = make_tree(tmp_path, {"t.py": "from noesis import llm\nasync def f():\n    return await llm._post_gateway('u', {}, 'k', 1)\n",
                                 "u.py": "URL = 'http://h/v1/chat/completions'\n"})
     got = {(f.target, f.check) for f in rv.check_llm([], root) if not f.ok}
-    assert got == {("backend/qnapnewshub/t.py", "llm_private_call"), ("backend/qnapnewshub/u.py", "llm_endpoint_outside_llm")}
+    assert got == {("backend/noesis/t.py", "llm_private_call"), ("backend/noesis/u.py", "llm_endpoint_outside_llm")}
 
 
 def test_llm_callers_must_be_on_the_map(tmp_path):
     # 目的: llm.complete を呼ぶファイルが地図の llm ルートの owner に無いと落とす（新しい LLM の呼び出しは先に地図へ）
-    root = make_tree(tmp_path, {"c.py": "from qnapnewshub import llm\nasync def f():\n    return await llm.complete('m', [])\n"})
+    root = make_tree(tmp_path, {"c.py": "from noesis import llm\nasync def f():\n    return await llm.complete('m', [])\n"})
     assert [f.check for f in rv.check_llm([], root) if not f.ok] == ["llm_caller_on_map"]
-    owner = route(channel="llm", owner=("backend/qnapnewshub/c.py",))
+    owner = route(channel="llm", owner=("backend/noesis/c.py",))
     assert [f for f in rv.check_llm([owner], root) if not f.ok] == []
 
 
@@ -128,14 +128,14 @@ def test_subprocess_only_in_proc_and_never_shell(tmp_path):
                                 "o.py": "import os\ndef g():\n    os.system('ls')\n",
                                 "h.py": "def h(run):\n    run('ls', shell=True)\n"})
     got = {(f.target, f.check) for f in rv.check_subprocess([], root) if not f.ok}
-    assert ("backend/qnapnewshub/s.py", "subprocess_outside_proc") in got and ("backend/qnapnewshub/o.py", "subprocess_outside_proc") in got
-    assert ("backend/qnapnewshub/h.py", "subprocess_shell_true") in got
+    assert ("backend/noesis/s.py", "subprocess_outside_proc") in got and ("backend/noesis/o.py", "subprocess_outside_proc") in got
+    assert ("backend/noesis/h.py", "subprocess_shell_true") in got
 
 
 def test_api_without_auth_fails_unless_listed_public():
     # 目的: 認証の依存が無い API は PUBLIC_ROUTES に理由つきで載せない限り落とす。載せたのにもう無いものも落とす
-    rows = [{"method": "GET", "path": "/api/v1/open", "file": "backend/qnapnewshub/x.py", "deps": set()},
-            {"method": "GET", "path": "/api/v1/ok", "file": "backend/qnapnewshub/x.py", "deps": {"require_admin"}}]
+    rows = [{"method": "GET", "path": "/api/v1/open", "file": "backend/noesis/x.py", "deps": set()},
+            {"method": "GET", "path": "/api/v1/ok", "file": "backend/noesis/x.py", "deps": {"require_admin"}}]
     checks = {(f.target, f.check) for f in rv.check_api([], rows, {}) if not f.ok}
     assert ("GET /api/v1/open", "api_auth") in checks and ("GET /api/v1/ok", "api_auth") not in checks
     assert not [f for f in rv.check_api([], rows[:1], {"GET /api/v1/open": "理由"}) if not f.ok and f.check == "api_auth"]
@@ -154,7 +154,7 @@ def test_known_gap_that_no_longer_applies_fails():
 def test_a_claimed_guard_without_implementation_fails(tmp_path):
     # 目的: 守りの主張（guards）の実装が owner に無ければ「主張が裏付けられない」で落とす
     root = make_tree(tmp_path, {"p.py": "def f():\n    return 1\n"})
-    bad = [f for f in rv.check_guards([route(guards=("signature",), owner=("backend/qnapnewshub/p.py",))], root) if not f.ok]
+    bad = [f for f in rv.check_guards([route(guards=("signature",), owner=("backend/noesis/p.py",))], root) if not f.ok]
     assert [f.check for f in bad] == ["guard:signature"]
 
 
@@ -207,7 +207,7 @@ def test_map_apis_require_admin_and_match_the_data(admin_client, anon_client=Non
     # 目的: ルートマップ・機能マップの API は管理者だけ。応答は地図のデータと検査の結果（新しい不合格 0）を返す
     from fastapi.testclient import TestClient
 
-    from qnapnewshub.main import app
+    from noesis.main import app
 
     with TestClient(app) as anon:
         assert anon.get("/api/v1/route-map").status_code == 401 and anon.get("/api/v1/feature-map").status_code == 401
@@ -268,7 +268,7 @@ def test_proc_refuses_commands_that_are_not_allowed(tmp_path):
 
 def test_trial_complete_uses_the_vault_check_cap_and_ledger_free_path(monkeypatch):
     # 目的: 評価の入口は、金庫の印のある本文を断る・プロセスの上限を持つ・400 以上は状態つきで投げる・台帳に数えない
-    from qnapnewshub.knowledge import guard
+    from noesis.knowledge import guard
 
     calls = []
 

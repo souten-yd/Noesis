@@ -16,9 +16,9 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 
-from qnapnewshub import auth, kg_job, kg_view, llm, settings, things, writer
-from qnapnewshub import db as news_db
-from qnapnewshub.db import ArticleEntity, Community, Entity, EntityCard, EntityCommunity, MentionCandidate, NewsItem, Relationship
+from noesis import auth, kg_job, kg_view, llm, settings, things, writer
+from noesis import db as news_db
+from noesis.db import ArticleEntity, Community, Entity, EntityCard, EntityCommunity, MentionCandidate, NewsItem, Relationship
 from tests.test_events import Srv, run
 from tests.test_kg import H, NOW, art, ent_id
 from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixture)

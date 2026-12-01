@@ -5,8 +5,8 @@
 Codex の下書き（c3-spans など）はそのまま取り込まず、位置・候補・予算の規則だけを
 依存なしで書き直す。外部への通信・LLM は使わず、本文は合成のものだけを使う。
 """
-from qnapnewshub.measure_blocks import parse_blocks
-from qnapnewshub.measure_extract import (
+from noesis.measure_blocks import parse_blocks
+from noesis.measure_extract import (
     BUDGET_MAX_CHARS,
     BUDGET_PER_MEASURE,
     budget,

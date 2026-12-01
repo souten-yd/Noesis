@@ -13,7 +13,7 @@ import pytest
 
 from tests.conftest import CSRF_HEADERS
 
-from qnapnewshub import presets, probe, sources
+from noesis import presets, probe, sources
 
 RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
 <item><title>First article</title><link>https://site.test/a/1</link><pubDate>Mon, 23 Nov 2026 10:00:00 GMT</pubDate></item>

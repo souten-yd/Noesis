@@ -1,4 +1,4 @@
-/** ニュースの専門ページ API の型と取得。backend/qnapnewshub/router.py と対になる。 */
+/** ニュースの専門ページ API の型と取得。backend/noesis/router.py と対になる。 */
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
@@ -28,7 +28,7 @@ export interface EntityTag { id: number; name: string; type: EntityType }
 export interface NewsPage { items: NewsItem[]; next: string | null }
 export interface NewsQuery { view: NewsView; kinds: string; q: string; date: string; topic: string; source: string; channel?: string }
 
-/** チャンネル＝検索テーマ（backend/qnapnewshub/channels.py）。 */
+/** チャンネル＝検索テーマ（backend/noesis/channels.py）。 */
 export interface NewsChannel {
   id: string; name: string; color: string; include: string[]; exclude: string[]; kinds: string[];
   lang: "ja" | "en" | "both"; limit: number; search: boolean;
@@ -94,7 +94,7 @@ export interface NewsConfig {
   /** ソースごとの取得の間隔（分。{source_key: 分}）と、止めているソース。無いソースは設定の既定の間隔 */
   intervals?: Record<string, number>; disabled?: string[];
 }
-/** 設定 → ニュース → ソース →「プリセット」（backend/qnapnewshub/presets.py）。 */
+/** 設定 → ニュース → ソース →「プリセット」（backend/noesis/presets.py）。 */
 export interface NewsPreset {
   id: string; group: string; also?: string[]; kind: "rss" | "github" | "codeberg" | "discourse" | "reddit"; name: string; value: string;
   lang: "ja" | "en"; note: string; key: boolean; verified: string;
@@ -108,7 +108,7 @@ export interface SourceStatus {
   /** 最後に取れた時刻と、最後の失敗の理由（今は取れていても残る） */
   ok_at?: string; last_error?: string;
 }
-/** 通信確認・サイトの発見（backend/qnapnewshub/probe.py）。 */
+/** 通信確認・サイトの発見（backend/noesis/probe.py）。 */
 export interface CheckResult {
   ok: boolean; count: number; titles: string[]; ms: number; status: number | null; latest: string;
   error: { code: string; message: string; status: number | null; location: string } | null;
@@ -122,13 +122,13 @@ export interface NewsSources {
   config: NewsConfig; kinds: Record<string, string>; reddit_key: boolean; limit: number;
   sources: SourceStatus[]; last: { finished: string | null; new: number }; running: boolean;
 }
-/** 軽い翻訳の設定（backend/qnapnewshub/settings.py の translate）。glossary は対訳表（英語→日本語）、keep はそのまま残す語 */
+/** 軽い翻訳の設定（backend/noesis/settings.py の translate）。glossary は対訳表（英語→日本語）、keep はそのまま残す語 */
 export interface TranslateSettings {
   engine: "quickmt" | "off"; threads: number; batch: number; beam: number; cpu_isa: string; body_enabled: boolean; body_per_day: number; body_max_chars: number;
   ondemand: boolean; hq_jobs: boolean; llm_wait_hours: number; glossary: Record<string, string>; keep: string[]; max_en_ratio: number;
 }
 export interface MapLimits { nodes: number; edges: number; isolated: number; community_nodes: number; community_edges: number }
-/** 更新・LLM の設定（backend/qnapnewshub/settings.py）。 */
+/** 更新・LLM の設定（backend/noesis/settings.py）。 */
 export interface NewsRuntimeSettings {
   link?: { allow_confidential: boolean; allow_vault: boolean };      // つなぐ相手に許す範囲（機密・金庫）。つなぐ前に決める（つないだ後に変えても既存の鍵は変わらない）
   feed_refresh_minutes: number;
@@ -146,7 +146,7 @@ export interface NewsRuntimeSettings {
 }
 /** ControlDeck のゲートウェイ（OpenAI 互換）。鍵は別（暗号化して保存。画面・応答に出ない） */
 export interface GatewaySettings { enabled: boolean; base_url: string; model: string; first: boolean; batch: number; timeout_seconds: number; minute_limit: number; cooldown_minutes: number; thinking: boolean }
-/** 分析用の取り出し（backend/qnapnewshub/analysis.py）。ゲートウェイのモデルが空いたとき、取り出しだけをまとめて流す */
+/** 分析用の取り出し（backend/noesis/analysis.py）。ゲートウェイのモデルが空いたとき、取り出しだけをまとめて流す */
 export interface AnalysisSettings { enabled: boolean; model: string; batch: number; parallel: number; thinking: boolean; idle_minutes: number; swap_when_idle: boolean; max_per_run: number; lead_chars: number; relation_pass: boolean; verify: boolean; verify_add: boolean }
 /** 今日の LLM の呼び出し（backend の llm.stats）。鍵の本文は含まない（key_set は入っているかだけ）。 */
 export interface LlmStats {
@@ -337,7 +337,7 @@ export const KIND_STYLE: Record<NewsKind, { label: string; icon: string; band: s
 };
 
 
-/** 取得先の管理（backend/qnapnewshub/sourcemgr.py・fetchlog.py）。 */
+/** 取得先の管理（backend/noesis/sourcemgr.py・fetchlog.py）。 */
 export interface ManagedSource {
   key: string; kind: string; format: string; name: string; value: string; domain: string; enabled: boolean; interval: number; groups: string[];
   last_at: string; last_ok_at: string; last_ok: boolean | null; last_error: string; last_count: number; last_status: number | null; last_skipped: string;
@@ -434,7 +434,7 @@ export interface GatewayTest { ok: boolean; models: string[]; ms: number; error:
 export const useTestGateway = () =>
   useMutation({ mutationFn: (baseUrl: string) => api<GatewayTest>("/news/gateway/test", { method: "POST", json: { base_url: baseUrl } }) });
 
-/** Things（要素の取り出し）。backend/qnapnewshub/entities.py・entities_router.py と対になる。 */
+/** Things（要素の取り出し）。backend/noesis/entities.py・entities_router.py と対になる。 */
 export type EntityType = "model" | "software" | "org" | "person" | "tech" | "product" | "game" | "policy" | "place" | "other";
 export const ENTITY_TYPE_LABEL: Record<EntityType, string> = {
   model: "モデル", software: "ソフト", org: "組織", person: "人", tech: "技術", product: "製品", game: "ゲーム", policy: "制度", place: "場所", other: "その他",

@@ -59,7 +59,7 @@ def run(db: Path, gold_dir: Path, check_only: bool = False, split: str = "all", 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="eval-extract", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--data", default="", help="置き場（既定は NEWSHUB_DATA か本番の置き場）か news.sqlite3 そのもの。読み取り専用で開く")
+    ap.add_argument("--data", default="", help="置き場（既定は NOESIS_DATA か本番の置き場）か news.sqlite3 そのもの。読み取り専用で開く")
     ap.add_argument("--gold", required=True, help="正解の置き場（記事ごとの JSON）")
     ap.add_argument("--out", default="", help="結果の Markdown")
     ap.add_argument("--json", default="", help="結果の JSON（任意）")

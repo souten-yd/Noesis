@@ -1,4 +1,4 @@
-"""目的: ニュースチャンネル（qnapnewshub/channels.py・home.py・prefs.py）の試験。HTTP は全部モック（外へ通信しない）。
+"""目的: ニュースチャンネル（noesis/channels.py・home.py・prefs.py）の試験。HTTP は全部モック（外へ通信しない）。
 
 根拠: 2026-11-23 利用者「設定で検索テーマや表示のデザインなど、ニュースを便利に使うための設定を詳細にできるように」「OZY のようなページのデザインを参考に」。
 守ること: チャンネルの語での所属判定と外す語・Google ニュースの RSS の整形と URL・検索のソースの組み立て・/home の形（1 回で全区画）・
@@ -13,9 +13,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import delete
 
-from qnapnewshub import db as news_db
-from qnapnewshub.db import NewsAction, NewsItem
-from qnapnewshub import channels, home, prefs, profile, service, sources, store
+from noesis import db as news_db
+from noesis.db import NewsAction, NewsItem
+from noesis import channels, home, prefs, profile, service, sources, store
 from tests.conftest import login, user_id
 from tests.test_news import add, act  # noqa: F401  (試験の道具を使い回す)
 
@@ -102,7 +102,7 @@ def test_gnews_url_and_items():
 
 
 def test_gnews_fetch_goes_through_safe_http_get(monkeypatch):
-    from qnapnewshub import net as ks
+    from noesis import net as ks
 
     seen = []
     monkeypatch.setattr(ks, "http_get", lambda url, **kw: seen.append(url) or GNEWS)
@@ -125,7 +125,7 @@ def test_search_sources_follow_channels_languages_and_switches():
 
 
 def test_hn_discourse_reddit_search_use_the_channel_terms(monkeypatch):
-    from qnapnewshub import net as rt
+    from noesis import net as rt
 
     calls = []
 
@@ -275,7 +275,7 @@ def test_prefs_defaults_validation_and_per_user_storage(client):
 def test_prefs_default_is_week_but_saved_design_is_kept(client):
     """目的: 段 2 で既定を新しい「今週」(week) にしても、すでに保存してある利用者の値は書き換えない。
     根拠: 利用者の決定 2026-12-01（docs/UI-REDESIGN.md 7 章 2・段 2「既存の利用者の保存値は尊重」）。"""
-    from qnapnewshub import prefs
+    from noesis import prefs
     from tests.conftest import CSRF_HEADERS
 
     a = login(client, "newsprefs-keep")
@@ -294,7 +294,7 @@ def test_saved_old_default_broadcast_opens_as_week_but_new_choice_is_kept(client
     読むだけで保存は書き換えない（QNAP の書き込みを増やさない）。"""
     import json
 
-    from qnapnewshub import prefs
+    from noesis import prefs
     from tests.conftest import CSRF_HEADERS
 
     a = login(client, "newsprefs-old")
@@ -415,8 +415,8 @@ def test_forum_search_drops_posts_without_the_channel_terms(monkeypatch):
     根拠: 2026-11-23 本番で「特許」のチャンネルに Level1Techs の「Linux quirks you should know」などが 30 件ずつ入っていた
     （検索の結果なら中身を見ずに入れていた）。チャンネルの語の既定から一般の英単語 Strata も外した（地層・建築の記事が入った）。
     """
-    from qnapnewshub import channels as channels_mod
-    from qnapnewshub import net as rt
+    from noesis import channels as channels_mod
+    from noesis import net as rt
 
     async def get_json(url, **kw):
         return {"topics": [{"id": 1, "slug": "a", "title": "Linux quirks you should know", "created_at": "2026-11-22T00:00:00Z"},

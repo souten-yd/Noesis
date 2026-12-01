@@ -1,6 +1,6 @@
 # Noesisの計画
 
-**その後の統合（ControlDeck × QnapNewsHub の統合ナレッジ基盤・2026-11-25）の計画と採否は、ControlDeck の `docs/PLAN-integrated-knowledge.md`。統合の実装はこの計画の v1.0 の後**。
+**その後の統合（ControlDeck × Noesis の統合ナレッジ基盤・2026-11-25）の計画と採否は、ControlDeck の `docs/PLAN-integrated-knowledge.md`。統合の実装はこの計画の v1.0 の後**。
 
 設計の正は `docs/ARCHITECTURE.md`（2026-11-24、利用者の構想をまとめ直したもの）。経緯は `DESIGN.md`・`KNOWLEDGE.md`。無料の LLM の件数の根拠は `research-free-llm-batch.md`。
 

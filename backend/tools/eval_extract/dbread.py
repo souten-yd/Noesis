@@ -14,14 +14,14 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from qnapnewshub import ztext
+from noesis import ztext
 
 from . import names
 
 
 def db_path(data: str) -> Path:
     base = Path(data).expanduser() if data else (
-        Path(os.environ["NEWSHUB_DATA"]).expanduser() if os.environ.get("NEWSHUB_DATA") else Path.home() / ".local" / "share" / "qnapnewshub")
+        Path(os.environ["NOESIS_DATA"]).expanduser() if os.environ.get("NOESIS_DATA") else Path.home() / ".local" / "share" / "noesis")
     base = base.resolve()
     return base if base.is_file() else base / "news" / "news.sqlite3"
 

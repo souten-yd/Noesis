@@ -14,8 +14,8 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
-from qnapnewshub import extract
-from qnapnewshub.kg import SYMMETRIC
+from noesis import extract
+from noesis.kg import SYMMETRIC
 
 from . import names
 

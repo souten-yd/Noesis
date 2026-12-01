@@ -1,5 +1,5 @@
 """目的: データの移行（書き出し→検査→予約→適用→照合）が、全データを欠けなく・安全に移すことの試験。
-根拠: 2026-11-29 利用者の依頼（デスクトップの NewsHub を QNAP へ全データごと移す）。ARCHITECTURE 14.5。
+根拠: 2026-11-29 利用者の依頼（デスクトップの Noesis を QNAP へ全データごと移す）。ARCHITECTURE 14.5。
   - 往復で全表の行数と中身が一致する・鍵を含めない選択・壊れた／悪意のあるファイル（`..`・リンク・sha 不一致・新しすぎる版・大きすぎる展開）を断る・適用の失敗で元へ戻る。
   - 旧い版の DB でも取り込める（起動の移行が効く）。data_dir に新しい名前を足したのに表へ書かない（漏れる）ことを防ぐ。
 外への通信はしない。データは一時のフォルダだけ。
@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from qnapnewshub import artifacts, auth, config, db, migration, secretbox, settings, sources, writer
-from qnapnewshub.db import Entity, NewsItem
+from noesis import artifacts, auth, config, db, migration, secretbox, settings, sources, writer
+from noesis.db import Entity, NewsItem
 from tests.conftest import ADMIN_NAME, ADMIN_PASSWORD, CSRF_HEADERS
 
 SECRET_VALUE = "-".join(["sk", "test", "value", "123"])
@@ -29,7 +29,7 @@ def use(path: Path, monkeypatch) -> Path:
     writer.forget_all()
     db.forget_engines()
     auth.forget_connections()
-    monkeypatch.setenv("NEWSHUB_DATA", str(path))
+    monkeypatch.setenv("NOESIS_DATA", str(path))
     path.mkdir(parents=True, exist_ok=True)
     return config.data_dir()
 
@@ -420,7 +420,7 @@ def test_api_rejects_cross_origin_post(client):
 # ---- CLI ----
 
 def test_cli_export_inspect_import_verify(tmp_path, monkeypatch, capsys):
-    from qnapnewshub import cli
+    from noesis import cli
 
     use(tmp_path / "a", monkeypatch)
     populate()

@@ -14,10 +14,10 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
-from qnapnewshub import entities as ent_mod
-from qnapnewshub import extract, kg, llm, prep, rel_quality, thing_filter, thing_name
-from qnapnewshub.extract import normalize_key
-from qnapnewshub.kg import SYMMETRIC
+from noesis import entities as ent_mod
+from noesis import extract, kg, llm, prep, rel_quality, thing_filter, thing_name
+from noesis.extract import normalize_key
+from noesis.kg import SYMMETRIC
 
 from . import dbread, gold, names, score
 
