@@ -7,6 +7,7 @@ import { ErrorNote, Toasts } from "./components/ui";
 import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage, SetupPage } from "./pages/Auth";
 import NewsPage from "./pages/News";
+import PartsPage from "./pages/Parts";
 import AnalyticsPage from "./pages/Analytics";
 import KnowledgeMapPage from "./pages/KnowledgeMap";
 import EntitiesPage, { EntityPage } from "./pages/Entities";
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/things/:id" element={<ThingRedirect />} />
         <Route path="/sources" element={<NewsSourcesPage />} />
         <Route path="/diagnostics" element={<DiagnosticsPage />} />
+        <Route path="/parts" element={<PartsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

@@ -1,6 +1,8 @@
 """ニュースの利用者ごとの設定（表示のデザイン・好み）。data_dir/news/prefs.json に利用者 id ごとに保存する（端末ではなく利用者ごと）。
 
 表示（display）は画面の CSS の変数へ、好み（taste）はおすすめの点・ミュート・既読の表示へ効く。
+画面の作り（ui）は殻・設定の見せ方へ効く（エキスパートモード `expert`・移動の仕方 `nav_style`。docs/UI-REDESIGN.md 2.3・7 章）。
+ui は display と別の区分にした: display は news.css の変数（放送局の見た目）で、ui はアプリ全体の作りだからである。
 形は厳密に検査し、足りない項目は既定で補う。
 """
 from __future__ import annotations
@@ -19,6 +21,8 @@ DESIGNS = ("broadcast", "magazine", "newspaper", "finance", "text")
 LEGACY_DESIGNS = {"paper": "finance", "compact": "text"}
 DEFAULT_DISPLAY = {"design": "broadcast", "accent": "", "font_size": "m", "density": "normal", "images": True, "columns": "auto",
                    "ticker": True, "onair": True, "numbers": True, "reduce_motion": False, "home_items": 5}
+DEFAULT_UI = {"expert": False, "nav_style": "menu"}
+NAV_STYLES = ("menu", "tabs")
 DEFAULT_TASTE = {"strength": 0.5, "use_chat": False, "half_life_days": 30, "mute_terms": [], "mute_sources": [], "dim_read": True}
 CHOICES = {"design": DESIGNS, "font_size": ("s", "m", "l"), "density": ("relaxed", "normal", "tight"), "columns": ("auto", "1", "2", "3")}
 BOOLS_DISPLAY = ("images", "ticker", "onair", "numbers", "reduce_motion")
@@ -109,7 +113,19 @@ def normalize(raw: object) -> dict:
     for key, label in (("mute_terms", "ミュートの語"), ("mute_sources", "ミュートのソース")):
         if key in taste_in:
             taste[key] = _strings(taste_in[key], label)
-    return {"display": display, "taste": taste}
+    ui = dict(DEFAULT_UI)
+    ui_in = raw.get("ui", {})
+    if not isinstance(ui_in, dict):
+        raise ConfigError("ui は表です")
+    if "expert" in ui_in:
+        if not isinstance(ui_in["expert"], bool):
+            raise ConfigError("expert は true か false です")      # "false" の文字を入と読まない
+        ui["expert"] = ui_in["expert"]
+    if "nav_style" in ui_in:
+        if str(ui_in["nav_style"]) not in NAV_STYLES:
+            raise ConfigError(f"nav_style は {'・'.join(NAV_STYLES)} のどちらかです")
+        ui["nav_style"] = str(ui_in["nav_style"])
+    return {"display": display, "taste": taste, "ui": ui}
 
 
 def load(user_id: int) -> dict:
@@ -127,6 +143,12 @@ def save(user_id: int, raw: object) -> dict:
     prefs = normalize(raw)
     with _lock:
         everything = _all()
+        if isinstance(raw, dict) and "ui" not in raw:
+            # ui を知らない古い画面（display・taste だけを送る）が、エキスパートや移動の仕方を既定へ戻さないように、保存済みの ui を残す
+            try:
+                prefs["ui"] = normalize(everything.get(str(user_id)) or {})["ui"]
+            except ConfigError:
+                pass
         everything[str(user_id)] = prefs
         writer.write_file(_path(), json.dumps(everything, ensure_ascii=False), name="prefs.save")
     return prefs

@@ -357,7 +357,9 @@ def notice(db) -> dict:
         return _notice_cache["value"]
     items = build(db)["problems"]
     items.sort(key=lambda p: p["level"] != "error")
-    value = {"message": items[0]["text"] if items else None, "level": items[0]["level"] if items else None, "count": len(items)}
+    value = {"message": items[0]["text"] if items else None, "level": items[0]["level"] if items else None, "count": len(items),
+             # 要対応の板（useAttention）が全部の画面で読む。文言・区分・重さだけ（診断の詳細は管理者の /diagnostics）。60 秒の覚えを共有する
+             "items": [{"area": p["area"], "level": p["level"], "text": p["text"]} for p in items[:20]]}
     _notice_cache.update(at=now, value=value, key=str(data_dir()))
     return value
 
