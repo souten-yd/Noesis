@@ -65,8 +65,8 @@ test.describe("分析の操作", () => {
     // 凡例の絞り込み・範囲の選択はグラフの中（canvas）。ここでは描画が壊れないこと
     await expect(page.getByTestId("trend-chart").locator("canvas")).toBeVisible();
     await page.getByTestId("hot-list").getByTestId("hot-link").first().click();
-    await expect(page).toHaveURL(/\/\?q=ROCm/);
-    await expect(page.getByRole("searchbox", { name: "アーカイブ全体を検索" })).toHaveValue("ROCm");
+    await expect(page).toHaveURL(/\/find\?q=ROCm/);
+    await expect(page.getByRole("searchbox", { name: "アーカイブ全体を検索" })).toHaveValue("ROCm")      // 探す画面（段 4）の入力欄へ引き継ぐ;
     expect(state.unhandled).toEqual([]);
   });
 

@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 
 /** 行き先と、まとめた行き先の中の切り替え（docs/UI-REDESIGN.md 2.1）。道（URL）は変えない。
- *  「探す」は段 4 まで出さないので、いまは 4 つ。 */
+ *  5 つ（今週・探す・知識・動き・設定）。 */
 const icon = (path: ReactNode) => (
   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
 );
 export const IconMenu = () => icon(<><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></>);
 
 const ICONS = {
+  find: icon(<><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>),
   week: icon(<><path d="M4 5h13a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2z" /><path d="M8 9h7" /><path d="M8 13h7" /></>),
   knowledge: icon(<><circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="5" r="2.5" /><circle cx="19" cy="19" r="2.5" /><path d="M7.3 11l9.4-4.9M7.3 13l9.4 4.9" /></>),
   motion: icon(<><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>),
@@ -25,6 +26,7 @@ export interface Destination { id: string; to: string; label: string; icon: Reac
 
 export const DESTINATIONS: Destination[] = [
   { id: "week", to: "/", label: "今週", icon: ICONS.week, owns: ["/"] },
+  { id: "find", to: "/find", label: "探す", icon: ICONS.find, owns: ["/find"] },
   {
     id: "knowledge", to: "/map", label: "知識", icon: ICONS.knowledge, owns: ["/map", "/entities", "/events", "/moc"],
     sections: [

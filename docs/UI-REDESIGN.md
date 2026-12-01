@@ -272,7 +272,7 @@
 
 ## 8. 実装の状況
 
-- **段 1（殻と要対応）**: 実装済み（`layouts/nav.tsx`・`AppLayout.tsx`・`SectionSwitch.tsx`・`useDrawerDrag.ts`・`useShellMetrics.ts`、`features/ui/ShellSettings.tsx`）。行き先は 4 つ（探すは段 4 から）。案 A（既定）は上の行＋指に付いて出るメニュー、案 B は下のタブ。入力欄は段 4 まで置かない。要対応は 3 か所に出る。「前のメニューに戻す」は設定 → エキスパートを入にしたときだけ（端末の localStorage `nh-legacy-menu`。段 9 で消す）。
+- **段 1（殻と要対応）**: 実装済み（`layouts/nav.tsx`・`AppLayout.tsx`・`SectionSwitch.tsx`・`useDrawerDrag.ts`・`useShellMetrics.ts`、`features/ui/ShellSettings.tsx`）。行き先は 4 つ（探すは段 4 で足した）。案 A（既定）は上の行＋指に付いて出るメニュー、案 B は下のタブ。要対応は 3 か所に出る。「前のメニューに戻す」は設定 → エキスパートを入にしたときだけ（端末の localStorage `nh-legacy-menu`。段 9 で消す）。
 - 呼び方は見出し・メニュー・選ぶ並びを新しい名前に変えた（物・見張り・出来事・話題の動き）。本文の中の「Things」「チャンネル」などの言い回しは段 2 以降で順に直す。
 - 先頭のステーションのカードの上から右へ引くと、メニューを引く操作が始まる（`useSwipe` が先頭では譲る）。地図の上は `data-no-swipe` で始めない。
 - 実機の iPhone・Safari では未確認（本物の touch イベントと Chromium のみ）。キーボードが出たときに殻を visualViewport で縮める処理は、入力欄を置く段 4 で入れる。
@@ -284,3 +284,7 @@
 - 板は iPhone で下から（つまみを下へ引く・Esc・背景・×）、PC は右の欄（幅 440px・背景つき）。開いている間は殻の指に付くメニューを始めない（`useDrawerDrag` の「板が開いている間」の決まり）。板は物・出来事のページへ移るとき閉じる。
 - 「本文あり」の印は板の中だけ・エキスパートのときだけ。古い 5 デザインの一覧・カード（`NewsCard`）は今のまま（E2E は `news.spec`・`real.spec`・`translate.spec` が古いデザインで見る）。
 - 実機の iPhone・Safari では未確認（長押しの吹き出し・文字の選択の抑え、板の高さ、キーボード）。板は PC でも背景つきの層（見本の「一覧を開いたまま次の記事へ」の並びにはしていない）。
+- **段 4（探す）**: 実装済み（`pages/Find.tsx`・`layouts/FindBox.tsx`・`layouts/useShellMetrics.ts`・`api/knowledge.ts` の `useKnowledgeSearch`）。行き先は 5 つ（今週・探す・知識・動き・設定。案 B の下のタブも 5 つ）。`/find` は記事（`GET /news/items?q=`・アーカイブ全体）・物（`GET /entities?q=`）・資料（`POST /knowledge/search`・守る資料は鍵の印と「ローカルだけ」つき）を種類ごと（`find-group-*`）に少しずつ並べ、種類の札で 1 つに絞る。**新しい backend の API は作っていない**。出来事は語の条件が無いので出さない。「たずねる」は段 8 なので `find-mode` に「たずねる（準備中）」と明示だけ置く。
+- 入力欄は殻に 1 つ（`FindBox`）。携帯は殻の最後の段（案 B ではタブの上の段・fixed にしない）、PC は上の行（Ctrl+K / ⌘K で focus）。`/find` 以外では、押す（携帯）と `/find` へ、送ると `/find?q=`。`/find` では語は URL の `?q=` が正本（打つと 300ms 後に履歴を積まず URL へ）。同じ入力欄の要素が `/find` へ移っても残るので、押した直後にそのまま打てる。名前は `/find` のとき「アーカイブ全体を検索」（以前のニュースの検索の名前を引き継ぐ）、ほかは「探す」。
+- キーボード: `useShellMetrics` が visualViewport を見て、innerHeight より 120px 以上低ければ殻の高さ（`--nh-inner-h`）を visualViewport の高さにし、下の Safe Area を 0 にする（`<html data-keyboard>`）。実機の iPhone は未確認（visualViewport を差し替えた模擬だけ）。
+- 消したもの: ニュースの上の「検索を開く」と虫めがね（新しい今週・古いデザインの両方）。`/?q=` は `/find?q=` へ送る。分析の急に増えた語のリンクも `/find?q=`。ニュースの中の検索の実装（入力欄・`q` の状態）は段 9 まで残す（呼ぶボタンは無い）。

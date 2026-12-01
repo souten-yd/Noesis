@@ -1,5 +1,5 @@
 /** 画面の殻（段 1）: 案 A（メニュー）・案 B（下のタブ）・指に付いて出るメニュー・折りたためるサイドバー（PC）・要対応の印・ダーク / ライト・名前（ロゴは文字だけ）。
- *  目的: 行き先 9 → 4（今週・知識・動き・設定）にして、携帯は案 A（既定）か案 B を設定で切り替えられ、どの幅・どの色でもはみ出さず重ならないこと。
+ *  目的: 行き先 9 → 5（今週・探す・知識・動き・設定。探すは段 4）にして、携帯は案 A（既定）か案 B を設定で切り替えられ、どの幅・どの色でもはみ出さず重ならないこと。
  *  根拠: docs/UI-REDESIGN.md 2.1・2.2・7 章 1（利用者の決定 2026-12-01）。案 A のとき下のタブが無いこと（2026-11 の決まり）は試験として残す。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
@@ -23,7 +23,7 @@ for (const vp of VIEWPORTS) {
         expect(state.unhandled).toEqual([]);
       });
 
-      test("案 B（下のタブ）: タブが 4 つ。携帯は下の端に並び、PC では出ない。はみ出さない", async ({ page }) => {
+      test("案 B（下のタブ）: タブが 5 つ。携帯は下の端に並び、PC では出ない。はみ出さない", async ({ page }) => {
         const state = newState();
         state.prefs.ui.nav_style = "tabs";
         await mockApi(page, state);
@@ -34,7 +34,7 @@ for (const vp of VIEWPORTS) {
           await expect(tabs).toBeHidden();      // PC は案に関係なく左の帯
           await expect(page.locator("[data-shell-sidebar]")).toBeVisible();
         } else {
-          await expect(tabs.getByRole("link")).toHaveText(["今週", "知識", "動き", /^設定/]);
+          await expect(tabs.getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
           const b = (await tabs.boundingBox())!;
           expect(b.y + b.height).toBeCloseTo(vp.height, 0);      // 下の端に接している（fixed ではなく、縦の flex の最後の段）
           expect(await tabs.evaluate((el) => getComputedStyle(el).position)).not.toBe("fixed");
@@ -53,7 +53,7 @@ for (const vp of VIEWPORTS) {
 test.describe("携帯の ☰ メニュー（案 A）", () => {
   test.use({ viewport: { width: 320, height: 700 }, hasTouch: true });
 
-  test("☰ で左から出て、4 つの行き先があり、選ぶと閉じる。下部ナビは無い", async ({ page }) => {
+  test("☰ で左から出て、5 つの行き先があり、選ぶと閉じる。下部ナビは無い", async ({ page }) => {
     await mockApi(page, newState());
     await page.goto("/");
     const drawer = page.getByTestId("nav-drawer");
@@ -63,7 +63,7 @@ test.describe("携帯の ☰ メニュー（案 A）", () => {
     await expect(drawer).not.toHaveAttribute("inert", "");
     await expect.poll(async () => (await drawer.boundingBox())?.x ?? -999).toBeGreaterThanOrEqual(-1);      // 左から出ている（動きが終わるまで待つ）
     const links = drawer.getByRole("link");
-    await expect(links).toHaveText(["今週", "知識", "動き", /^設定/]);
+    await expect(links).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
     await shot(page, "drawer-320");
     // 案 A: 画面の下端に固定のナビ・下のタブが無い
     await expect(page.getByTestId("bottom-tabs")).toHaveCount(0);
@@ -201,7 +201,7 @@ test.describe("案 B（下のタブ）", () => {
     await page.getByTestId("nav-style").getByRole("radio", { name: "下のタブ" }).click();
     await expect.poll(() => state.prefs.ui.nav_style).toBe("tabs");
     const tabs = page.getByTestId("bottom-tabs");
-    await expect(tabs.getByRole("link")).toHaveText(["今週", "知識", "動き", /^設定/]);
+    await expect(tabs.getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
     await tabs.getByRole("link", { name: "知識" }).click();
     await expect(page).toHaveURL(/\/map$/);
     await expect(tabs.getByRole("link", { name: "知識" })).toHaveAttribute("aria-current", "page");
@@ -211,7 +211,7 @@ test.describe("案 B（下のタブ）", () => {
     await expect(page.getByTestId("bottom-tabs")).toBeVisible();      // 読み直しても残る
     await expect(page.getByTestId("attention")).toBeVisible();      // 要対応の印は上の行に残る
     await page.getByRole("button", { name: "メニューを開く" }).click();      // ☰ のメニューも残る
-    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "知識", "動き", /^設定/]);
+    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "設定" }).last().click();
     await page.getByTestId("nav-style").getByRole("radio", { name: "メニュー" }).click();
@@ -266,7 +266,7 @@ test.describe("前のメニューに戻す", () => {
     await page.keyboard.press("Escape");
     await page.getByTestId("legacy-menu").uncheck();
     await page.getByRole("button", { name: "メニューを開く" }).click();
-    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "知識", "動き", /^設定/]);
+    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
   });
 });
 
@@ -287,19 +287,19 @@ test.describe("PC のサイドバー", () => {
     await expect.poll(async () => (await side.boundingBox())!.width).toBeLessThan(80);
     await page.getByRole("button", { name: "サイドバーを開く" }).click();
     await expect.poll(async () => (await side.boundingBox())!.width).toBeGreaterThan(200);
-    await expect(side.getByRole("link")).toHaveText(["今週", "知識", "動き", /^設定/]);
+    await expect(side.getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
     await side.getByRole("link", { name: "設定" }).click();
     await page.getByTestId("section-switch").getByRole("link", { name: "取得先の管理" }).click();
     await expect(page).toHaveURL(/\/sources$/);
   });
 
-  // 目的: PC は上の行が無い代わりに、要対応があるときだけ右上に印を出す（0 件なら場所を取らない）。メニューの「設定」の行と設定のいちばん上にも出る。
+  // 目的: PC の上の行（探す欄）の右に、要対応があるときだけ印を出す（0 件なら出さない）。メニューの「設定」の行と設定のいちばん上にも出る。
   test("要対応の印は右上・設定の行・設定の上に出る（無ければ出ない）", async ({ page }) => {
     await mockApi(page, newState({ noSkipped: true }));
     await page.goto("/");
     await expect(page.getByTestId("news-root")).toBeVisible();
     await expect(page.getByTestId("attention")).toHaveCount(0);
-    await expect(page.locator("[data-shell-pcbar]")).toHaveCount(0);
+    await expect(page.locator("[data-shell-pcbar]")).toBeVisible();      // PC の上の行には探す欄が常にある（段 4）。要対応の印だけ無い
     const bad = await page.context().newPage();
     await mockApi(bad, newState({ diagProblems: true, noSkipped: true }));
     await bad.setViewportSize({ width: 1280, height: 800 });

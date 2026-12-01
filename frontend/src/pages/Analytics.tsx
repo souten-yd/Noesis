@@ -101,7 +101,7 @@ function TopicRow({ t, rank, showScore = true }: { t: HotTopic; rank: number; sh
   return (
     <li data-testid="hot-row" className="flex min-w-0 items-center gap-2 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
       <span className={`num grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${rank <= 3 ? "bg-accent-600 text-white" : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>{rank}</span>
-      <Link to={t.kind === "entity" && t.entity_id ? `/entities/${t.entity_id}` : `/?q=${encodeURIComponent(t.label)}`} data-testid="hot-link" className="flex min-h-11 min-w-0 flex-1 items-center gap-2" aria-label={t.kind === "entity" ? `${t.label}（Things）のページを見る` : `${t.label} の記事を見る`}>
+      <Link to={t.kind === "entity" && t.entity_id ? `/entities/${t.entity_id}` : `/find?q=${encodeURIComponent(t.label)}`} data-testid="hot-link" className="flex min-h-11 min-w-0 flex-1 items-center gap-2" aria-label={t.kind === "entity" ? `${t.label}（Things）のページを見る` : `${t.label} の記事を見る`}>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-sm font-semibold">{t.label}</span>{t.kind === "entity" && <span data-testid="hot-entity-mark" className="shrink-0 rounded-md bg-accent-600/10 px-1 py-0.5 text-[10px] font-medium text-accent-700 dark:text-accent-300">Things</span>}</span>
           <span className="num block break-words text-[11px] leading-snug text-zinc-500">{showScore && t.score != null ? `点数 ${t.score.toFixed(1)} · ` : ""}{t.growth_pct != null && showScore ? `平均より +${num(t.growth_pct)}% · ` : ""}{t.count} 件 · 出どころ {t.sources}</span>
