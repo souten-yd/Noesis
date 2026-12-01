@@ -130,7 +130,7 @@ def test_planned_switch_loses_nothing_and_swaps_roles(duo):
     assert not (r.data / "replication_outbox.sqlite3").exists() or sqlite3.connect(r.data / "replication_outbox.sqlite3").execute("SELECT COUNT(*) FROM ops WHERE state='pending'").fetchone()[0] == 0
     r.api("PUT", "/news/prefs", json={"display": {"accent": "#334455"}}).raise_for_status()      # 新しい正本で書ける
     wait(lambda: diff(db(r), db(p)) == {}, 60, "旧い正本が写しとして同じ中身になる")
-    assert rep(p)["peer"]["url"] == r.url
+    assert rep(p)["peer"]["url"] == r.url and rep(p)["fence"] is None      # 旧い正本は止まりを引きずらない（切り替えの途中の見張りが古い読みで止め直す競合の回帰）
     assert p.api("PUT", "/news/prefs", json={"display": {"accent": "#111111"}}).status_code in (200, 401, 403)      # 写しの操作は送り箱へ（正本へ届く）
 
 

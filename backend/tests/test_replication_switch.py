@@ -174,3 +174,13 @@ def test_status_is_readable_with_a_controldeck_link_key_but_changes_are_not(clie
     for path in ("changes", "snapshot", "configs"):
         assert link.get(f"/api/v1/replication/{path}").status_code == 403
     assert link.post("/api/v1/replication/ops", json={"cluster_id": "x", "ops": []}).status_code == 403
+
+
+def test_stale_tick_cannot_fence_a_machine_that_already_became_a_replica(isolated_data):
+    """2026-12-02 に duo を繰り返して見つけた競合: 見張りが古い読み（まだ正本）のまま、finish で写しになった機械へ yield の止めを書き戻していた。
+    書くのは同じ錠の中で条件を確かめる（save_if）。写しの機械に残った止めは効かない（fence_state）。"""
+    replication.save({"role": "replica", "cluster_id": "c", "epoch": 2})
+    assert replication.save_if(lambda c: c["role"] == "primary", {"fence": {"kind": "yield", "winner_epoch": 2}}) is None
+    assert replication.load()["fence"] is None
+    replication.save({"fence": {"kind": "yield", "winner_epoch": 2, "common_seq": 0, "since": 0}})      # 何かの拍子に残っても
+    assert replication.fenced() is False and replication.is_passive() is True      # 写しは写しとして止まっているだけ

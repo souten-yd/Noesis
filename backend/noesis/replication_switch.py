@@ -343,7 +343,8 @@ def do_yield(host: str, body: dict) -> dict:
     remember_peer(host, body)
     f = replication.fence_state(cfg)
     if not f or f.get("kind") != "yield":
-        save({"fence": {"kind": "yield", "common_seq": int(body.get("common_seq", 0)), "winner_epoch": won, "since": time.time()}})
+        if replication.save_if(lambda c: c["role"] == "primary", {"fence": {"kind": "yield", "common_seq": int(body.get("common_seq", 0)), "winner_epoch": won, "since": time.time()}}) is None:
+            raise ReplicationError("この Noesis はいま正本ではありません", 409)
         logger.warning("世代の高い相手（世代 %s）が正本のため、書き込みを止めました（分かれたあとの変更は相手へ足されます）", won)
     return {"ok": True, "latest": _log_latest(), "epoch": int(cfg["epoch"])}
 
@@ -708,12 +709,14 @@ def _auto_return(cfg: dict, other: dict, now: float) -> None:
 def _primary_tick(cfg: dict) -> None:
     f = cfg.get("fence")
     if f and f.get("kind") == "switch" and replication.fence_state(cfg) is None:
-        save({"fence": None})      # 予定した切り替えが時間切れ: 元の正本が再開する
+        replication.save_if(lambda c: c["role"] == "primary" and (c.get("fence") or {}).get("kind") == "switch" and replication.fence_state(c) is None, {"fence": None})      # 予定した切り替えが時間切れ: 元の正本が再開する
         logger.warning("切り替えが時間切れになったため、正本として再開しました")
         _notice("予定した切り替えが途中で止まったため、この Noesis は正本のまま再開しました")
         f = None
     if _merge_lock.locked():
         return
+    if replication.fence_state(cfg) is not None and (replication.fence_state(cfg) or {}).get("kind") == "switch":
+        return      # 予定した切り替えの途中（相手が先に正本になっていても、finish が届く・期限が切れるのを待つ。自分から止め直さない）
     other = _probe()
     _rt["peer"] = other
     now = time.monotonic()
@@ -738,7 +741,10 @@ def _primary_tick(cfg: dict) -> None:
         finally:
             cl.close()
     else:
-        save({"fence": {"kind": "yield", "common_seq": int(other.get("last_seen_primary_seq") or 0), "winner_epoch": int(other.get("epoch") or 0), "since": time.time()}})
+        done = replication.save_if(lambda c: c["role"] == "primary" and int(c["epoch"]) == int(cfg["epoch"]) and replication.fence_state(c) is None,      # 探っている間に役割・止めが変わっていたら何もしない
+                                   {"fence": {"kind": "yield", "common_seq": int(other.get("last_seen_primary_seq") or 0), "winner_epoch": int(other.get("epoch") or 0), "since": time.time()}})
+        if done is None:
+            return
         logger.warning("相手の世代が高いため、書き込みを止めました")
         cl = peer.make_client()
         try:

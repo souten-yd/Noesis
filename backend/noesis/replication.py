@@ -101,13 +101,25 @@ def load() -> dict:
 def save(patch: dict) -> dict:
     """patch を重ねて書く（原子的。writer.write_file）。"""
     with _cfg_lock:
-        cur = load()
-        new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
-        if "peer" in patch:
-            new["peer"] = {**cur["peer"], **patch["peer"]}
-        new["updated_at"] = timeutil.now_iso()
-        writer.write_file(config_path(), json.dumps(new, ensure_ascii=False, indent=1), name="replication.config", user=False)
-        return new
+        return _save_locked(patch)
+
+
+def _save_locked(patch: dict) -> dict:
+    cur = load()
+    new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
+    if "peer" in patch:
+        new["peer"] = {**cur["peer"], **patch["peer"]}
+    new["updated_at"] = timeutil.now_iso()
+    writer.write_file(config_path(), json.dumps(new, ensure_ascii=False, indent=1), name="replication.config", user=False)
+    return new
+
+
+def save_if(cond, patch: dict) -> dict | None:
+    """いまの設定が条件に合うときだけ書く（読むのと書くのを同じ錠の中で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
+    with _cfg_lock:
+        if not cond(load()):
+            return None
+        return _save_locked(patch)
 
 
 def role() -> str:
@@ -121,8 +133,9 @@ def is_replica() -> bool:
 
 def fence_state(cfg: dict | None = None) -> dict | None:
     """書き込みを止めている印（段 R3。予定した切り替えの間・突き合わせで負けた側）。切り替えの印は期限（until・エポック秒）で自然に切れる。突き合わせで負けた側（yield）は、勝った側が戻すまで解けない。"""
-    f = (cfg or load()).get("fence")
-    if not isinstance(f, dict):
+    cfg = cfg or load()
+    f = cfg.get("fence")
+    if not isinstance(f, dict) or cfg.get("role") != "primary":      # 止めは正本のもの（写しは止める物が無い。役割が替わったあとに古い止めが残っても効かない）
         return None
     if f.get("kind") == "switch" and time.time() > float(f.get("until") or 0):
         return None
