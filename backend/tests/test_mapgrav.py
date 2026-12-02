@@ -300,3 +300,13 @@ def test_night_layout_failure_does_not_stop_aggregate(monkeypatch):
     assert kg_job._layout()["error"] is True  # noqa: SLF001
     art(1, [("A1", "tech"), ("B1", "tech")], relations=[_rel("A1", "uses", "B1")])
     assert things.compute_communities is not None
+
+
+def test_degree_tier_constants_are_pinned_in_the_screen_formula():
+    """目的: 地図の「関係の数の段」（上位 20 は約 5 倍・残りは 20 段階の半径と明るさ）の式の値が mapLayout.ts にあり、勝手に変わらない。ControlDeck の News の地図は同じファイルの写し（同じ値）。
+    根拠: 利用者の指示（2026-12-02「関係が多いトップ 20 位は今の 5 倍くらいのサイズで強く光らせて。20 段階くらいでサイズ、調光を変えて」）。"""
+    from pathlib import Path
+
+    ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "features" / "knowledge" / "mapLayout.ts").read_text(encoding="utf-8")
+    assert "TOP_N = 20" in ts and "TOP_SCALE = 5" in ts and "TIERS = 20" in ts and "TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45" in ts
+    assert "export function degreeTiers" in ts and "export const tierRadius" in ts and "export const tierDim" in ts

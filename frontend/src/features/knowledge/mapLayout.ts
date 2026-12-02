@@ -77,6 +77,53 @@ export const sizeCap = (imps: number[]) => {
   return v.length ? v[Math.min(v.length - 1, Math.floor(v.length * 0.95))] : 1;
 };
 
+/** 関係の数（degree）の段。上位 TOP_N 位（点が少ないときは 5%）は「主役」（半径を約 TOP_SCALE 倍・強い光・名前は常に出す）。残りは degree の分位で TIERS 段（同じ数は同じ段・段は 0〜TIERS-1）。
+ *  段ごとに半径（TIER_R_MIN→TIER_R_MAX）と明るさ（TIER_DIM_MIN→1）が段階的に変わる。式と境目はここ 1 か所（News の地図の写しも同じ値）。
+ *  degree が 0 の点（孤立）は主役にも段にも数えず、段 0。 */
+export const TOP_N = 20, TOP_FRAC = 0.05, TOP_SCALE = 5, TIERS = 20;      // 主役の数は min(TOP_N, 点の 5%)＝点が少ない地図で全部が主役にならない
+export const TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45;
+export const TOP_GLOW = { radius: 6.5, alpha: 0.55, alphaLight: 0.4 };      // 主役の光: 半径は丸の半径の倍率（ふつうは 3.2）・中心の濃さ
+export interface DegreeTiers { tier: Int8Array; top: Int16Array }      // top[i]: 主役の順位 0〜TOP_N-1・主役でなければ -1
+export function degreeTiers(degrees: ArrayLike<number>, ids: ArrayLike<number>): DegreeTiers {
+  const n = degrees.length, tier = new Int8Array(n), top = new Int16Array(n).fill(-1);
+  const order = Array.from({ length: n }, (_, i) => i).filter((i) => degrees[i] > 0).sort((a, b) => degrees[b] - degrees[a] || ids[a] - ids[b]);
+  const nt = Math.min(TOP_N, Math.max(1, Math.ceil(order.length * TOP_FRAC)));
+  order.slice(0, nt).forEach((i, k) => { top[i] = k; tier[i] = TIERS - 1; });
+  const rest = order.slice(nt).map((i) => degrees[i]).reverse();      // 小さい順
+  const first = new Map<number, number>();      // degree → それより小さい点の数（同じ数は同じ段）
+  rest.forEach((d, k) => { if (!first.has(d)) first.set(d, k); });
+  for (const i of order.slice(nt)) tier[i] = Math.min(TIERS - 1, Math.floor((TIERS * first.get(degrees[i])!) / rest.length));
+  return { tier, top };
+}
+/** 段の半径（世界の単位）。主役は RADIUS_MAX の TOP_SCALE 倍から順位で 2 割まで細る（35.8〜45）。 */
+export const tierRadius = (tier: number, top: number) => (top >= 0 ? RADIUS_MAX * TOP_SCALE * (1 - (0.2 * top) / (TOP_N - 1)) : TIER_R_MIN + ((TIER_R_MAX - TIER_R_MIN) * tier) / (TIERS - 1));
+/** 段の明るさ（背景との混ぜ率 0〜1。主役は 1）。 */
+export const tierDim = (tier: number, top: number) => (top >= 0 ? 1 : TIER_DIM_MIN + ((1 - TIER_DIM_MIN) * tier) / (TIERS - 1));
+
+/** 空いた場所へ置く（夜の座標が無い点用）。置きたい位置から黄金角のらせんで外へ探し、すでにある丸（固定の丸・先に置いた点）と縁の間が gap 以上になる最初の場所に置く。
+ *  同じ出発点から来た点は、前の点のつづきから探す（原点に何千点も積んでも 1 点あたり数回の比較）。格子は 1 マス＝最大の丸の直径＋gap。同じ入力は同じ結果。 */
+export function makeFreeSpace(fixed: Disc[], gap = OVERLAP_GAP, maxR = RADIUS_MAX) {
+  const cell = 2 * maxR + gap, grid = new Map<string, Disc[]>(), next = new Map<string, number>();
+  const put = (d: Disc) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(d); };
+  for (const d of fixed) put(d);
+  const free = (x: number, y: number, r: number) => {
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const d of grid.get(`${gx},${gy}`) ?? []) { const dx = d.x - x, dy = d.y - y, need = d.r + r + gap; if (dx * dx + dy * dy < need * need) return false; }
+    return true;
+  };
+  return (p: Pos, r: number): Pos => {
+    const key = `${Math.round(p.x / 40)},${Math.round(p.y / 40)}`;
+    let t = next.get(key) ?? 0, q = p;
+    for (; t < 100000; t += 1) {
+      q = t === 0 ? p : { x: p.x + 5 * Math.sqrt(t) * Math.cos(t * GOLDEN), y: p.y + 5 * Math.sqrt(t) * Math.sin(t * GOLDEN) };
+      if (free(q.x, q.y, r)) break;
+    }
+    next.set(key, t + 1);
+    put({ x: q.x, y: q.y, r });
+    return q;
+  };
+}
+
 /** 重要度が保存されていない点（夜の計算の前・あとから足した点）の代わり: 関係の数を log で縮めた 0〜0.6。 */
 export const fallbackImportance = (degree: number, maxDegree: number) => (maxDegree > 0 ? (0.6 * Math.log1p(Math.max(0, degree))) / Math.log1p(maxDegree) : 0);
 
