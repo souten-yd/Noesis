@@ -519,7 +519,7 @@ def history(db: Session, entity_id: int, scopes: list[str] | None = None) -> dic
         kinds = Counter(e["kind"] for e in series)
         metric = next((e["metric"] for e in series if e["metric"]), "")
         out.append({"kind": kinds.most_common(1)[0][0], "metric": metric, "dim": series[0]["dim"],
-                    "entries": [{**{k: v for k, v in e.items() if k not in ("num", "tol", "dim", "metric", "kind")}, "t": iso(e["t"])} for e in series]})
+                    "entries": [{**{k: v for k, v in e.items() if k not in ("num", "tol", "dim", "metric")}, "t": iso(e["t"])} for e in series]})      # kind は主張ごとに残す（watch.conflicts が種類の決まらない主張を落とす）
     out.sort(key=lambda g: (g["kind"], g["dim"]))
     return {"series": out, "changes": changes, "contradictions": contradictions, "cond_diffs": cond_diffs}
 

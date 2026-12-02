@@ -335,6 +335,7 @@ def _tool_calls(c, secret_id: int, claim_id: int, rel_id: int, conf: dict):
             ("documents", send("GET", "/kg/documents", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
             ("graph_seeds", send("GET", "/graph/seeds", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
             ("watch_changes", send("GET", "/watch/changes", q={"thing": str(secret_id), "since": "400d", **{k: str(v).lower() for k, v in conf.items() if k == "confidential"}})),
+            ("watch_conflicts", send("GET", "/watch/conflicts", q={"thing": str(secret_id), **{k: str(v).lower() for k, v in conf.items() if k == "confidential"}})),
             ("watch_list", send("GET", "/watch", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
             ("metrics_compare", send("GET", "/metrics/compare", q={"thing": str(secret_id), **{k: str(v).lower() for k, v in conf.items() if k == "confidential"}}))]
 

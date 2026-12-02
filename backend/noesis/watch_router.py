@@ -97,6 +97,25 @@ def get_changes(since: str = Query("", max_length=40), thing: str = Query("", ma
     return PlainTextResponse(watch.text(out)) if format == "text" else out
 
 
+@router.get("/conflicts")
+def get_conflicts(since: str = Query("", max_length=40), thing: str = Query("", max_length=200), format: str = Query("json", pattern="^(json|text)$"),
+                  confidential: bool = False, sensitivity: list[str] | None = Query(None), user: User = Depends(read_user), db: Session = Depends(get_news_db)):
+    """食い違い（同じ物・同じ指標で、近い時期に別の文書が別の値を述べたもの。LLM なし）。thing（id か名前。カンマで最大 5）を省くと監視の物ぜんぶ（起点は各自の「前回見た」・since で上書き）。
+    thing を指定したときの起点は since（省略は全期間）。条件違い・版の移り変わり・丸めの違いは入らない。どちらが正しいかは言わない。読むだけ。"""
+    scopes = scopes_for(user, confidential, sensitivity)
+    try:
+        cutoff = watch.parse_since(since, None, watch._now())  # noqa: SLF001
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    ids = None
+    if thing.strip():
+        ids = [e.id for e in bench.resolve_things(db, thing, scopes)]
+        if not ids:
+            raise HTTPException(status_code=404, detail="その Things は見つかりません")
+    out = watch.conflicts(db, scopes, since=cutoff, entity_ids=ids)
+    return PlainTextResponse(watch.conflicts_text(out)) if format == "text" else out
+
+
 @metrics_router.get("/compare")
 def compare(thing: str = Query(min_length=1, max_length=200), metric: str = Query("", max_length=60), cond: str = Query("", max_length=200),
             format: str = Query("json", pattern="^(json|text)$"), confidential: bool = False, sensitivity: list[str] | None = Query(None),
