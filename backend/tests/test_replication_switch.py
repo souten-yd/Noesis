@@ -298,3 +298,24 @@ def test_replaced_db_files_are_reopened_not_kept_through_the_old_connection(isol
         os.path.exists(str(ndb) + suf) and os.unlink(str(ndb) + suf)
     os.replace(str(ndb) + ".copy", ndb)
     assert news_db.engine() is not eng1
+
+
+def test_replica_status_reports_applied_seq_in_the_primary_numbering(isolated_data):
+    """写しの latest は手元の記録の番号で、正本の番号とは別の数え方。ControlDeck が latest どうしを引き算して
+    実際には無い 206 万件の遅れを出していた（2026-12-02）。写しは正本の番号での取り込み済みの位置 applied_seq を返す。"""
+    replication.save({"role": "replica", "cluster_id": "c", "epoch": 2})
+    import sqlite3
+
+    from noesis import db as news_db
+
+    replication.status_readonly()                         # 表（repl_meta）を用意させる
+    con = sqlite3.connect(news_db.path())
+    try:
+        con.execute("INSERT INTO repl_meta (k, v) VALUES ('applied_seq', '3547869') ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        con.commit()
+    finally:
+        con.close()
+    body = replication.status_readonly()
+    assert body["role"] == "replica" and body["applied_seq"] == 3547869
+    replication.save({"role": "primary", "cluster_id": "c", "epoch": 3})
+    assert "applied_seq" not in replication.status_readonly()      # 正本は自分の latest が位置そのもの
