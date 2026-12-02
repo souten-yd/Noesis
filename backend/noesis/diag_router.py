@@ -71,3 +71,29 @@ async def rebuild_search(user: User = Depends(require_admin)):
 
     top = await asyncio.to_thread(writer.run, "news.index", do)
     return {"queued": True, "articles": top}
+
+
+@router.post("/config-blocked/{name}/apply")
+async def apply_blocked(name: str, user: User = Depends(require_admin)):
+    """同期が持ってきて、取得先が大きく減るため止めた文書を、利用者が確かめて当てる。"""
+    from fastapi import HTTPException
+
+    from noesis import config_guard
+
+    if name not in config_guard.GUARDED or not await asyncio.to_thread(config_guard.apply, name):
+        raise HTTPException(404, "止めた文書はありません")
+    diagnostics.forget_notice()
+    return {"applied": name}
+
+
+@router.delete("/config-blocked/{name}")
+async def dismiss_blocked(name: str, user: User = Depends(require_admin)):
+    """止めた文書を捨てる（手元の文書のまま）。"""
+    from fastapi import HTTPException
+
+    from noesis import config_guard
+
+    if name not in config_guard.GUARDED or not await asyncio.to_thread(config_guard.dismiss, name):
+        raise HTTPException(404, "止めた文書はありません")
+    diagnostics.forget_notice()
+    return {"dismissed": name}

@@ -338,6 +338,11 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "funnel", "level": "warn", "text": f"{bad['id']} は {bad['days']} 日で {bad['found']} 件見つけましたが、新しく保存した物が 0 件です（効果が無ければ切ってください）"})
     if m["rss"] > RSS_TARGET:
         out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
+    so = section.get("sources") or {}
+    for b in so.get("blocked", []):      # 同期が持ってきた「取得先が大きく減る」文書。止めて残してある（設定 → 診断で確かめて当てる／捨てる）
+        out.append({"area": "sources", "level": "warn", "text": f"取得先が大きく減る変更を止めました（{b['name']}: {b['reason']}）。確かめて、当てるか捨ててください"})
+    if so.get("dropped"):
+        out.append({"area": "sources", "level": "warn", "text": f"取得先の数が急に減っています（最大 {so['peak']} 件 → いま {so['count']} 件）。設定の取り違えか同期の上書きかもしれません"})
     p = section.get("peer") or {}
     if p.get("attention"):      # 自分で直せない（自動の再試行が続けて失敗・ディスクの空き・別の組）ときだけ。何が起きたか・どうなるかを 1 行で
         out.append({"area": "peer", "level": "warn", "text": f"正本の Noesis の写しを取り込めません: {p['attention'][:110]}"})
@@ -354,8 +359,26 @@ def problems(section: dict) -> list[dict]:
     return out
 
 
+SOURCE_DROP_RATIO, SOURCE_DROP_COUNT = 0.5, 50      # 直近の最大から、半分以下・または 50 件以上減ったら要対応
+
+
+def sources_section(db=None) -> dict:
+    """取得先の数の推移（1 日 1 回の要約に積んだ数）と、いまの数。止めた置き換え（config_guard）も載せる。"""
+    from noesis import config_guard
+
+    now = config_guard.item_count("sources", sources.load_config())
+    hist = [{"day": r["day"], "count": r["sources"]} for r in metrics.daily_history() if isinstance(r.get("sources"), int) and r["sources"] > 0]
+    seen = 0      # 直近 14 日に実際に取りに行った取得先の数（日々の要約が無い間も、減ったことが分かる）
+    if db is not None:
+        since = (datetime.now(_UTC) - timedelta(days=14)).replace(tzinfo=None)
+        seen = sum(1 for (k,) in db.execute(select(NewsFetchLog.source_key).where(NewsFetchLog.at >= since).distinct()) if k.split(":", 1)[0] in ("rss", "pages", "github", "codeberg", "reddit", "discourse"))
+    peak = max([h["count"] for h in hist] + [now, seen])
+    dropped = peak - now >= SOURCE_DROP_COUNT or (peak >= 4 and now <= peak * SOURCE_DROP_RATIO and peak - now >= config_guard.HALF_AND_AT_LEAST)
+    return {"count": now, "peak": peak, "seen_14d": seen, "dropped": dropped, "history": hist[-14:], "blocked": config_guard.summary()}
+
+
 def build(db) -> dict:
-    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section(), "qnap": qnap_section()}
+    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section(), "qnap": qnap_section(), "sources": sources_section(db)}
     section["problems"] = problems(section)
     return section
 

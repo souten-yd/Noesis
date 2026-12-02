@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from noesis import outbox, replication, timeutil, writer
+from noesis import config_guard, outbox, replication, timeutil, writer
 from noesis.config import data_dir
 from noesis.replication import ReplicationError, dec
 
@@ -282,8 +282,9 @@ def apply_rows(rows: list[dict], until: int) -> dict:
     return writer.run("news.replication.apply", do, user=False)
 
 
-def _apply_config(name: str, body: str) -> None:
-    """設定の文書を手元へ（ファイルは原子的に置き換え。users は 1 トランザクション）。同じ中身なら何もしない（冪等。DB の取り込みより先に書く）。"""
+def _apply_config(name: str, body: str, *, force: bool = False) -> None:
+    """設定の文書を手元へ（ファイルは原子的に置き換え。users は 1 トランザクション）。同じ中身なら何もしない（冪等。DB の取り込みより先に書く）。
+    取得先（sources・connectors・channels）が大きく減る置き換えは当てない（config_guard。2026-12-02 の事故。force は利用者が確かめて当てるとき）。"""
     if name == "users":
         rows = json.loads(body)
         if not rows:
@@ -306,6 +307,8 @@ def _apply_config(name: str, body: str) -> None:
         writer.run("auth.replication_users", do, user=False)
         return
     path = data_dir() / "news" / replication._CONFIG_FILES[name]  # noqa: SLF001
+    if not force and not config_guard.guard(name, body):
+        return
     if name == "settings":      # 共有の項目だけ上書きする（機械ごとの項目は手元のまま）
         from noesis import rest, settings, settings_share
 
