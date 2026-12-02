@@ -262,3 +262,25 @@ def test_reset_password_replaces_the_hash_and_drops_sessions(isolated_data):
         auth.login("admin", "old-password-123", "127.0.0.1")
     with _pytest.raises(ValueError):
         auth.reset_password("admin", "short")
+
+
+def test_session_check_survives_a_transient_disk_io_error_on_read(anon_client, monkeypatch):
+    """目的: 認証 DB の読みが一瞬 "disk I/O error" になっても、ログイン確認は接続を開き直して続ける（500 にしない）。
+    根拠: 負荷の高い機械で duo の試験の「いま切り替える」が 500（session_user の sqlite3.OperationalError）で落ちた（2026-12-02）。読みは何度やっても同じ。"""
+    anon_client.post("/api/v1/auth/setup", json={"username": ADMIN_NAME, "password": ADMIN_PASSWORD})
+    real, calls = auth._db, {"n": 0}
+
+    class Flaky:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, *a):
+            if "FROM sessions" in str(a[0]):
+                calls["n"] += 1
+            if "FROM sessions" in str(a[0]) and calls["n"] <= 2:
+                raise sqlite3.OperationalError("disk I/O error")
+            return self.conn.execute(*a)
+
+    monkeypatch.setattr(auth, "_db", lambda: Flaky(real()))
+    assert anon_client.get("/api/v1/auth/status").json()["authenticated"] is True
+    assert calls["n"] >= 3
