@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import literal_column, select, text
 from sqlalchemy.orm import Session
 
 from noesis import channels as channels_mod
@@ -128,7 +128,8 @@ def feed(db: Session, *, cursor: int = 0, limit: int = LIMIT_DEFAULT, kinds: lis
     cursor = max(0, int(cursor))
     limit = max(1, min(int(limit or LIMIT_DEFAULT), LIMIT_MAX))
     latest = latest_seq(db)
-    rows = db.execute(select(ChangeLog.seq, ChangeLog.kind, ChangeLog.ref_id, ChangeLog.op).where(ChangeLog.seq > cursor, ChangeLog.kind.in_(kinds))
+    # kind の式を「kind || ''」にして (kind, ref_id) の一意索引を使わせない（使うと kind ごとに引いて seq で並べ直す。seq の主キーを順に読んで LIMIT で止まる方が速い）
+    rows = db.execute(select(ChangeLog.seq, ChangeLog.kind, ChangeLog.ref_id, ChangeLog.op).where(ChangeLog.seq > cursor, literal_column("change_log.kind || ''").in_(kinds))
                       .order_by(ChangeLog.seq.asc()).limit(limit + 1)).all()
     more = len(rows) > limit
     rows = rows[:limit]

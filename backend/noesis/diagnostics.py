@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import and_, func, select, text
 
 from noesis import timeutil
-from noesis import analysis, filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import analysis, filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
 from noesis.db import NewsFetchLog, NewsItem
@@ -164,9 +164,11 @@ def llm_section(db) -> dict:
                        "ja_pct": round(row["ja_ok"] * 100 / row["ja_total"]) if row["ja_total"] else None, "quality_fail": row.get("quality_fail", 0), "truncated": row.get("truncated", 0),
                        "paid": not llm_models.is_free(name), "provider": "gateway" if llm.is_gateway(name) else "openrouter", "last_ok_at": row.get("last_ok", "")})
     since = (datetime.now(_UTC) - timedelta(days=prep.RETRY_WINDOW_DAYS)).replace(tzinfo=None)
-    waiting = db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0
+    # 診断を開くたびに記事の表を数え直さない（65 ms と 48 ms。DB の版・60 秒で作り直す）。まだ書いていない分は下で足す
+    waiting, extract_waiting = rcache.memo("diag_waiting", (since.strftime("%Y-%m-%d %H"),), lambda: (
+        int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0),
+        int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries >= prep.PREP_DONE, NewsItem.extract_v == 0, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0)), ttl=60)
     waiting += sum(1 for p in writer.get().pending_items() if (p.prep_tries or 0) < prep.MAX_TRIES and p.kind != "event")
-    extract_waiting = db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries >= prep.PREP_DONE, NewsItem.extract_v == 0, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0
     return {"day": st["day"], "calls": st["calls"], "total": st["total"], "daily_limit": st["daily_limit"], "minute_limit": st["minute_limit"], "failed": st["failed"],
             "last_error": logbuf.redact(st["last_error"]), "key_set": st["key_set"], "models": models, "rate_limited": sum(m["rate_limited"] for m in models),
             "unprocessed": int(waiting), "prep_enabled": cfg["prep_enabled"], "prep_model": cfg["prep_model"],

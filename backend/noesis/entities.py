@@ -271,7 +271,13 @@ def detail(db: Session, entity_id: int, *, limit: int = 100, scopes: list[str] |
 
 
 def summary(db: Session) -> dict:
-    """診断用: 物・fact の数と、取り出し待ちの記事の数。"""
+    """診断用: 物・fact の数と、取り出し待ちの記事の数。記事の表の数え（0.1 秒超）は DB の版・60 秒で覚える。"""
+    from noesis import rcache
+
+    return rcache.memo("entities_summary", (), lambda: _summary(db), ttl=60)
+
+
+def _summary(db: Session) -> dict:
     from noesis.db import Community, EntityCard, EntityMerge, MentionCandidate, MergeCandidate
 
     return {"entities": int(db.scalar(select(func.count(Entity.id))) or 0), "claims": int(db.scalar(select(func.count(Claim.id))) or 0),
