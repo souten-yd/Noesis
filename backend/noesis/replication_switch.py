@@ -602,7 +602,10 @@ def request_switch() -> dict:
         threading.Thread(target=_bg_switch, daemon=True, name="noesis-switch").start()
         return {"started": True, "by": "self"}
     if cfg["role"] == "primary":
-        cl = peer.make_client()
+        try:
+            cl = peer.make_client()
+        except peer.PeerError as exc:      # 相手の道（hello で届く）をまだ受け取っていない。500 にせず、待てば通ると伝える
+            raise ReplicationError(f"相手の道をまだ受け取っていません。少し待ってからもう一度: {exc.message}", 409) from None
         try:
             cl.post("/api/v1/replication/switch/request", {"cluster_id": cfg["cluster_id"]})
         except peer.PeerError as exc:

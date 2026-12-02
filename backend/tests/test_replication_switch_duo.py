@@ -107,6 +107,7 @@ def duo():
     b.login_admin()
     pair(a, b)
     wait(lambda: rep(b)["cluster_id"] and b.api("GET", "/peer").json()["replication"]["caught_up_at"], 60, "最初の取り直し")
+    wait(lambda: a.api("GET", "/peer").json()["paired"], 60, "正本も相手の道（hello で届く）を持つ")      # 持つ前に「いま切り替える」を押すと 409
     login(b)
     yield a, b
     a.cleanup()
@@ -223,7 +224,7 @@ def test_switch_killed_at_any_point_ends_with_exactly_one_primary_and_no_loss(du
     p, r = duo      # 正本は r・写しは p。写し（切り替えを動かす側）を、正本が書き込みを止めた直後に kill -9 する（途中のどこかで落ちた状態）
     login(p)
     before = set(urls(r))
-    p.http.post("/api/v1/replication/switch", timeout=30).raise_for_status()
+    p.must_ok(p.http.post("/api/v1/replication/switch", timeout=30))
     wait(lambda: rep(r)["fence"] is not None or rep(p)["role"] == "primary", 30, "切り替えが始まる")
     p.proc.kill()
     p.proc.wait(timeout=30)

@@ -87,6 +87,17 @@ class Node:
     def api(self, method: str, path: str, **kw) -> httpx.Response:
         return self.http.request(method, f"/api/v1{path}", **kw)
 
+    def log_tail(self, n: int = 4000) -> str:
+        try:
+            return (self.dir / "server.log").read_text(errors="replace")[-n:]
+        except OSError:
+            return ""
+
+    def must_ok(self, r: httpx.Response) -> httpx.Response:
+        """失敗したら、サーバーのログ（落ちた回の traceback）を添えて落とす。500 の原因が試験の出力に残る。"""
+        assert r.status_code < 400, f"{self.name}: {r.request.method} {r.request.url.path} -> {r.status_code} {r.text[:300]}\n--- {self.name} server.log ---\n{self.log_tail()}"
+        return r
+
     def cleanup(self) -> None:
         import shutil
 
