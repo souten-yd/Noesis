@@ -1019,12 +1019,18 @@ def _repair_split_topics(conn) -> None:
     conn.exec_driver_sql("INSERT OR REPLACE INTO news_meta (key, value) VALUES ('repair_topics_v1', ?)", (str(fixed),))
 
 
+QNAP_CACHE_MB = 24      # QNAP（platform()=="qnap"）の既定。接続（プール最大 5 本＋あふれ）ごとに持つので、256MB だと 5 本で 1GB を超えて常駐が 2GB になった（2026-12-02 実測）。DB の読みは OS のページキャッシュが受ける
+
+
 def _cache_kb() -> int:
-    """SQLite のページのキャッシュの上限（KiB）。既定 256MB。NOESIS_SQLITE_CACHE_MB で変える（使った分だけ確保される）。"""
+    """SQLite のページのキャッシュの上限（KiB・接続ごと）。既定 256MB、QNAP は 24MB。NOESIS_SQLITE_CACHE_MB で変える（使った分だけ確保される）。"""
+    from noesis.config import platform
+
+    default = QNAP_CACHE_MB if platform() == "qnap" else 256
     try:
-        return max(2, int(os.environ.get("NOESIS_SQLITE_CACHE_MB", "256"))) * 1024
+        return max(2, int(os.environ.get("NOESIS_SQLITE_CACHE_MB", str(default)))) * 1024
     except ValueError:
-        return 256 * 1024
+        return default * 1024
 
 
 def _open(file: Path) -> Engine:

@@ -25,14 +25,15 @@ import time
 from pathlib import Path
 
 from noesis import config_guard, outbox, replication, timeutil, writer
-from noesis.config import data_dir
+from noesis.config import data_dir, platform
 from noesis.replication import ReplicationError, dec
 
 logger = logging.getLogger("noesis.replica")
 
 PAGE = int(os.environ.get("NOESIS_REPL_PAGE", "1000"))      # 1 回に取る行数（試験が小さくして、取り込みの途中の kill を確かめる）
 BUDGET_SECONDS = 25.0
-IDLE_SECONDS = float(os.environ.get("NOESIS_REPL_IDLE", "15"))      # 追いついているときの間隔（試験が短くする）
+IDLE_QNAP_SECONDS = 60.0      # QNAP が写しのときの間隔。15 秒ごとに小さな 1 ページを取り込むと、そのたびに集計の表・記録の表の同じページが WAL に書き直され、待機だけで 1 時間 20MB だった（2026-12-02 診断）。60 秒なら 4 分の 1
+IDLE_SECONDS = float(os.environ.get("NOESIS_REPL_IDLE", str(IDLE_QNAP_SECONDS if platform() == "qnap" else 15)))      # 追いついているときの間隔（試験が短くする）
 BACKOFF_MIN, BACKOFF_MAX = 30.0, 300.0
 ATTENTION_AFTER_FAILS = 6      # 自動の再試行がこの回数続けて失敗したら、要対応に 1 行出す（約 10 分）
 FK_CHECK_ROWS = 20000      # foreign_key_check の件数の上限（数えるだけ。上限で止める）
