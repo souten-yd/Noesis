@@ -88,6 +88,13 @@ class Node:
         return self.http.request(method, f"/api/v1{path}", **kw)
 
     def log_tail(self, n: int = 4000) -> str:
+        for _ in range(20):      # 500 を返したあとに traceback が書かれる（応答が先）。少し待ってから読む
+            try:
+                if "Traceback" in (self.dir / "server.log").read_text(errors="replace"):
+                    break
+            except OSError:
+                break
+            time.sleep(0.25)
         try:
             return (self.dir / "server.log").read_text(errors="replace")[-n:]
         except OSError:
