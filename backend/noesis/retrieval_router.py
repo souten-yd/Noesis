@@ -151,11 +151,13 @@ def get_research(topic: str = Query(min_length=1, max_length=200), limit: int = 
 
 
 @router.get("/items/{item_id}")
-def get_item(item_id: int, body: bool = True, max_chars: int = 4000, confidential: bool = False, user: User = Depends(read_user), db: Session = Depends(get_news_db)):
-    """記事 1 件を読む: 題・訳・概要・要点・本文（max_chars で切る。500〜20000 に丸める）・物・出来事・主張。1 回の読み取りだけ（LLM・外への取得なし）。
+def get_item(item_id: int, body: bool = True, max_chars: int = 4000, lang: str = "orig", offset: int = 0, confidential: bool = False, user: User = Depends(read_user), db: Session = Depends(get_news_db)):
+    """記事 1 件を読む: 題・訳・概要・要点・本文（max_chars で切る。500〜20000 に丸める。lang=ja は訳があれば訳文・offset で続きを読む＝body_lang・next_offset）・物・出来事・主張。1 回の読み取りだけ（LLM・外への取得なし）。
     無い・見られない（区分の範囲の外・出来事の行・宛先つき）は同じ 404。金庫の分野の文書は対象外（記事だけ）。"""
     scopes = scopes_for(user, confidential)
-    out = retrieval.read_item(db, item_id, scopes=scopes, body=body, max_chars=max(500, min(20000, max_chars)))
+    if lang not in ("orig", "ja"):
+        raise HTTPException(status_code=422, detail="lang は orig（原文）か ja（日本語の訳があれば訳）です")
+    out = retrieval.read_item(db, item_id, scopes=scopes, body=body, max_chars=max(500, min(20000, max_chars)), lang=lang, offset=max(0, min(offset, 5_000_000)))
     if out is None:
         raise HTTPException(status_code=404, detail="記事が見つかりません")
     return out

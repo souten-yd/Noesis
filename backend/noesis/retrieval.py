@@ -763,7 +763,7 @@ def _lang(text: str) -> str:
     return "ja" if re.search(r"[぀-ヿ一-鿿]", text) else ""
 
 
-def read_item(db: Session, item_id: int, *, scopes: list[str], body: bool = True, max_chars: int = 4000) -> dict | None:
+def read_item(db: Session, item_id: int, *, scopes: list[str], body: bool = True, max_chars: int = 4000, lang: str = "orig", offset: int = 0) -> dict | None:
     """記事 1 件を、読んでよい区分の範囲（scopes）で返す。無い・範囲の外・出来事の行・宛先つきの記事・隠すソースは None（区別しない）。
     読み取りだけ（索引の引き当て数回と本文 1 件の展開。LLM・外への取得なし）。物・主張も、その区分が scopes の中のものだけ。"""
     from noesis import bodies, sources, translate
@@ -782,6 +782,9 @@ def read_item(db: Session, item_id: int, *, scopes: list[str], body: bool = True
     tr = translate.get_row(db, n.id) or {}
     tr_ok = tr.get("kind") != "ja"
     text = bodies.get_body(db, n.id)
+    body_lang, offset = "orig", max(0, int(offset or 0))
+    if lang == "ja" and tr_ok and (tr.get("body_ja") or "").strip():      # 訳があれば訳文を本文として返す（なければ原文のまま。body_lang で区別できる）
+        text, body_lang = tr["body_ja"], "ja"
     entities = [{"id": e.id, "name": e.name, "type": e.type} for e in db.scalars(
         select(Entity).join(ArticleEntity, ArticleEntity.entity_id == Entity.id).where(ArticleEntity.article_id == n.id, Entity.sensitivity.in_(scopes))
         .order_by(Entity.article_count.desc(), Entity.id).limit(ITEM_ENTITIES_MAX))]
@@ -795,6 +798,8 @@ def read_item(db: Session, item_id: int, *, scopes: list[str], body: bool = True
     return {"id": n.id, "ref": f"d{did}" if did else f"a{n.id}", "url": n.url, "title": n.title, "title_ja": (tr.get("title_ja") or None) if tr_ok else None,
             "source": n.source, "kind": n.kind, "published_at": kg.iso(n.published_at), "fetched_at": kg.iso(n.fetched_at),
             "summary": n.summary or "", "summary_ja": n.summary_ja or ((tr.get("summary_ja") or "") if tr_ok else ""), "gist": n.gist or "",
-            "body": (text[:max_chars] if text else None) if body else None, "body_chars": len(text), "truncated": bool(body and len(text) > max_chars),
+            "body": (text[offset:offset + max_chars] or None) if body and text else None, "body_chars": len(text), "truncated": bool(body and len(text) > offset + max_chars),
+            "body_lang": body_lang, "offset": offset, "next_offset": (offset + max_chars) if body and len(text) > offset + max_chars else None,
+            "translation": ({"kind": tr.get("kind"), "engine": tr.get("engine"), "has_body": bool((tr.get("body_ja") or "").strip())} if tr and tr_ok else None),
             "lang": _lang(f"{n.title} {n.summary}"), "topics": topics, "entities": entities,
             "events": [{"id": i, "title": t} for i, t in ev], "claims": claims, "dup_of": n.dup_of, "sensitivity": sens}

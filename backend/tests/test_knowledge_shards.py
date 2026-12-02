@@ -57,7 +57,7 @@ def link_client(client, sens: str) -> TestClient:
 def test_builtin_shards_and_vault_flags_cannot_be_downgraded(client):
     """目的: 既定の分野に守る資料（規格・案件・アイデア）が含まれ、名前で金庫と決まるものは作る側が公開と言っても金庫になる。根拠: fail-closed（2026-11-29 決定）。"""
     shards = registry.load()
-    assert {"general", "papers", "patents_public", "software", "law", "economy"} <= {s.id for s in shards.values() if not s.vault}
+    assert {"general", "papers", "patents_public", "software", "law", "economy", "standards_public"} <= {s.id for s in shards.values() if not s.vault}
     assert {s.id for s in shards.values() if s.vault} == {"standards", "patents_vault", "ideas_vault"}
     assert registry.add("my_vault", "私の金庫", vault=False).vault is True
     assert registry.add("biology", "生物").vault is False
@@ -473,3 +473,23 @@ def test_controldeck_confidential_migration_lands_only_in_the_vault(client):
     with pytest.raises(guard.VaultRefused):
         access.llm_text("general_vault", row["id"])
     assert any(h.get("shard") == "general_vault" for h in cdv.post(f"{K}/search", json={"q": "青い秘密", "include_vault": True, "deep": True}).json()["hits"])      # vault の鍵が名指しすれば引ける
+
+
+def test_standards_public_takes_only_controldeck_decided_allowed_documents(client):
+    """目的: 米国政府の公開規格だけの公開の分野 standards_public は、ControlDeck が判定済みの policy（連携の鍵）で ai_use=allowed のものだけ受ける。
+    根拠: 2026-12-02 利用者「公開の特許・規格を Noesis へ同期」。購入した規格は standards（金庫）のまま・公開の分野へは入れない（fail-closed）。"""
+    sh = registry.load()["standards_public"]
+    assert sh.vault is False and sh.needs_policy is True and registry.is_vault_id("standards_public") is False
+    pol = {"ai_use": "allowed", "store_fulltext": True, "basis": "us_gov_public（17 U.S.C. 105）", "decision": {"instrument": "us_gov_public"}}
+    with pytest.raises(ShardError):
+        intake.intake("standards_public", pool.PUBLIC, doc(1), body="本文", chunks=[{"text": "x"}])      # policy 無し
+    with pytest.raises(ShardError):
+        intake.intake("standards_public", pool.PUBLIC, doc(1), policy=pol, via="session", body="本文", chunks=[{"text": "x"}])      # 手書き
+    for use in ("local_only", "prohibited"):
+        with pytest.raises(ShardError):
+            intake.intake("standards_public", pool.PUBLIC, doc(1), policy={**pol, "ai_use": use}, via="link", body="本文", chunks=[{"text": "x"}])
+    res = intake.intake("standards_public", pool.PUBLIC, doc(2), policy=pol, via="link", body="本文 青い空", chunks=[{"text": "青い空"}])
+    assert res["created"] is True
+    hits = access.search(pool.PUBLIC, "青いペンギン", shards=["standards_public"])["hits"]
+    assert [h["shard"] for h in hits] == ["standards_public"] and hits[0]["doc"]["sensitivity"] == "public"
+    assert "standards_public" in [h["shard"] for h in access.search(pool.PUBLIC, "青いペンギン")["hits"]]      # 分野を指定しない検索（横断）にも出る
