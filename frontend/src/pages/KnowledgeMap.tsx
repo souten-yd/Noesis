@@ -448,6 +448,7 @@ export default function KnowledgeMapPage() {
   const draw = useCallback(async (ns: NodeRec[], es: EdgeRec[], where: Map<number, Pos> | null, local: boolean, world: boolean) => {
     const g = graphRef.current, sg = sigmaRef.current;
     if (!g || !sg) return;
+    try { performance.mark("map:draw0"); } catch { /* 測定の印だけ */ }
     nodes.current = new Map(ns.map((n) => [n.id, n]));
     edges.current = new Set();
     const maxDeg = maxOf(ns.map((n) => n.degree), 0);
@@ -674,7 +675,10 @@ export default function KnowledgeMapPage() {
     const first = drawn.current === null;
     drawn.current = layout;
     if (first) rank.current = new Map([...o.communities].sort((a, b) => b.size - a.size).map((c, i) => [c.id, i]));
+    const mk = (n: string) => { try { performance.mark(n); } catch { /* 測定の印だけ */ } };
+    mk("map:build0");
     const w = buildWorld(o, layout);
+    mk("map:build1");
     home.current = { nodes: [...w.ns, ...w.iso], edges: o.edges, pos: w.all, world: w.world };
     if (marks.current.view === "local") return;      // ローカルの絵を見ている間は、戻ったときに新しい型で描く
     pos.current = w.all;

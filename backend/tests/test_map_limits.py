@@ -78,3 +78,39 @@ def _count_edges(db) -> int:
 def test_id_list_is_one_argument():
     """点の番号は JSON の配列 1 つで渡す（引数の数は点の数によらない）。"""
     assert json.loads(kg_view.id_list(range(100_000))) == list(range(100_000)) and things.OVERVIEW_LIMIT_MAX >= 100_000
+
+
+def test_overview_is_precompressed_etagged_and_rounded(client):
+    """目的: 全体の地図の応答が、作り置きの gzip・ETag（If-None-Match で 304）・丸めた座標で返ること（地図を開く時間の短縮。点を減らさず、見た目を変えない）。
+      ①gzip を受け付ける要求は Content-Encoding: gzip で、展開すると素の応答と同じ ②同じ中身なら ETag が同じで、If-None-Match で 304（本文なし）③gzip を断る要求は素の JSON
+      ④座標は小数 4 桁・重要度は 4 桁で、点・線の数は変わらない ⑤2 回目はキャッシュの写し（hit）でも ETag は同じ ⑥DB が変わって中身が変われば ETag が変わり、古い ETag では 200。
+    根拠: 利用者の依頼（2026-12-02「地図の表示が遅い。点数を保ったままデータの圧縮や転送高速化」）。サーバーの毎回の圧縮は QNAP の CPU に重いので、計算したときに 1 回だけ作ってキャッシュに持つ。"""
+    import gzip
+
+    _seed(300, 700, 5)
+    with news_db.engine().begin() as c:
+        c.exec_driver_sql("UPDATE map_layout SET x = 12.3456789, y = -98.7654321, importance = 0.123456789 WHERE entity_id = 1")
+    url = "/api/v1/things/map/overview"
+    r = client.get(url, headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers["content-encoding"] == "gzip" and r.headers["x-cache"] == "miss"
+    etag = r.headers["etag"]
+    assert etag.startswith('W/"') and "no-cache" in r.headers["cache-control"] and r.headers["vary"] == "Accept-Encoding"
+    first = r.json()      # クライアントが展開済み
+    n1 = next(n for n in first["nodes"] if n["id"] == 1)
+    assert (n1["x"], n1["y"], n1["importance"]) == (12.3457, -98.7654, 0.1235)
+    assert len(first["nodes"]) == 300 and len(first["edges"]) > 0 and len(first["isolated"]) == 5
+    plain = client.get(url, headers={"Accept-Encoding": "identity"})      # ③ gzip を断る
+    assert "content-encoding" not in plain.headers and plain.json() == first and plain.headers["etag"] == etag and plain.headers["x-cache"] == "hit"
+    gz = client.get(url, headers={"Accept-Encoding": "gzip"})
+    assert gz.json() == first and int(gz.headers["content-length"]) < int(plain.headers["content-length"]) / 3      # 送る量（Content-Length）は素の 1/3 未満
+    nm = client.get(url, headers={"If-None-Match": etag, "Accept-Encoding": "gzip"})
+    assert nm.status_code == 304 and nm.content == b"" and nm.headers["etag"] == etag
+    assert client.get(url, headers={"If-None-Match": '"zzz", ' + etag}).status_code == 304      # 複数の印の中にあっても
+    assert client.get(url, headers={"If-None-Match": 'W/"other"'}).status_code == 200
+    with news_db.engine().begin() as c:      # 中身が変わる（1 点の座標）
+        c.exec_driver_sql("UPDATE map_layout SET x = 50 WHERE entity_id = 1")
+    changed = client.get(url, headers={"If-None-Match": etag})
+    assert changed.status_code == 200 and changed.headers["etag"] != etag and next(n for n in changed.json()["nodes"] if n["id"] == 1)["x"] == 50.0
+    # 作り置きの gzip は、bytes のまま同じ（都度圧縮していない）
+    from noesis import rcache
+    assert gzip.decompress(next(v[2] for v in rcache._store.values() if v[2])) == next(v[1] for v in rcache._store.values() if v[2])  # noqa: SLF001

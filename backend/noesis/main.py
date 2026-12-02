@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import logging
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response
 
 from noesis import replication
 from noesis import __version__, config, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
@@ -113,13 +115,34 @@ def web_dir() -> Path | None:
 _HEADERS = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
 
 
+_GZ_ASSETS: dict[tuple[str, int, int], bytes] = {}
+_GZ_TYPES = {".js", ".css", ".svg", ".json", ".html", ".txt", ".map"}
+
+
+def _gz_asset(target: Path) -> bytes | None:
+    """build のファイル（ハッシュつきで変わらない）の gzip を、最初に要るときに 1 回だけ作ってメモリに持つ。画像・フォントなど元から圧縮済みのものは対象外（None）。"""
+    if target.suffix.lower() not in _GZ_TYPES:
+        return None
+    try:
+        st = target.stat()
+    except OSError:
+        return None
+    key = (str(target), st.st_mtime_ns, st.st_size)
+    got = _GZ_ASSETS.get(key)
+    if got is None:
+        if len(_GZ_ASSETS) > 64:
+            _GZ_ASSETS.clear()
+        got = _GZ_ASSETS[key] = gzip.compress(target.read_bytes(), 9, mtime=0)
+    return got
+
+
 def _mount_web(app: FastAPI, root: Path) -> None:
     """画面の静的なファイルを `/` 以下で配る。ファイルが無い道は index.html（画面の中の道）。/api は含めない。
     パスは resolve() して root の中か確かめる（`..` で外へ出さない）。"""
     index = root / "index.html"
 
     @app.get("/{path:path}", include_in_schema=False)
-    def web(path: str):
+    def web(path: str, request: Request):
         if path == "api" or path.startswith("api/"):
             raise HTTPException(status_code=404, detail="見つかりません")
         target = (root / path).resolve() if path else index
@@ -128,6 +151,9 @@ def _mount_web(app: FastAPI, root: Path) -> None:
         if path.startswith("assets/"):      # build のファイル名はハッシュつき: 長く覚えさせてよい
             if not target.is_file():
                 raise HTTPException(status_code=404, detail="見つかりません")
+            gz = _gz_asset(target) if "gzip" in request.headers.get("accept-encoding", "").lower() else None
+            if gz is not None:      # 作り置き（最初の 1 回だけ圧縮してメモリに持つ）。JS・CSS は 1/3〜1/4 になる
+                return Response(gz, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream", headers={**_HEADERS, "Cache-Control": "public, max-age=31536000, immutable", "Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
             return FileResponse(target, headers={**_HEADERS, "Cache-Control": "public, max-age=31536000, immutable"})
         if target.is_file():
             return FileResponse(target, headers={**_HEADERS, "Cache-Control": "no-cache"})

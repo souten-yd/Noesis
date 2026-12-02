@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import sqlite3
 import threading
@@ -19,7 +21,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import contextmanager
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from noesis import db as news_db
@@ -32,7 +34,9 @@ HARD_FACTOR = 3.0
 
 _lock = threading.Lock()
 _probe: dict = {"path": "", "conn": None}
-_store: OrderedDict[tuple, tuple[float, bytes]] = OrderedDict()
+_store: OrderedDict[tuple, tuple[float, bytes, bytes | None, str]] = OrderedDict()      # 時刻・JSON・gzip（作り置き。要求が request つきで 4KB 以上のときだけ）・ETag
+GZIP_MIN_BYTES = 4096
+GZIP_LEVEL = 6      # 9 は 2〜3 倍遅く、縮みは 1〜2% しか違わない（点 3 万の地図で実測）
 _bytes = [0]
 stats = {"hit": 0, "miss": 0, "evicted": 0, "uncacheable": 0}
 
@@ -138,9 +142,33 @@ def fit(payload: dict, lists: list[tuple[dict, str]], max_bytes: int = MAX_RESPO
 
 # ---- キャッシュつきの実行 ----
 
-def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict], *, max_bytes: int = MAX_RESPONSE_BYTES) -> Response:
+def _etag(data: bytes) -> str:
+    """応答の中身から決める ETag（版や再起動に依らず、中身が同じなら同じ。弱い印: gzip と素の両方に同じ印を使う）。"""
+    return 'W/"' + hashlib.sha1(data).hexdigest()[:24] + '"'
+
+
+def _wants_gzip(request: Request | None) -> bool:
+    return request is not None and "gzip" in request.headers.get("accept-encoding", "").lower()
+
+
+def _respond(request: Request | None, data: bytes, gz: bytes | None, etag: str, headers: dict[str, str]) -> Response:
+    """request つきなら ETag・If-None-Match（304）・gzip（作り置きをそのまま返す＝都度は圧縮しない）。request なし（従来の道具）は従来どおりの素の応答。"""
+    if request is None:
+        return Response(data, media_type="application/json", headers=headers)
+    h = {**headers, "ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
+    inm = request.headers.get("if-none-match", "")
+    if inm and (inm.strip() == "*" or etag in {t.strip() for t in inm.split(",")} or etag[2:] in {t.strip() for t in inm.split(",")}):
+        return Response(status_code=304, headers=h)
+    if gz is not None and _wants_gzip(request):
+        return Response(gz, media_type="application/json", headers={**h, "Content-Encoding": "gzip"})
+    return Response(data, media_type="application/json", headers=h)
+
+
+def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict], *, max_bytes: int = MAX_RESPONSE_BYTES, request: Request | None = None) -> Response:
     """compute() の結果（JSON にできる辞書）を、(道具・区分・本文・DB の版) をキーにキャッシュして JSON で返す。
-    応答のヘッダ: X-Cache（hit・miss）・X-Data-Version。本文の meta は計算したときのもの（elapsed_ms は計算にかかった時間）。"""
+    応答のヘッダ: X-Cache（hit・miss）・X-Data-Version。本文の meta は計算したときのもの（elapsed_ms は計算にかかった時間）。
+    request を渡した道具（大きな地図）は、計算したときに gzip と ETag を 1 回だけ作ってキャッシュに持つ（QNAP の CPU を毎回使わない）。
+    同じ中身なら If-None-Match で 304（本文を送らない）。"""
     version = data_version()
     key = (str(news_db.path()), tool, tuple(scopes), json.dumps(body, sort_keys=True, ensure_ascii=False, default=str), version)
     now = time.monotonic()
@@ -149,27 +177,31 @@ def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict]
         if found is not None and now - found[0] < CACHE_TTL:
             _store.move_to_end(key)
             stats["hit"] += 1
-            return Response(found[1], media_type="application/json", headers={"X-Cache": "hit", "X-Data-Version": str(version)})
+            return _respond(request, found[1], found[2], found[3], {"X-Cache": "hit", "X-Data-Version": str(version)})
     payload = compute()
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+    gz = gzip.compress(data, GZIP_LEVEL, mtime=0) if request is not None and len(data) >= GZIP_MIN_BYTES else None
+    etag = _etag(data) if request is not None else ""
     with _lock:
         stats["miss"] += 1
         # 計算のあいだに DB が変わっていたら（版が違う）入れない＝古い応答を新しい版の名前で持たない
         cacheable = len(data) <= max_bytes and not payload.get("no_cache")
     if cacheable and data_version() == version:
+        size = len(data) + (len(gz) if gz else 0)
         with _lock:
             old = _store.pop(key, None)
             if old is not None:
-                _bytes[0] -= len(old[1])
+                _bytes[0] -= len(old[1]) + (len(old[2]) if old[2] else 0)
             for k in [k for k in _store if k[-1] != version]:      # 版の古いものは使われない
-                _bytes[0] -= len(_store.pop(k)[1])
+                dropped = _store.pop(k)
+                _bytes[0] -= len(dropped[1]) + (len(dropped[2]) if dropped[2] else 0)
                 stats["evicted"] += 1
-            _store[key] = (now, data)
-            _bytes[0] += len(data)
+            _store[key] = (now, data, gz, etag)
+            _bytes[0] += size
             while _bytes[0] > CACHE_TOTAL_BYTES and _store:
-                _, (_, dropped) = _store.popitem(last=False)
-                _bytes[0] -= len(dropped)
+                _, (_, dropped_data, dropped_gz, _e) = _store.popitem(last=False)
+                _bytes[0] -= len(dropped_data) + (len(dropped_gz) if dropped_gz else 0)
                 stats["evicted"] += 1
     else:
         stats["uncacheable"] += 1
-    return Response(data, media_type="application/json", headers={"X-Cache": "miss", "X-Data-Version": str(version)})
+    return _respond(request, data, gz, etag, {"X-Cache": "miss", "X-Data-Version": str(version)})

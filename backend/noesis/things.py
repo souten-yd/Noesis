@@ -715,6 +715,11 @@ def _node(e: Entity, d: tuple[int, int], community: int) -> dict:
     return {"id": e.id, "name": e.name, "type": e.type, "article_count": int(e.article_count or 0), "degree": d[0], "recent": d[1], "community": community}
 
 
+def _q(v: tuple[float, float, float]) -> tuple[float, float, float]:
+    """応答に載せる座標・重要度の桁を丸める（x・y は小数 4 桁＝世界の座標で 0.0001（最大に拡大しても 0.003 画素）・importance は 4 桁。応答の gzip 後の量が 1〜2 割減る（3 桁だと最大に拡大した絵で縁が 0.03 画素ずれて画素が変わった））。保存した値は変えない。"""
+    return round(v[0], 4), round(v[1], 4), round(v[2], 4)
+
+
 def attach_layout(db: Session, nodes: list[dict]) -> dict | None:
     """保存した座標（夜に ForceAtlas2 で計算）と重要度を、点に x・y・importance として付ける。保存が無い点には付けない（画面が近くから置く）。版（map_layout_ver）と計算した時刻を返す。"""
     got: dict[int, tuple[float, float, float]] = {}
@@ -727,9 +732,9 @@ def attach_layout(db: Session, nodes: list[dict]) -> dict | None:
             met[int(e)] = (float(x), float(y), float(imp))
     for n in nodes:
         if n["id"] in got:
-            n["x"], n["y"], n["importance"] = got[n["id"]]
+            n["x"], n["y"], n["importance"] = _q(got[n["id"]])
         if n["id"] in met:      # 流星（別の型の座標）
-            n["mx"], n["my"], n["mimportance"] = met[n["id"]]
+            n["mx"], n["my"], n["mimportance"] = _q(met[n["id"]])
     ver, at = db.get(NewsMeta, "map_layout_ver"), db.get(NewsMeta, "map_layout_at")
     if ver is None or not ver.value:
         return None

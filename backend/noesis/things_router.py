@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -133,7 +133,7 @@ def post_context(body: ContextIn, user: User = Depends(read_user), db: Session =
 # ---- 全体の地図・主題の入口 ----
 
 @router.get("/map/overview")
-def map_overview(limit: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["nodes"]), isolated: int | None = Query(None, ge=0, le=settings.MAP_LIMIT_CEIL["isolated"]),
+def map_overview(request: Request, limit: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["nodes"]), isolated: int | None = Query(None, ge=0, le=settings.MAP_LIMIT_CEIL["isolated"]),
                  edges: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["edges"]),
                  confidential: bool = False, sensitivity: list[str] | None = Query(None), user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     """最初に出す全体の地図: 主要な点（次数・最近の重みの上位）・線・まとまりの代表・孤立した点（別の配列）。近づく・まとまりを押すと中を開く（/map/community/{id}）。
@@ -141,11 +141,11 @@ def map_overview(limit: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CE
     scopes = scopes_for(user, confidential, sensitivity)
     lim = things.map_limits()
     args = {"limit": limit if limit is not None else lim["nodes"], "isolated": isolated if isolated is not None else lim["isolated"], "edges": edges if edges is not None else lim["edges"]}
-    return rcache.cached("things_overview", scopes, args, lambda: things.overview(db, scopes, limit=args["limit"], isolated=args["isolated"], edges_max=args["edges"]), max_bytes=MAP_CACHE_BYTES)
+    return rcache.cached("things_overview", scopes, args, lambda: things.overview(db, scopes, limit=args["limit"], isolated=args["isolated"], edges_max=args["edges"]), max_bytes=MAP_CACHE_BYTES, request=request)
 
 
 @router.get("/map/community/{community_id}")
-def map_community(community_id: int, limit: int | None = Query(None, ge=1, le=settings.MAP_LIMIT_CEIL["community_nodes"]), confidential: bool = False, sensitivity: list[str] | None = Query(None),
+def map_community(request: Request, community_id: int, limit: int | None = Query(None, ge=1, le=settings.MAP_LIMIT_CEIL["community_nodes"]), confidential: bool = False, sensitivity: list[str] | None = Query(None),
                   user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     scopes = scopes_for(user, confidential, sensitivity)
     lim = things.map_limits()
@@ -157,7 +157,7 @@ def map_community(community_id: int, limit: int | None = Query(None, ge=1, le=se
             raise HTTPException(status_code=404, detail="そのまとまりは見つかりません")
         return out
 
-    return rcache.cached("things_community", scopes, {"id": community_id, "limit": n, "edges": lim["community_edges"]}, compute, max_bytes=MAP_CACHE_BYTES)
+    return rcache.cached("things_community", scopes, {"id": community_id, "limit": n, "edges": lim["community_edges"]}, compute, max_bytes=MAP_CACHE_BYTES, request=request)
 
 
 @router.get("/moc")

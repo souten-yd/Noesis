@@ -51,3 +51,27 @@ def test_without_build_the_api_still_works(tmp_path, monkeypatch):
     with TestClient(create_app()) as c:
         assert c.get("/api/v1/health").status_code == 200
         assert c.get("/").status_code == 404
+
+
+def test_assets_are_served_gzip_precompressed_and_cached_forever(tmp_path, monkeypatch):
+    """目的: build のファイル（JS・CSS）を gzip で返す（初回の読み込みを軽く。ハッシュつきなので 2 回目以降はブラウザの写し）。圧縮は 1 回だけ作ってメモリに持つ。画像など圧縮済みの種類・gzip を断る要求は素のまま。
+    根拠: 利用者の依頼（2026-12-02「データの圧縮や転送高速化」）。画面の JS は 760KB で、これまで圧縮なしで配っていた。"""
+    import gzip
+
+    root = tmp_path / "dist"
+    (root / "assets").mkdir(parents=True)
+    (root / "index.html").write_text("<!doctype html><title>Noesis</title>", encoding="utf-8")
+    body = "console.log('" + "x" * 5000 + "')"
+    (root / "assets" / "app-abc.js").write_text(body, encoding="utf-8")
+    (root / "assets" / "logo-abc.png").write_bytes(b"\x89PNG" + b"0" * 2000)
+    monkeypatch.setenv("NOESIS_WEB", str(root))
+    from noesis import main as m
+    m._GZ_ASSETS.clear()  # noqa: SLF001
+    with TestClient(m.create_app()) as c:
+        r = c.get("/assets/app-abc.js", headers={"Accept-Encoding": "gzip"})
+        assert r.status_code == 200 and r.headers["content-encoding"] == "gzip" and r.text == body and "immutable" in r.headers["cache-control"] and "javascript" in r.headers["content-type"]
+        assert len(m._GZ_ASSETS) == 1 and len(next(iter(m._GZ_ASSETS.values()))) < len(body)  # noqa: SLF001
+        assert "content-encoding" not in c.get("/assets/app-abc.js", headers={"Accept-Encoding": "identity"}).headers
+        png = c.get("/assets/logo-abc.png", headers={"Accept-Encoding": "gzip"})
+        assert "content-encoding" not in png.headers and png.content.startswith(b"\x89PNG")
+        assert gzip.decompress(next(iter(m._GZ_ASSETS.values()))).decode() == body  # noqa: SLF001
