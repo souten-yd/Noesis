@@ -16,7 +16,7 @@ const openKnob = async (page: Page) => {
 };
 const tap = (page: Page, id: number) => page.evaluate((i) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __tap(n: number): void }).__tap(i), id);
 /** 試験用の旗の数（hit 一致・dim 薄く・off 隠す・big いつも名前を出す点・sizeMax/sizeMin 点の大きさの幅）。 */
-const stat = (page: Page, key: "hit" | "dim" | "off" | "big" | "sizeMax" | "sizeMin" | "edgeColors" | "isoShown" | "glowNodes") => page.evaluate((k) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __stat(): Record<string, number> }).__stat()[k], key);
+const stat = (page: Page, key: "hit" | "dim" | "off" | "big" | "sizeMax" | "sizeMin" | "topMin" | "topCount" | "tiers" | "edgeColors" | "isoShown" | "glowNodes") => page.evaluate((k) => (document.querySelector("[data-testid=map-canvas]") as unknown as { __stat(): Record<string, number> }).__stat()[k], key);
 
 for (const vp of SIZES) {
   for (const scheme of SCHEMES) {
@@ -121,7 +121,12 @@ for (const vp of SIZES) {
         // 点の大きさ＝重要度（重い点が大きく、軽い点が小さい）。ただし幅に上限がある（最大は最小の 4.5 倍以下）。孤立した点は既定で出ない。線の既定の色は 1 色（関係の型の色は触れた・選んだ点の線だけ）
         const smax = await stat(page, "sizeMax"), smin = await stat(page, "sizeMin");
         expect(smax).toBeGreaterThan(smin * 1.5);
-        expect(smax).toBeLessThanOrEqual(smin * 4.5 + 1e-6);
+        expect(smax).toBeLessThanOrEqual(smin * 4.5 + 1e-6);      // 主役（関係の数の上位 20）を除く幅は 7 / 1.6 ≒ 4.4 倍
+        const tmin = await stat(page, "topMin");
+        expect(await stat(page, "topCount")).toBeGreaterThan(0);
+        expect(await stat(page, "topCount")).toBeLessThanOrEqual(20);
+        expect(tmin).toBeGreaterThan(smax * 3.5);      // 主役は、ほかの最大の約 5 倍（35.8〜45 ÷ 7 ＝ 5.1〜6.4 倍）
+        expect(await stat(page, "tiers")).toBeGreaterThan(1);      // 関係の数の段が複数に分かれる
         expect(await stat(page, "isoShown")).toBe(0);
         expect(await stat(page, "edgeColors")).toBe(1);
         expect(await stat(page, "glowNodes")).toBeGreaterThan(0);
@@ -337,7 +342,9 @@ test.describe(`全体の地図の重さ（${N.toLocaleString()} 点）`, () => {
     await expect(page.getByTestId("map-canvas")).toHaveAttribute("data-edges", String(Math.round((N * 3500) / 1500)));
     expect(ready).toBeLessThan(N > 1500 ? 5000 : 3000);
     await shot(page, `map-big-overview-${N}`);
-    expect(await stat(page, "big")).toBe(8);      // 全体の地図で、縮小したまま名前を出すのは重要度の大きい 8 点だけ（名前の量の既定 0.5）（残りは大きな点から順に、拡大するほど出す）
+    const big = await stat(page, "big");
+    expect(big).toBeGreaterThanOrEqual(20);      // 関係の数の上位 20 の名前はいつも出す（＋重要度の上位 8 と重なった分は数が減る）
+    expect(big).toBeLessThanOrEqual(28);      // 全体の地図で、縮小したまま名前を出すのは重要度の大きい 8 点だけ（名前の量の既定 0.5）（残りは大きな点から順に、拡大するほど出す）
     const frame = await page.evaluate(async () => {
       const sg = (document.querySelector("[data-testid=map-canvas]") as unknown as { __sigma: { getCamera(): { getState(): { x: number; y: number; ratio: number }; setState(s: { x?: number; y?: number; ratio?: number }): void } } }).__sigma;
       const cam = sg.getCamera();
