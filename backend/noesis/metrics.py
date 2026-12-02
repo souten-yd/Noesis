@@ -148,7 +148,17 @@ def _summary(day: str) -> dict:
 
     return {"day": day, "write_bytes": sum(p["write_bytes"] for p in s), "read_bytes": sum(p["read_bytes"] for p in s),
             "rss_max": max((p["rss"] for p in s), default=0), "cpu_avg_pct": round(sum(p["cpu_pct"] for p in s) / len(s), 2) if s else 0.0,
-            **c, "llm_calls": llm.calls_today()}
+            **c, "llm_calls": llm.calls_today(), "sources": _source_total()}
+
+
+def _source_total() -> int:
+    """その日の取得先の数（診断の「取得先の数の推移」。急に減ったら要対応にする）。読めなければ 0。"""
+    try:
+        from noesis import config_guard, sources
+
+        return config_guard.item_count("sources", sources.load_config())
+    except Exception:  # noqa: BLE001 - 要約を止めない
+        return 0
 
 
 def _check_day() -> None:
