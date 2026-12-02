@@ -209,6 +209,109 @@ def changes(db: Session, scopes: list[str], *, since: datetime | None = None, en
     return {"generated_at": kg.iso(now), "watched": entity_ids is None, "items": items, "changed": sum(1 for i in items if not i["quiet"]), "llm": False}
 
 
+CONFLICT_GROUPS, CONFLICT_ENTRIES = 6, 4
+GENERIC_DIMS = frozenset({"text", "number", "date"})      # 単位の無い値・日付（何を測ったかが決まらない。「11/30 に公開」と「12/1 に公開」は別の出来事）。食い違いにしない
+VAGUE_KINDS = frozenset({"other"})                         # 種類が決まらない主張（相場の「285円高」など日々動く値が混じる）。食い違いにしない
+SIM_MIN = 0.3                                              # 主張の文の似かた（数字・記号を除いた 2 文字ずつの Jaccard）。似ていない文の値は、同じ物の別の項目の値
+
+
+def _grams(text: str) -> set[str]:
+    s = re.sub(r"[\d\W_]+", "", bench.fold(text))
+    return {s[i:i + 2] for i in range(len(s) - 1)} or ({s} if s else set())
+
+
+def _sim(a: str, b: str) -> float:
+    x, y = _grams(a), _grams(b)
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
+_DELTA_RE = re.compile(r"割引|値引|値下|引き下げ|\boff\b|高だった|安い|上昇|下落|増|減", re.I)
+
+
+def _is_delta(text: str) -> bool:
+    """「割引額」「下落」のような差・変化の量を述べる文か。価格そのもの（399 ドル）と割引額（100 ドル）は同じ単位でも別の項目なので、組にしない。"""
+    return bool(_DELTA_RE.search(text or ""))
+
+
+def _differs(a: dict, b: dict, kind: str) -> bool:
+    """値が本当に違うか（丸めの違い・言い換えは違わない）。次元の違う値・読めない値は、文字列の正規化だけで比べる。"""
+    qa, qb = bench.quantity(a["value"], a.get("text") or "", kind), bench.quantity(b["value"], b.get("text") or "", kind)
+    if qa is not None and qb is not None:
+        return qa[0] == qb[0] and abs(qa[1] - qb[1]) > (0.0 if kind == "price" else kg.SAME_REL) * max(abs(qa[1]), abs(qb[1]))
+    return kg._norm_value(a["value"]) != kg._norm_value(b["value"])  # noqa: SLF001
+
+
+def _when(e: dict) -> datetime:
+    return _aware(datetime.fromisoformat(e["t"].replace("Z", "+00:00")))
+
+
+def _conflict_pairs(g: dict) -> list[dict]:
+    """kg.history の「矛盾」の印のうち、**同じ項目の食い違い**だけに絞る（印は「同じ物・同じ種類の指標・3 日以内・別の文書・別の値」までしか見ないので、
+    ベンチマークの別の数字・別の割合・別の日付のような同じ物の別の項目まで拾う＝実データ 300 物の走査で約 3 割の物に出た）。絞る規則: ①単位のある指標・種類のある主張だけ（GENERIC_DIMS・VAGUE_KINDS は除く）
+    ②別の文書 ③期間内 ④価格そのものと割引額・増減のような量を組にしない ⑤値が本当に違う ⑥主張の文が似ている（SIM_MIN）。LLM なし。"""
+    if g["dim"] in GENERIC_DIMS:
+        return []
+    rows = [e for e in g["entries"] if e["mark"] == "contradiction" and e.get("kind") not in VAGUE_KINDS]
+    need = SIM_MIN
+    window = timedelta(days=kg.CONTRADICT_DAYS)
+    keep: dict[int, dict] = {}
+    for i, a in enumerate(rows):
+        for b in rows[i + 1:]:
+            if a["doc_id"] == b["doc_id"] or abs(_when(a) - _when(b)) > window or _is_delta(a.get("text") or "") != _is_delta(b.get("text") or "") or not _differs(a, b, g["kind"]) or _sim(a.get("text") or "", b.get("text") or "") < need:
+                continue
+            keep[id(a)], keep[id(b)] = a, b
+    out, seen_values = [], set()
+    for e in sorted(keep.values(), key=lambda e: e["t"], reverse=True):      # 同じ値を言う別の記事は 1 行にまとめる（行数を食わない）
+        q = bench.quantity(e["value"], e.get("text") or "", g["kind"])
+        v = (q[0], round(q[1], 6)) if q else kg._norm_value(e["value"])  # noqa: SLF001
+        if v not in seen_values:
+            seen_values.add(v)
+            out.append(e)
+    return out if len(out) >= 2 else []
+
+
+def _conflicts_of(db: Session, ent: Entity, cutoff: datetime | None, scopes: list[str]) -> dict:
+    """物の主張の食い違い（kg.history の矛盾を `_conflict_pairs` で同じ項目に絞ったもの）。LLM なし・DB は書き換えない。
+    条件違い（cond_diff）・版の移り変わり（release）・丸めの違いは入らない。cutoff があれば、その後に述べられた値を含む組だけ。"""
+    groups = []
+    for g in kg.history(db, ent.id, scopes)["series"]:
+        rows = _conflict_pairs(g)
+        if not rows or (cutoff is not None and not any(_when(e) > cutoff for e in rows)):
+            continue
+        groups.append({"kind": g["kind"], "metric": g["metric"], "n": len(rows), "last_at": rows[0]["t"][:10],
+                       "entries": [{"value": e["value"], "at": e["t"][:10], "text": (e.get("text") or "")[:120], "doc": e["doc_id"] if e["doc_id"] > 0 else None,
+                                    "title": (e.get("title") or "")[:100], "url": e.get("url") or ""} for e in rows[:CONFLICT_ENTRIES]]})
+    groups.sort(key=lambda x: x["last_at"], reverse=True)
+    return {"thing": {"id": ent.id, "name": ent.name, "type": ent.type}, "groups": groups[:CONFLICT_GROUPS], "n_groups": len(groups)}
+
+
+def conflicts(db: Session, scopes: list[str], *, since: datetime | None = None, entity_ids: list[int] | None = None, now: datetime | None = None) -> dict:
+    """食い違いの一覧。entity_ids があればその物（起点は since。無ければ全期間）、無ければ監視の物（起点は since か各自の seen_at）。"""
+    targets: list[tuple[Entity, datetime | None]] = []
+    if entity_ids is not None:
+        for i in entity_ids:
+            ent = db.get(Entity, i)
+            if ent is not None and ent.sensitivity in scopes:
+                targets.append((ent, since))
+    else:
+        for w, ent in db.execute(select(WatchItem, Entity).join(Entity, Entity.id == WatchItem.entity_id).where(Entity.sensitivity.in_(scopes)).order_by(WatchItem.id)):
+            targets.append((ent, since or _aware(w.seen_at) or _aware(w.created_at)))
+    items = [x for x in (_conflicts_of(db, ent, cutoff, scopes) for ent, cutoff in targets) if x["groups"]]
+    return {"generated_at": kg.iso(now or _now()), "watched": entity_ids is None, "items": items, "n_things": len(items), "n_groups": sum(i["n_groups"] for i in items), "llm": False}
+
+
+def conflicts_text(c: dict) -> str:
+    """LLM に渡す短い Markdown。組ごとに「いつ・何と言ったか」を並べるだけ（どちらが正しいかは言わない）。"""
+    lines: list[str] = []
+    for it in c["items"]:
+        t = it["thing"]
+        lines.append(f"# {t['name']} (#{t['id']}): 食い違い {it['n_groups']} 組")
+        for g in it["groups"]:
+            lines.append(f"## {g['metric'] or g['kind']}（{g['n']} 件の値が食い違う）")
+            lines += [f"- {e['at']} {e['value']}" + (f" | {e['title']}" if e["title"] else "") + (f" <d{e['doc']}>" if e["doc"] else "") for e in g["entries"]]
+    return "\n".join(lines) if lines else "食い違いはありません。"
+
+
 def text(c: dict) -> str:
     """LLM に渡す短い Markdown（空の節は出さない・変化の無い物は 1 行）。"""
     lines: list[str] = []

@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 16 本、API: 224 本、ファイル: 244 件、資料: 13 件、ルートマップのルート: 32 本
+- 機能: 25 件、画面: 16 本、API: 225 本、ファイル: 244 件、資料: 13 件、ルートマップのルート: 32 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 4・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -16,7 +16,7 @@
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 3 | 2 | 0 | 2 |
 | ニュースステーション（`station`） | - | 5 | 5 | 1 | 0 | 0 | 2 |
-| ウォッチ（`watch`） | `/watch` | 5 | 3 | 0 | 3 | 0 | 0 |
+| ウォッチ（`watch`） | `/watch` | 6 | 3 | 0 | 3 | 0 | 0 |
 
 ## 調べる
 
@@ -115,7 +115,7 @@
 読む。見張る語・物の登録と通知の元（読むだけの集計を含む）
 
 - 画面: `/watch`（`frontend/src/pages/Watch.tsx`）
-- API（5 本）: `/watch`（2）、`/watch/changes`（1）、`/watch/seen`（1）、`/watch/{entity_id}`（1）
+- API（6 本）: `/watch`（2）、`/watch/changes`（1）、`/watch/conflicts`（1）、`/watch/seen`（1）、`/watch/{entity_id}`（1）
 - ファイル（3 件）: `backend/noesis/`（1）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
 - E2E（3 件）: `look.spec.ts`、`shell.spec.ts`、`watch.spec.ts`
 

@@ -261,3 +261,60 @@ def test_condition_similar_names_are_distinct():
 
     assert bench.cond_key("hw", "RTX 4070") != bench.cond_key("hw", "RTX 4070 Ti") != bench.cond_key("hw", "RTX 4070 Ti Super")
     assert bench.cond_key("quant", "Q4_K_M") != bench.cond_key("quant", "Q4_K_S") != bench.cond_key("quant", "Q4")
+
+
+# ---- ⑦ 食い違い（GET /watch/conflicts。LLM なし・読むだけ） ----
+
+def test_watch_conflicts_lists_only_real_contradictions_and_never_writes(client):
+    """目的: 同じ物・同じ指標で近い時期に別の文書が別の値を述べた組だけを返す（件数＋値・日付・出どころ。どちらが正しいかは言わない）。
+    言い換え（丸めの違い）・時間を置いた変化・版の移り変わり・条件違いは食い違いにしない。since は「その後に述べられた値を含む組」だけ。
+    thing を省けば監視の物（空なら空）。text 形式は短い Markdown。読むだけで DB は変わらない。根拠: 調査 2026-12-01 の案 B（食い違いを引く）・kg.history の矛盾の規則の再利用。"""
+    f = lambda v, t="価格": {"about": "Gizmo", "kind": "price", "text": f"{t}は {v} 円", "value": v}  # noqa: E731
+    art(24 * 40, [("Gizmo", "product")], facts=[f("1000")])
+    art(24 * 20, [("Gizmo", "product")], facts=[f("1200")])                      # 時間を置いた変化 → 食い違いでない
+    art(24 * 2, [("Gizmo", "product")], facts=[f("1500", "A 社の報道")])
+    art(24 * 2 - 5, [("Gizmo", "product")], facts=[f("1300", "B 社の報道")])       # 同時期に別の値 → 食い違い
+    art(24 * 1, [("Gizmo", "product")], facts=[{"about": "Gizmo", "kind": "release", "text": "b1 が出た", "value": "b1"}])
+    art(23, [("Calm", "product")], facts=[{"about": "Calm", "kind": "price", "text": "価格は 100 円", "value": "100"}])
+    art(22, [("Calm", "product")], facts=[{"about": "Calm", "kind": "price", "text": "価格は 100 円", "value": "100.0"}])      # 同じ値の言い換え
+    gid = ent_id("Gizmo")
+    r = client.get("/api/v1/watch/conflicts", params={"thing": "Gizmo"})
+    body = r.json()
+    assert r.status_code == 200 and body["llm"] is False and body["n_things"] == 1 and body["n_groups"] == 1
+    g = body["items"][0]["groups"][0]
+    assert g["kind"] == "price" and {e["value"] for e in g["entries"]} == {"1500", "1300"} and all(e["title"] and e["at"] for e in g["entries"])
+    assert client.get("/api/v1/watch/conflicts", params={"thing": "Calm"}).json()["items"] == []
+    assert client.get("/api/v1/watch/conflicts", params={"thing": "Gizmo", "since": "12h"}).json()["items"] == []      # 食い違いは 2 日前。12 時間以内に新しい値は無い
+    assert client.get("/api/v1/watch/conflicts", params={"thing": "Gizmo", "since": "7d"}).json()["n_groups"] == 1
+    assert client.get("/api/v1/watch/conflicts", params={"thing": "NoSuchThing"}).status_code == 404
+    assert client.get("/api/v1/watch/conflicts", params={"since": "xx"}).status_code == 422
+    text_ = client.get("/api/v1/watch/conflicts", params={"thing": "Gizmo", "format": "text"}).text
+    assert "Gizmo" in text_ and "1500" in text_ and "1300" in text_ and "正しい" not in text_
+    # 監視の物だけ（thing を省く）
+    assert client.get("/api/v1/watch/conflicts").json()["items"] == []
+    assert client.post("/api/v1/watch", json={"entity_id": gid}, headers=H).status_code == 200
+    assert client.get("/api/v1/watch/conflicts").json()["items"] == []      # 起点は「前回見た」（足した今）。それ以後の新しい値は無い
+    assert client.get("/api/v1/watch/conflicts", params={"since": "7d"}).json()["n_groups"] == 1
+    with news_db.session() as db:      # 読むだけ: 「前回見た」は進まない
+        before = db.scalar(select(WatchItem.seen_at).where(WatchItem.entity_id == gid))
+    client.get("/api/v1/watch/conflicts")
+    with news_db.session() as db:
+        assert db.scalar(select(WatchItem.seen_at).where(WatchItem.entity_id == gid)) == before
+
+
+def test_watch_conflicts_drop_other_items_dates_and_vague_kinds(client):
+    """目的: kg.history の「矛盾」の印は「同じ物・同じ指標・3 日以内・別の文書・別の値」までしか見ないので、同じ物の別の項目（文が似ていない）・日付・単位の無い数・種類の決まらない主張（相場の日々の値）まで拾う
+    （実データ 300 物の走査: 印は 95 物・絞った後は 12 物）。それらは食い違いにしない。同じ項目（文が似ている）で値が本当に違うものだけ残す。根拠: 実データの走査（2026-12-02・評価の文書）・AGENTS.md（規則の精度を測る）。"""
+    f = lambda kind, text, v: {"about": "Widget", "kind": kind, "text": text, "value": v}  # noqa: E731
+    art(5, [("Widget", "product")], facts=[f("benchmark", "Widget の割合: 75%（成長の見通し）", "75%")])
+    art(4, [("Widget", "product")], facts=[f("benchmark", "Widgetは来月の販売数が2%下落した。", "2%")])      # 同じ物の別の項目（文が似ていない）
+    art(5, [("Widget", "product")], facts=[f("other", "Widget の終値は285円高だった。", "285円")])
+    art(4, [("Widget", "product")], facts=[f("other", "Widget の終値は400円高だった。", "400円")])               # 種類が決まらない
+    art(5, [("Widget", "product")], facts=[f("claim", "Widget の発表は11月30日に行われた。", "11月30日")])
+    art(4, [("Widget", "product")], facts=[f("claim", "Widget の発表は12月1日に行われた。", "12月1日")])          # 日付
+    assert client.get("/api/v1/watch/conflicts", params={"thing": "Widget"}).json()["items"] == []
+    art(3, [("Widget", "product")], facts=[f("price", "Widget の本体の価格は 1200 円で販売されている。", "1200")])
+    art(2, [("Widget", "product")], facts=[f("price", "Widget の本体の価格は 1500 円で販売されている。", "1500")])
+    art(1, [("Widget", "product")], facts=[f("price", "Widget の本体の価格は 1500円で販売中である。", "1500円")])      # 同じ値の言い換えは 1 行にまとまる
+    got = client.get("/api/v1/watch/conflicts", params={"thing": "Widget"}).json()
+    assert got["n_groups"] == 1 and len(got["items"][0]["groups"][0]["entries"]) == 2 and {e["value"][:4] for e in got["items"][0]["groups"][0]["entries"]} == {"1200", "1500"}
