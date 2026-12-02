@@ -59,6 +59,7 @@ def data_version() -> int:
             _probe["path"] = path
             _probe["ident"] = news_db._file_ident(path)  # noqa: SLF001
             _store.clear()
+            _memo.clear()
             _bytes[0] = 0
         return int(_probe["conn"].execute("PRAGMA data_version").fetchone()[0])
 
@@ -73,6 +74,7 @@ def reset() -> None:
                 pass
         _probe.update(path="", conn=None)
         _store.clear()
+        _memo.clear()
         _bytes[0] = 0
         for k in stats:
             stats[k] = 0
@@ -138,6 +140,37 @@ def fit(payload: dict, lists: list[tuple[dict, str]], max_bytes: int = MAX_RESPO
         payload["size_limited"] = True
         guard += 1
     return payload
+
+
+# ---- Python の値のキャッシュ（版つき） ----
+
+_memo: OrderedDict[tuple, tuple[float, object]] = OrderedDict()
+MEMO_MAX = 64
+MEMO_TTL = 300.0
+
+
+def memo(name: str, key: tuple, compute: Callable[[], object], *, ttl: float = MEMO_TTL):
+    """compute() の結果（読むだけの dict・list）を、(名前・key・DB の版) で覚える。応答の JSON でなく Python の値を覚えるので、ホームのように
+    別の応答へ組み込まれる集計（話題の動きなど）にも使える。**返した値は書き換えない**こと。DB が変わる（版が変わる）か ttl 秒で作り直す。
+    まだ書いていない（バッファの）変更は DB に無いので、バッファを見る計算には使わない。"""
+    version = data_version()
+    full = (str(news_db.path()), name, key, version)
+    now = time.monotonic()
+    with _lock:
+        found = _memo.get(full)
+        if found is not None and now - found[0] < ttl:
+            _memo.move_to_end(full)
+            stats["hit"] += 1
+            return found[1]
+    value = compute()
+    if data_version() == version:
+        with _lock:
+            for k in [k for k in _memo if k[-1] != version]:
+                _memo.pop(k)
+            _memo[full] = (now, value)
+            while len(_memo) > MEMO_MAX:
+                _memo.popitem(last=False)
+    return value
 
 
 # ---- キャッシュつきの実行 ----
