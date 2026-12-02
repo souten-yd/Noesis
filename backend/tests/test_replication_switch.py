@@ -319,3 +319,12 @@ def test_replica_status_reports_applied_seq_in_the_primary_numbering(isolated_da
     assert body["role"] == "replica" and body["applied_seq"] == 3547869
     replication.save({"role": "primary", "cluster_id": "c", "epoch": 3})
     assert "applied_seq" not in replication.status_readonly()      # 正本は自分の latest が位置そのもの
+
+
+def test_primary_asked_to_switch_before_it_has_the_peers_road_answers_409_not_500(isolated_data):
+    """目的: 正本が、相手の道（hello で届く URL と鍵）をまだ受け取る前に「いま切り替える」を受けても、500 にせず 409 で待てば通ると返す。
+    根拠: 負荷の高い機械で duo の試験が 500 で落ちた（2026-12-02。peer.PeerError が ReplicationError に包まれず素通りしていた）。"""
+    replication.save({"role": "primary", "cluster_id": "c1"})
+    with pytest.raises(replication.ReplicationError) as ei:
+        sw.request_switch()
+    assert ei.value.status == 409
