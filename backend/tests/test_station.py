@@ -3,7 +3,7 @@
   ②順位（出どころの数 > 記事の数・ウォッチの物の加点・新しさ）と、重複の除去（同じ出来事の束は 1 つ・題がほぼ同じ話題は 1 つ）・カードは時系列
   ③LLM の呼び出し回数（分野ごとに 1 回・同じ日・材料が同じなら 0 回・使えないときは記事の文で作り、あとで LLM の行に置き換わる）
   ④記事に無い数字を書かない（見出し・要約・流れの数字が材料に無ければ記事の文に置き換える／文を捨てる）
-  ⑤保存と過去の週（週ごと・分野ごと・8 週で古い週を消す）⑥API の認証（読むだけは認証・作り直しと設定は管理者）。
+  ⑤鎖でつながった巨大なイベントを、直接つながる記事ごとの話題に分ける（見出し・札・件数・開く記事が同じ話題のものだけ）⑥保存と過去の週（週ごと・分野ごと・8 週で古い週を消す）⑥API の認証（読むだけは認証・作り直しと設定は管理者）。
 根拠: 利用者 2026-11-30「分野ごとにトップニュースカードを作り、めくっていけば 1 週間に起きたことの流れが分かるニュースステーション」・
 同日の「記事にある事実だけ」・AGENTS.md「機能を取り込む条件」（LLM の呼び出しの数を測る）。
 """
@@ -18,7 +18,7 @@ from sqlalchemy import select
 
 from noesis import events, llm, presets, station, store, writer
 from noesis import db as news_db
-from noesis.db import StationWeek
+from noesis.db import Event, NewsItem, StationWeek
 from tests.conftest import CSRF_HEADERS, login
 from tests.test_events import NOW, item, seed
 from tests.test_news_llm_prep import chat, keyed  # noqa: F401  (keyed は fixture)
@@ -210,3 +210,35 @@ def test_api_auth(anon_client, client):
     cfg["cards"] = 99
     assert c.put("/api/v1/station/config", json=cfg, headers=CSRF_HEADERS).status_code == 422
     assert c.post("/api/v1/station/rebuild", json={"field": "nope"}, headers=CSRF_HEADERS).status_code == 404
+
+
+def test_chained_event_is_split_so_card_matches_its_articles(client):
+    """目的: 鎖（A-B-C-D-E）でつながっただけのイベントを 1 話題にすると、見出し・要約・物・件数・開く記事が別の出来事のものになる（利用者 2026-12-02 の不具合）。
+    直接つながる記事ごとの話題に分け、カードの記事・件数・代表・物がその話題のものだけであること。同じ記事が 2 つの話題に入らないこと。分けなくてよい束は今までどおり 1 話題。
+    根拠: 利用者「見出しと内容が異なるバグ」。実データでは 60 件・34 社のイベントで起きていた。"""
+    src = group_key("ai-official")
+    # 隣どうしだけ題の語が 2/4 重なる鎖（A と C は 1 語しか共通でない）
+    titles = ["alphax betax gammax", "betax gammax deltax", "gammax deltax epsilonx", "deltax epsilonx zetax", "epsilonx zetax etax"]
+    store.stage_items([item(f"{src}", t, f"{t} の記事。", 40 - 4 * i, key=f"chain{i}") for i, t in enumerate(titles)])
+    store.stage_items([item(f"{src}", "alone omegax piex rhox", "ほかの話題。", 3, key="alone")])
+    writer.flush("t")
+    with news_db.session() as db:
+        by_title = {t: i for i, t in db.execute(select(NewsItem.id, NewsItem.title))}
+        ev = db.scalars(select(Event)).all()
+    assert [e.n_articles for e in ev] == [5]          # 鎖で 1 つのイベントになっている（前提）
+    with news_db.session() as db:
+        stories = [s for s in station.collect(db, station.load(), datetime.now(timezone.utc))["ai"] if len(s["members"]) > 1 or s["event_id"]]
+    assert len(stories) >= 2
+    seen: set[int] = set()
+    for st in stories:
+        ids = {m.id for m in st["members"]}
+        assert not ids & seen          # 同じ記事が 2 つの話題に入らない
+        seen |= ids
+        assert st["rep"].id in ids and st["n_articles"] == len(ids)
+        assert st["event_id"] is None and st["event_summary"] == ""          # 分けた話題にイベント全体の要約・題は付けない
+        words = {w for m in st["members"] for w in m.title.split()}
+        assert st["rep"].title.split()[0] in words
+    chain_ids = {by_title[t] for t in titles}
+    assert seen == chain_ids          # 鎖の記事は全部、どれかの話題に入る
+    ends = [s for s in stories if by_title[titles[0]] in {m.id for m in s["members"]}][0]
+    assert by_title[titles[4]] not in {m.id for m in ends["members"]}          # 端どうし（A と E）は同じ話題にしない
