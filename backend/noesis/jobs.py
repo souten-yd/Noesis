@@ -103,7 +103,9 @@ def create_translate_hq(db: Session, limit: int = CREATE_PER_CLAIM) -> int:
     """重要な英語の記事（チャンネルに合う・監視のThings・ホットトピック。本文を取り出せたもの）の高品質の翻訳の仕事。設定 translate.hq_jobs が切なら作らない。"""
     from noesis import settings, translate_flow
 
-    if not settings.load()["translate"]["hq_jobs"]:
+    from noesis import replication
+
+    if not settings.load()["translate"]["hq_jobs"] or replication.is_passive():
         return 0
     v = INPUT_V["translate_hq"]
     return sum(enqueue(db, "translate_hq", i, v) for i in translate_flow.hq_candidates(db, limit, v))
@@ -152,6 +154,12 @@ def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int
     kinds = list(kinds or KINDS)
     if any(k not in KINDS for k in kinds):
         raise ValueError("仕事の種類が正しくありません")
+    from noesis import replication, translate_flow
+
+    if replication.is_passive():      # 写し（書き込みを止めている正本も）は高品質の翻訳の仕事を出さない（正本が出す。同じ記事を ControlDeck・OpenRouter で二重に訳さない）
+        kinds = [k for k in kinds if k != "translate_hq"]
+        if not kinds:
+            return {"jobs": [], "lease_seconds": max(LEASE_MIN, min(int(lease_seconds), LEASE_MAX))}
     limit = max(1, min(int(limit), CLAIM_MAX))
     lease = max(LEASE_MIN, min(int(lease_seconds), LEASE_MAX))
 
@@ -165,6 +173,9 @@ def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int
                     _CREATORS[kind](db)
             rows = db.scalars(select(Job).where(Job.status == "queued", Job.kind.in_(kinds)).order_by(Job.id).limit(limit)).all()
             for job in rows:
+                if job.kind == "translate_hq" and translate_flow.has_hq(db, job.ref_id):      # 切り替えの前に訳が済んでいた（もう一方の機械が訳した）記事は訳し直さない
+                    job.status, job.error, job.updated_at = "done", "すでに高品質の訳があります", now
+                    continue
                 data = _payload(db, job)
                 if data.get("missing"):      # 対象が消えた（記事の削除・イベントの解消）
                     job.status, job.error, job.updated_at = "done", "対象が無くなりました", now
@@ -230,6 +241,10 @@ def _apply(db: Session, job: Job, result: object, model: str) -> None:
         if sets:
             writer.get().patch_item(row.id, set=sets)
     elif kind == "translate_hq":
+        from noesis import replication
+
+        if replication.is_passive():
+            raise Rejected("写しでは高品質の訳を受けません（正本へ返してください）")
         row = db.get(NewsItem, job.ref_id)
         if row is None:
             raise Rejected("その記事はもうありません")

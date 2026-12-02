@@ -140,6 +140,52 @@ for (const vp of VIEWPORTS) {
         await shot(page, `article-translate-${vp.name}-${scheme}`);
         expect(state.unhandled).toEqual([]);
       });
+
+      test("写しの機械: 訳が無いと 202 で「正本で訳しています」と出て、取り直して届いたら本文が出る（5 分で止める）", async ({ page }) => {
+        const state = newState({ trReplica: { arrived: false } });
+        state.items = [MT_ITEM, ...ITEMS.slice(1)];
+        await page.clock.install();
+        await mockApi(page, state);
+        await page.goto("/");
+        await page.getByRole("tab", { name: "新着" }).click();
+        const sheet = await openArticle(page, "llama.cpp にさらに速い量子化");
+        await sheet.getByTestId("mt-mark").locator("summary").click();
+        const body = sheet.getByTestId("mt-body");
+        await body.getByRole("button", { name: "本文を訳す" }).click();      // 開く
+        await body.getByRole("button", { name: "本文を訳す" }).click();      // 要求 → 202
+        await expect(sheet.getByTestId("mt-waiting")).toContainText("正本（QNAP など）で訳しています。届いたら出ます。");
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `article-translate-replica-wait-${vp.name}-${scheme}`);
+        await page.clock.fastForward(21_000);      // まだ届かない: 待ちのまま
+        await expect(sheet.getByTestId("mt-waiting")).toBeVisible();
+        state.trReplica!.arrived = true;      // 正本の訳が同期で届いた
+        await page.clock.fastForward(21_000);
+        await expect(body).toContainText("正本が訳した本文です。");
+        await expect(sheet.getByTestId("mt-waiting")).toHaveCount(0);
+        await shot(page, `article-translate-replica-done-${vp.name}-${scheme}`);
+        expect(state.calls.filter((c) => c.method === "POST" && c.path === "/translate/articles/1")).toHaveLength(1);      // 取り直しは GET だけ（要求を重ねない）
+        expect(state.unhandled).toEqual([]);
+      });
+
+      test("写しの機械: 5 分たっても届かなければ待ちをやめ、もう一度押せる", async ({ page }) => {
+        const state = newState({ trReplica: { arrived: false } });
+        state.items = [MT_ITEM, ...ITEMS.slice(1)];
+        await page.clock.install();
+        await mockApi(page, state);
+        await page.goto("/");
+        await page.getByRole("tab", { name: "新着" }).click();
+        const sheet = await openArticle(page, "llama.cpp にさらに速い量子化");
+        await sheet.getByTestId("mt-mark").locator("summary").click();
+        const body = sheet.getByTestId("mt-body");
+        await body.getByRole("button", { name: "本文を訳す" }).click();
+        await body.getByRole("button", { name: "本文を訳す" }).click();
+        await expect(sheet.getByTestId("mt-waiting")).toBeVisible();
+        await page.clock.fastForward(5 * 60_000 + 1_000);
+        await expect(sheet.getByTestId("mt-gave-up")).toContainText("まだ届いていません");
+        await expect(body.getByRole("button", { name: "本文を訳す" })).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+        await shot(page, `article-translate-replica-gaveup-${vp.name}-${scheme}`);
+      });
     });
   }
 }

@@ -169,6 +169,19 @@ def test_split_brain_is_merged_into_one_without_loss_or_duplicates(duo):
     shared = ("共通の記事", "https://n.example.test/split/shared")
     p.run_py(ADD % {"items": [("勝ち側の記事", "https://n.example.test/split/winner"), shared], "ents": ["winner-ent", "shared-ent"]})
     r.run_py(ADD % {"items": [("負け側の記事", "https://n.example.test/split/loser"), shared], "ents": ["loser-ent", "shared-ent"]})
+    # 両方が検索テーマを足し、同じ id（ch9）がぶつかる（2026-12-02 利用者: 取得先の差分同期。正本＝勝った側の id を残し、相手を振り直す）
+    CH = """
+from datetime import datetime, timezone
+from noesis import channels, db as news_db, sources, store, writer
+cfg = channels.load()
+channels.save({**cfg, "channels": cfg["channels"][:3] + [{"id": "ch9", "name": %(name)r, "color": "#38bdf8", "include": [%(name)r], "exclude": [], "kinds": [], "lang": "both", "limit": 6, "search": True}]})
+with news_db.session() as db:
+    store.upsert_items(db, [sources.make_item(kind="news", source="s", source_key="search:ch9:hn", title="検索の記事", url=%(url)r, summary="", image=None, published=datetime.now(timezone.utc))])
+    db.commit()
+writer.shutdown()
+"""
+    p.run_py(CH % {"name": "勝ち側のテーマ", "url": "https://n.example.test/split/ch-winner"})
+    r.run_py(CH % {"name": "負け側のテーマ", "url": "https://n.example.test/split/ch-loser"})
     r_before = urls(r)
     restart(r)      # 戻ってくる（世代 2 のまま正本）
     wait(lambda: rep(r)["role"] == "replica" and rep(p)["last"] and rep(p)["last"]["kind"] == "merge", 120, "突き合わせが終わる")
@@ -186,6 +199,14 @@ def test_split_brain_is_merged_into_one_without_loss_or_duplicates(duo):
     assert kept and "https://n.example.test/split/loser" in [x[0] for x in sqlite3.connect(kept[-1]).execute("SELECT url FROM news_items")]      # 負けた側の前の DB が残る
     assert p.api("GET", "/peer").json()["replication"]["switch"]["last"]["kind"] == "merge"
     assert rep(r)["epoch"] == rep(p)["epoch"] == 3
+    chans = json.loads((p.data / "news" / "channels.json").read_text())["channels"]
+    by = {c["id"]: c["name"] for c in chans}
+    assert by["ch9"] == "勝ち側のテーマ" and by["ch9-2"] == "負け側のテーマ"      # 正本の id を残し、負けた側は新しい id
+    con = sqlite3.connect(db(p))
+    keys_of = dict(con.execute("SELECT url, source_key FROM news_items WHERE url LIKE 'https://n.example.test/split/ch-%'").fetchall())
+    con.close()
+    assert keys_of == {"https://n.example.test/split/ch-winner": "search:ch9:hn", "https://n.example.test/split/ch-loser": "search:ch9-2:hn"}      # 記事の参照も付け替わる
+    wait(lambda: json.loads((r.data / "news" / "channels.json").read_text()) == json.loads((p.data / "news" / "channels.json").read_text()), 60, "負けた側（写し）にも合わせた設定が届く")
 
 
 def test_preferred_primary_gets_the_role_back_automatically(duo):

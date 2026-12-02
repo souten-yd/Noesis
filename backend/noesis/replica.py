@@ -306,6 +306,15 @@ def _apply_config(name: str, body: str) -> None:
         writer.run("auth.replication_users", do, user=False)
         return
     path = data_dir() / "news" / replication._CONFIG_FILES[name]  # noqa: SLF001
+    if name == "settings":      # 共有の項目だけ上書きする（機械ごとの項目は手元のまま）
+        from noesis import rest, settings, settings_share
+
+        if replication._config_body("settings") == body:  # noqa: SLF001
+            return
+        merged = settings.normalize(settings_share.overlay(settings.load(), json.loads(body)))
+        writer.write_file(path, json.dumps(merged, ensure_ascii=False, indent=1), name="news.replication.settings", user=False)
+        rest.invalidate()
+        return
     try:
         if path.read_text(encoding="utf-8") == body:
             return

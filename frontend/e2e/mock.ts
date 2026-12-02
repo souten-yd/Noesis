@@ -388,6 +388,8 @@ export interface MockState {
   /** ウォッチリスト（POST/DELETE で変わる）。見た＝seen で変化は空になる */
   watch?: WatchRow[]; watchSeen?: boolean;
   authenticated: boolean; setupNeeded: boolean; setupTokenRequired?: boolean; username: string; keySet: boolean; prefs: NewsPrefs; settings: NewsRuntimeSettings;
+  /** 写しの機械の翻訳: replica=true なら POST /translate/articles/1 は 202（正本へ頼む）。arrived=true で正本の訳が届いた（GET が本文を返す） */
+  trReplica?: { arrived: boolean };
   trModel: boolean; hidden: Set<number>; calls: { method: string; path: string; body: unknown }[]; unhandled: string[];
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
@@ -781,6 +783,8 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("POST", "/translate/model")) { state.trModel = true; return json(route, { started: true }); }
     if (is("DELETE", "/translate/model")) { state.trModel = false; return json(route, { removed: true }); }
     if (is("POST", "/translate/try")) return json(route, { ja: "量子化はプリフィルの速度を改善します。", units: 2, failed: 0 });
+    if (state.trReplica && is("GET", "/translate/articles/1")) return json(route, state.trReplica.arrived ? { translated: true, title_ja: "新しい量子化", summary_ja: "", body_ja: "正本が訳した本文です。", engine: "quickmt@1", hq: false, partial: false, untranslated_mark: "〔未訳〕" } : { translated: false });
+    if (state.trReplica && is("POST", "/translate/articles/1")) return json(route, { translated: false, pending_primary: true, message: "正本で訳しています。しばらくしてからもう一度開いてください", title_ja: "", summary_ja: "", body_ja: "", engine: "", hq: false, partial: false, untranslated_mark: "〔未訳〕" }, 202);
     if (is("GET", "/translate/articles/1")) return json(route, { translated: true, title_ja: "新しい量子化", summary_ja: "", body_ja: "", engine: "mock@1", hq: false, partial: false, untranslated_mark: "〔未訳〕" });
     if (is("POST", "/translate/articles/1")) return json(route, { translated: true, title_ja: "新しい量子化", summary_ja: "", body_ja: "本文の訳です。\n〔未訳〕An English sentence.", engine: "mock@1", hq: false, partial: true, untranslated_mark: "〔未訳〕" });
     if (is("GET", "/route-map")) return json(route, {

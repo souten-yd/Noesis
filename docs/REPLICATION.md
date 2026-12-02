@@ -30,11 +30,11 @@
 | 区分 | 中身 | 扱い |
 |---|---|---|
 | ニュースの DB（`news/news.sqlite3`）の表すべて | 記事・本文・物・関係・出来事・主張・測定・地図の配置・分析の集計・見張り・利用者の操作など 54 表 | **同期する**（下の除外を除く） |
-| 除外する表 | `change_log`（既存の連携用。各機械で作る）・`repl_log`・`jobs`（その機械の仕事の列）・FTS の影の表（`*_fts*`。元の表から各機械の trigger で作られる）・`news_tr_cache`（端末の訳の覚え） | 同期しない |
+| 除外する表 | `change_log`（既存の連携用。各機械で作る）・`repl_log`・`jobs`（その機械の仕事の列）・FTS の影の表（`*_fts*`。元の表から各機械の trigger で作られる）・`news_tr_cache`（端末の訳の覚え。理由は 4.6） | 同期しない |
 | ログインの DB（`auth.sqlite3`） | `users` | **同期する**（どちらでも同じ利用者でログインできる） |
 | | `sessions`・`api_tokens`・`link_peers`・`link_secrets` | 同期しない（機械ごとの信頼・ログイン中の状態） |
 | 知識の分野（`knowledge/*`） | 分野ごとの DB | **同期する**（既存の `/changes?shard=` の分野ごとの cursor をそのまま使う。金庫の分野は、正本の設定 `link.allow_vault` が許すときだけ） |
-| 共有の設定（JSON） | `sources.json`・`connectors.json`・`news/settings.json` の共有の部分・分野（channels）・prefs | **同期する**（「設定の文書」として版つきで。下の 4.4） |
+| 共有の設定（JSON） | `sources.json`・`connectors.json`・`channels.json`・`prefs.json`・`news/settings.json` の**共有の項目だけ**（4.5 の表） | **同期する**（「設定の文書」として版つきで。4.4。項目ごとの合わせは 4.5） |
 | 機械ごとの設定 | `hub.json`（待ち受け）・`secrets.json`（暗号化した鍵）・`update-settings.json`・QNAP の機械の設定・負荷の記録（`loadlog.sqlite3`。相手の負荷は既存の peer の負荷の同期で見る） | 同期しない（鍵は各機械で入れる） |
 
 ## 3. 正本の変更の記録（全部の表・抜けない）
@@ -64,6 +64,59 @@
 
 ### 4.4 設定の文書
 - 共有の設定は「文書」（名前・版・中身・更新した世代）として `repl_log` に `tbl='config:<名前>'` で載せる。写しは版が新しいときだけ置き換える。
+
+### 4.5 取得先・詳細設定を項目ごとに合わせる（2026-12-02 利用者「情報の取得先も差分同期して。片方に同じ ID の別取得先があれば、正本を基準に ID の再振り分けを行って。取得設定などの詳細設定も合わせること」）
+
+実装は `config_merge.py`（純粋な関数）・`settings_share.py`（共有の表）・`replication_ops.py`（送り箱での合わせ）・`replication_merge.py`（突き合わせ）。
+
+**どこで項目ごとに合わせるか**
+1. 正本→写しは今までどおり文書ごと（正本が正）。
+2. 写しの操作（`PUT /news/sources`・`/news/channels`・`/news/settings`）は、送り箱へ入れるとき**操作の前の文書（`_base`）を添え**、正本が当てる前に「正本のいまの文書」と 3 者で合わせる（`merge_request`）。写しが古い文書から送っても、正本が同時に足した項目を消さない。`_base` の無い古い操作は今までどおり。
+3. 突き合わせ（6.3）で、両方が分かれたあとに変えた文書は項目ごとに合わせる（勝った側の値を優先・相手にだけある項目は足す・同じ項目を別の値にしていたら食い違いとして要対応に出す）。自分が分かれたあとに触っていなければ相手の物をそのまま採る。相手の削除は base が無いので反映しない（和集合）。`users` は今までどおり勝った側。
+
+**取得先の「id」と振り直し**
+
+| 文書 | 項目の鍵 | 同じ鍵で別の物になりうるか |
+|---|---|---|
+| sources.json | github・codeberg・reddit は名前、discourse はドメイン、rss・pages は URL（`source_key` = `rss:<URL>` など） | ならない（鍵そのものが同一性）。名前・間隔・出どころなどは項目の設定の違いで、勝った側の値 |
+| connectors.json | 固定の connector id | ならない（項目の設定を合わせるだけ） |
+| channels.json | チャンネルの `id`（利用者が付けるか `ch<番号>`） | **なりうる**。ここだけ振り直す |
+
+- チャンネルの同一性は「名前・含める語・種類の絞り込み」（`channel_identity`。色・件数・言語・外す語は設定の違い）。
+- **同じ id で同一性が違う**: 正本（勝った側）の id を残し、相手を新しい id（`<id>-2`、使われていれば `-3`…）へ。**同一性が同じで id だけ違う**: 1 つにまとめ、正本の id へ寄せる。上限 12 を超える分は足さず数える。
+- 3 者の合わせでは、元からある id の編集は編集として合わせる（取り違えとしない）。
+- 振り直しの表（相手の id → 新しい id）は、**突き合わせの全ページで同じ答え**になる（負けた側の channels 文書を全ページに付け、合わせたあとの文書との同一性で毎回作る。冪等）。付け替える物:
+  1. 記事の `news_items.source_key`（`search:<チャンネル id>:…`）。行は消さず、足すときに新しい鍵で入れる。
+  2. 取得の状態（`fetch-state.json`: ETag・間隔・失敗の連続）。最後のページで負けた側の物を、勝った側に無い鍵だけ足す（付け替えた鍵で）。
+  3. sources.json の取得先ごとの表（`intervals`・`origins`・`categories`・`disabled`・`fixed`）の `search:<id>:` の鍵。
+  4. 派生（`ana_*`・`news_fetch_log`）は勝った側が作り直す・負けた側は取り直しで捨てるので運ばない。
+- 1 ページごとに 1 トランザクション（記事）・原子的なファイル置き換え（設定・取得の状態）。どこで止まっても同じページをもう一度当てて同じ結果になる。
+
+**settings.json の共有／機械ごと**（`settings_share.SHARED`・`LOCAL`。新しい項目は分類しないと試験が落ちる。迷うものは機械ごと）
+
+| 区分 | 項目 | 理由 |
+|---|---|---|
+| 共有 | `feed_refresh_minutes`・`digest_daily`・`digest_weekly`・`quiet`・`body`（本文の取り出しの上限） | 取得・夜の仕事・表示の既定。どちらが正本でも同じであってほしい |
+| 共有 | `translate` の `body_enabled`・`body_per_day`・`body_max_chars`・`ondemand`・`hq_jobs`・`llm_wait_hours`・`glossary`・`keep`・`max_en_ratio` | 何をどこまで訳すかの方針 |
+| 共有 | `map.window_days`・`map.weights` | 分析の見せ方 |
+| 共有 | `llm` の モデル名・`*_enabled`・`digest_focus`・`prep_max_per_run`・`daily_limit`・`minute_limit`・`quota`・`fallback_models`・`night_from`・`backfill_enabled`、`llm.analysis` の `enabled`・`model`・`thinking`・`lead_chars`・`relation_pass`・`verify`・`verify_add` | 費用の上限と分析の中身。昇格したとき利用者の上限が消えない |
+| 機械ごと | `rest`（お休み）・`storage`（まとめ書き・ログ・圧縮・取り込みの上限） | その機械の電力・ディスク（QNAP は SSD 保護で間隔が違う） |
+| 機械ごと | `link`（つなぐ許す範囲）・`peer`・`load` | 機械ごとの信頼・同期の設定・負荷の記録 |
+| 機械ごと | `translate` の `engine`・`threads`・`batch`・`beam`・`cpu_isa` | その機械の CPU・入れたモデル |
+| 機械ごと | `map.limits` | 描画・メモリの上限（機械の資源） |
+| 機械ごと | `llm.gateway`（URL・有効・モデル・件数・時間切れ） | URL の届き方が機械で違う（有効にするには URL が要る検査があるので一式） |
+| 機械ごと | `llm.analysis` の `batch`・`parallel`・`idle_minutes`・`swap_when_idle`・`max_per_run` | 同時数・1 回の量はその機械と載せ替えの都合 |
+
+- 文書は共有の項目だけの JSON（`config:settings`）。写しは受け取ると**共有の項目だけ**を手元の設定へ重ねて書く（機械ごとはそのまま・検査を通す・同じなら書かない）。
+- 写しで共有の項目を変えると送り箱で正本へ（`news.settings.save`）。正本は共有の項目だけ 3 者で合わせて、機械ごとの項目は正本のまま。
+
+### 4.6 二重に訳さない（2026-12-02 利用者「OpenRouter で二重翻訳を行わないこと」）
+
+- **写し（と書き込みを止めている正本）は訳さない**: 巡回（`translate_flow.run_once`・`work`）は何もしない（QuickMT もローカル LLM も呼ばない）。`translate_hq`（ControlDeck が借りる高品質の訳）の**仕事を作らない・借りに出さない・結果を受けない**（`jobs.py`）。したがって OpenRouter・ローカル LLM を使う訳は正本だけが出す。
+- **記事を開いたとき**（`POST /translate/articles/{id}`）: 写しは、同期で届いた訳（`mt`・`hq`・`ja`）があればそれを出す。無ければ訳さず **202**（`pending_primary`・「正本で訳しています」）を返し、送り箱が `translate.request` を正本へ送る（正本が訳し、訳は次の取り込みで届く。正本が訳せない理由〔切・モデル無し〕は要対応に積まない）。
+- **QuickMT を写しで走らせるか**: 走らせない（表示だけでも）。記事の訳は正本が先に訳す（題・概要は新着のたびに、重要な本文は空き時間に）ので、写しの表示は届いた訳で足りる。写しで走らせると、同じ記事を 2 台が別の設定の訳で上書きし合い、`news_translation` が行ごとに食い違って同期が往復する。例外: 設定画面の「試し訳」（`POST /translate/try`・500 文字・保存しない）は、その機械のモデルの確認なので許す。
+- **`news_tr_cache`（文ごとの覚え）は同期しない**: ①写しが訳さないので使う者がいない ②昇格したあとの正本が訳し直さないのは、訳の有無（`news_translation` の行）で決まり、覚えではない（巡回は `news_translation` に行がある記事を候補にしない・本文は `body_ja` がある `mt` を、高品質は `kind=hq` を訳し直さない・`hq_candidates` と借りに出す前の検査は `kind=hq` の記事を除く）③覚えの行は文ごと（記事 1 件で数十行・1 行が原文の hash 約 20B＋訳 約 200B＋時刻）で、同期すると変更の記録が記事の数倍になり、QNAP の書き込みを増やす（`noesis-qnap-minimal-io`）。効果は「昇格直後に新しい文の訳だけ少し速くなる」程度。実データでの大きさは測っていない（常駐に触れない決まり）。
+- 切り替え直後に新しい正本が訳し直さない: 記事を開いたときは、本文の訳があれば（別の機械が別の設定〔beam・エンジンの版〕で訳した物でも）そのまま出す（以前は版が違うと訳し直した）。
 
 ## 5. 写しで押した操作（送り箱）
 
@@ -98,7 +151,7 @@
    - 関係・主張・出来事: 両端の物の鍵＋種類／記事の URL で照らし、無いものだけ足す。
    - 利用者の操作: 送り箱と同じ（id で冪等）。
    - 派生（分析の集計・地図）: 足さない（勝った側が次に作り直す）。
-   - 設定の文書: 版と更新の時刻が新しい方。両方で変えていれば勝った側を採り、負けた側の値を「食い違い」として要対応に出す。
+   - 設定の文書: 自分が分かれたあとに変えていなければ相手の物を採る。両方で変えていれば**項目ごとに**合わせる（4.5。検索テーマの id がぶつかれば勝った側の id を残して相手を振り直し、記事の source_key も付け替える）。同じ項目を別の値にしていた分だけ「食い違い」として要対応に出す。
 4. 足し終えたら、負けた側は全部の取り直し（4.3）で勝った側の写しになる。取り直しの前の自分の DB は `replication/diverged-<時刻>` に残す（足しきれなかった物の調べ用。30 日で消す）。
 5. 結果（足した件数・捨てた重複・食い違い）を両方の診断と要対応に出す。
 
@@ -232,7 +285,7 @@
 | connectors.save / promotion | PUT /connectors/{cid}・/connectors/promotion | connectors.json | 可 |
 | documents.promote | POST /documents/{id}/promote | DB | 不可 |
 
-送らない（写しの機械だけのもの・正本の仕事）: 鍵（OpenRouter・gateway・つなぎ口の key）・`PUT /news/settings`（settings.json は R1 でも同期の対象外）・更新・取得の実行（refresh・connectors run・sources discover/check/generate・bulk の check）・翻訳・分析の作り直し・つなぐ操作・トークン・知識の分野（`/knowledge/*`。既存の分野ごとの同期のまま）。
+送らない（写しの機械だけのもの・正本の仕事）: 鍵（OpenRouter・gateway・つなぎ口の key）・更新・取得の実行（refresh・connectors run・sources discover/check/generate・bulk の check）・翻訳・分析の作り直し・つなぐ操作・トークン・知識の分野（`/knowledge/*`。既存の分野ごとの同期のまま）。
 
 **試験**: `backend/tests/test_replication_outbox.py`（2 つのプロセス・本物の通信）。正本に 1 回だけ当たる／正本を止めて写しで操作 → 画面にすぐ見える・古い順に溜まる → 正本を戻すと 1 回だけ／正本が受けた直後に写しを kill -9 → 再開しても当て直さない（正本で外した星が戻らない）／準備中のまま kill → 起動で送る待ち → 当たる／正本で消えた記事への操作 → 送れなかった操作に残り診断に出る／読み取りのトークン・鍵なし・偽の合言葉・別の組・表に無い操作は断る。
 

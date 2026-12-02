@@ -56,6 +56,17 @@ def all_states() -> dict[str, dict]:
     return {k: dict(v) for k, v in _states().items()}
 
 
+def adopt(new: dict[str, dict]) -> int:
+    """別の機械の取得の状態を、自分に無い取得先の分だけ足す（突き合わせで勝った側が、負けた側の ETag・間隔・失敗の連続を引き継ぐ）。足した数。"""
+    states = _states()
+    add = {k: dict(v) for k, v in new.items() if k not in states and len(k) <= 600}
+    if not add:
+        return 0
+    states.update(add)
+    _stage(states)
+    return len(add)
+
+
 def forget(keys: list[str]) -> None:
     states = _states()
     for k in keys:

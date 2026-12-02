@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from noesis import settings, translate, translate_flow
@@ -81,6 +82,9 @@ async def request_article(item_id: int, user: User = Depends(get_current_user)):
     """記事を開いたとき: 本文（なければ題・概要）を訳す。時間がかかる（本文 8,000 文字で QNAP では約 15 秒の見込み）。"""
     try:
         got = await asyncio.to_thread(translate_flow.ondemand, item_id)
+    except translate_flow.AskPrimary as exc:      # 写し: 202 を返すと送り箱が要求を正本へ送る（replication_ops の translate.request）
+        return JSONResponse(status_code=202, content={"translated": False, "pending_primary": True, "message": str(exc), "title_ja": "", "summary_ja": "", "body_ja": "", "engine": "", "hq": False, "partial": False,
+                                                       "untranslated_mark": translate.UNTRANSLATED})
     except translate_flow.NotReady as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     row = got["row"]

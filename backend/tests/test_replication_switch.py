@@ -142,16 +142,18 @@ def test_merge_apply_is_idempotent_and_rebinds_by_natural_keys(isolated_data):
 
 
 def test_merge_config_conflict_keeps_the_winner_and_reports(isolated_data, tmp_path):
+    """両方が変えた設定は項目ごとに合わせる（勝った側の値を優先・相手にだけある項目は足す）。同じ項目の食い違いだけ知らせる（2026-12-02 利用者: 取得先などの差分同期）。"""
     news = replication.data_dir() / "news"
     news.mkdir(parents=True, exist_ok=True)
-    (news / "channels.json").write_text('{"mine": 1}', encoding="utf-8")
+    (news / "prefs.json").write_text('{"1": {"a": 1}}', encoding="utf-8")
     replication.refresh_configs(force=True)
     st = {"config_conflicts": [], "config_adopted": []}
-    replication_merge._merge_config({"name": "channels", "body": '{"theirs": 1}'}, "2000-01-01T00:00:00Z", st)      # 自分も分かれたあとに変えた
-    assert st["config_conflicts"] == ["channels"] and json.loads((news / "channels.json").read_text()) == {"mine": 1}
+    replication_merge._merge_config({"name": "prefs", "body": '{"1": {"a": 2, "b": 1}}'}, "2000-01-01T00:00:00Z", st)      # 自分も分かれたあとに変えた
+    assert st["config_conflicts"] == ["prefs:1/a"] and st["config_merged"] == ["prefs"]
+    assert json.loads((news / "prefs.json").read_text()) == {"1": {"a": 1, "b": 1}}
     st = {"config_conflicts": [], "config_adopted": []}
-    replication_merge._merge_config({"name": "channels", "body": '{"theirs": 1}'}, "2999-01-01T00:00:00Z", st)      # 自分は分かれたあとに変えていない
-    assert st["config_adopted"] == ["channels"] and json.loads((news / "channels.json").read_text()) == {"theirs": 1}
+    replication_merge._merge_config({"name": "prefs", "body": '{"theirs": 1}'}, "2999-01-01T00:00:00Z", st)      # 自分は分かれたあとに変えていない
+    assert st["config_adopted"] == ["prefs"] and json.loads((news / "prefs.json").read_text()) == {"theirs": 1}
 
 
 def test_status_is_readable_with_a_controldeck_link_key_but_changes_are_not(client):

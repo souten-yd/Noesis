@@ -235,7 +235,7 @@ def test_only_the_replicas_own_key_can_write(duo):
     cluster = json.loads((primary.data / "replication.json").read_text())["cluster_id"]
     assert post_ops(primary, tok_ok, [op], cluster="other").status_code == 409      # 別の組
     # 鍵が正しくても、表に無い操作（鍵・更新・トークンの管理）は当てない
-    bad = [{**op, "id": str(uuid.uuid4()), "method": m, "path": p, "body": ""} for m, p in (("POST", "/auth/tokens"), ("PUT", "/news/openrouter-key"), ("POST", "/update/install"), ("PUT", "/news/settings"), ("POST", "/news/refresh"))]
+    bad = [{**op, "id": str(uuid.uuid4()), "method": m, "path": p, "body": ""} for m, p in (("POST", "/auth/tokens"), ("PUT", "/news/openrouter-key"), ("POST", "/update/install"), ("PUT", "/hub/settings"), ("POST", "/news/refresh"))]
     res = post_ops(primary, tok_ok, bad).json()["results"]
     assert [x["result"] for x in res] == ["rejected"] * 5 and {x["status"] for x in res} == {403}
     assert not [a for a in applied_ops(primary) if a[1] not in ("news.item.action", "news.prefs.save")]      # 表に無い操作は覚えにも残らない（当てていない）
@@ -255,3 +255,48 @@ def test_replica_without_login_or_other_origin_is_not_queued(duo):
     assert len(outbox_rows(replica)) == before      # 失敗した操作は送り箱に残らない
     # 送らない操作（通信確認・この機械の設定）
     assert replica.api("POST", "/news/sources/manage/bulk", json={"action": "check", "keys": []}).headers.get("x-noesis-queued") is None
+
+
+def test_shared_settings_and_sources_sync_by_item_and_machine_ones_stay_and_replica_does_not_translate(duo):
+    """目的: settings.json は共有の項目だけ正本→写し（機械ごとは手元のまま）・写しで変えた共有の項目は送り箱で正本へ（正本の機械ごとの項目は変えない）、
+    写しで足した取得先は項目ごとに正本へ合わさる（正本が同時に足した物を消さない）、写しは訳さず正本へ頼む（202・送り箱）。根拠: 2026-12-02 利用者の要望（docs/REPLICATION.md 4.5・4.6）。"""
+    primary, replica = duo
+
+    def settings_of(n: Node) -> dict:
+        return json.loads((n.data / "news" / "settings.json").read_text())
+    def sync_until(cond, what: str) -> None:      # 設定の文書の変わりは 5 秒に 1 回見つけて配る
+        import time as _t
+
+        for _ in range(20):
+            sync_ok(replica)
+            if cond():
+                return
+            _t.sleep(1)
+        raise AssertionError(what)
+    login(primary)
+    cur = primary.api("GET", "/news/settings").json()["settings"]
+    assert primary.api("PUT", "/news/settings", json={**cur, "feed_refresh_minutes": 33}).status_code == 200
+    sync_until(lambda: settings_of(replica).get("feed_refresh_minutes") == 33, "共有の設定が届かない")
+    assert settings_of(replica)["feed_refresh_minutes"] == 33 and settings_of(replica)["peer"]["shards"] == []      # 共有は届く・機械ごとは手元
+    assert settings_of(replica).get("link", {}).get("allow_confidential") is not True
+    rcur = replica.api("GET", "/news/settings").json()["settings"]
+    r = replica.api("PUT", "/news/settings", json={**rcur, "feed_refresh_minutes": 44, "peer": {**rcur["peer"], "interval_minutes": 7}})
+    assert r.status_code == 200 and r.headers.get("x-noesis-queued")
+    sync_until(lambda: not outbox_rows(replica), "送り箱が空にならない")
+    assert settings_of(primary)["feed_refresh_minutes"] == 44 and settings_of(primary)["peer"]["interval_minutes"] != 7 and settings_of(primary)["link"]["allow_confidential"] is False
+    # 取得先: 正本が足した物を、写しの操作（古い文書から）が消さない
+    scur = primary.api("GET", "/news/sources").json()["config"]
+    rs = replica.api("GET", "/news/sources").json()["config"]
+    primary.api("PUT", "/news/sources", json={**scur, "github": [*scur["github"], "mm/primary-added"]}).raise_for_status()
+    assert replica.api("PUT", "/news/sources", json={**rs, "github": [*rs["github"], "rr/replica-added"]}).headers.get("x-noesis-queued")      # 正本の追加が届く前の文書で操作
+    sync_until(lambda: not outbox_rows(replica), "送り箱が空にならない")
+    got = primary.api("GET", "/news/sources").json()["config"]["github"]
+    assert "mm/primary-added" in got and "rr/replica-added" in got
+    sync_until(lambda: {"mm/primary-added", "rr/replica-added"} <= set(replica.api("GET", "/news/sources").json()["config"]["github"]), "合わせた取得先が写しへ届かない")
+    # 訳: 写しは訳さない（202・正本へ頼む）。正本が訳したら届く
+    first = item_ids(primary)[0]
+    t = replica.api("POST", f"/translate/articles/{first}")
+    assert t.status_code in (202, 200) and t.headers.get("x-noesis-queued") if t.status_code == 202 else True
+    if t.status_code == 202:
+        assert t.json()["pending_primary"] is True
+    assert replica.run_py("from noesis import translate; print(translate.engine_loaded())").strip() == "False"      # 写しではエンジンを起こしていない
