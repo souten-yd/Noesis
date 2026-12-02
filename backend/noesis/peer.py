@@ -539,7 +539,7 @@ def sync_once(*, only: str = "") -> dict:
             steps: list[tuple[str, object]] = []
             if (cfg["peer"]["sync_news"] or cfg["peer"]["sync_things"]) and replication_active():
                 steps.append(("news", lambda: _news_step(cl, deadline)))
-            for sid in cfg["peer"]["shards"]:
+            for sid in _shard_ids(cl, cfg["peer"]):
                 steps.append((f"shard:{sid}", lambda sid=sid: _sync_shard(cl, sid, deadline)))
             if cfg["peer"]["sync_load"]:
                 steps.append(("load", lambda: _sync_load(cl, deadline, cfg["load"])))
@@ -572,6 +572,20 @@ def sync_once(*, only: str = "") -> dict:
         raise
     finally:
         _run_lock.release()
+
+
+def _shard_ids(cl: _Client, pr: dict) -> list[str]:
+    """写す知識の分野: 設定 shards（金庫も指定できる。許可が無ければ相手が 403 にする）＋ sync_all_shards（既定 true）のとき相手の公開の分野すべて。
+    以前は shards が空だと何も写らなかった（2026-12-02 利用者「データベースへ投入する全てのデータを想定しているか」）。一覧が取れなければ設定の分だけ（同期は止めない）。"""
+    ids = list(pr["shards"])
+    if pr.get("sync_all_shards", True):
+        try:
+            for s in cl.get("/api/v1/knowledge/shards").get("shards", []):
+                if isinstance(s.get("id"), str) and not s.get("vault") and s["id"] not in ids:
+                    ids.append(s["id"])
+        except PeerError:
+            logger.warning("相手の知識の分野の一覧を取れませんでした。設定の分だけ写します")
+    return ids
 
 
 def replication_active() -> bool:

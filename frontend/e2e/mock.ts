@@ -227,7 +227,7 @@ export const SHARDS_BASE: ShardList = {
 export const PEER_BASE: PeerStatus = {
   peer_platform: "", my_platform: "linux", paired: false, enabled: false, url: "", name: "", peer_fingerprint: "", my_fingerprint: "", paired_at: "", sensitivities: [], last_ok: "", last_attempt: "", last_error: "", last_seconds: null, running: false,
   stop_own_fetch: true, fetch_paused: false, lag: { news: 0 }, cursors: { news: 0, load: 0 }, counts: { items: 0, entities: 0, events: 0, rels: 0, docs: 0 }, load: { samples: 0, latest: 0 }, history: [],
-  settings: { stop_own_fetch: true, interval_minutes: 15, sync_news: true, sync_things: true, sync_load: true, shards: [] },
+  settings: { stop_own_fetch: true, interval_minutes: 15, sync_news: true, sync_things: true, sync_load: true, shards: [], sync_all_shards: true },
 };
 export const PEER_PAIRED: PeerStatus = {
   ...PEER_BASE, peer_platform: "qnap", paired: true, enabled: true, url: "http://qnap.example.test:8790", name: "開発用の PC", peer_fingerprint: "aaaa-bbbb-cccc-dddd-eeee", my_fingerprint: "1111-2222-3333-4444-5555", paired_at: "2026-11-30T01:00:00Z",

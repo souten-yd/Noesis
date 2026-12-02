@@ -439,6 +439,27 @@ def _stage_state() -> None:
     writer.get().stage_state("connector-state", do)
 
 
+def apply_remote(changed: dict[str, dict], removed: list[str]) -> int:
+    """正本の状態（ETag・最後の結果・その日の使用）を、変わった取得元だけ手元へ（写しの同期）。同じ日の使用は大きい方を取る（切り替えた日に予算を超えない）。数を返す。"""
+    states = _states()
+    n = 0
+    for k, v in changed.items():
+        new = dict(v)
+        mine = (states.get(k) or {}).get("usage")
+        theirs = new.get("usage")
+        if isinstance(mine, dict) and isinstance(theirs, dict) and mine.get("day") == theirs.get("day"):
+            new["usage"] = {**theirs, **{f: max(int(mine.get(f, 0) or 0), int(theirs.get(f, 0) or 0)) for f in ("items", "bytes", "requests")}}
+        if states.get(k) != new:
+            states[k] = new
+            n += 1
+    for k in removed:
+        if states.pop(k, None) is not None:
+            n += 1
+    if n:
+        _stage_state()
+    return n
+
+
 def today() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 

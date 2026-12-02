@@ -22,7 +22,7 @@ from starlette.background import BackgroundTask
 
 from pydantic import BaseModel
 
-from noesis import auth, outbox, replication, replication_ops, replication_switch as sw
+from noesis import auth, outbox, replication, replication_files, replication_ops, replication_switch as sw
 from noesis.auth import AuthUser, current_user, require_admin
 from noesis.auth import peer_user as _peer_user
 
@@ -88,6 +88,33 @@ async def snapshot(user: AuthUser = Depends(peer_user)):
     headers = {"Content-Length": str(snap["bytes"]), "X-Repl-Seq": str(snap["seq"]), "X-Repl-Sha256": snap["sha256"], "X-Repl-Bytes": str(snap["bytes"]),
                "X-Repl-Counts": json.dumps(snap["counts"], separators=(",", ":")), "X-Repl-Cluster": snap["cluster_id"], "X-Repl-Epoch": str(snap["epoch"]), "Cache-Control": "no-store"}
     return StreamingResponse(_stream(snap["path"]), media_type="application/octet-stream", headers=headers, background=BackgroundTask(lambda: snap["path"].unlink(missing_ok=True)))
+
+
+@router.get("/files/images")
+async def files_images(user: AuthUser = Depends(peer_user)):
+    """画像（artifacts/images）の {名前: 大きさ}。名前が中身の sha256 なので、写しは名前の差分だけ取る（4.7）。"""
+    await asyncio.to_thread(replication.ensure_primary)
+    return {"images": await asyncio.to_thread(replication_files.image_listing)}
+
+
+@router.post("/files/images")
+async def files_images_get(body: dict, user: AuthUser = Depends(peer_user)):
+    """頼まれた画像の中身（base64。1 回に 64 枚・約 4MB まで。入りきらない分は写しが次の回に頼み直す）。"""
+    await asyncio.to_thread(replication.ensure_primary)
+    names = body.get("names")
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise HTTPException(status_code=422, detail="names（文字列の配列）が要ります")
+    return {"files": await asyncio.to_thread(replication_files.image_batch, names)}
+
+
+@router.post("/files/state")
+async def files_state(body: dict, user: AuthUser = Depends(peer_user)):
+    """取得の状態（fetch-state・connector-state）の、写しが持たない・違う取得先だけと、今日の上限の集計（違うときだけ）。"""
+    await asyncio.to_thread(replication.ensure_primary)
+    have = body.get("have")
+    if not isinstance(have, dict):
+        raise HTTPException(status_code=422, detail="have（取得先ごとの hash）が要ります")
+    return await asyncio.to_thread(replication_files.state_diff, have, str(body.get("usage_sha") or ""))
 
 
 @router.post("/ops")
