@@ -117,8 +117,9 @@ async def refresh(user: User = Depends(get_current_user)):
 
 @router.get("/sources")
 def get_sources(user: User = Depends(get_current_user)):
-    return {"config": sources.load_config(), "kinds": sources.KIND_LABELS, "reddit_key": False,
-            "limit": sources.MAX_PER_LIST, **service.status()}
+    cfg = sources.load_config()
+    return {"config": cfg, "kinds": sources.KIND_LABELS, "reddit_key": False,
+            "limit": sources.MAX_PER_LIST, "load_problems": dict(sources.LOAD_PROBLEMS), **service.status()}
 
 
 @router.get("/presets")
