@@ -379,7 +379,7 @@ def status() -> dict:
 
 
 def status_readonly() -> dict:
-    """GET /replication/status の中身（段 R3）。役割が何でも 200 で返し、役割を変えない（ensure_primary と違い、none を primary にしない）。写しなら latest は手元の記録の最後。"""
+    """GET /replication/status の中身（段 R3）。役割が何でも 200 で返し、役割を変えない（ensure_primary と違い、none を primary にしない）。写しなら latest は手元の記録の最後で、正本の番号で取り込み済みの位置は applied_seq（遅れはこちらで測る）。"""
     from noesis import __version__, config
 
     cfg = load()
@@ -388,6 +388,11 @@ def status_readonly() -> dict:
     con = ro()
     try:
         out.update(latest=latest_seq(con), floor=int(meta(con, "floor", "1")), tables=len(sync_tables(q_sqlite(con))), tombstone_days=TOMBSTONE_DAYS)
+        if cfg["role"] == "replica":
+            # 写しの latest は手元の記録の番号で、正本の番号とは別の数え方。遅れは「正本の latest − 写しの applied_seq」で測る（2026-12-02。
+            # ControlDeck が latest どうしを引き算して、実際には無い 206 万件の遅れを出していた）
+            v = meta(con, "applied_seq", "")
+            out["applied_seq"] = int(v) if v != "" else None
         if cfg["role"] == "primary":
             refresh_configs()
             out["configs"] = {r["name"]: r["ver"] for r in con.execute("SELECT name, ver FROM repl_docs")}

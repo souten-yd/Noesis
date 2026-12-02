@@ -473,6 +473,7 @@ QNAP 相当（Celeron J3455・AVX 無し・SSE4.2・GPU 無し）向けに 3 つ
 - **読み込みの削減（`filecache.py`）**: settings・channels・sources・hub の `load()` は、呼び出しが 50 か所以上あり、そのつどファイルを開いて JSON を解き検査していた。ファイルの状態（inode・mtime・大きさ）が同じあいだは検査済みの値（deepcopy）を返す（stat 1 回だけ）。無いファイルも覚える。`writer.write_file` が書いた直後に捨てる。**測り**: 待機の Noesis（NOESIS_AUTO=0＋負荷・同期の常駐）を strace で 110 秒見ると、`news/settings.json` を開く呼びが 12 回（取得の常駐を加えるともっと増える）。試験 `test_settings_reads_collapse` は 3,000 回の load() の読み込みを、以前の 3,000 回から 0 回（初回を除く）にした。足した行数は filecache 約 50 行＋呼び出し側 4 か所の差し替え。
 - **書き込み・読み込みの量を測る**: loadlog の 1 分の点（`io_wb`・`io_wc`・`io_rb`・`io_rc`・`disk_*`）から 1 時間ごとに集計（`loadlog.io_hourly`）。まとめ書きは処理の印 `flush` として数える（回数と時間）。
 - **メモリ上の実行・16GB の予算**: docs/QPKG.md「メモリ上の実行（tmpfs）と読み書きの最小化」。
+- **QNAP 正本の書き込みとメモリ（2026-12-02・perf/qnap-primary-io）**: 診断で 1 時間 55〜80MB（写しのとき）・正本の切り替えの時間帯は 540MB・常駐 2.06GB だった。直したもの — ①**SQLite のページのキャッシュは QNAP で接続ごと 24MB**（`db.QNAP_CACHE_MB`。接続は最大 5 本＋あふれで、256MB だと 6 本の読みで常駐 895MB・24〜32MB だと 271MB。`NOESIS_SQLITE_CACHE_MB` が勝つ）②**QNAP は checkpoint をまとめ書きのたびにせず**、WAL が 64MB・前の checkpoint から 6 時間・停止のどれかのときだけ（`writer.QNAP_CKPT_*`。同じページの書き直しが 1 回にまとまる）③**集計の作り直し（`analytics.rebuild_in`）は表を空にして入れ直さず、いまの行との差だけを書く**（`_sync_rows`。取得先の設定が変わるたびの約 490MB が約 70MB に、同じ中身なら 0 行。同期の記録 repl_log にも全行が載らない）④**中身の変わらない状態ファイルは書き直さない**（`writer.write_file`）。測り方は評価書 2026-12-02-QNAP正本の書き込みとメモリ.md。
 
 ### 9 章の実装と、設計と違った点（v0.1・2026-11-24）
 `backend/noesis/writer.py`（Write Coordinator）・`rest.py`（お休みモード）・`logbuf.py`・`metrics.py`・`diagnostics.py`。

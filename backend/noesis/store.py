@@ -13,13 +13,13 @@ import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import and_, delete, exists, func, not_, or_, select, text
+from sqlalchemy import and_, delete, exists, func, literal_column, not_, or_, select, text
 from sqlalchemy.orm import Session
 
 from noesis import channels as channels_mod
 from noesis import db as news_db
 from noesis.db import NewsAction, NewsItem
-from noesis import prefs, profile, searchindex, writer, ztext
+from noesis import prefs, profile, rcache, searchindex, writer, ztext
 from noesis import sources as sources_mod
 from noesis.sources import plain, safe_url
 from noesis.topics import extract_topics
@@ -465,7 +465,8 @@ def list_items(db: Session, user_id: int, *, view: str = "latest", kinds: list[s
     plan = search_plan(db, q.strip()) if q.strip() else None
     conds = filters(db, user_id, kinds=kinds, source=source, topic=topic, q=q, day=day, mute=not searching, search=plan)
     if view == "starred":
-        conds.append(action_exists(user_id, "star"))
+        # 星の記事の id の集合から引く（相関の EXISTS だと、星が少ないのに新しい順に全記事を走査した）
+        conds.append(NewsItem.id.in_(select(NewsAction.item_id).where(NewsAction.user_id == user_id, NewsAction.action == "star")))
     elif not searching:
         conds.append(not_(action_exists(user_id, "hide")))
     pend_kw = dict(kinds=kinds, source=source, topic=topic, q=q, day=day, mute=not searching)
@@ -576,12 +577,48 @@ def set_action_now(user_id: int, item_id: int, action: str, on: bool = True) -> 
 
 # ---- アーカイブ・話題の動き ----
 
+class _DayOf:
+    """DB の日時の文字（UTC・YYYY-MM-DD HH:MM:SS…）から地域の日を引く。1 時間ごとに 1 回だけ計算して覚える
+    （記事ごとに astimezone・strftime を呼ぶと、3 万件で 0.4 秒かかった。2026-12-02 実測）。"""
+
+    def __init__(self) -> None:
+        self._tz = local_tz()
+        self._hours: dict[str, str] = {}
+
+    def _day(self, stamp: str) -> str:
+        return datetime.fromisoformat(stamp).replace(tzinfo=_UTC).astimezone(self._tz).strftime("%Y-%m-%d")
+
+    def of(self, stamp: str) -> str:
+        hour = stamp[:13]
+        day = self._hours.get(hour)
+        if day is None:
+            start = datetime.fromisoformat(hour + ":00:00").replace(tzinfo=_UTC)
+            offset = start.astimezone(self._tz).utcoffset()
+            # 1 時間単位のずれの地域（日本など）は、時間の始めの日がその時間の全部の日。30・45 分ずれの地域は記事ごとに引く
+            day = self._hours[hour] = self._day(hour + ":00:00") if offset is not None and offset.total_seconds() % 3600 == 0 else ""
+        return day or self._day(stamp[:19])
+
+
+def _topic_names(raw: str) -> list:
+    """topics の JSON 配列を読む。エスケープの無い（ほぼ全部の）配列は文字列の分割で読む（json.loads の約 1/5 の時間）。"""
+    if "\\" not in raw and raw.startswith('["') and raw.endswith('"]'):
+        return raw[2:-2].split('", "')
+    return json.loads(raw)
+
+
 def archive_days(db: Session, user_id: int, *, kinds: list[str] | None = None) -> dict:
-    """日ごとの件数（新しい日が先）。"""
-    conds = [visible(user_id)] + ([NewsItem.kind.in_(kinds)] if kinds else [])
-    counts: Counter[str] = Counter(local_day(p) for (p,) in db.execute(select(NewsItem.published_at).where(*conds)))
-    starred = db.scalar(select(func.count(NewsAction.id)).where(NewsAction.user_id == user_id, NewsAction.action == "star")) or 0
-    return {"days": [{"date": d, "count": counts[d]} for d in sorted(counts, reverse=True)], "total": sum(counts.values()), "starred": starred}
+    """日ごとの件数（新しい日が先）。集計は SQL（15 分ごとの束）で行い、日への読み替えだけ Python（記事 4 万件を Python で数えると 0.6 秒だった）。"""
+    def compute() -> dict:
+        conds = [visible(user_id)] + ([NewsItem.kind.in_(kinds)] if kinds else [])
+        hour = func.substr(NewsItem.published_at, 1, 13)
+        quarter = literal_column("CAST(SUBSTR(news_items.published_at, 15, 2) AS INTEGER) / 15")
+        counts: Counter[str] = Counter()
+        day_of = _DayOf()
+        for h, q, n in db.execute(select(hour, quarter, func.count()).where(*conds).group_by(hour, quarter)):
+            counts[day_of.of(f"{h}:{int(q) * 15:02d}:00")] += n
+        starred = db.scalar(select(func.count(NewsAction.id)).where(NewsAction.user_id == user_id, NewsAction.action == "star")) or 0
+        return {"days": [{"date": d, "count": counts[d]} for d in sorted(counts, reverse=True)], "total": sum(counts.values()), "starred": starred}
+    return rcache.memo("archive_days", (user_id, tuple(kinds or ()), local_day(datetime.now(_UTC))), compute)
 
 
 def trends(db: Session, user_id: int, days: int = 14, now: datetime | None = None, top: int = 8) -> dict:
@@ -589,22 +626,30 @@ def trends(db: Session, user_id: int, days: int = 14, now: datetime | None = Non
     days = max(1, min(int(days or 14), 90))
     today = (now or datetime.now(_UTC)).astimezone(local_tz()).date()
     labels = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
-    start, _ = day_range(labels[0])
-    per_topic: dict[str, Counter] = defaultdict(Counter)
-    sources: Counter[str] = Counter()
-    rows = db.execute(select(NewsItem.published_at, NewsItem.topics, NewsItem.source).where(
-        visible(user_id), NewsItem.kind != "event", NewsItem.published_at >= start))
-    for published, raw, source in rows:
-        day = local_day(published)
-        sources[source] += 1
-        try:
-            names = json.loads(raw or "[]")
-        except ValueError:
-            names = []
-        for name in names:
-            if isinstance(name, str):
-                per_topic[name][day] += 1
-    best = sorted(per_topic, key=lambda t: (-sum(per_topic[t].values()), t))[:top]
-    return {"days": labels,
-            "topics": [{"topic": t, "counts": [per_topic[t][d] for d in labels], "total": sum(per_topic[t].values())} for t in best],
-            "sources": [{"source": s, "count": c} for s, c in sources.most_common(10)]}
+
+    def compute() -> dict:
+        start, _ = day_range(labels[0])
+        per_topic: dict[str, Counter] = defaultdict(Counter)
+        totals: Counter[str] = Counter()
+        sources: Counter[str] = Counter()
+        day_of = _DayOf()
+        # 記事ごとに日時を datetime にしない（文字のまま扱う）。話題が空（"[]"）の記事は JSON を読まない
+        for stamp, raw, source in db.execute(select(func.substr(NewsItem.published_at, 1, 19), NewsItem.topics, NewsItem.source).where(
+                visible(user_id), NewsItem.kind != "event", NewsItem.published_at >= start)):
+            day = day_of.of(stamp)
+            sources[source] += 1
+            if not raw or raw == "[]":
+                continue
+            try:
+                names = _topic_names(raw)
+            except ValueError:
+                continue
+            for name in names:
+                if isinstance(name, str):
+                    per_topic[name][day] += 1
+                    totals[name] += 1
+        best = sorted(totals, key=lambda t: (-totals[t], t))[:top]
+        return {"days": labels,
+                "topics": [{"topic": t, "counts": [per_topic[t][d] for d in labels], "total": totals[t]} for t in best],
+                "sources": [{"source": s, "count": c} for s, c in sources.most_common(10)]}
+    return rcache.memo("trends", (user_id, days, top, labels[-1]), compute)

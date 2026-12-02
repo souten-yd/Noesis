@@ -194,3 +194,26 @@ def test_a_word_covered_by_a_longer_phrase_is_not_listed_twice():
     rows = [{"term": "jensen", "count": 9}, {"term": "huang", "count": 9}, {"term": "jensen huang", "count": 9},
             {"term": "nvidia", "count": 18}, {"term": "nvidia ceo", "count": 5}]
     assert [r["term"] for r in _drop_subsumed(rows)] == ["jensen huang", "nvidia", "nvidia ceo"]
+
+
+def test_rebuild_writes_only_changed_rows_and_changes_nothing_when_same(client):
+    """目的: 作り直し（取得先の設定の変更で起きる）が、表を空にして入れ直さず、いまの行との差だけを書く（同じなら 0 行）。
+    根拠: 2026-12-02 QNAP の診断。作り直しのたびに数百 MB の WAL を書き、同期の記録（repl_log）にも全行が載っていた。"""
+    store.stage_items([mk(i, hours=i, image="https://i.test/1.png" if i % 2 else None, topics=["Qwen"]) for i in range(8)])
+    writer.flush("t")
+    analytics.rebuild("test")
+    before = dump()
+    with news_db.engine().begin() as c:
+        seq0 = c.exec_driver_sql("SELECT seq FROM sqlite_sequence WHERE name = 'repl_log'").scalar()
+    analytics.rebuild("test")
+    with news_db.engine().begin() as c:
+        seq1 = c.exec_driver_sql("SELECT seq FROM sqlite_sequence WHERE name = 'repl_log'").scalar()
+    assert dump() == before
+    assert seq1 == seq0      # 同じ中身の作り直しは、同期の記録に 1 行も足さない
+    with news_db.engine().begin() as c:      # 1 行だけ壊して（余計な行・値の違い・欠け）、作り直しが直すこと
+        c.exec_driver_sql("INSERT INTO ana_fetch (day, source_key, runs, ok, s304, new) VALUES ('2000-01-01', 'zz', 1, 1, 0, 0)")
+        key = c.exec_driver_sql("SELECT grain, dim, t, kind, lang, key FROM ana_count LIMIT 1").one()
+        c.exec_driver_sql("UPDATE ana_count SET n = n + 5 WHERE grain=? AND dim=? AND t=? AND kind=? AND lang=? AND key=?", tuple(key))
+        c.exec_driver_sql("DELETE FROM ana_topic WHERE term = (SELECT term FROM ana_topic LIMIT 1)")
+    analytics.rebuild("test")
+    assert dump() == before

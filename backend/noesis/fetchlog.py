@@ -61,16 +61,23 @@ def week_bars(db: Session, now: datetime | None = None) -> dict[str, list[int | 
     """ソースごとの直近 7 日（古い日→今日）の成功率（0〜100 %。その日に取っていなければ None）。"""
     now = now or datetime.now(timezone.utc)
     start = (now - timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
-    rows = db.execute(select(NewsFetchLog.source_key, NewsFetchLog.at, NewsFetchLog.ok).where(NewsFetchLog.at >= start)).all()
-    rows = [*rows, *[(r["source_key"][:600], r["at"], bool(r["ok"])) for r in writer.get().pending_fetchlog() if r["at"] >= start]]
+    # SQL で（取得先・日・成否）ごとに数える（直近 7 日の 1.6 万行を Python で回すと 0.1 秒かかった）。at は UTC の文字（YYYY-MM-DD …）
+    day = func.substr(NewsFetchLog.at, 1, 10)
     days: dict[str, list[list[int]]] = {}
-    for key, at, ok in rows:
-        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-        idx = (at.astimezone(timezone.utc).date() - start.date()).days
+    for key, d, ok, n in db.execute(select(NewsFetchLog.source_key, day, NewsFetchLog.ok, func.count()).where(NewsFetchLog.at >= start).group_by(NewsFetchLog.source_key, day, NewsFetchLog.ok)):
+        idx = (datetime.strptime(d, "%Y-%m-%d").date() - start.date()).days
         if 0 <= idx <= 6:
             cell = days.setdefault(key, [[0, 0] for _ in range(7)])[idx]
-            cell[0] += 1 if ok else 0
-            cell[1] += 1
+            cell[0] += n if ok else 0
+            cell[1] += n
+    for r in writer.get().pending_fetchlog():      # まだ書いていない分
+        if r["at"] >= start:
+            at = r["at"] if r["at"].tzinfo else r["at"].replace(tzinfo=timezone.utc)
+            idx = (at.astimezone(timezone.utc).date() - start.date()).days
+            if 0 <= idx <= 6:
+                cell = days.setdefault(r["source_key"][:600], [[0, 0] for _ in range(7)])[idx]
+                cell[0] += 1 if r["ok"] else 0
+                cell[1] += 1
     return {k: [round(c[0] * 100 / c[1]) if c[1] else None for c in cells] for k, cells in days.items()}
 
 

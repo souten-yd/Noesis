@@ -273,6 +273,41 @@ def _chunks(items: list, n: int = 400):
         yield items[i:i + n]
 
 
+def _split_events(db: Session, groups: dict, since: datetime, until: datetime) -> list[tuple[tuple, list]]:
+    """話題の元（イベントか 1 件の記事）を、((種類, 参照, イベントのまま使えるか, 核の記事 id), 記事の並び) にして返す。
+    イベントは「つなぎ」の連結成分なので、A-B-C と鎖でつながっただけで A と C が無関係の巨大な束（60 件・34 社）になることがある。
+    そのまま 1 話題にすると、見出し・要約・札・開く記事が別の出来事のものになる（2026-12-02 利用者: 今週の流れの見出しと内容が違う）。
+    そこで、束の中で `events.link`（束を作ったのと同じ判定）が直接つながる記事の数が多い記事を核に、核と直接つながる記事だけを 1 話題にし、
+    残りは同じ手順で別の話題か 1 件の話題にする。束が丸ごと 1 つの核に収まるときだけ、イベントの題・要約・代表をそのまま使う。"""
+    big = any(kind == "e" and len(m) >= 3 for (kind, _), m in groups.items())
+    pool = events._load(db, since, until) if big else {}      # noqa: SLF001
+    out: list[tuple[tuple, list]] = []
+    for (kind, ref), members in groups.items():
+        if kind != "e" or len(members) < 3:
+            out.append(((kind, ref, True, 0), members))
+            continue
+        rows = {m.id: m for m in members}
+        left = sorted(i for i in rows if i in pool)
+        lone = [i for i in rows if i not in pool]
+        parts: list[tuple[int, list[int]]] = []
+        while left:
+            near = {i: [j for j in left if j != i and events.link(pool[i], pool[j])] for i in left}
+            seed = max(left, key=lambda i: (len(near[i]), -i))
+            part = [seed] + near[seed]
+            parts.append((seed, part))
+            left = [i for i in left if i not in part]
+        if len(parts) == 1 and not lone and len(parts[0][1]) == len(rows):
+            out.append(((kind, ref, True, 0), members))
+            continue
+        for seed, part in parts:
+            if len(part) == 1:
+                out.append((("a", part[0], True, 0), [rows[part[0]]]))
+            else:
+                out.append(((kind, ref, False, seed), sorted((rows[i] for i in part), key=lambda r: (_naive(r.published_at), r.id))))
+        out.extend((("a", i, True, 0), [rows[i]]) for i in lone)
+    return out
+
+
 def collect(db: Session, cfg: dict, now: datetime) -> dict[str, list[dict]]:
     """分野 id → 順位順の話題の一覧（まだ上位に絞らない）。話題 = イベント（同じ出来事の記事の束）か、束に入らない 1 件の記事。"""
     since, until = window(now)
@@ -302,9 +337,10 @@ def collect(db: Session, cfg: dict, now: datetime) -> dict[str, list[dict]]:
         key = ("e", eid) if eid in evs else ("a", r.dup_of if r.dup_of in by_id else r.id)
         groups.setdefault(key, []).append(r)
 
+    stories = _split_events(db, groups, since, until)
     clf = Classifier(cfg["fields"])
     out: dict[str, list[dict]] = {f["id"]: [] for f in clf.fields}
-    for (kind, ref), members in groups.items():
+    for (kind, ref, whole, seed), members in stories:
         members.sort(key=lambda r: (_naive(r.published_at), r.id))
         total: dict[str, float] = {}
         for m in members:
@@ -314,15 +350,15 @@ def collect(db: Session, cfg: dict, now: datetime) -> dict[str, list[dict]]:
         if not good:
             continue
         fid = max(good, key=lambda k: (good[k], -[f["id"] for f in clf.fields].index(k)))
-        ev = evs.get(ref) if kind == "e" else None
-        rep = by_id.get(ev.rep_id) if ev and ev.rep_id in by_id else members[0]
+        ev = evs.get(ref) if kind == "e" and whole else None
+        rep = by_id.get(ev.rep_id) if ev and ev.rep_id in by_id else (by_id[seed] if seed in by_id else members[0])
         if kind == "e" and ev is not None:
             n_sources, n_articles, primary = max(ev.n_sources, len({m.source_key for m in members})), max(ev.n_articles, len(members)), bool(ev.has_primary)
         else:
             n_sources, n_articles, primary = len({m.source_key for m in members}), len(members), False
         last_at = max(_naive(m.published_at) for m in members)
         is_watched = any(m.id in watched for m in members)
-        out[fid].append({"key": f"{kind}{ref}", "event_id": ev.id if ev else None, "rep": rep, "members": members, "n_sources": n_sources, "n_articles": n_articles,
+        out[fid].append({"key": f"{kind}{ref}" if whole else f"{kind}{ref}s{seed}", "event_id": ev.id if ev else None, "rep": rep, "members": members, "n_sources": n_sources, "n_articles": n_articles,
                          "has_primary": primary, "watched": is_watched, "first_at": _naive(members[0].published_at), "last_at": last_at, "field_score": good[fid],
                          "event_summary": ev.summary if ev and ev.summary else "",
                          "score": rank(n_sources=n_sources, n_articles=n_articles, has_primary=primary, watched=is_watched, last_at=last_at, now=now)})

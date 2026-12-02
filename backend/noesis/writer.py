@@ -34,6 +34,10 @@ TOPICS_MAX = 12
 HARD_FACTOR_ITEMS = 5          # 休止中のメモリ保持: 件数の上限の何倍で集めるのを止めるか
 HARD_FACTOR_BYTES = 2
 WAL_TRUNCATE_BYTES = 32 * 1024 * 1024
+# QNAP は checkpoint を、まとめ書きのたびにはしない（WAL がこの大きさになる・この時間がたつ・停止する、のどれか）。同じページ（索引・集計・記録の表）の書き直しが
+# WAL に積まれたまま 1 回の checkpoint でまとまり、本体へのページの書き込みが 1 時間あたり半分以下になる。QNAP 以外は従来どおり毎回。
+QNAP_CKPT_WAL_BYTES = 64 * 1024 * 1024
+QNAP_CKPT_MAX_SECONDS = 6 * 3600
 DB_WRITE_PREFIXES = ("news.", "auth.", "digest.", "fetchlog.")      # 即時の書き込みのうち、DB（WAL）を動かす処理名
 _STOP = object()
 _UTC = timezone.utc
@@ -130,6 +134,7 @@ class Coordinator:
         self._dirty_wal = False
         self._was_rest = False
         self._last_assigned = 0
+        self._last_ckpt = time.monotonic()      # 最後に checkpoint した時刻（QNAP の間引き用。起動の時点を起点にする）
         self.last_flush_at: datetime | None = None
         self.last_flush_mono: float | None = None
         self.last_flush_info: dict = {}
@@ -607,7 +612,7 @@ class Coordinator:
                     back, self.inflight = self.inflight, _Buf()
                     self._absorb(self.buf, back)
                     self._since = time.monotonic()
-        info["checkpoint"] = self._checkpoint() if info["ok"] else {}
+        info["checkpoint"] = self._checkpoint(force=reason == "shutdown") if info["ok"] else {}
         self._dirty_wal = False
         io1 = _read_io()
         info["ms"] = int((time.monotonic() - started) * 1000)
@@ -661,17 +666,23 @@ class Coordinator:
             into.token_used.setdefault(k, v)
         into.bytes += older.bytes
 
-    def _checkpoint(self) -> dict:
-        """PASSIVE。WAL がまだ大きければ TRUNCATE。"""
+    def _checkpoint(self, force: bool = False) -> dict:
+        """PASSIVE。WAL がまだ大きければ TRUNCATE。QNAP は force（停止）でなければ、WAL が大きいか前の checkpoint から時間がたったときだけ。"""
         from sqlalchemy import text
 
         from noesis import auth, db as news_db
+        from noesis.config import platform
 
         out: dict = {}
         try:
             wal = Path(str(news_db.path()) + "-wal")
             if not wal.exists():
                 return {"skipped": "wal なし"}
+            if not force and platform() == "qnap":
+                age = time.monotonic() - self._last_ckpt
+                if wal.stat().st_size < QNAP_CKPT_WAL_BYTES and age < QNAP_CKPT_MAX_SECONDS:
+                    return {"skipped": "QNAP: WAL が小さい・前の checkpoint から間もない"}
+            self._last_ckpt = time.monotonic()
             with news_db.engine().connect() as conn:
                 row = conn.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
                 out["passive"] = list(row) if row else []
@@ -739,6 +750,11 @@ def write_file(path: Path, data: str | bytes, *, name: str = "file", mode: int =
 
     def do() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
+        try:      # 中身が同じなら書かない（まとめ書きのたびに、変わっていない状態ファイルを書き直さない。QNAP の書き込みを減らす）
+            if path.stat().st_size == len(raw) and path.read_bytes() == raw:
+                return
+        except OSError:
+            pass
         tmp = path.with_suffix(path.suffix + ".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
         with os.fdopen(fd, "wb") as handle:
