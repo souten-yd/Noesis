@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import and_, func, select, text
 
 from noesis import timeutil
-from noesis import analysis, filecache, loadlog, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
 from noesis.db import NewsFetchLog, NewsItem
@@ -190,6 +190,17 @@ def translate_section(db) -> dict:
             "download": translate_mod.download_state()}
 
 
+def db_free_pct() -> float | None:
+    """news.sqlite3 の空きページの割合（%）。VACUUM で縮められる量の目安（読むだけ・失敗は None）。"""
+    try:
+        with news_db.session() as db:
+            free = db.connection().exec_driver_sql("PRAGMA freelist_count").scalar() or 0
+            total = db.connection().exec_driver_sql("PRAGMA page_count").scalar() or 0
+        return round(free * 100 / total, 1) if total else 0.0
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def storage_section() -> dict:
     coord = writer.get()
     io = metrics.read_io()
@@ -206,7 +217,7 @@ def storage_section() -> dict:
             "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "last_error": logbuf.redact(coord.last_error),
             "files": {"db": _size(path), "wal": _size(Path(str(path) + "-wal")), "auth_db": _size(data_dir() / "auth.sqlite3"),
                       "auth_wal": _size(data_dir() / "auth.sqlite3-wal")},
-            "disk": {"free": free.free, "total": free.total}, "rest": st, "rest_writes": list(coord.rest_writes)[-30:],
+            "disk": {"free": free.free, "total": free.total}, "db_free_pct": db_free_pct(), "rest": st, "rest_writes": list(coord.rest_writes)[-30:],
             "rest_app_writes": len(app_rest), "writes_by_name": dict(coord.writes.most_common(20)), "flush_history": list(coord.flush_history)[-10:],
             "daily": metrics.daily_history()}
 
@@ -336,6 +347,8 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "connectors", "level": "warn", "text": f"{unc['label']} は利用条件が未確認のまま入になっています"})
     for bad in (section.get("funnel") or {}).get("no_new", []):
         out.append({"area": "funnel", "level": "warn", "text": f"{bad['id']} は {bad['days']} 日で {bad['found']} 件見つけましたが、新しく保存した物が 0 件です（効果が無ければ切ってください）"})
+    if m.get("over_seconds", 0) >= memtrim.OVER_SECONDS:
+        out.append({"area": "machine", "level": "warn", "text": f"匿名メモリ（RssAnon）が目標の {memtrim.OVER_FACTOR} 倍（{RSS_TARGET * memtrim.OVER_FACTOR // (1024 * 1024)}MB）を {m['over_seconds'] // 60} 分超えています（arena {m.get('arenas', 0)} 領域・スレッド {m.get('threads', 0)}。MALLOC_ARENA_MAX が効いているか確かめてください）"})
     if m["rss"] > RSS_TARGET:
         out.append({"area": "machine", "level": "warn", "text": f"常駐のメモリが目標の {RSS_TARGET // (1024 * 1024)}MB を超えています"})
     so = section.get("sources") or {}

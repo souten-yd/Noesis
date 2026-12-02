@@ -626,9 +626,10 @@ def lag() -> int:
 
 async def loop() -> None:
     """15 秒ごと（追いついているとき）・失敗は 30 秒から 5 分まで延ばして、自動で正本へ追いつく。写しでなければ何もしない。"""
-    from noesis import peer
+    from noesis import memtrim, peer
 
     delay = 20.0
+    busy = False
     while True:
         await asyncio.to_thread(_wake.wait, delay)
         _wake.clear()
@@ -642,6 +643,10 @@ async def loop() -> None:
                     delay = min(BACKOFF_MAX, BACKOFF_MIN * 2 ** min(_rt["fails"], 4))
                 elif res.get("more") or res.get("sent"):
                     delay = 0.2
+                    busy = True
+                elif busy:      # 追いつき（大量の取り込み）が終わった: 作業領域を OS へ返す
+                    busy = False
+                    memtrim.trim("replica", force=True)
         except Exception:  # noqa: BLE001
             logger.exception("写しの見張りが失敗しました")
             delay = BACKOFF_MAX

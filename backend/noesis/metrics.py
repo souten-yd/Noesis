@@ -101,6 +101,9 @@ def loadavg() -> list[float]:
         return []
 
 
+_RSS_TARGET = 1024 * 1024 * 1024      # diagnostics.RSS_TARGET と同じ（循環 import を避けて持つ）
+
+
 def sample(now: float | None = None) -> dict:
     """1 点とる（読むだけ。ディスクへは書かない）。"""
     io = read_io()
@@ -110,6 +113,12 @@ def sample(now: float | None = None) -> dict:
     with _lock:
         _points.append(point)
     _check_day()
+    try:
+        from noesis import memtrim
+
+        memtrim.note(memtrim.rss_anon(), _RSS_TARGET)      # 目標の 2 倍を 1 時間超えたら注意（diagnostics）
+    except Exception:  # noqa: BLE001 - 測れなくてもサンプルは取る
+        pass
     return point
 
 
@@ -213,4 +222,14 @@ def machine() -> dict:
     import platform
 
     return {"cpu_pct": cpu_pct_recent(), "load": loadavg(), "rss": rss_bytes(), "uptime_seconds": int(time.time() - STARTED), "version": __version__,
-            "python": platform.python_version(), "cpus": os.cpu_count() or 1}
+            "python": platform.python_version(), "cpus": os.cpu_count() or 1, **_mem_extra()}
+
+
+def _mem_extra() -> dict:
+    """診断の machine へ: RssAnon・arena の領域数・スレッド数・trim の回数（評価書 2026-12-02）。"""
+    try:
+        from noesis import memtrim
+
+        return memtrim.snapshot()
+    except Exception:  # noqa: BLE001
+        return {}

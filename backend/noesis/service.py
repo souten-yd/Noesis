@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, metrics, numeric, polling, prep, rest, settings, sources, station, store, trend, writer
+from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, memtrim, metrics, numeric, polling, prep, rest, settings, sources, station, store, trend, writer
 from noesis import db as news_db
 from noesis import net
 from noesis.db import NewsItem
@@ -257,6 +257,7 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
         metrics.note_fetch(results)
         after = {"gist": {"done": 0, "error": ""}, "prep": {"done": 0, "calls": 0, "error": ""}} if resting else await _after_save(saved)
         _last.update(gist=after["gist"], prep=after["prep"])
+        memtrim.trim("fetch")      # 取得の 1 回で膨らんだ作業領域を OS へ返す（arena の保持を残さない）
         return {"started": True, "reason": "", "new": saved["new"], "updated": saved["updated"], "pruned": saved["pruned"], "after": after,
                 "failed": sum(1 for _, _, i in results if not i["ok"])}
     finally:

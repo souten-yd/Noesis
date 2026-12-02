@@ -290,6 +290,10 @@ async def run_once(now: datetime | None = None) -> dict:
             funnel.note("body_fail", c.get("source_key", ""), 1, rec.get("reason", "") or "unknown")
 
     await asyncio.gather(*[one(c) for c in todo])
+    if out["tried"]:
+        from noesis import memtrim
+
+        memtrim.trim("bodies")      # 取り出し（HTML の解析）の作業領域を返す
     return out
 
 

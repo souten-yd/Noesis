@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from noesis import replication
-from noesis import __version__, config, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import __version__, config, memtrim, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -61,6 +61,7 @@ async def _tiers_ready() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    memtrim.install_executor(asyncio.get_running_loop())      # QNAP は線程池を絞る（スレッドが少ないほど arena の保持が減る）
     await asyncio.to_thread(replica.boot)      # 写しの差し替えの途中で止まっていたら揃える・前の版の peer のつなぎを新しい同期へ移す（DB を開く前。replication.json を最初に読む）
     applied = await asyncio.to_thread(migration.apply_pending)      # 取り込みの予約があれば、DB を開く前に適用する（ARCHITECTURE 14.5）
     if applied is not None:

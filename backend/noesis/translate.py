@@ -265,9 +265,18 @@ class QuickMT(Engine):
     def translate(self, sentences: list[str]) -> list[str]:
         if not sentences:
             return []
+        _touch()
         toks = [self._src.encode(s, out_type=str) for s in sentences]
         res = self._tr.translate_batch(toks, beam_size=self.beam, max_batch_size=self.batch, max_decoding_length=256)
+        _touch()
         return [self._tgt.decode(r.hypotheses[0]) for r in res]
+
+    def close(self) -> None:
+        """重みを手放す（unload_model）。メモリを OS へ返すのは呼ぶ側の malloc_trim。"""
+        try:
+            self._tr.unload_model()
+        except Exception:  # noqa: BLE001
+            logger.debug("unload_model に失敗しました", exc_info=True)
 
 
 _eng_lock = threading.Lock()
@@ -285,6 +294,53 @@ def use_engine(engine: Engine | None) -> None:
 def unload() -> None:
     with _eng_lock:
         _eng.update(key=None, engine=None)
+
+
+IDLE_UNLOAD_SECONDS = 600      # 使われないまま 10 分たったらモデルを外す（約 240MB。次の翻訳で読み直す）。NOESIS_TRANSLATE_IDLE で変える（0 で外さない）
+_last_used = {"at": 0.0}
+
+
+def _touch() -> None:
+    _last_used["at"] = time.monotonic()
+
+
+def idle_unload_seconds() -> float:
+    try:
+        return float(os.environ.get("NOESIS_TRANSLATE_IDLE", IDLE_UNLOAD_SECONDS))
+    except ValueError:
+        return float(IDLE_UNLOAD_SECONDS)
+
+
+def unload_if_idle(now: float | None = None) -> bool:
+    """モデルが載っていて、idle_unload_seconds 使われていなければ外す（unload_model＋malloc_trim）。翻訳の最中（run_lock）は外さない。外したら True。"""
+    limit = idle_unload_seconds()
+    if _override is not None or limit <= 0 or _eng["engine"] is None:
+        return False
+    now = time.monotonic() if now is None else now
+    if now - max(_last_used["at"], _eng.get("loaded_at", 0.0)) < limit:
+        return False
+    if not run_lock.acquire(blocking=False):
+        return False
+    try:
+        with _eng_lock:
+            eng = _eng["engine"]
+            if eng is None:
+                return False
+            _eng.update(key=None, engine=None, loaded_at=0.0)
+        if hasattr(eng, "close"):
+            eng.close()
+        del eng
+    finally:
+        run_lock.release()
+    import gc
+
+    from noesis import memtrim
+
+    gc.collect()
+    memtrim.trim("translate-idle", force=True)
+    logger.info("訳のモデルを外しました（%d 秒使われませんでした）。次の翻訳で読み込み直します", int(limit))
+    _STATS["unloads"] = _STATS.get("unloads", 0) + 1
+    return True
 
 
 def get_engine(cfg: dict | None = None) -> Engine | None:
@@ -306,8 +362,10 @@ def get_engine(cfg: dict | None = None) -> Engine | None:
                 _STATS["load_error"] = str(exc)
                 return None
             _eng["key"] = key
+            _eng["loaded_at"] = time.monotonic()
             _STATS["load_ms"] = int((time.monotonic() - t0) * 1000)
             _STATS["load_error"] = ""
+        _touch()      # 取り出した直後に idle で外れないように
         return _eng["engine"]
 
 

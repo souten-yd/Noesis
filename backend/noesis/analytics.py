@@ -508,6 +508,9 @@ def rebuild(reason: str = "manual") -> dict:
         info = writer.run(f"news.analytics:{reason}", do)
     bump()
     logger.info("集計の表を作り直しました: %s", info)
+    from noesis import memtrim
+
+    memtrim.trim("analytics", force=True)      # 作り直しの山のあとは必ず返す
     return info
 
 
