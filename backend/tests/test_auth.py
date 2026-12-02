@@ -262,3 +262,26 @@ def test_reset_password_replaces_the_hash_and_drops_sessions(isolated_data):
         auth.login("admin", "old-password-123", "127.0.0.1")
     with _pytest.raises(ValueError):
         auth.reset_password("admin", "short")
+
+
+def test_opening_another_connection_does_not_drop_the_locks_of_the_open_ones(anon_client, tmp_path):
+    """目的: 認証 DB を新しいスレッドで開き直しても、すでに開いている接続の SQLite のロックが外れない。
+    根拠: 同じファイルを open→close すると POSIX の fcntl ロックが（他の接続の分まで）全部外れ、別のプロセスが WAL・shm を消して、生きている接続が "disk I/O error"（SQLITE_IOERR_SHORT_READ）になった。
+    負荷の高い機械で、duo の「いま切り替える」が session_user の中で 500 になった（2026-12-03）。"""
+    import fcntl
+    import os
+    import subprocess
+    import sys
+    import threading
+
+    anon_client.post("/api/v1/auth/setup", json={"username": ADMIN_NAME, "password": ADMIN_PASSWORD})
+    auth._db().execute("SELECT 1 FROM users").fetchall()      # この接続が共有ロックを持つ
+    t = threading.Thread(target=lambda: auth._db().execute("SELECT 1 FROM users").fetchall())      # 別のスレッド＝新しい接続（_db の中でファイルを開く）
+    t.start()
+    t.join()
+    path = str(config.data_dir() / "auth.sqlite3")
+    code = ("import fcntl, os, sys\nfd = os.open(sys.argv[1], os.O_RDWR)\n"
+            "try:\n    fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 510, 0x40000002)\n    print('free')\nexcept OSError:\n    print('held')\n")
+    out = subprocess.run([sys.executable, "-c", code, path], capture_output=True, text=True, timeout=30).stdout.strip()
+    assert out == "held"
+    del fcntl, os
