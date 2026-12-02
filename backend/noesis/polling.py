@@ -67,6 +67,22 @@ def adopt(new: dict[str, dict]) -> int:
     return len(add)
 
 
+def apply_remote(changed: dict[str, dict], removed: list[str]) -> int:
+    """正本の取得の状態を、変わった取得先だけ手元へ（写しの同期。正本が正なので置き換える）。まとめ書きは 1 回。数を返す。"""
+    states = _states()
+    n = 0
+    for k, v in changed.items():
+        if states.get(k) != v:
+            states[k] = dict(v)
+            n += 1
+    for k in removed:
+        if states.pop(k, None) is not None:
+            n += 1
+    if n:
+        _stage(states)
+    return n
+
+
 def forget(keys: list[str]) -> None:
     states = _states()
     for k in keys:

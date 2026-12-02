@@ -43,8 +43,10 @@ _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}
 SENS_TABLES = ("entities", "claims", "measurements", "documents")
-CONFIGS = ("sources", "connectors", "channels", "prefs", "settings", "users")
-_CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json", "settings": "settings.json"}
+CONFIGS = ("sources", "connectors", "channels", "prefs", "settings", "users", "muted", "station")
+_CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json", "settings": "settings.json",
+                 "muted": "muted.json", "station": "station.json"}      # muted＝利用者が外した語・station＝今日の局の設定（4.8 の表）
+SIMPLE_DOCS = ("muted", "station")      # 項目ごとの合わせはしない小さな文書（突き合わせでは勝った側を採る）
 # 段 R3 で足した項目: fence（書き込みを止めている印。kind=switch｜yield）・promoted_at・last_seen_primary_seq（昇格のとき最後に取り込んでいた seq＝相手と最後に合っていた seq）・
 # promote_seconds（0 は既定の 10 分）・preferred_at（好みの正本を決めた時刻。新しい方を採る）・notice（要対応に出す知らせ 1 行）・merge（突き合わせの途中の印）・last（直近の切り替え・突き合わせの結果）・peer_seen（相手の版と最後に届いた時刻）
 DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": "", "peer": {"url": "", "name": "", "enabled": True}, "applied_seq": 0, "updated_at": "",

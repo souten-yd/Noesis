@@ -173,6 +173,24 @@ def _write(raw: dict) -> None:
     writer.get().stage_state("llm-calls", do)
 
 
+def adopt_usage(remote: dict) -> bool:
+    """正本の今日の回数（割り当ての消費）を手元へ（写しの同期）。同じ日なら項目ごとに大きい方を取る＝減らない（切り替えた日に 1 日の上限を超えない）。違う日は何もしない。変えたら True。"""
+    if not isinstance(remote, dict) or remote.get("day") != _today():
+        return False
+    raw = _read()
+    merged = dict(raw)
+    for k, v in remote.items():
+        if k in ("day", "last_error"):
+            continue
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            have = raw.get(k, 0)
+            merged[k] = max(v, have if isinstance(have, (int, float)) else 0)
+    if merged == raw:
+        return False
+    _write(merged)
+    return True
+
+
 def _roll_models() -> None:
     """日が変わっていたら、前の日のモデルごとの要約を 1 回だけ保存して、今日の分を空にする。"""
     today = _today()

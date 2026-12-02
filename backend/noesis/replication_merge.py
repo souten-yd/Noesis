@@ -439,6 +439,8 @@ def _merge_config(cfg: dict, split_at: str, st: dict, remap: dict | None = None)
     from noesis import replica
 
     row_exists = mine is not None
+    if name in replication.SIMPLE_DOCS and row_exists and _mine_changed(name, split_at):
+        return      # 小さな文書（外した語・局の設定）は、両方で変えていたら勝った側のまま（食い違いにも出さない）
     if not row_exists or not _mine_changed(name, split_at):
         replica._apply_config(name, body)  # noqa: SLF001
         replication.refresh_configs(force=True)

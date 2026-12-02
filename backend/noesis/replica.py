@@ -538,7 +538,7 @@ def _check_cluster(cfg: dict, r: dict) -> None:
         raise NeedsAttention("相手の世代が自分より古いため、取り込みません（正本が入れ替わった可能性があります）", 409)
 
 
-def sync(cl, deadline: float) -> dict:
+def sync(cl, deadline: float, *, force_files: bool = False) -> dict:
     """正本へ追いつく（同期の関数）。同時に 2 つは走らない（走っていれば busy）。失敗は _rt に残し、自動で再試行される。"""
     if not _lock.acquire(blocking=False):
         return {"ok": True, "busy": True}
@@ -581,6 +581,10 @@ def sync(cl, deadline: float) -> dict:
             if time.monotonic() > deadline:
                 break
         _rt.update(last_ok=timeutil.now_iso(), error="", attention="", fails=0, ok_mono=time.monotonic())
+        if not r.get("has_more"):      # 追いついたら、DB の外の物（画像・取得の状態・上限の集計。4.7）。失敗しても DB の同期は成功（次の回に再試行）
+            from noesis import replication_files
+
+            replication_files.run(cl, force=force_files or bool(resets))
         return {"ok": True, "applied": total, "resets": resets, "applied_seq": applied_seq(), "latest": _rt["latest"], "more": bool(r.get("has_more"))}
     except NeedsAttention as exc:
         _fail(exc.message, attention=True)

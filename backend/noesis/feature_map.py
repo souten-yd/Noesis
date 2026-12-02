@@ -115,7 +115,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs"],
        code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py")] + [_F + "api/link.ts", _N + "LinkCard.tsx"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],
-       code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
+       code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py", "replication_files.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
     _f("qnap-machine", "QNAP の機械（QnapAssistant）の操作・負荷・同期", "link", "QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）・ベンチマーク", api=["/qnap"],
        code=[_B + n for n in ("qnap_machine.py", "qnap_bench.py", "qnap_router.py")] + [_F + "api/qnap.ts", _N + "QnapMachineCard.tsx", _N + "QnapBenchCard.tsx"]),
     # ---------------------------------------------------------------- 基盤

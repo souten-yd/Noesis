@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
 /** 追う側（follower）の API（backend/noesis/peer_router.py）と、負荷の記録（loadlog.py）。管理者だけ。トークンは出てこない。 */
-export interface PeerSettings { stop_own_fetch: boolean; interval_minutes: number; sync_news: boolean; sync_things: boolean; sync_load: boolean; shards: string[] }
+export interface PeerSettings { stop_own_fetch: boolean; interval_minutes: number; sync_news: boolean; sync_things: boolean; sync_load: boolean; shards: string[]; sync_all_shards: boolean }
 export interface PeerStatus {
   peer_platform: string; my_platform: string;
   paired: boolean; enabled: boolean; url: string; name: string; peer_fingerprint: string; my_fingerprint: string; paired_at: string; sensitivities: string[];

@@ -545,7 +545,7 @@ def switch_to_me(auto: bool = False) -> dict:
             if time.monotonic() > until:
                 raise ReplicationError("追いつけませんでした（時間切れ）", 504)
             st = cl.get("/api/v1/replication/switch/status", id=fid)
-            res = replica.sync(cl, time.monotonic() + 20)
+            res = replica.sync(cl, time.monotonic() + 20, force_files=True)
             applied = replica.applied_seq() or 0
             if res.get("busy"):
                 time.sleep(0.3)
