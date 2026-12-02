@@ -85,8 +85,9 @@ def _db() -> sqlite3.Connection:
                     conn.close()
                 except sqlite3.Error:
                     pass
-            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-            os.close(fd)
+            if not path.exists():      # 600 で作る。すでにあるファイルを open→close してはいけない: POSIX の fcntl ロックは「同じプロセスが同じファイルの fd を 1 つ閉じるだけで、他の接続の分も全部消える」。
+                fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)      # 消えると別のプロセスが「最後の接続」とみなして WAL・shm を消し、生きている接続は読めなくなる（disk I/O error・SHORT_READ）
+                os.close(fd)
             conn = sqlite3.connect(path, timeout=10, isolation_level=None)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA wal_autocheckpoint=0")      # checkpoint は Write Coordinator が行う

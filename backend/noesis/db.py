@@ -40,9 +40,15 @@ class NewsItem(Base):
     user_id は event のときだけ宛先（他は NULL＝全員）。全文検索の仮想表 news_items_fts は app/news/fts.py。"""
 
     __tablename__ = "news_items"
+    # user_id・dup_of は 99% 以上が NULL。全行の索引だと「IS NULL」の条件にも SQLite が索引を選び、published_at の新しい順の LIMIT が全表走査になる
+    # （一覧・ホームが 100 ms 超。2026-12-02 実測）。NULL でない行だけの部分索引にして、NULL の条件では選ばれないようにする
+    __table_args__ = (Index("ix_news_items_user_id", "user_id", sqlite_where=text("user_id IS NOT NULL")),
+                      Index("ix_news_items_dup_of", "dup_of", sqlite_where=text("dup_of IS NOT NULL")),
+                      # kind 単独の索引は、記事の過半が同じ kind（news）で、kind = 'news' の一覧が全件を拾って並べ直した（60 ms）。新しい順を同じ索引で引ける形にする
+                      Index("ix_news_items_kind_pub", "kind", "published_at"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(16), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
     source: Mapped[str] = mapped_column(String(120))
     source_key: Mapped[str] = mapped_column(String(200), index=True)
     title: Mapped[str] = mapped_column(String(400))
@@ -53,7 +59,7 @@ class NewsItem(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # 話題の語の JSON 配列（日本語をそのまま持つので LIKE で絞れる。ensure_ascii=False で書く）
     topics: Mapped[str] = mapped_column(Text, default="[]")
-    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # 一言要約（LLM。任意）。空なら使わない
     gist: Mapped[str] = mapped_column(Text, default="")
     # 記事のページから画像を取ろうとした印（取れなくても True。再試行しない）。app/news/images.py
@@ -944,8 +950,9 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"), ("evidences", "verdict", "VARCHAR(8) NOT NULL DEFAULT ''"),
                                         ("claims", "cond", "TEXT NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
-_LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "dup_of"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
+_LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）
+# 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）。news_items の user_id・dup_of の部分索引は _partial_indexes
 _LATE_INDEX_SQL = ["CREATE INDEX IF NOT EXISTS ix_rel_subj_deg ON relationships (subject_id, sensitivity, last_at)",
                    "CREATE INDEX IF NOT EXISTS ix_rel_obj_deg ON relationships (object_id, sensitivity, last_at)"]
 
@@ -975,6 +982,23 @@ def _rebuild_claims(conn) -> None:
     conn.execute(text("DROP TABLE claims_old"))
 
 
+_PARTIAL_INDEXES = (("ix_news_items_user_id", "user_id"), ("ix_news_items_dup_of", "dup_of"))
+
+
+def _partial_indexes(conn) -> None:
+    """news_items の user_id・dup_of の索引を部分索引（WHERE 列 IS NOT NULL）へ 1 回だけ作り替える（冪等。古い全行の索引だけ落とす）。"""
+    have = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")}
+    for name, column in _PARTIAL_INDEXES:
+        if column not in have:      # 列がまだ無い古い形（試験の古いファイル）。列を足す側が先
+            continue
+        row = conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (name,)).fetchone()
+        if row is not None and "WHERE" in (row[0] or "").upper():
+            continue
+        if row is not None:
+            conn.exec_driver_sql(f"DROP INDEX {name}")
+        conn.exec_driver_sql(f"CREATE INDEX {name} ON news_items ({column}) WHERE {column} IS NOT NULL")
+
+
 def _add_missing_columns(conn) -> None:
     have = inspect(conn)
     for table, column, decl in _LATE_COLUMNS:
@@ -986,6 +1010,10 @@ def _add_missing_columns(conn) -> None:
             conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{column} ON {table} ({column})"))
     for sql in _LATE_INDEX_SQL:
         conn.execute(text(sql))
+    _partial_indexes(conn)
+    if "kind" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")} and "published_at" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")}:
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_kind_pub ON news_items (kind, published_at)")
+        conn.exec_driver_sql("DROP INDEX IF EXISTS ix_news_items_kind")      # (kind, published_at) の先頭が kind なので、kind 単独の索引は要らない
     _rebuild_claims(conn)
 
 
@@ -1019,12 +1047,18 @@ def _repair_split_topics(conn) -> None:
     conn.exec_driver_sql("INSERT OR REPLACE INTO news_meta (key, value) VALUES ('repair_topics_v1', ?)", (str(fixed),))
 
 
+QNAP_CACHE_MB = 24      # QNAP（platform()=="qnap"）の既定。接続（プール最大 5 本＋あふれ）ごとに持つので、256MB だと 5 本で 1GB を超えて常駐が 2GB になった（2026-12-02 実測）。DB の読みは OS のページキャッシュが受ける
+
+
 def _cache_kb() -> int:
-    """SQLite のページのキャッシュの上限（KiB）。既定 256MB。NOESIS_SQLITE_CACHE_MB で変える（使った分だけ確保される）。"""
+    """SQLite のページのキャッシュの上限（KiB・接続ごと）。既定 256MB、QNAP は 24MB。NOESIS_SQLITE_CACHE_MB で変える（使った分だけ確保される）。"""
+    from noesis.config import platform
+
+    default = QNAP_CACHE_MB if platform() == "qnap" else 256
     try:
-        return max(2, int(os.environ.get("NOESIS_SQLITE_CACHE_MB", "256"))) * 1024
+        return max(2, int(os.environ.get("NOESIS_SQLITE_CACHE_MB", str(default)))) * 1024
     except ValueError:
-        return 256 * 1024
+        return default * 1024
 
 
 def _open(file: Path) -> Engine:

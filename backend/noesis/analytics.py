@@ -22,7 +22,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import bindparam, delete, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -274,26 +274,56 @@ def _flush_acc(db: Session, acc: _Acc, *, replace: bool) -> None:
     _upsert(db, AnaCount, list(counts.values()), COUNT_COLS, replace)
     _upsert(db, AnaTopic, list(topics.values()), ("n", "indep"), replace, also=("label",))
     _upsert(db, AnaFetch, list(fetch.values()), ("runs", "ok", "s304", "new"), replace)
-    if acc.tsrc:
-        rows = [{"t": t, "term": term, "source_key": s, "kind": k, "lang": l} for t, term, s, k, l in acc.tsrc]
+    rows = [{"t": t, "term": term, "source_key": s, "kind": k, "lang": l} for t, term, s, k, l in acc.tsrc]
+    if replace:
+        _sync_rows(db, AnaTopicSrc, rows, ())
+    elif rows:
         for i in range(0, len(rows), 5000):
             db.execute(sqlite_insert(AnaTopicSrc.__table__).prefix_with("OR IGNORE"), rows[i:i + 5000])
 
 
 def _upsert(db: Session, model, rows: list[dict], add_cols: tuple[str, ...], replace: bool, also: tuple[str, ...] = ()) -> None:
-    if not rows:
+    if not rows and not replace:
         return
     table = model.__table__
+    if replace:      # 作り直し: 表を空にして入れ直さず、いまの行との差だけを書く（同じ値の行を書き直さない。QNAP の書き込みと、写しへ配る記録を増やさない）
+        _sync_rows(db, model, rows, (*add_cols, *also))
+        return
     for i in range(0, len(rows), 5000):
         chunk = rows[i:i + 5000]
-        if replace:
-            db.execute(table.insert(), chunk)
-            continue
         stmt = sqlite_insert(table)
         set_ = {c: table.c[c] + stmt.excluded[c] for c in add_cols}
         set_.update({c: stmt.excluded[c] for c in also})
         stmt = stmt.on_conflict_do_update(index_elements=[c.name for c in table.primary_key.columns], set_=set_)
         db.execute(stmt, chunk)
+
+
+def _sync_rows(db: Session, model, rows: list[dict], value_cols: tuple[str, ...]) -> None:
+    """表の中身を rows に揃える。無い行だけ入れ・違う行だけ更新し・余る行だけ消す（同じ行は触らない）。作り直し（rebuild_in）が、全部を消して入れ直して
+    数百 MB の WAL を書いていたのを、変わった行の分だけにする（2026-12-02 QNAP 実測: 取得先の設定が変わるたびに約 500MB）。"""
+    table = model.__table__
+    pk = [c.name for c in table.primary_key.columns]
+    new = {tuple(r[c] for c in pk): r for r in rows}
+    gone: list[dict] = []
+    changed: list[dict] = []
+    cols = [table.c[c] for c in (*pk, *value_cols)]
+    for old in db.execute(select(*cols).execution_options(yield_per=5000)):
+        key = tuple(old[: len(pk)])
+        want = new.pop(key, None)
+        if want is None:
+            gone.append({f"k_{c}": v for c, v in zip(pk, key)})
+        elif any(want[c] != old[len(pk) + i] for i, c in enumerate(value_cols)):
+            changed.append(want)
+    where = [table.c[c] == bindparam(f"k_{c}") for c in pk]
+    for i in range(0, len(gone), 5000):
+        db.execute(table.delete().where(*where), gone[i:i + 5000])
+    if changed:
+        stmt = table.update().where(*[table.c[c] == bindparam(f"k_{c}") for c in pk]).values({c: bindparam(f"v_{c}") for c in value_cols})
+        for i in range(0, len(changed), 5000):
+            db.execute(stmt, [{**{f"k_{c}": r[c] for c in pk}, **{f"v_{c}": r[c] for c in value_cols}} for r in changed[i:i + 5000]])
+    fresh = list(new.values())
+    for i in range(0, len(fresh), 5000):
+        db.execute(table.insert(), fresh[i:i + 5000])
 
 
 _last_prune = {"at": 0.0}
@@ -405,9 +435,7 @@ def rebuild_in(db: Session, res: Resolver | None = None) -> dict:
     res = res or Resolver()
     now = datetime.now(_UTC)
     hourly_from, topic_day_from, topic_hour_from = _cutoffs(now, res.tz)
-    for model in (AnaCount, AnaTopic, AnaTopicSrc, AnaFetch, AnaEntity):
-        db.execute(delete(model))
-    acc = _Acc()
+    acc = _Acc()      # 表は空にしない。_flush_acc(replace=True) が、いまの行との差だけを書く
     n = 0
     q = select(NewsItem.kind, NewsItem.source_key, NewsItem.title, NewsItem.summary, NewsItem.topics, NewsItem.published_at, NewsItem.image_url, NewsItem.dup_of,
                NewsItem.user_id, NewsItem.fetched_at).execution_options(yield_per=5000)

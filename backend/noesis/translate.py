@@ -788,7 +788,13 @@ def attach(db, rows: list[dict]) -> list[dict]:
 
 
 def counts(db) -> dict:
-    """診断: 保存した翻訳の数・今日の数・検査で落ちた率・文の覚えの数。"""
+    """診断: 保存した翻訳の数・今日の数・検査で落ちた率・文の覚えの数。表の数えは DB の版・60 秒で覚える。"""
+    from noesis import rcache
+
+    return rcache.memo("translate_counts", (datetime.now().strftime("%Y-%m-%d"),), lambda: _counts(db), ttl=60)
+
+
+def _counts(db) -> dict:
     since = datetime.now(_UTC).astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(_UTC).replace(tzinfo=None)
     by_kind = {k: int(n) for k, n in db.execute(select(NewsTr.kind, func.count()).group_by(NewsTr.kind))}
     n_title = db.scalar(select(func.count()).where(NewsTr.title_ja != "")) or 0
