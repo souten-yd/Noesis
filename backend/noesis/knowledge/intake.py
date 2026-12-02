@@ -72,6 +72,8 @@ def admit(shard_id: str, scope: pool.Scope, policy: dict | None = None, *, via: 
         if via != "link" or policy is None or ai_use is None or "store_fulltext" not in given or not basis:
             raise ShardError(f"{sh.label}は ControlDeck の判定済みの policy（store_fulltext・ai_use・basis）を連携の鍵で渡す必要があります（Noesis 側では判定しません）")
         decided_by = "controldeck"
+        if not sh.vault and ai_use != "allowed":
+            raise ShardError(f"{sh.label}は公開の分野です。AI 利用が allowed と判定された文書だけを入れられます（規格の購入品などは金庫の standards へ）")
     if given.get("sensitivity") == "confidential" and not sh.vault:
         raise ShardError("守る資料（confidential）は金庫の分野（patents_vault・ideas_vault・standards など）へ入れてください")
     if given.get("sensitivity") not in (None, "public", "confidential"):

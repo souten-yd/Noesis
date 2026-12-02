@@ -53,6 +53,9 @@ BUILTIN = (
     Shard("law", "法令", state="index_only", builtin=True),
     Shard("economy", "経済", state="index_only", builtin=True),
     Shard("standards", "規格", vault=True, needs_policy=True, builtin=True),
+    # 米国政府の公開規格（FAA・DoD 配布区分 A。著作権の対象でなく AI 利用も可と ControlDeck が判定したもの）だけの公開の分野。購入した規格は入れない（standards＝金庫）。
+    # 公開かどうかは Noesis では判定しない: needs_policy で ControlDeck の判定済みの policy を連携の鍵で受けたものだけ入る
+    Shard("standards_public", "規格（公開）", state="index_only", needs_policy=True, builtin=True),
     Shard("patents_vault", "特許（案件）", vault=True, builtin=True),
     Shard("ideas_vault", "アイデア", vault=True, builtin=True),
 )

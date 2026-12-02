@@ -46,7 +46,7 @@ def test_shape_truncation_and_body_flag(client, cd):
     assert r.status_code == 200, r.text
     d = r.json()
     assert set(d) == {"id", "ref", "url", "title", "title_ja", "source", "kind", "published_at", "fetched_at", "summary", "summary_ja", "gist", "body", "body_chars", "truncated",
-                      "lang", "topics", "entities", "events", "claims", "dup_of", "sensitivity"}
+                      "lang", "topics", "entities", "events", "claims", "dup_of", "sensitivity", "body_lang", "offset", "next_offset", "translation"}
     assert d["id"] == aid and d["ref"].startswith("d") and d["source"] == "GIGAZINE" and d["kind"] == "news" and d["sensitivity"] == "public"
     assert d["title_ja"] == "アルファの記事" and d["summary_ja"] == "訳した概要" and d["gist"] == "要点です" and d["topics"] == ["推論"]
     assert d["lang"] == "en" and d["dup_of"] is None and d["published_at"].endswith("Z")
@@ -137,3 +137,27 @@ def test_read_is_one_light_read(client, cd):
     print(f"per-read {per:.1f} ms")
     assert per < 100      # QNAP での目安は 50ms。ここは試験機（HTTP クライアント込み）
     assert bodies  # noqa
+
+
+def test_translated_body_and_paging(client, cd):
+    """目的: lang=ja は訳があれば訳文を本文として返す（なければ原文）。offset で続きを読める（next_offset）。既定（lang=orig）は今までどおり原文。
+    根拠: 2026-12-02 利用者「取得した記事の詳細や訳文は Noesis の DB に格納され、AI アシスタントで再利用できるのか」。訳（news_translation）が読む API から出ていなかった。"""
+    aid = art(3, [("Foo", "software")], title="English article about Foo release")
+    put_body(aid, "The release of Foo is here. " * 200)
+    ja = "Foo のリリースが出ました。" * 400
+    with news_db.session() as db:
+        db.add(NewsTr(item_id=aid, kind="mt", engine="quickmt", title_ja="Foo のリリース", summary_ja="Foo の概要", body_ja=ja))
+        db.commit()
+    orig = cd.get(f"/items/{aid}", params={"max_chars": 1000}).json()
+    assert orig["body_lang"] == "orig" and orig["body"].startswith("The release") and orig["translation"] == {"kind": "mt", "engine": "quickmt", "has_body": True}
+    d = cd.get(f"/items/{aid}", params={"lang": "ja", "max_chars": 1000}).json()
+    assert d["body_lang"] == "ja" and d["body"] == ja[:1000] and d["body_chars"] == len(ja) and d["truncated"] is True and d["next_offset"] == 1000
+    d2 = cd.get(f"/items/{aid}", params={"lang": "ja", "max_chars": 1000, "offset": d["next_offset"]}).json()
+    assert d2["body"] == ja[1000:2000] and d2["offset"] == 1000
+    last = cd.get(f"/items/{aid}", params={"lang": "ja", "max_chars": 1000, "offset": 4000}).json()
+    assert last["body"] == ja[4000:5000] and last["truncated"] is True and cd.get(f"/items/{aid}", params={"lang": "ja", "max_chars": 20000, "offset": 4000}).json()["next_offset"] is None
+    assert cd.get(f"/items/{aid}", params={"lang": "fr"}).status_code == 422
+    # 訳が無い記事・日本語の記事（訳さない印 kind=ja）は原文のまま（body_lang=orig）
+    bid = art(4, [("Bar", "software")], title="No translation yet")
+    put_body(bid, "plain english body")
+    assert cd.get(f"/items/{bid}", params={"lang": "ja"}).json()["body_lang"] == "orig"
