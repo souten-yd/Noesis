@@ -85,8 +85,9 @@ def _db() -> sqlite3.Connection:
                     conn.close()
                 except sqlite3.Error:
                     pass
-            fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-            os.close(fd)
+            if not path.exists():      # 600 で作る。すでにあるファイルを open→close してはいけない: POSIX の fcntl ロックは「同じプロセスが同じファイルの fd を 1 つ閉じるだけで、他の接続の分も全部消える」。
+                fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)      # 消えると別のプロセスが「最後の接続」とみなして WAL・shm を消し、生きている接続は読めなくなる（disk I/O error・SHORT_READ）
+                os.close(fd)
             conn = sqlite3.connect(path, timeout=10, isolation_level=None)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA wal_autocheckpoint=0")      # checkpoint は Write Coordinator が行う
@@ -283,28 +284,9 @@ def logout(token: str) -> None:
     writer.run("auth.logout", lambda: _db().execute("DELETE FROM sessions WHERE token_hash = ?", (_sha(token),)))
 
 
-def _read_one(sql: str, args: tuple):
-    """読むだけの 1 行の問い合わせ。WAL の checkpoint・別プロセスの出入りと重なると、読み側が一瞬 "disk I/O error" になる（負荷の高い機械で観測。
-    ログイン確認が 500 になり切り替えの試験が落ちた）。読みは何度やっても同じなので、その接続を捨てて開き直し、数回だけ試す。"""
-    for attempt in range(4):
-        try:
-            return _db().execute(sql, args).fetchone()
-        except sqlite3.OperationalError:
-            if attempt == 3:
-                raise
-            conns = _local.__dict__.get("conns", {})
-            old = conns.pop(str(data_dir() / "auth.sqlite3"), None)
-            if old is not None:
-                try:
-                    old.close()
-                except sqlite3.Error:
-                    pass
-            time.sleep(0.05 * (attempt + 1))
-
-
 def session_user(token: str) -> AuthUser | None:
-    row = _read_one("SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
-                    (_sha(token), _iso(_now())))
+    row = _db().execute("SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
+                        (_sha(token), _iso(_now()))).fetchone()
     return AuthUser(row[0], row[1], "session") if row else None
 
 
@@ -344,8 +326,9 @@ def revoke_token(token_id: int) -> bool:
 def token_user(token: str) -> AuthUser | None:
     if not token.startswith(TOKEN_PREFIX):
         return None
-    row = _read_one("SELECT t.id, u.id, u.username, t.scope, t.sens FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND u.active = 1",
-                    (_sha(token),))
+    conn = _db()
+    row = conn.execute("SELECT t.id, u.id, u.username, t.scope, t.sens FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND t.revoked_at IS NULL AND u.active = 1",
+                       (_sha(token),)).fetchone()
     if not row:
         return None
     writer.get().stage_token_used(row[0], _iso(_now()))      # 最終使用の時刻は、まとめ書きのときに（API を呼ぶたびに書かない）

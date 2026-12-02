@@ -264,23 +264,24 @@ def test_reset_password_replaces_the_hash_and_drops_sessions(isolated_data):
         auth.reset_password("admin", "short")
 
 
-def test_session_check_survives_a_transient_disk_io_error_on_read(anon_client, monkeypatch):
-    """目的: 認証 DB の読みが一瞬 "disk I/O error" になっても、ログイン確認は接続を開き直して続ける（500 にしない）。
-    根拠: 負荷の高い機械で duo の試験の「いま切り替える」が 500（session_user の sqlite3.OperationalError）で落ちた（2026-12-02）。読みは何度やっても同じ。"""
+def test_opening_another_connection_does_not_drop_the_locks_of_the_open_ones(anon_client, tmp_path):
+    """目的: 認証 DB を新しいスレッドで開き直しても、すでに開いている接続の SQLite のロックが外れない。
+    根拠: 同じファイルを open→close すると POSIX の fcntl ロックが（他の接続の分まで）全部外れ、別のプロセスが WAL・shm を消して、生きている接続が "disk I/O error"（SQLITE_IOERR_SHORT_READ）になった。
+    負荷の高い機械で、duo の「いま切り替える」が session_user の中で 500 になった（2026-12-03）。"""
+    import fcntl
+    import os
+    import subprocess
+    import sys
+    import threading
+
     anon_client.post("/api/v1/auth/setup", json={"username": ADMIN_NAME, "password": ADMIN_PASSWORD})
-    real, calls = auth._db, {"n": 0}
-
-    class Flaky:
-        def __init__(self, conn):
-            self.conn = conn
-
-        def execute(self, *a):
-            if "FROM sessions" in str(a[0]):
-                calls["n"] += 1
-            if "FROM sessions" in str(a[0]) and calls["n"] <= 2:
-                raise sqlite3.OperationalError("disk I/O error")
-            return self.conn.execute(*a)
-
-    monkeypatch.setattr(auth, "_db", lambda: Flaky(real()))
-    assert anon_client.get("/api/v1/auth/status").json()["authenticated"] is True
-    assert calls["n"] >= 3
+    auth._db().execute("SELECT 1 FROM users").fetchall()      # この接続が共有ロックを持つ
+    t = threading.Thread(target=lambda: auth._db().execute("SELECT 1 FROM users").fetchall())      # 別のスレッド＝新しい接続（_db の中でファイルを開く）
+    t.start()
+    t.join()
+    path = str(config.data_dir() / "auth.sqlite3")
+    code = ("import fcntl, os, sys\nfd = os.open(sys.argv[1], os.O_RDWR)\n"
+            "try:\n    fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 510, 0x40000002)\n    print('free')\nexcept OSError:\n    print('held')\n")
+    out = subprocess.run([sys.executable, "-c", code, path], capture_output=True, text=True, timeout=30).stdout.strip()
+    assert out == "held"
+    del fcntl, os
