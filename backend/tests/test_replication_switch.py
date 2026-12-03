@@ -222,8 +222,14 @@ def test_back_token_carries_the_link_sensitivities_and_follows_setting_changes(i
 
 
 def _as_long_running_empty_machine(monkeypatch, hours: float = 5.0) -> None:
-    """何時間も動いていた空の機械（起動時刻 _boot が古い）が、いま写しになった状態にする。"""
-    monkeypatch.setitem(sw._rt, "primary_ok", time.monotonic() - hours * 3600)
+    """何時間も動いていた空の機械（起動時刻 _boot が古い）が、いま写しになった状態にする。
+
+    time.monotonic() は OS の起動からの秒なので、再起動の直後（起動から hours 未満）は「hours 前」が負になり、
+    max(0, …) で潰れて試験が崩れる（2026-12-03 の再起動の後に発生）。切り替えの部品の時計を 1 日進めて独立させる。"""
+    shift = 24 * 3600.0
+    real = time.monotonic
+    monkeypatch.setattr(sw.time, "monotonic", lambda: real() + shift)
+    monkeypatch.setitem(sw._rt, "primary_ok", sw.time.monotonic() - hours * 3600)
     monkeypatch.setitem(sw._rt, "was_replica", False)
     monkeypatch.delenv("NOESIS_REPL_PROMOTE_SECONDS", raising=False)
 
