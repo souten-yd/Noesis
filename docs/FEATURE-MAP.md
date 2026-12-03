@@ -5,7 +5,7 @@
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
 - 機能: 25 件、画面: 16 本、API: 230 本、ファイル: 247 件、資料: 13 件、ルートマップのルート: 32 本
-- どの機能にも属さない: API 0・画面 0・ファイル 1（資料 1・backend の試験 5・E2E 1 は持ち主が決まらないだけで不合格にしない）
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 5・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -53,7 +53,7 @@
 |---|---|---|---|---|---|---|---|
 | 認証（`auth`） | - | 9 | 4 | 0 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
-| 土台（`platform`） | - | 1 | 10 | 4 | 0 | 3 | 6 |
+| 土台（`platform`） | - | 1 | 11 | 4 | 0 | 3 | 6 |
 | 画面の土台（`shell`） | - | 0 | 19 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
@@ -276,7 +276,7 @@
 基盤。アプリの起動・設定（小さな設定ファイルはメモリから読む）・DB・Write Coordinator（まとめ書きの間隔は選択制）・秘密の保存・CLI
 
 - API（1 本）: `/health`（1）
-- ファイル（10 件）: `backend/noesis/`（10）
+- ファイル（11 件）: `backend/noesis/`（11）
 - 試験（backend 4 件）: `test_eval_replies.py`、`test_eval_retrieval.py`、`test_measure_schema.py`、`test_web.py`
 - 資料: `docs/ARCHITECTURE.md`、`docs/HANDOFF.md`、`docs/PLAN.md`
 - ルートマップ（6 本）: `ui-browser`、`link-secret`、`llm-trial`、`store-writer`、`store-secrets`、`lan-discovery`
