@@ -5,7 +5,7 @@
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
 - 機能: 25 件、画面: 16 本、API: 230 本、ファイル: 247 件、資料: 13 件、ルートマップのルート: 32 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 5・E2E 1 は持ち主が決まらないだけで不合格にしない）
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 6・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -299,5 +299,5 @@
 ## 持ち主が決まらないもの（不合格にはしない）
 
 - 資料（1）: `docs/UI-REDESIGN.md`
-- backend の試験（`noesis` を import していない）（5）: `test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
+- backend の試験（`noesis` を import していない）（6）: `test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
 - E2E（画面を開かず、名前でも決まらない）（1）: `peer-howto.spec.ts`

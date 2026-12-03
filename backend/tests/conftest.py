@@ -93,3 +93,14 @@ def login(client, name: str = "admin", role: str = ""):
     r = client.post("/api/v1/auth/login", json={"username": name, "password": ADMIN_PASSWORD if name == ADMIN_NAME else USER_PASSWORD})
     assert r.status_code == 200, r.text
     return client
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_fixture_setup(fixturedef, request):
+    """fixture の準備が途中で失敗しても、その間に起こした 2 台構成の子（noesis.cli run）を残さない（yield の後の片付けは、準備が失敗すると走らない）。"""
+    from tests import peer_nodes
+
+    before = len(peer_nodes.ALL_NODES)
+    outcome = yield
+    if outcome.excinfo is not None:
+        peer_nodes.reap_nodes(before)
