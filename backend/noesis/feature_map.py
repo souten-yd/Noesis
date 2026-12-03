@@ -111,6 +111,8 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("updater.py", "update_router.py", "release_key.py", "proc.py", "autoupdate.py")] + [_F + "api/update.ts", _N + "UpdateCard.tsx"], docs=["UPDATE.md", "QPKG.md"]),
     _f("migration", "データの移行", "manage", "データの書き出し・取り込み（別の機械へ）", api=["/migration"],
        code=[_B + n for n in ("migration.py", "migration_router.py", "portability.py")] + [_F + "api/migration.ts", _N + "MigrationCard.tsx"]),
+    _f("backup", "世代のバックアップ", "manage", "日ごと・週ごとの世代を別のディスクへ（sqlite backup API）・戻す（今の状態も 1 世代残す）・月 1 回の戻す試験・診断", api=["/backup"],
+       code=[_B + n for n in ("backup.py", "backup_router.py")]),
     # ---------------------------------------------------------------- つなぐ
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs"],
        code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py")] + [_F + "api/link.ts", _N + "LinkCard.tsx"]),

@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 32 本（作成中 0 本）、ノード: 19 個
+- ルート: 33 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 460 件: 合格 460・既知の不合格 0・新しい不合格 0
+- 検査 472 件: 合格 472・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 225 | 0 | 0 |
+| `api_auth` | 230 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 10 | 0 | 0 |
-| `guard` | 83 | 0 | 0 |
+| `guard` | 86 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 116 | 0 | 0 |
+| `owner_exists` | 120 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -69,7 +69,7 @@ flowchart LR
 | `ui-auth` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 最初の管理者・ログイン・ログアウト・API トークンの管理（ControlDeck 用） | `rate_limit` `no_secrets` `same_origin` `admin` | `backend/noesis/auth_router.py`<br>`backend/noesis/auth.py` | パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る |
 | `ui-api-news` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作 | `auth` `same_origin` | `backend/noesis/router.py`<br>`backend/noesis/analytics_router.py`<br>`backend/noesis/events_router.py`<br>`backend/noesis/station_router.py`<br>`backend/noesis/entities_router.py`<br>`backend/noesis/things_router.py`<br>`backend/noesis/kg_router.py`<br>`backend/noesis/watch_router.py`<br>`backend/noesis/translate_router.py` | 設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user） |
 | `ui-api-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | api | 知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ） | `auth` `same_origin` `vault` | `backend/noesis/knowledge_router.py`<br>`backend/noesis/knowledge/intake.py`<br>`backend/noesis/knowledge/access.py` | 書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る |
-| `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
+| `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ | `read_token` `budget` | `backend/noesis/retrieval_router.py`<br>`backend/noesis/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし |
 
 ### ControlDeck とのつなぎ（4 本）
@@ -159,7 +159,7 @@ flowchart LR
 | `update-install` | Noesis の API（FastAPI） | QPKG のインストーラー（ホストの sh） | subprocess | QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す） | `admin` `signature` `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/updater.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/autoupdate.py` | subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない。自動更新（暇なときだけ・同じ版は 1 回・失敗は戻して保留）も同じ道を通る |
 | `update-auto-linux` | GitHub（Release・API） | Noesis の API（FastAPI） | subprocess | Linux（git の checkout）の自動更新: git fetch --tags → タグへ detach → pip（オフライン）→ npm run build → 切り離した見張りで再起動・health の確認・失敗なら戻す | `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/autoupdate.py` | 命令は proc.run_allowed の決まった形だけ（git・pip・npm・systemd-run。shell=True なし）。外への取得は git fetch（origin）だけ。手元に変更・作業ブランチ・未 push があれば何もしない |
 
-### 保存・移行・秘密（5 本）
+### 保存・移行・秘密（6 本）
 
 ```mermaid
 flowchart LR
@@ -172,6 +172,7 @@ flowchart LR
   backend -->|"store-secrets (file)"| secret_store
   frontend -->|"store-knowledge (file)"| knowledge
   frontend -->|"store-migration (file)"| data_files
+  backend -->|"store-backup (file)"| data_files
   backend -->|"store-load (file)"| data_files
 ```
 
@@ -181,6 +182,7 @@ flowchart LR
 | `store-secrets` | Noesis の API（FastAPI） | 鍵の保存（暗号化・0600） | file | 鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し | `no_secrets` | `backend/noesis/secretbox.py` | AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ |
 | `store-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | file | 知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB） | `vault` `path_check` | `backend/noesis/knowledge/intake.py`<br>`backend/noesis/knowledge/shardstore.py`<br>`backend/noesis/knowledge/pool.py`<br>`backend/noesis/knowledge/registry.py` | 金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ） |
 | `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/noesis/migration.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
+| `store-backup` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 世代のバックアップ（data_dir の DB を backup API で写し、別のディスクの tar.gz へ。戻す試験・戻す予約） | `admin` `path_check` `no_secrets` | `backend/noesis/backup.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/migration.py` | 置き場はデータの置き場の外だけ（resolve で検査）。保守の巡回の 1 日 1 回・休止中は動かない。鍵を含む世代は 0600・フォルダ 0700。診断は状態ファイルだけ読む |
 | `store-load` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 負荷の計測（1 分ごと・30 日・別の小さな DB）。読むだけ（/proc の数行）。1 時間あたりの書き込み・読み込みの量と回数も集計する（io_hourly） | `path_check` | `backend/noesis/loadlog.py`<br>`backend/noesis/load_router.py` | 記事の DB は読まない。要約・書き出しは管理者の画面だけ |
 
 ### LAN・他の Noesis（4 本）

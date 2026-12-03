@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 25 件、画面: 16 本、API: 230 本、ファイル: 247 件、資料: 13 件、ルートマップのルート: 32 本
+- 機能: 26 件、画面: 16 本、API: 235 本、ファイル: 249 件、資料: 13 件、ルートマップのルート: 33 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 6・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -34,10 +34,11 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 27 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 8 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 10 | 4 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 10 | 11 | 8 | 9 | 0 | 1 |
+| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 11 | 4 | 0 | 0 |
+| 診断（`diagnostics`） | `/diagnostics` | 10 | 11 | 9 | 9 | 0 | 1 |
 | 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
-| データの移行（`migration`） | - | 7 | 5 | 1 | 1 | 0 | 2 |
+| データの移行（`migration`） | - | 7 | 5 | 2 | 1 | 0 | 3 |
+| 世代のバックアップ（`backup`） | - | 5 | 2 | 1 | 0 | 0 | 2 |
 
 ## つなぐ
 
@@ -195,7 +196,7 @@
 - 画面: `/settings`（`frontend/src/pages/Settings.tsx`）、`/settings/:item`（`frontend/src/pages/SettingsItem.tsx`）
 - API（2 本）: `/news/settings`（2）
 - ファイル（7 件）: `backend/noesis/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（1）、`frontend/src/pages/`（2）
-- 試験（backend 10 件）: `test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
+- 試験（backend 11 件）: `test_backup.py`、`test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
 - E2E（4 件）: `diagnostics.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`shell.spec.ts`
 
 ### 診断（`diagnostics`）
@@ -205,7 +206,7 @@
 - 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
 - API（10 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/config-blocked`（2）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）、`/diagnostics/write-status`（1）
 - ファイル（11 件）: `backend/noesis/`（7）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 8 件）: `test_auth.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
+- 試験（backend 9 件）: `test_auth.py`、`test_backup.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
 - E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - ルートマップ（1 本）: `ui-api-admin`
 
@@ -225,9 +226,18 @@
 
 - API（7 本）: `/migration`（1）、`/migration/export`（2）、`/migration/pending`（1）、`/migration/stage`（1）、`/migration/upload`（2）
 - ファイル（5 件）: `backend/noesis/`（3）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 1 件）: `test_migration.py`
+- 試験（backend 2 件）: `test_backup.py`、`test_migration.py`
 - E2E（1 件）: `migration.spec.ts`
-- ルートマップ（2 本）: `ui-api-admin`、`store-migration`
+- ルートマップ（3 本）: `ui-api-admin`、`store-migration`、`store-backup`
+
+### 世代のバックアップ（`backup`）
+
+整える。日ごと・週ごとの世代を別のディスクへ（sqlite backup API）・戻す（今の状態も 1 世代残す）・月 1 回の戻す試験・診断
+
+- API（5 本）: `/backup`（1）、`/backup/config`（1）、`/backup/restore`（1）、`/backup/restore-test`（1）、`/backup/run`（1）
+- ファイル（2 件）: `backend/noesis/`（2）
+- 試験（backend 1 件）: `test_backup.py`
+- ルートマップ（2 本）: `ui-api-admin`、`store-backup`
 
 ### ControlDeck とのつなぎ（`link`）
 
