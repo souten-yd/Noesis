@@ -4,8 +4,10 @@
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -20,6 +22,53 @@ BACKEND = Path(__file__).resolve().parents[1]
 ADMIN = "admin"
 PASSWORD = "-".join(["peer", "test", "password", "1234"])
 CSRF = {"X-Requested-With": "Noesis"}
+
+
+ALL_NODES: list["Node"] = []      # 起こした Node の全部。pytest が落ちる・fixture の準備が途中で失敗するときも、子を残さないための名簿
+
+
+def _pdeathsig() -> None:
+    """親（pytest）が SIGKILL・タイムアウトで死んでも、子の noesis.cli run が残らないように、親の死で SIGKILL を受ける（Linux）。"""
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)      # PR_SET_PDEATHSIG
+    except Exception:
+        pass
+
+
+def kill_group(proc: subprocess.Popen | None, grace: float = 15.0) -> None:
+    """子とその子孫（プロセスグループ）を止める。terminate → 待つ → kill。すでに終わっていても安全。"""
+    if proc is None:
+        return
+    try:
+        pgid = os.getpgid(proc.pid)
+    except (ProcessLookupError, OSError):
+        pgid = None
+    if proc.poll() is None:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(pgid, sig) if pgid else proc.send_signal(sig)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            try:
+                proc.wait(timeout=grace if sig == signal.SIGTERM else 10)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    if pgid:      # 親が先に終わっても、同じグループの孫が残っていれば落とす
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+
+def reap_nodes(since: int = 0) -> None:
+    for n in ALL_NODES[since:]:
+        n.cleanup()
+
+
+atexit.register(reap_nodes)
 
 
 def free_port() -> int:
@@ -39,6 +88,8 @@ class Node:
         for k in ("CONTROL_DECK_CONFIG", "NOESIS_SETUP_TOKEN"):
             self.env.pop(k, None)
         self.proc: subprocess.Popen | None = None
+        self.procs: list[subprocess.Popen] = []      # 起こした子の全部（proc を差し替えても、残さず止められる）
+        ALL_NODES.append(self)
         self.http = httpx.Client(base_url=self.url, timeout=30, headers=CSRF)
         if settings is not None:
             self.put_settings_file(settings)
@@ -59,7 +110,9 @@ class Node:
 
     def start(self) -> None:
         log = open(self.dir / "server.log", "ab")
-        self.proc = subprocess.Popen([sys.executable, "-m", "noesis.cli", "run"], env=self.env, cwd=BACKEND, stdout=log, stderr=log)
+        self.proc = subprocess.Popen([sys.executable, "-m", "noesis.cli", "run"], env=self.env, cwd=BACKEND, stdout=log, stderr=log,
+                                     start_new_session=True, preexec_fn=_pdeathsig)
+        self.procs.append(self.proc)
         for _ in range(120):
             try:
                 if self.http.get("/api/v1/health").status_code == 200:
@@ -69,15 +122,13 @@ class Node:
             if self.proc.poll() is not None:
                 break
             time.sleep(0.25)
-        raise RuntimeError(f"{self.name} が起きませんでした: {(self.dir / 'server.log').read_text()[-1500:]}")
+        tail = (self.dir / 'server.log').read_text(errors="replace")[-1500:]
+        self.stop()      # 起きなかった子（応答しないまま生きている）を残さない
+        raise RuntimeError(f"{self.name} が起きませんでした: {tail}")
 
     def stop(self) -> None:
-        if self.proc is not None and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
+        for p in {id(x): x for x in [*self.procs, self.proc] if x is not None}.values():
+            kill_group(p)
         self.http.close()
 
     def login_admin(self) -> None:
