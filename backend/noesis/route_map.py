@@ -114,7 +114,7 @@ ROUTES: tuple[Route, ...] = (
           _o("knowledge_router.py", "knowledge/intake.py", "knowledge/access.py"), "ui",
           "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),
     Route("ui-api-admin", "frontend", "backend", "api", "診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約", ("admin", "same_origin", "path_check"),
-          _o("diag_router.py", "update_router.py", "migration_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py", "qnap_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
+          _o("diag_router.py", "update_router.py", "migration_router.py", "backup_router.py", "connectors_router.py", "route_map_api.py", "peer_router.py", "load_router.py", "qnap_router.py"), "ui", "管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ"),
     Route("ui-api-retrieval", "frontend", "news", "api", "検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ", ("read_token", "budget"),
           _o("retrieval_router.py", "rcache.py"), "ui", "時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし"),
     # ------------------------------------------------------------ link
@@ -168,6 +168,8 @@ ROUTES: tuple[Route, ...] = (
           _o("knowledge/intake.py", "knowledge/shardstore.py", "knowledge/pool.py", "knowledge/registry.py"), "store", "金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ）"),
     Route("store-migration", "frontend", "data_files", "file", "データの書き出し・取り込み（全データごと別の機械へ）", ("admin", "path_check", "no_secrets"),
           _o("migration.py", "migration_router.py", "portability.py"), "store", "鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る"),
+    Route("store-backup", "backend", "data_files", "file", "世代のバックアップ（data_dir の DB を backup API で写し、別のディスクの tar.gz へ。戻す試験・戻す予約）", ("admin", "path_check", "no_secrets"),
+          _o("backup.py", "backup_router.py", "migration.py"), "store", "置き場はデータの置き場の外だけ（resolve で検査）。保守の巡回の 1 日 1 回・休止中は動かない。鍵を含む世代は 0600・フォルダ 0700。診断は状態ファイルだけ読む"),
     # ------------------------------------------------------------ lan
     Route("lan-discovery", "lan", "backend", "udp", "LAN の ControlDeck の「探す」への応答（UDP 8790。LAN に出しているときだけ起こす）", ("loopback", "approval"),
           _o("discovery.py", "hubconf.py"), "lan", "待ち受けが 127.0.0.1 のままなら何も起こさない。応答に鍵・記事は載せない（URL と指紋だけ）"),

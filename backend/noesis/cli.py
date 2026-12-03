@@ -277,6 +277,53 @@ def _backup_verify(args: argparse.Namespace) -> int:
     return 0 if report["ok"] else 1
 
 
+def _gen(args: argparse.Namespace) -> int:
+    """世代のバックアップ（backup.py）。list・config・run・test・restore。動いているハブのメモリの未保存分は入らない（画面の「いま作る」を使うか、止めてから）。"""
+    from noesis import backup, migration
+
+    _use_data_dir(args)
+    try:
+        if args.action == "list":
+            cfg = backup.load()
+            if not cfg["dir"]:
+                print("置き場が未設定です（backup-gen config --dir <別のディスクのフォルダ>）")
+                return 1
+            for g in backup.generations(backup.resolve_dir(cfg["dir"]) / backup.FOLDER):
+                print(f"{g['name']}  {g['at']:%Y-%m-%d %H:%M:%S}  {g['size']:,} バイト  {'戻す前' if g['kind'] == 'pre' else ''}")
+        elif args.action == "config":
+            patch = {k: v for k, v in (("dir", args.dir), ("time", args.time), ("daily_keep", args.daily_keep), ("weekly_keep", args.weekly_keep)) if v is not None}
+            cfg = backup.save(patch)
+            print({k: v for k, v in cfg.items() if k != "source_id"})
+        elif args.action == "run":
+            out = backup.run(user=True, flush=False)
+            print(out)
+            return 0 if out.get("ok") else 1
+        elif args.action == "test":
+            out = backup.restore_test()
+            print(out)
+            return 0 if out.get("ok") else 1
+        else:
+            if not args.name:
+                print("--name（世代の名前）が要ります", file=sys.stderr)
+                return 1
+            info = backup.restore(args.name, flush=False)
+            print(f"予約しました（戻す前の今の状態: {info['pre']}）")
+            _print_inspect(info["inspect"])
+            if args.apply_now:
+                if _hub_running():
+                    print("ハブが動いているので今は適用しません。止めてから再度、または再起動で適用してください", file=sys.stderr)
+                    return 1
+                result = migration.apply_pending()
+                if not result or not result["ok"]:
+                    print(f"適用に失敗しました（元へ戻しました）: {(result or {}).get('error', '')}", file=sys.stderr)
+                    return 1
+                print(f"適用しました。前のデータは {result['backup']}/ にも退避しています")
+    except (backup.BackupError, migration.MigrationError) as exc:
+        print(f"断ります: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _run(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -352,6 +399,16 @@ def main(argv: list[str] | None = None) -> int:
     bv.add_argument("file")
     bv.add_argument("--data-dir", required=True)
     bv.set_defaults(func=_backup_verify)
+    bg = sub.add_parser("backup-gen", help="世代のバックアップ: list・config・run・test（戻す試験）・restore（--name。今の状態を 1 世代残して予約）")
+    bg.add_argument("action", choices=["list", "config", "run", "test", "restore"])
+    bg.add_argument("--name")
+    bg.add_argument("--dir")
+    bg.add_argument("--time")
+    bg.add_argument("--daily-keep", type=int)
+    bg.add_argument("--weekly-keep", type=int)
+    bg.add_argument("--apply-now", action="store_true")
+    bg.add_argument("--data-dir")
+    bg.set_defaults(func=_gen)
     sub.add_parser("run", help="起動する").set_defaults(func=_run)
     args = parser.parse_args(argv)
     return args.func(args)

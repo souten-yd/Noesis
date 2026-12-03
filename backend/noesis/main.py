@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from noesis import replication
-from noesis import __version__, config, memtrim, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import __version__, backup_router, config, memtrim, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -197,6 +197,7 @@ def create_app() -> FastAPI:
     api.include_router(watch_router.metrics_router)
     api.include_router(translate_router.router)
     api.include_router(migration_router.router)
+    api.include_router(backup_router.router)
     api.include_router(route_map_api.router)
     api.include_router(route_map_api.feature_router)
     app.include_router(api)

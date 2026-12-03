@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import and_, func, select, text
 
 from noesis import timeutil
-from noesis import analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import backup, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
 from noesis.db import NewsFetchLog, NewsItem
@@ -371,6 +371,7 @@ def problems(section: dict) -> list[dict]:
     q = section.get("qnap") or {}
     if q.get("enabled") and q.get("last_error"):
         out.append({"area": "qnap", "level": "warn", "text": f"QNAP の機械との同期に失敗しています（{q['last_error'][:80]}）"})
+    out.extend(backup.problems(section["backup"]) if section.get("backup") else [])
     return out
 
 
@@ -393,7 +394,7 @@ def sources_section(db=None) -> dict:
 
 
 def build(db) -> dict:
-    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section(), "qnap": qnap_section(), "sources": sources_section(db)}
+    section = {"generated_at": _iso(datetime.now(_UTC)), "fetch": fetch_section(db), "llm": llm_section(db), "storage": storage_section(), "machine": metrics.machine(), "update": updater.summary(), "search": search_section(db), "link": link_section(db), "connectors": connector_section(db), "translate": translate_section(db), "funnel": funnel_section(), "load": loadlog.brief(), "peer": peer_section(), "qnap": qnap_section(), "sources": sources_section(db), "backup": backup.diagnostics_section()}
     section["problems"] = problems(section)
     return section
 

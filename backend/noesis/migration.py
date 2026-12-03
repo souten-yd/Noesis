@@ -9,7 +9,7 @@
   今のデータを data_dir/restore-backup-<時刻>/ へ移し、写しを置く。hub.json（待ち受け・機械ごと）は残す。失敗したら元へ戻す。
   取り込んだ DB が古い版でも、通常の起動の移行（db._open の列の追加など）がそのまま効く。
 - **照合**（verify）: 書き出したファイルと、取り込んだ先の data_dir を、全表の行数と中身のハッシュ（順序によらない）・JSON と画像のファイルの sha256 で比べる。
-- 漏れの防ぎ方: DB はファイル丸ごと（news/・auth の *.sqlite3 を列挙して backup API）。news/ と artifacts/ はディレクトリごと列挙する。data_dir 直下の名前は
+- 漏れの防ぎ方: DB はファイル丸ごと（news/・auth の *.sqlite3 を列挙して backup API）。news/・artifacts/・knowledge/ はディレクトリごと列挙する。data_dir 直下の名前は
   TOP の表で「移す／移さない（理由）」を決め、コードが data_dir() / "名前" を新しく使ったら試験（test_migration の表の網羅）が落ちる。
 """
 from __future__ import annotations
@@ -64,11 +64,14 @@ TOP: dict[str, tuple[bool, str]] = {
     "update-settings.json": (True, "更新の確認の設定（利用者の設定）"),
     "news": (True, "記事 DB（news.sqlite3）と設定・取得先・取得の状態などの JSON"),
     "artifacts": (True, "ControlDeck から受け取った画像"),
+    "knowledge": (True, "知識の分野の DB（分野ごとの index.sqlite3・body.sqlite3。金庫の分野を含む）と分野の設定（shards.json）。世代のバックアップの対象（2026-12-04 から。それまで移行・書き出しから漏れていた）"),
     "hub.json": (False, "待ち受けの host・port（機械ごとに違う）"),
     "setup-token.txt": (False, "最初の管理者を作る一回限りの番号（その機械だけのもの）"),
     "updates": (False, "更新の作業の置き場（この機械に入れた版のもの）"),
     "logs": (False, "この機械のログ"),
     "peer": (False, "追う側（follower）の写し（相手から取り直せる。相手とのつなぎの状態もここなので、移した先では、つなぎ直す）"),
+    "backup.json": (False, "世代のバックアップの設定（置き場・時刻・世代数。機械ごと。移した先で決め直す）"),
+    "backup-state.json": (False, "世代のバックアップの状態（最後の時刻・成否・戻す試験。機械ごと）"),
     "replication.json": (False, "正本・写しの役割・世代・相手の URL（機械ごと。移した先では役割 none から始める）"),
     "replication_outbox.sqlite3": (False, "写しの送り箱（正本へ送る待ちの操作・送れなかった操作。機械ごと。移さない）"),
     "replication": (False, "写しの取り直しの作業の置き場（受け取りの途中・差し替え前の DB 1 世代・配る写真。機械ごと）"),
@@ -108,7 +111,7 @@ def classify_top(name: str) -> tuple[bool, str]:
 
 
 def _skip_inside(name: str) -> str:
-    """news/・artifacts/ の中で移さないもの（理由）。空なら移す。"""
+    """news/・artifacts/・knowledge/ の中で移さないもの（理由）。空なら移す。"""
     if name.endswith(".tmp"):
         return "書きかけの一時ファイル"
     if any(name.endswith(side) for side in DB_SIDE):
@@ -197,7 +200,7 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _copy_db(src: Path, dst: Path, *, drop: dict[str, str] | None = None, empty: tuple[str, ...] = ()) -> None:
+def _copy_db(src: Path, dst: Path, *, drop: dict[str, str] | None = None, empty: tuple[str, ...] = (), check: bool = False) -> None:
     """sqlite3 の backup API で一貫した写しを作る。drop: {表: 理由}（行を全部消す）。写しの journal は DELETE にして単独のファイルにする。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
     source = _open_ro(src)
@@ -211,6 +214,10 @@ def _copy_db(src: Path, dst: Path, *, drop: dict[str, str] | None = None, empty:
                 if table in existing:
                     target.execute(f"DELETE FROM {_q(table)}")
             target.commit()
+            if check:      # 写し側で整合を確かめる（世代のバックアップ。壊れた写しを世代として残さない）
+                verdict = [r[0] for r in target.execute("PRAGMA quick_check")]
+                if verdict != ["ok"]:
+                    raise MigrationError(f"写しの整合の検査に通りません（{src.name}）: {str(verdict[0])[:120]}")
         finally:
             target.close()
     finally:
@@ -227,8 +234,9 @@ def _noise(info: tarfile.TarInfo) -> tarfile.TarInfo:
     return info
 
 
-def export_archive(out: Path | str, include_secrets: bool = True, *, flush: bool = True, progress: Callable[[str], None] | None = None, workdir: Path | str | None = None) -> dict:
-    """data_dir の移すものを tar.gz へ。戻り値は manifest（秘密の中身は入らない）。flush=False は、動いているハブが無い CLI 用（そのプロセスにはバッファが無く、DB を開かせない）。"""
+def export_archive(out: Path | str, include_secrets: bool = True, *, flush: bool = True, progress: Callable[[str], None] | None = None, workdir: Path | str | None = None,
+                   check: bool = False, compresslevel: int = 9) -> dict:
+    """data_dir の移すものを tar.gz へ。check=True は各 DB の写しに quick_check をかける（世代のバックアップ）。compresslevel は gzip の段（バックアップは軽くする）。戻り値は manifest（秘密の中身は入らない）。flush=False は、動いているハブが無い CLI 用（そのプロセスにはバッファが無く、DB を開かせない）。"""
     out = Path(out)
     if out.exists():
         raise MigrationError("書き出し先のファイルがすでにあります")
@@ -257,9 +265,9 @@ def export_archive(out: Path | str, include_secrets: bool = True, *, flush: bool
                 kind = "sqlite"
                 if rel == AUTH_DB:
                     drop = {"sessions": "ログインの状態は持ち越さない"}
-                    _copy_db(src, dst, drop=drop, empty=() if include_secrets else SECRET_TABLES)
+                    _copy_db(src, dst, drop=drop, empty=() if include_secrets else SECRET_TABLES, check=check)
                 else:
-                    _copy_db(src, dst)
+                    _copy_db(src, dst, check=check)
                 conn = _open_ro(dst)
                 try:
                     tables[rel] = table_digests(conn)
@@ -282,7 +290,7 @@ def export_archive(out: Path | str, include_secrets: bool = True, *, flush: bool
         partial = out.with_name(out.name + ".partial")
         fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
-            with os.fdopen(fd, "wb") as handle, tarfile.open(fileobj=handle, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
+            with os.fdopen(fd, "wb") as handle, tarfile.open(fileobj=handle, mode="w:gz", format=tarfile.PAX_FORMAT, compresslevel=compresslevel) as tar:
                 head = tarfile.TarInfo(MANIFEST)
                 head.size = len(raw)
                 head.mtime = int(time.time())
@@ -316,9 +324,9 @@ def _valid_path(path: str) -> str:
     if any(p in ("", ".", "..") or not _PART.match(p) for p in parts):
         raise MigrationError(f"安全でない名前が含まれています: {path!r}")
     include, _ = classify_top(parts[0])
-    if not include or (len(parts) == 1 and parts[0] in ("news", "artifacts")):
+    if not include or (len(parts) == 1 and parts[0] in ("news", "artifacts", "knowledge")):
         raise MigrationError(f"取り込めない名前です（移す対象ではありません）: {path!r}")
-    if len(parts) > 1 and parts[0] not in ("news", "artifacts"):
+    if len(parts) > 1 and parts[0] not in ("news", "artifacts", "knowledge"):
         raise MigrationError(f"取り込めない名前です: {path!r}")
     return path
 
@@ -633,7 +641,7 @@ def apply_pending() -> dict | None:
             for top in sorted(p.name for p in (pending / "data").iterdir()):
                 os.replace(pending / "data" / top, root / top)
                 placed.append(root / top)
-            for path in [root / n for n in ("news", "artifacts")]:
+            for path in [root / n for n in ("news", "artifacts", "knowledge")]:
                 if path.is_dir():
                     os.chmod(path, 0o700)
             shutil.rmtree(pending, ignore_errors=True)

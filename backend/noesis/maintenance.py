@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
-from noesis import bodies, rest, searchindex, settings, translate, translate_flow, writer, ztext
+from noesis import backup, bodies, rest, searchindex, settings, translate, translate_flow, writer, ztext
 from noesis import db as news_db
 from noesis.db import NewsCold, NewsItem
 
@@ -76,8 +76,14 @@ async def tick() -> dict:
         out["translate_unloaded"] = await asyncio.to_thread(translate.unload_if_idle)      # 使われない訳のモデル（約 240MB）を外す
     except Exception:  # noqa: BLE001
         logger.exception("訳のモデルの解放に失敗しました")
-    if replication.is_passive():      # 写し・書き込みを止めている正本は保守もしない（正本が作ったものを写す）
-        return {"replica": True}
+    try:      # 世代のバックアップ。写し（passive）でも取る。設定が無い・時刻前・休止中は stat だけで戻る（読み書きしない）
+        got_backup = await asyncio.to_thread(backup.tick)
+        if got_backup:
+            out["backup"] = got_backup
+    except Exception:  # noqa: BLE001 - バックアップの失敗で巡回を止めない
+        logger.exception("バックアップの巡回に失敗しました")
+    if replication.is_passive():      # 写し・書き込みを止めている正本は保守もしない（正本が作ったものを写す）。バックアップだけは上で済ませた
+        return {"replica": True, **({"backup": out["backup"]} if "backup" in out else {})}
     if not rest.blocks_analysis():
         out["index"] = await asyncio.to_thread(index_step)
         out["compact"] = await asyncio.to_thread(compact_step)
