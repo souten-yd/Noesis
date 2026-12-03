@@ -97,8 +97,22 @@ def safe_url(value: object, base: str = "") -> str | None:
     return text
 
 
-def normalize(raw: object) -> dict:
-    """設定の形を検査して、整えた dict を返す。足りない項目は既定。形が違えば ConfigError。"""
+def normalize(raw: object, skipped: list[str] | None = None) -> dict:
+    """設定の形を検査して、整えた dict を返す。足りない項目は既定。形が違えば ConfigError。
+    skipped に一覧を渡すと、一覧の中の 1 件の誤り（http の URL・形の違う名前など）は飛ばしてそこへ理由を足す（ファイルから読むとき）。
+    渡さなければ 1 件でも誤りで ConfigError（画面から保存するとき。利用者にその場で見せる）。
+    2026-12-02: 1 件の http の URL で 868 件の RSS が丸ごと既定（2 件）へ戻り、しかも黙っていた。"""
+
+    def each(items, fn):
+        out_items = []
+        for item in items:
+            try:
+                out_items.append(fn(item))
+            except ConfigError as exc:
+                if skipped is None:
+                    raise
+                skipped.append(str(exc)[:160])
+        return out_items
     if not isinstance(raw, dict):
         raise ConfigError("設定の形が違います")
     out = json.loads(json.dumps(DEFAULT_CONFIG))
@@ -116,7 +130,7 @@ def normalize(raw: object) -> dict:
             raise ConfigError(f"{key} は一覧です")
         if len(values) > MAX_PER_LIST:
             raise ConfigError(f"{key} は {MAX_PER_LIST} 件までです")
-        return list(dict.fromkeys(check(str(v).strip()) for v in values))
+        return list(dict.fromkeys(each(values, lambda v: check(str(v).strip()))))
 
     def repo(value: str) -> str:
         if not _REPO.match(value):
@@ -146,15 +160,18 @@ def normalize(raw: object) -> dict:
         raise ConfigError("rss は一覧です")
     if len(feeds) > MAX_PER_LIST:
         raise ConfigError(f"rss は {MAX_PER_LIST} 件までです")
-    cleaned, seen = [], set()
-    for feed in feeds:
+    def feed_item(feed: object) -> dict:
         if not isinstance(feed, dict):
             raise ConfigError("rss の各項目は {name, url} です")
         url = https_url(feed.get("url"))
-        if url in seen:
+        return {"name": (str(feed.get("name") or "").strip() or urlsplit(url).hostname or "RSS")[:60], "url": url}
+
+    cleaned, seen = [], set()
+    for item in each(feeds, feed_item):
+        if item["url"] in seen:
             continue
-        seen.add(url)
-        cleaned.append({"name": (str(feed.get("name") or "").strip() or urlsplit(url).hostname or "RSS")[:60], "url": url})
+        seen.add(item["url"])
+        cleaned.append(item)
     out["rss"] = cleaned
     pages = raw.get("pages", [])
     if not isinstance(pages, list):
@@ -195,13 +212,16 @@ def normalize(raw: object) -> dict:
                 out[field_name][str(k)[:600]] = v
             elif str(v).strip():
                 out[field_name][str(k)[:600]] = str(v).strip()[:40]
-    out["pages"] = []
-    for page in pages:
+    def page_item(page: object) -> dict:
         if not isinstance(page, dict):
             raise ConfigError("pages の各項目は {name, url} です")
         url = https_url(page.get("url"))
-        if all(p["url"] != url for p in out["pages"]):
-            out["pages"].append({"name": (str(page.get("name") or "").strip() or urlsplit(url).hostname or "サイト")[:60], "url": url})
+        return {"name": (str(page.get("name") or "").strip() or urlsplit(url).hostname or "サイト")[:60], "url": url}
+
+    out["pages"] = []
+    for item in each(pages, page_item):
+        if all(p["url"] != item["url"] for p in out["pages"]):
+            out["pages"].append(item)
     return out
 
 
@@ -218,12 +238,24 @@ def load_config() -> dict:
     return filecache.get(_path(), _load_config)      # type: ignore[return-value]  変わらないあいだはメモリから
 
 
+LOAD_PROBLEMS: dict = {"skipped": [], "error": ""}      # 最後の読み込みで飛ばした項目・読めなかった理由（status と診断に出す）
+
+
 def _load_config() -> dict:
+    skipped: list[str] = []
     try:
         raw = json.loads(_path().read_text(encoding="utf-8"))
-        cfg = normalize(raw)
-    except (OSError, ValueError):   # 無い・壊れているときは既定（ConfigError も ValueError）
+        cfg = normalize(raw, skipped)
+    except FileNotFoundError:
+        LOAD_PROBLEMS.update(skipped=[], error="")
         return normalize(DEFAULT_CONFIG)
+    except (OSError, ValueError) as exc:   # 壊れている・形が違う（ConfigError も ValueError）。黙って既定にせず理由を残す
+        logger.error("取得先の設定を読めないので既定を使います: %s", exc)
+        LOAD_PROBLEMS.update(skipped=[], error=str(exc)[:200])
+        return normalize(DEFAULT_CONFIG)
+    if skipped:
+        logger.warning("取得先の設定で %d 件を飛ばしました（例: %s）", len(skipped), skipped[0])
+    LOAD_PROBLEMS.update(skipped=skipped[:50], error="")
     if _migrate_own_repo(cfg):
         try:
             save_config(cfg, user=False)
