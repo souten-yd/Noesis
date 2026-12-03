@@ -32,7 +32,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 26 | 4 | 0 | 5 |
+| 収集と取得先の管理（`collect`） | `/sources` | 25 | 28 | 27 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 8 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 10 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 10 | 11 | 7 | 9 | 0 | 1 |
@@ -175,7 +175,7 @@
 - 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
 - API（25 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（28 件）: `backend/noesis/`（20）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
-- 試験（backend 26 件）: `test_analysis.py`、`test_arxiv.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_io_minimize.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_search_storage.py`、`test_writer.py`
+- 試験（backend 27 件）: `test_analysis.py`、`test_arxiv.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_io_minimize.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_search_storage.py`、`test_sources_config.py`、`test_writer.py`
 - E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
 - ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
 
