@@ -75,6 +75,7 @@ case "$1" in
     type ram_stage >/dev/null 2>&1 && ram_stage "$QPKG_ROOT" "$($GETCFG $QPKG_NAME Version -d 0 -f "$CONF")"
     PY="$RUN_ROOT/python/bin/python3"
     # 待ち受けは LAN（0.0.0.0）。最初の管理者は一回限りの番号を知っている人だけが作れる（NOESIS_SETUP_TOKEN=1）
+    # glibc の arena（スレッドごとの 64MB の heap）の保持を絞る。5 時間の実測で常駐 1254→481MB（評価書 2026-12-02 QNAP 軽量化）。QNH_MALLOC_ARENA_MAX などで変えられる
     # .pyc は build のときに作ってある。動いている間に QPKG の置き場へ書かない（PYTHONDONTWRITEBYTECODE）
     # サーバーの出力は、終わったときの最後の 32KB だけを $DATA/last-start.log に書く（tail は終わるまで溜めるので、動いている間は書かない）
     rm -f "$PIDFILE"
@@ -82,6 +83,7 @@ case "$1" in
         NOESIS_DATA="$DATA" NOESIS_HOST="${QNH_HOST:-0.0.0.0}" NOESIS_PORT="$PORT" NOESIS_WEB="$RUN_ROOT/web" \
         NOESIS_DISCOVERY_PORT="$PORT" NOESIS_SETUP_TOKEN=1 PYTHONPATH="$RUN_ROOT/app:$RUN_ROOT/site" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 ${RUN_TMP:+TMPDIR="$RUN_TMP" SQLITE_TMPDIR="$RUN_TMP"} \
         SSL_CERT_FILE="$RUN_ROOT/site/certifi/cacert.pem" \
+        MALLOC_ARENA_MAX="${QNH_MALLOC_ARENA_MAX:-2}" MALLOC_TRIM_THRESHOLD_="${QNH_MALLOC_TRIM_THRESHOLD:-262144}" MALLOC_MMAP_THRESHOLD_="${QNH_MALLOC_MMAP_THRESHOLD:-262144}" \
         NOESIS_INSTALL="${QNH_INSTALL:-qpkg}" NOESIS_QPKG_ROOT="$QPKG_ROOT" QNAP_QPKG="$QPKG_NAME" \
         NOESIS_UPDATE_TEST_FEED="${QNH_UPDATE_TEST_FEED:-}" NOESIS_UPDATE_TEST_PUBKEY="${QNH_UPDATE_TEST_PUBKEY:-}" \
         "$PY" -m noesis.cli run 2>&1 &

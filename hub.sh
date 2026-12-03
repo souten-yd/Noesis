@@ -243,6 +243,9 @@ Type=simple
 WorkingDirectory=$ROOT/backend
 ExecStart=$PY -m noesis.cli run
 Environment=${NOESIS_DATA:+"NOESIS_DATA=$NOESIS_DATA"}
+Environment=MALLOC_ARENA_MAX=${NOESIS_MALLOC_ARENA_MAX:-2}
+Environment=MALLOC_TRIM_THRESHOLD_=${NOESIS_MALLOC_TRIM_THRESHOLD:-262144}
+Environment=MALLOC_MMAP_THRESHOLD_=${NOESIS_MALLOC_MMAP_THRESHOLD:-262144}
 Restart=on-failure
 RestartSec=10
 KillSignal=SIGTERM

@@ -1061,9 +1061,28 @@ def _cache_kb() -> int:
         return default * 1024
 
 
+QNAP_POOL = (3, 2)      # QNAP の接続プール（本線 3＋あふれ 2）。既定は 5＋10。接続ごとにページのキャッシュを持つので、本数が上限（2026-12-02 の評価書）
+
+
+def _pool_args() -> dict:
+    """接続プールの大きさ。QNAP の設定（platform()=="qnap"）のときだけ絞る。NOESIS_POOL=本線,あふれ で変える（試験・調整）。"""
+    from noesis.config import platform
+
+    raw = os.environ.get("NOESIS_POOL", "").strip()
+    if raw:
+        try:
+            size, over = (int(x) for x in raw.split(","))
+            return {"pool_size": max(1, size), "max_overflow": max(0, over)}
+        except ValueError:
+            pass
+    if platform() == "qnap":
+        return {"pool_size": QNAP_POOL[0], "max_overflow": QNAP_POOL[1]}
+    return {}
+
+
 def _open(file: Path) -> Engine:
     file.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{file}", connect_args={"timeout": 10, "check_same_thread": False})
+    engine = create_engine(f"sqlite:///{file}", connect_args={"timeout": 10, "check_same_thread": False}, **_pool_args())
 
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi, _record):  # noqa: ANN001

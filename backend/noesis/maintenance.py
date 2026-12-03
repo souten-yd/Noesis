@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
-from noesis import bodies, rest, searchindex, settings, translate_flow, writer, ztext
+from noesis import bodies, rest, searchindex, settings, translate, translate_flow, writer, ztext
 from noesis import db as news_db
 from noesis.db import NewsCold, NewsItem
 
@@ -72,6 +72,10 @@ async def tick() -> dict:
     out: dict = {}
     from noesis import replication
 
+    try:
+        out["translate_unloaded"] = await asyncio.to_thread(translate.unload_if_idle)      # 使われない訳のモデル（約 240MB）を外す
+    except Exception:  # noqa: BLE001
+        logger.exception("訳のモデルの解放に失敗しました")
     if replication.is_passive():      # 写し・書き込みを止めている正本は保守もしない（正本が作ったものを写す）
         return {"replica": True}
     if not rest.blocks_analysis():
