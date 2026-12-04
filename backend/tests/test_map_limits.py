@@ -114,3 +114,31 @@ def test_overview_is_precompressed_etagged_and_rounded(client):
     # 作り置きの gzip は、bytes のまま同じ（都度圧縮していない）
     from noesis import rcache
     assert gzip.decompress(next(v[2] for v in rcache._store.values() if v[2])) == next(v[1] for v in rcache._store.values() if v[2])  # noqa: SLF001
+
+
+def test_overview_first_is_prefix_of_full_with_frame_and_degrees(client):
+    """目的: 「最初の 1 枚」（?first=N）が、全体と同じ順位の先頭 N 点とその間の線だけを返し、あとから届く全体と絵が食い違わないための材料（全体の点の数・全体の degree の分布・
+    全体の見える範囲）を付けること。全体が N 以下なら、ふつうの全体を返す（first は付かない）。機密の区分は全体と同じに効く。
+    根拠: 利用者 2026-12-04「知識の地図も、抜本的に初期表示を軽量化できないか」。1 万点・3 万本を一度に描くと携帯で 3 秒かかった（docs/design-map-performance.md）。"""
+    import math
+
+    _seed(400, 1200, n_iso=20)
+    full = client.get("/api/v1/things/map/overview").json()
+    head = client.get("/api/v1/things/map/overview?first=100").json()
+    assert "first" not in full and len(full["nodes"]) == 400 and len(full["isolated"]) == 20
+    assert [n["id"] for n in head["nodes"]] == [n["id"] for n in full["nodes"]][:100]      # 同じ順位の先頭
+    keep = {n["id"] for n in head["nodes"]}
+    assert head["edges"] and all(e["source"] in keep and e["target"] in keep for e in head["edges"]) and len(head["edges"]) <= 100 * things.FIRST_EDGE_RATIO
+    assert head["isolated"] == []      # 孤立した点は全体と一緒に届く
+    f = head["first"]
+    assert f["of"] == 400 and f["degrees"] == sorted((n["degree"] for n in full["nodes"]), reverse=True)
+    # 見える範囲は全体の配置（_seed は (i, -i)）で決まる: 中心から 97% の点が入る範囲に余白 20
+    rs = sorted(math.hypot(i, -i) for i in range(400))
+    lim = rs[int(400 * things.FRAME_KEEP)]
+    inner = [i for i in range(400) if math.hypot(i, -i) <= lim]
+    assert f["frame"] == {"x": [min(inner) - 20.0, max(inner) + 20.0], "y": [-max(inner) - 20.0, -min(inner) + 20.0]}
+    assert head["totals"]["with_relations"] == full["totals"]["with_relations"] and head["limits"]["nodes"] == full["limits"]["nodes"]
+    # 全体が first 以下なら、ふつうの全体（画面は 2 回目を取りに行かない）
+    same = client.get("/api/v1/things/map/overview?first=400").json()
+    assert "first" not in same and len(same["nodes"]) == 400 and len(same["isolated"]) == 20
+    assert client.get("/api/v1/things/map/overview?first=5").status_code == 422

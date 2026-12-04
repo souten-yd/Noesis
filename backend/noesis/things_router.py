@@ -135,13 +135,17 @@ def post_context(body: ContextIn, user: User = Depends(read_user), db: Session =
 @router.get("/map/overview")
 def map_overview(request: Request, limit: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["nodes"]), isolated: int | None = Query(None, ge=0, le=settings.MAP_LIMIT_CEIL["isolated"]),
                  edges: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["edges"]),
+                 first: int | None = Query(None, ge=10, le=settings.MAP_LIMIT_CEIL["nodes"]),
                  confidential: bool = False, sensitivity: list[str] | None = Query(None), user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     """最初に出す全体の地図: 主要な点（次数・最近の重みの上位）・線・まとまりの代表・孤立した点（別の配列）。近づく・まとまりを押すと中を開く（/map/community/{id}）。
+    first を付けると「最初の 1 枚」: 上位 first 点とその間の線だけ（応答の first に、全体の点の数・degree の分布・見える範囲）。全体の点が first 以下なら、ふつうの全体を返す（first は付かない）。
     点・線・孤立した点の数は、指定が無ければ設定（map.limits）の値。応答の limits に使った値と天井が入る（画面は固定の数を持たない）。"""
     scopes = scopes_for(user, confidential, sensitivity)
     lim = things.map_limits()
     args = {"limit": limit if limit is not None else lim["nodes"], "isolated": isolated if isolated is not None else lim["isolated"], "edges": edges if edges is not None else lim["edges"]}
-    return rcache.cached("things_overview", scopes, args, lambda: things.overview(db, scopes, limit=args["limit"], isolated=args["isolated"], edges_max=args["edges"]), max_bytes=MAP_CACHE_BYTES, request=request)
+    if first is not None:
+        args["first"] = first
+    return rcache.cached("things_overview", scopes, args, lambda: things.overview(db, scopes, limit=args["limit"], isolated=args["isolated"], edges_max=args["edges"], first=first), max_bytes=MAP_CACHE_BYTES, request=request)
 
 
 @router.get("/map/community/{community_id}")

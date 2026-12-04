@@ -13,10 +13,15 @@ export interface Overview {
   totals: { with_relations: number; edges: number; shown_nodes: number; shown_edges: number };
   /** サーバーが使った上限（設定の map.limits）と天井。画面は固定の数を持たず、これを使う。 */
   limits?: { nodes: number; edges: number; isolated: number; ceiling: { nodes: number; edges: number; isolated: number } };
+  /** 「最初の 1 枚」（?first=）のときだけ付く: 全体の点の数・全体の degree（大きい順。丸の大きさの段を全体と同じにする）・全体の見える範囲（あとから全体が届いても絵が動かない）。 */
+  first?: { of: number; degrees: number[]; frame: { x: [number, number]; y: [number, number] } | null };
 }
 export interface CommunityMembers { id: number; name: string; size: number; nodes: OverviewNode[]; edges: OverviewEdge[] }
 
-export const useOverview = () => useQuery({ queryKey: ["things", "overview"], queryFn: () => api<Overview>("/things/map/overview"), staleTime: 60_000, retry: false });
+export const useOverview = (enabled = true) => useQuery({ queryKey: ["things", "overview"], queryFn: () => api<Overview>("/things/map/overview"), staleTime: 60_000, retry: false, enabled });
+/** 最初の 1 枚に出す点の数（docs/design-map-performance.md 4 章。携帯でも 1 秒前後で出る数）。全体（設定の上限まで）は、描いたあとに取りに行く。 */
+export const MAP_FIRST_NODES = 1500;
+export const useOverviewFirst = (enabled: boolean) => useQuery({ queryKey: ["things", "overview", "first"], queryFn: () => api<Overview>(`/things/map/overview?first=${MAP_FIRST_NODES}`), staleTime: 60_000, retry: false, enabled });
 export const communityMembers = (id: number) => api<CommunityMembers>(`/things/map/community/${id}`);
 export type { GraphEdge };
 

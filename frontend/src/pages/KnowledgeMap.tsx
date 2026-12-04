@@ -8,8 +8,8 @@ import { IconSettings } from "../layouts/nav";
 import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMapSearch } from "../stores";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
-import { communityMembers, useOverview, type OverviewNode } from "../api/things";
-import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, countOverlaps, sizeCap, degreeTiers, makeFreeSpace, tierDim, tierRadius, zoomSize, RADIUS_MAX, TOP_GLOW, type Pos } from "../features/knowledge/mapLayout";
+import { communityMembers, useOverview, useOverviewFirst, type OverviewNode } from "../api/things";
+import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, countOverlaps, sizeCap, degreeTiers, makeFreeSpace, tierDim, tierRadius, frameScale, zoomSize, RADIUS_MAX, TOP_GLOW, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
 
 /** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な点＝上限は設定 map.limits・既定は docs/ARCHITECTURE.md「地図の上限」と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
@@ -84,6 +84,8 @@ interface EdgeRec { id: number; source: number; target: number; type: RelType; d
 interface NodeFlag { off: boolean; hit: boolean; dim: boolean }
 interface EdgeFlag { off: boolean; dim: boolean }
 /** 背景の canvas に描く線の束（世界の座標で作る。カメラが動くだけなら作り直さず、変換だけ変えて描く）。 */
+/** draw の追加の指定。frame: 見える範囲を外から決める・keepCamera: カメラを戻さない・allDegrees: 丸の大きさの段を、この degree の分布（全体）で決める。 */
+interface DrawOpts { frame?: { x: [number, number]; y: [number, number] } | null; keepCamera?: boolean; allDegrees?: number[] }
 interface EdgePaths { norm: Path2D; faint: Path2D; drawn: number }
 
 function useDark(): boolean {
@@ -148,7 +150,7 @@ export default function KnowledgeMapPage() {
   const sizeOfAttr = (a: Record<string, unknown>) => (a.tier !== undefined ? tierRadius(a.tier as number, a.top as number) * sizing.current.m : nodeSize(a.imp as number));
   const pos = useRef(new Map<number, Pos>());
   const centers = useRef(new Map<number, Pos & { r: number }>());
-  const home = useRef<{ nodes: NodeRec[]; edges: EdgeRec[]; pos: Map<number, Pos>; world: boolean } | null>(null);      // 全体の絵（ローカルから戻るとき）
+  const home = useRef<{ nodes: NodeRec[]; edges: EdgeRec[]; pos: Map<number, Pos>; world: boolean; opts?: DrawOpts } | null>(null);      // 全体の絵（ローカルから戻るとき）
   const nodeFlags = useRef(new Map<string, NodeFlag>());
   const edgeFlags = useRef(new Map<string, EdgeFlag>());
   const hlEdges = useRef(new Set<string>());
@@ -173,6 +175,8 @@ export default function KnowledgeMapPage() {
   const bboxScale = useRef(1);
   const drawnPending = useRef(false);
   const moving = useRef(false);
+  const lastMove = useRef(0);      // 最後にカメラが動いた時刻（動かしている最中に、続きの全体へ入れ替えない）
+  const nodes0 = useRef(0);      // 全体の絵を描いたときの点の数（あとから足した点があるかを見る）
   const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const perf = useRef({ frame: 0, glow: 0, frameMax: 0, glowMax: 0, n: 0, edges: 0 });
   const relayoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -201,7 +205,18 @@ export default function KnowledgeMapPage() {
   const [active, setActive] = useState<Set<RelType>>(new Set(REL_TYPES));
   const [ready, setReady] = useState(false);
   const localRoot = useRef(0);
-  const overview = useOverview();
+  const newGraph = useRef<(() => Graph) | null>(null);      // 空のグラフを作る（sigma につながない。draw が組み立ててから 1 回でつなぐ）
+  // 最初の 1 枚（上位の点だけ）を先に描き、描けたら全体を取りに行く（docs/design-map-performance.md）。銀河（既定の型）だけ: ほかの型は座標が別なので、今までどおり全体を 1 回で描く。
+  // サーバーが first を知らない（古い版）・全体が少ないときは、最初の応答がそのまま全体（first の印が無い）。
+  const twoPhase = useRef(cfg.layout === "galaxy").current;
+  const [wantFull, setWantFull] = useState(!twoPhase);
+  const firstQ = useOverviewFirst(twoPhase);
+  const firstIsFull = !!firstQ.data && !firstQ.data.first;
+  const fullQ = useOverview((wantFull || firstQ.isError) && !firstIsFull);
+  const overview = { data: (firstIsFull ? firstQ.data : fullQ.data) ?? firstQ.data, isLoading: twoPhase && !firstQ.isError ? firstQ.isLoading : fullQ.isLoading, isError: fullQ.isError || (firstQ.isError && fullQ.isError) };
+  const stageDrawn = useRef<"first" | "full" | null>(null);      // いま全体の絵として持っているのは、最初の 1 枚か・全体か
+  const firstFrame = useRef<{ x: [number, number]; y: [number, number] } | null>(null);
+  const [retry, setRetry] = useState(0);
   const found = useEntities({ q, type: "", days: 0, sort: "count" });
   const filters = useRef({ period, kind, minConf, active, showIso });
   filters.current = { period, kind, minConf, active, showIso };
@@ -420,15 +435,28 @@ export default function KnowledgeMapPage() {
   /** 丸の倍率 m を、丸が重ならない最大に決める（計算で。探索しない）。配置は丸の縁の間が OVERLAP_GAP 以上（世界の単位）なので、画面の 1 世界単位 s px のとき、
    *  半径 r・倍率 m の丸は、拡大しない（ratio 1）ときの縁の間が d·s − (ra+rb)·m ≥ 0 ⇔ m ≤ s。引いた（ratio > 1）ときは丸も間隔と同じ率で縮む（mapLayout の zoomSize）ので重ならないまま。1/√MAX_RATIO は以前（丸が √ でしか縮まなかった頃）の条件で、今はゆとりとして残している（等倍の丸の大きさを変えないため）。
    *  拡大する（ratio < 1）と間隔は 1/ratio・丸は 1/√ratio で、間隔の方が速く広がるので重ならないまま。上限 1.1。点の大きさ nodeScale を上げたときは、見える範囲を 1/nodeScale に絞る（applyView）＝座標を広げたのと同じ。 */
+  const mOf = (s1: number) => { const m = Math.min(1.1, Math.max(0.05, s1 / Math.sqrt(MAX_RATIO))); return Number.isFinite(m) ? m : 0.3; };
+  /** 描いたあとの画面で測る（見える範囲が決まっていない小さな地図・試験の照合）。 */
+  const fitScale = () => {
+    const sg = sigmaRef.current;
+    if (!sg) return 0.3;
+    const ratio = sg.getCamera().ratio, o = sg.graphToViewport({ x: 0, y: 0 }), p = sg.graphToViewport({ x: 100, y: 0 });
+    return mOf((Math.hypot(p.x - o.x, p.y - o.y) / 100) * ratio / bboxScale.current);      // 1 世界単位あたりの画面の px（拡大しない・nodeScale 1 のとき）
+  };
+  /** 見える範囲（baseBBox）から計算で決める（グラフを sigma につなぐ前。描かずに済む）。 */
+  const fitScaleOf = (bb: { x: [number, number]; y: [number, number] }) => {
+    const sg = sigmaRef.current;
+    if (!sg) return 0.3;
+    const d = sg.getDimensions();
+    return mOf(frameScale(bb, d.width, d.height, sg.getStagePadding()));
+  };
   const autoFit = () => {
     const g = graphRef.current, sg = sigmaRef.current;
     if (!g || !sg || g.order === 0) return;
-    const ratio = sg.getCamera().ratio, o = sg.graphToViewport({ x: 0, y: 0 }), p = sg.graphToViewport({ x: 100, y: 0 });
-    const s1 = (Math.hypot(p.x - o.x, p.y - o.y) / 100) * ratio / bboxScale.current;      // 1 世界単位あたりの画面の px（拡大しない・nodeScale 1 のとき）
-    const m = Math.min(1.1, Math.max(0.05, s1 / Math.sqrt(MAX_RATIO)));
-    sizing.current = { ...sizing.current, m: Number.isFinite(m) ? m : 0.3 };
-    g.forEachNode((k, a) => g.setNodeAttribute(k, "size", sizeOfAttr(a)));
-    sigmaRef.current?.refresh();
+    sizing.current = { ...sizing.current, m: fitScale() };
+    g.forEachNode((_k, a) => { a.size = sizeOfAttr(a); });      // 1 点ずつ出来事を出さず、まとめて 1 回だけ描き直す
+    edgePaths.current.clear();
+    sg.refresh();
   };
   /** 全体の見える範囲（customBBox）を、点の大きさ nodeScale（1 以上）で 1/nodeScale に絞る。丸が nodeScale 倍になっても間隔が同じ倍になるので重ならない。 */
   const applyView = () => {
@@ -478,15 +506,20 @@ export default function KnowledgeMapPage() {
   };
 
   /** 絵を丸ごと入れ替える（全体 ⇄ ローカル）。local のときは、画面側で ForceAtlas2 を回して置く（点が少ないので短い）。 */
-  const draw = useCallback(async (ns: NodeRec[], es: EdgeRec[], where: Map<number, Pos> | null, local: boolean, world: boolean) => {
-    const g = graphRef.current, sg = sigmaRef.current;
-    if (!g || !sg) return;
+  const draw = useCallback(async (ns: NodeRec[], es: EdgeRec[], where: Map<number, Pos> | null, local: boolean, world: boolean, opts: DrawOpts = {}) => {
+    const sg = sigmaRef.current;
+    if (!graphRef.current || !sg || !newGraph.current) return;
     try { performance.mark("map:draw0"); } catch { /* 測定の印だけ */ }
+    // 新しいグラフを sigma につながずに組み立て、最後に 1 回だけつなぐ（sg.setGraph）。つないだまま 1 点ずつ足すと、sigma が点・線ごとに計算し直し（点は 8 回・線は 3 回）、
+    // 1 万点・3 万本で携帯の初期表示の大半を占めていた（docs/design-map-performance.md 2 章）。
+    const g = newGraph.current();
+    graphRef.current = g;
+    fitPending.current = false;      // 組み立てている間の（空のグラフの）描画で、測り直し・描き終わりの印を出さない
+    drawnPending.current = false;
     nodes.current = new Map(ns.map((n) => [n.id, n]));
     edges.current = new Set();
     const maxDeg = maxOf(ns.map((n) => n.degree), 0);
     sizing.current = { world, m: 0.6, cap: sizeCap(ns.filter((n) => !n.isolated).map((n) => n.importance ?? fallbackImportance(n.degree, maxDeg))), edgeK: 1 };
-    g.clear();
     focusCache.current = { key: "#", nodes: new Set(), edges: new Set(), lab: new Set() };
     selId.current = null;
     hlEdges.current = new Set();
@@ -503,7 +536,7 @@ export default function KnowledgeMapPage() {
       addEdge(g, e, local, local ? Math.max(nodes.current.get(e.source)?.lvl ?? 0, nodes.current.get(e.target)?.lvl ?? 0) : 0);
     }
     if (!local) {      // 関係の数の段と主役（上位 20）。孤立した点は段なし
-      const real = ns.filter((n) => !n.isolated), tt = degreeTiers(real.map((n) => n.degree), real.map((n) => n.id));
+      const real = ns.filter((n) => !n.isolated), tt = degreeTiers(real.map((n) => n.degree), real.map((n) => n.id), opts.allDegrees);
       real.forEach((n, i) => { g.setNodeAttribute(String(n.id), "tier", tt.tier[i]); g.setNodeAttribute(String(n.id), "top", tt.top[i]); });
     }
     g.forEachNode((k, a) => {      // まとまりに入らなかった点は、つながる点のまとまりの色（無ければ、つながる最も関係の多い点の番号から）。すべての点に色がつく
@@ -521,8 +554,6 @@ export default function KnowledgeMapPage() {
     // 点の大きさ: 画面のピクセル基準（sigma の itemSizesReference "screen"）。拡大しても丸の画面の大きさはほぼ同じで、間隔だけが広がる（Obsidian と同じ）。
     // 倍率 m は、全体を出したときの画面上の近い点との距離から自動で決める（afterRender で autoFit）。線の太さも px
     sizing.current = { ...sizing.current, world, m: 0.6, edgeK: 1 };
-    fitPending.current = true;
-    g.forEachNode((k, a) => g.setNodeAttribute(k, "size", sizeOfAttr(a)));
     baseMeta.current = { pos: new Map(g.mapNodes((k, a) => [k, { x: a.x as number, y: a.y as number }] as [string, Pos])) };
     markBig(local);
     const heavy = g.order > BIG_N, lb = cfgRef.current.labels;      // 点が多いときは名前を絞る（cfg の効果と同じ式）
@@ -534,14 +565,28 @@ export default function KnowledgeMapPage() {
     const rs = live.map((k) => Math.hypot(g.getNodeAttribute(k, "x") as number, g.getNodeAttribute(k, "y") as number)).sort((a, b) => a - b);
     const lim = rs.length > 30 ? rs[Math.floor(rs.length * 0.97)] : Infinity;
     const inner = live.filter((k) => Math.hypot(g.getNodeAttribute(k, "x") as number, g.getNodeAttribute(k, "y") as number) <= lim);
-    if (world && inner.length > 30) {
+    if (opts.frame) baseBBox.current = opts.frame;      // 最初の 1 枚と、その続きの全体: サーバーが全体で決めた範囲（続きが届いても絵が動かない）
+    else if (world && inner.length > 30) {
       const ix = inner.map((k) => g.getNodeAttribute(k, "x") as number), iy = inner.map((k) => g.getNodeAttribute(k, "y") as number);
       const pad = 20;
       baseBBox.current = { x: [minOf(ix) - pad, maxOf(ix) + pad], y: [minOf(iy) - pad, maxOf(iy) + pad] };
     } else baseBBox.current = null;
-    applyView();
-    apply();
+    // 見える範囲が決まっている（baseBBox）ときは、つなぐ前に丸の倍率 m を計算で決める（fitScaleOf）。
+    // 決まっていない（点が少ない・夜の配置が無い）ときは、今までどおり最初の描画のあとに測る（fitPending）。
+    const cam = sg.getCamera().getState();
+    sg.setGraph(newGraph.current());
     sg.getCamera().setState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
+    applyView();
+    apply();      // 旗（絞り込み・強調）は新しいグラフで数える。ここの描き直しは空のグラフなので軽い
+    const pre = baseBBox.current !== null;
+    if (pre) sizing.current = { ...sizing.current, m: fitScaleOf(baseBBox.current!) };
+    g.forEachNode((_k, a) => { a.size = sizeOfAttr(a); });      // まだつないでいないので、属性へ直接入れる（出来事を出さない）
+    fitPending.current = !pre;
+    drawnPending.current = pre;
+    try { performance.mark("map:attach0"); } catch { /* 測定の印だけ */ }
+    if (opts.keepCamera) sg.getCamera().setState(cam);      // 続きの全体: 見ていた場所・倍率のまま
+    sg.setGraph(g);      // ここで 1 回だけ、全部の点・線を sigma が計算して描く
+    try { performance.mark("map:attach1"); } catch { /* 測定の印だけ */ }
   }, [apply]);
 
   // sigma と graphology は地図を開いたときだけ読む（遅延読み込み）
@@ -550,9 +595,13 @@ export default function KnowledgeMapPage() {
     let sg: Sigma | null = null;
     void Promise.all([import("sigma"), import("graphology")]).then(([sm, gm]) => {
       if (dead || !box.current) return;
-      const g = new gm.default({ multi: true, type: "mixed" });
+      newGraph.current = () => {
+        const fresh = new gm.default({ multi: true, type: "mixed" });
+        for (const ev of ["nodeAdded", "nodeDropped", "edgeAdded", "edgeDropped", "cleared", "edgesCleared", "nodeAttributesUpdated", "eachNodeAttributesUpdated"] as const) fresh.on(ev, () => edgePaths.current.clear());      // 点・線・座標が変わったら、覚えた線の束を捨てる
+        return fresh;
+      };
+      const g = newGraph.current();
       graphRef.current = g;
-      for (const ev of ["nodeAdded", "nodeDropped", "edgeAdded", "edgeDropped", "cleared", "edgesCleared", "nodeAttributesUpdated", "eachNodeAttributesUpdated"] as const) g.on(ev, () => edgePaths.current.clear());      // 点・線・座標が変わったら、覚えた線の束を捨てる
       sg = new sm.default(g, box.current, {
         renderEdgeLabels: false, hideLabelsOnMove: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
         zIndex: true, minCameraRatio: 0.02, maxCameraRatio: MAX_RATIO, itemSizesReference: "screen", zoomToSizeRatioFunction: zoomSize, defaultEdgeType: "line", enableEdgeEvents: false,
@@ -600,10 +649,10 @@ export default function KnowledgeMapPage() {
       sigmaRef.current = sg;
       const el = box.current as unknown as { __sigma?: Sigma; __graph?: Graph; __tap?: (id: number) => void };
       el.__sigma = sg;
-      el.__graph = g;
+      Object.defineProperty(el, "__graph", { configurable: true, get: () => graphRef.current });      // グラフは描くたびに作り直すので、いまのものを返す
       const pick = (key: string | null) => {
         selId.current = key;
-        hlEdges.current = new Set(key && g.hasNode(key) ? g.edges(key) : []);
+        hlEdges.current = new Set(key && graphRef.current!.hasNode(key) ? graphRef.current!.edges(key) : []);
         focusCache.current = { key: "#", nodes: new Set(), edges: new Set(), lab: new Set() };
         setSelected(key ? nodes.current.get(Number(key)) ?? null : null);
         setSheet(!!key);
@@ -613,11 +662,11 @@ export default function KnowledgeMapPage() {
       (el as { __stat?: () => Record<string, number> }).__stat = () => {      // 試験用: 旗の数（一致・薄く・隠す）と、いつも名前を出す点の数
         const c = { hit: 0, dim: 0, off: 0, big: 0, sizeMax: 0, sizeMin: 1e9, topCount: 0, topMax: 0, topMin: 1e9, tiers: 0, edgeColors: 0, isoShown: 0, overlap: overlapFraction(), m: sizing.current.m, glowNodes: glowKeys.current.length };
         const er = sigmaRef.current?.getSetting("edgeReducer");
-        if (er && !selId.current && !hover.current) { const cs = new Set<string>(); g.forEachEdge((k, a) => { const o = er(k, { ...a }); if (!o.hidden) cs.add(String(o.color)); }); if (perf.current.edges > 0) cs.add("canvas"); c.edgeColors = cs.size; }      // sigma が描く線の色の数＋背景の canvas（1 色）
-        g.forEachNode((k, a) => { if (a.iso && !nodeFlags.current.get(k)?.off) c.isoShown += 1; });
+        if (er && !selId.current && !hover.current) { const cs = new Set<string>(); graphRef.current!.forEachEdge((k, a) => { const o = er(k, { ...a }); if (!o.hidden) cs.add(String(o.color)); }); if (perf.current.edges > 0) cs.add("canvas"); c.edgeColors = cs.size; }      // sigma が描く線の色の数＋背景の canvas（1 色）
+        graphRef.current!.forEachNode((k, a) => { if (a.iso && !nodeFlags.current.get(k)?.off) c.isoShown += 1; });
         for (const f of nodeFlags.current.values()) { if (f.hit) c.hit += 1; if (f.dim) c.dim += 1; if (f.off) c.off += 1; }
         const tiers = new Set<number>();
-        g.forEachNode((_k, a) => {
+        graphRef.current!.forEachNode((_k, a) => {
           if (a.forceLabel) c.big += 1;
           if (a.iso) return;
           if (((a.top as number | undefined) ?? -1) >= 0) { c.topCount += 1; c.topMax = Math.max(c.topMax, a.size as number); c.topMin = Math.min(c.topMin, a.size as number); return; }      // 主役（上位 20）は別に数える
@@ -645,12 +694,14 @@ export default function KnowledgeMapPage() {
         perf.current.n += 1;
       });
       (el as { __perf?: () => Record<string, number> }).__perf = () => ({ ...perf.current });
+      (el as { __fit?: () => number }).__fit = () => fitScale();      // 試験用: いまの画面で測り直した丸の倍率（つなぐ前に決めた値と同じはず）
       sg.on("clickNode", ({ node }) => pick(node));
       sg.on("clickStage", () => pick(null));
-      sg.on("enterNode", ({ node }) => { if (box.current) box.current.style.cursor = "pointer"; if (g.order > BIG_N) return; hover.current = node; sg!.refresh(); });      // 点が多いときは触れただけでは全点を計算し直さない（押したときだけ）
+      sg.on("enterNode", ({ node }) => { if (box.current) box.current.style.cursor = "pointer"; if (graphRef.current!.order > BIG_N) return; hover.current = node; sg!.refresh(); });      // 点が多いときは触れただけでは全点を計算し直さない（押したときだけ）
       sg.on("leaveNode", () => { if (box.current) box.current.style.cursor = ""; if (hover.current === null) return; hover.current = null; sg!.refresh(); });
       sg.getCamera().on("updated", () => {      // 動かしている間（拡大・ドラッグ）と止まったとき: 点が多いときだけ、線を止まってから描く
-        if (g.order <= BIG_N) return;
+        lastMove.current = performance.now();
+        if (graphRef.current!.order <= BIG_N) return;
         moving.current = true;
         if (moveTimer.current) clearTimeout(moveTimer.current);
         moveTimer.current = setTimeout(() => { moving.current = false; sg!.scheduleRender(); }, MOVE_IDLE_MS);
@@ -698,7 +749,7 @@ export default function KnowledgeMapPage() {
       centers.current = new Map();
       const adj = new Map<number, number[]>();
       for (const e of o.edges) { (adj.get(e.source) ?? adj.set(e.source, []).get(e.source)!).push(e.target); (adj.get(e.target) ?? adj.set(e.target, []).get(e.target)!).push(e.source); }
-      const tt = degreeTiers(ns.map((n) => n.degree), ns.map((n) => n.id)), rOf = (i: number) => (tt.top[i] >= 0 ? RADIUS_MAX : tierRadius(tt.tier[i], -1));
+      const tt = degreeTiers(ns.map((n) => n.degree), ns.map((n) => n.id), o.first?.degrees), rOf = (i: number) => (tt.top[i] >= 0 ? RADIUS_MAX : tierRadius(tt.tier[i], -1));
       const place = makeFreeSpace(ns.flatMap((n, i) => (all.has(n.id) ? [{ ...all.get(n.id)!, r: rOf(i) }] : [])));
       ns.map((_n, i) => i).filter((i) => !all.has(ns[i].id)).sort((a, b) => ns[b].degree - ns[a].degree || ns[a].id - ns[b].id)
         .forEach((i) => { const n = ns[i]; all.set(n.id, place(placeNear(n.id, adj.get(n.id) ?? [], all), rOf(i))); });      // 夜のあとに増えた点は、つながる点の近くの空いた場所へ（原点に積まない・丸が重ならない）
@@ -723,18 +774,35 @@ export default function KnowledgeMapPage() {
   };
   useEffect(() => {
     const o = overview.data, layout = cfg.layout;
-    if (!ready || !o || drawn.current === layout) return;
+    if (!ready || !o) return;
+    const stage = o.first ? "first" : "full";
+    if (stage === "first" && layout !== "galaxy") { setWantFull(true); return; }      // 最初の 1 枚は銀河の座標だけ。ほかの型は全体が届いてから描く
+    if (drawn.current === layout && (stageDrawn.current === stage || stage === "first")) return;
+    // 続き（最初の 1 枚 → 全体）: 同じ型のまま全体が届いた。見ている場所・倍率・範囲はそのまま、点と線だけ増やす。
+    const more = drawn.current === layout && stageDrawn.current === "first";
+    const g0 = graphRef.current;
+    // 触っている最中（選んだ点・検索の一致・まとまり・足した点・動かしている間）は入れ替えない。離したら（下の依存が変わる・少し待つ）入れ替える。ローカルの絵からは、戻ったときに全体で描く。
+    const busyNow = more && marks.current.view !== "local" && (selId.current !== null || marks.current.hits.size > 0 || marks.current.group !== null || performance.now() - lastMove.current < 400 || (g0 ? g0.order !== nodes0.current : false));
+    if (busyNow) { if (performance.now() - lastMove.current < 400) { const t = setTimeout(() => setRetry((n) => n + 1), 400); return () => clearTimeout(t); } return; }
     const first = drawn.current === null;
     drawn.current = layout;
+    stageDrawn.current = stage;
     if (first) rank.current = new Map([...o.communities].sort((a, b) => b.size - a.size).map((c, i) => [c.id, i]));
     const mk = (n: string) => { try { performance.mark(n); } catch { /* 測定の印だけ */ } };
-    mk("map:build0");
+    mk(more ? "map:more0" : "map:build0");
     const w = buildWorld(o, layout);
-    mk("map:build1");
-    home.current = { nodes: [...w.ns, ...w.iso], edges: o.edges, pos: w.all, world: w.world };
+    mk(more ? "map:more1" : "map:build1");
+    if (stage === "first") firstFrame.current = o.first?.frame ?? null;
+    else if (!more) firstFrame.current = null;
+    const opts: DrawOpts = { frame: layout === "galaxy" ? firstFrame.current : null, keepCamera: more, allDegrees: o.first?.degrees };
+    home.current = { nodes: [...w.ns, ...w.iso], edges: o.edges, pos: w.all, world: w.world, opts: { frame: opts.frame, allDegrees: opts.allDegrees } };
     if (marks.current.view === "local") return;      // ローカルの絵を見ている間は、戻ったときに新しい型で描く
     pos.current = w.all;
-    void draw([...w.ns, ...w.iso], o.edges, w.all, false, w.world).then(() => {
+    nodes0.current = w.ns.length + w.iso.length;
+    void draw([...w.ns, ...w.iso], o.edges, w.all, false, w.world, opts).then(() => {
+      if (more) { box.current?.setAttribute("data-full", String(Math.round(performance.now()))); return; }
+      if (stage === "first") setWantFull(true);      // 描けたので、全体を取りに行く
+      else box.current?.setAttribute("data-full", String(Math.round(performance.now())));
       if (!first) return;
       const focus = Number(params.get("focus"));
       const comm = Number(params.get("community"));
@@ -742,7 +810,7 @@ export default function KnowledgeMapPage() {
       else if (Number.isFinite(comm) && comm > 0) void openGroup(comm);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, overview.data, cfg.layout]);
+  }, [ready, overview.data, cfg.layout, selected, hits, group, view, retry]);
 
   /** 全体の絵に点・線を足す（検索の一致・まとまりの中・「周りを広げる」）。足した点は、保存した座標があればそこへ、無ければつながる点の近くへ置く。 */
   const merge = useCallback((ns: NodeRec[], es: EdgeRec[], local: boolean) => {
@@ -841,7 +909,8 @@ export default function KnowledgeMapPage() {
     setSelected(null);
     setSheet(false);
     pos.current = new Map(home.current.pos);
-    void draw(home.current.nodes, home.current.edges, home.current.pos, false, home.current.world);
+    nodes0.current = home.current.nodes.length;
+    void draw(home.current.nodes, home.current.edges, home.current.pos, false, home.current.world, home.current.opts);
   };
 
   /** まとまりを押す → 中を開く（全体に無い点を足して、その塊へ寄る。ほかは薄く）。 */
