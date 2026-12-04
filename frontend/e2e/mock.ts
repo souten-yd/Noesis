@@ -412,6 +412,8 @@ export interface MockState {
   kgNote?: string;
   /** 全体の地図を 1,500 点の大きい見本にする（性能の確認） */
   bigMap?: boolean | number;
+  /** 地図: first（最初の 1 枚）を知らない古いサーバーの見本（いつも全体を返す） */
+  noFirst?: boolean;
   noLayout?: boolean;      // 夜の配置の計算の前（x・y・importance なしの全体の地図）
   /** 確定・却下したつなぐ候補の記事 id */
   decidedMentions: number[];
@@ -640,7 +642,19 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
           { id: 3, winner: { id: 3, name: "Mistral AI" }, loser: { id: 8, name: "ミストラル" }, mode: "llm", reason: "llm 0.93", basis: { stage: "llm", confidence: 0.93, reason: "英語名の日本語表記" }, merged_at: ago(3), undone: false, can_undo: true }] });
     }
     if (is("POST", /^\/things\/(merge-candidates\/\d+\/(confirm|dismiss)|merges\/\d+\/undo)$/)) { const p = path.split("/"); (state.mergeActions ??= []).push(`${p[2] === "merges" ? "undo" : p[4]}:${p[2] === "merges" ? p[3] : p[3]}`); return json(route, { status: "ok" }); }
-    if (is("GET", "/things/map/overview")) return json(route, overviewMock(state.bigMap ?? false, Boolean(state.noLayout)));
+    if (is("GET", "/things/map/overview")) {
+      const o = overviewMock(state.bigMap ?? false, Boolean(state.noLayout));
+      const first = Number(url.searchParams.get("first"));
+      // 「最初の 1 枚」（?first=N）: 先頭 N 点とその間の線・全体の degree と見える範囲（backend の things.overview と同じ形）。noFirst は first を知らない古いサーバーの見本
+      if (!first || state.noFirst || first >= o.nodes.length) return json(route, o);
+      const head = o.nodes.slice(0, first), keep = new Set(head.map((n) => n.id));
+      const pts = (o.nodes as { x?: number; y?: number }[]).filter((n) => n.x !== undefined).map((n) => [n.x!, n.y!] as [number, number]);
+      const rs = pts.map(([x, y]) => Math.hypot(x, y)).sort((p, q) => p - q), lim = rs[Math.floor(rs.length * 0.97)];
+      const inner = pts.filter(([x, y]) => Math.hypot(x, y) <= lim), xs = inner.map((q) => q[0]), ys = inner.map((q) => q[1]);
+      const frame = inner.length > 30 ? { x: [Math.min(...xs) - 20, Math.max(...xs) + 20], y: [Math.min(...ys) - 20, Math.max(...ys) + 20] } : null;
+      return json(route, { ...o, nodes: head, edges: (o.edges as { source: number; target: number }[]).filter((e) => keep.has(e.source) && keep.has(e.target)).slice(0, first * 3), isolated: [],
+        first: { of: o.nodes.length, degrees: o.nodes.map((n) => n.degree).sort((p, q) => q - p), frame } });
+    }
     if (is("GET", /^\/things\/map\/community\/\d+$/)) { const o = overviewMock(state.bigMap ?? false); const id = Number(path.split("/")[4]); const ns = o.nodes.filter((n) => n.community === id).slice(0, 300); const ids = new Set(ns.map((n) => n.id));
       return json(route, { id, name: o.communities[0].name, size: ns.length, nodes: ns, edges: o.edges.filter((e) => ids.has(e.source) && ids.has(e.target)) }); }
     if (is("GET", "/things/moc")) return json(route, { communities: [{ id: 1, name: "llama.cpp", size: 7 }, { id: 2, name: "Alibaba", size: 4 }], channels: [{ id: "local-llm", name: "ローカル LLM", color: "#f5c518" }, { id: "amd-gpu", name: "AMD・GPU", color: "#38bdf8" }] });
