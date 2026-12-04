@@ -80,42 +80,13 @@ def test_channels_validation_and_save_roundtrip():
     assert saved["channels"][1]["limit"] == 10 and channels.load() == saved and saved["archive_keep"] == 2000
 
 
-# ---- Google ニュースの RSS ----
-
-GNEWS = """<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Qwen - Google ニュース</title>
-<item><title>Qwen の新モデルが公開 - ITmedia NEWS</title><link>https://news.google.com/rss/articles/CBMi123?oc=5</link>
-<pubDate>Sun, 22 Nov 2026 09:00:00 GMT</pubDate><description>&lt;a href="https://news.google.com/rss/articles/CBMi123"&gt;Qwen の新モデルが公開&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font&gt;ITmedia NEWS&lt;/font&gt;</description>
-<source url="https://www.itmedia.co.jp">ITmedia NEWS</source></item>
-<item><title>javascript の話 - X</title><link>javascript:alert(1)</link></item></channel></rss>""".encode()
-
-
-def test_gnews_url_and_items():
-    c = ch(include=["Claude Code", "OpenCode", "Codex"])
-    ja, en = channels.gnews_url(c, "ja"), channels.gnews_url(c, "en")
-    assert ja.startswith("https://news.google.com/rss/search?q=%22Claude%20Code%22%20OR%20OpenCode%20OR%20Codex&hl=ja&gl=JP&ceid=JP:ja")
-    assert en.endswith("hl=en-US&gl=US&ceid=US:en")
-    got = sources.gnews_items(GNEWS, url=ja, channel=c, lang="ja")
-    assert len(got) == 1                                   # 危ない URL の記事は捨てる
-    item = got[0]
-    assert item["title"] == "Qwen の新モデルが公開" and item["source"] == "ITmedia NEWS" and item["source_key"] == "search:t:gnews-ja"
-    assert item["url"].startswith("https://news.google.com/rss/articles/") and item["summary"] == "" and item["kind"] == "news"
-
-
-def test_gnews_fetch_goes_through_safe_http_get(monkeypatch):
-    from noesis import net as ks
-
-    seen = []
-    monkeypatch.setattr(ks, "http_get", lambda url, **kw: seen.append(url) or GNEWS)
-    got = asyncio.run(sources.fetch_gnews(ch(), "en"))
-    assert seen and seen[0].startswith("https://news.google.com/rss/search?q=Qwen&hl=en-US") and got[0]["source_key"] == "search:t:gnews-en"
-
-
 def test_search_sources_follow_channels_languages_and_switches():
     cfg = sources.normalize({})
     cs = [ch(id="a", lang="ja"), ch(id="b", lang="both"), ch(id="c", search=False), ch(id="d", include=[], kinds=["release"])]
     keys = [s.key for s in sources.search_sources(cfg, cs, reddit_key=True)]
-    assert "search:a:gnews-ja" in keys and "search:a:gnews-en" not in keys and "search:a:hn" not in keys     # 日本語だけは HN・Reddit を引かない
-    assert {"search:b:gnews-ja", "search:b:gnews-en", "search:b:hn", "search:b:reddit"} <= set(keys)
+    assert "search:a:hn" not in keys and "search:a:reddit" not in keys                                       # 日本語だけは HN・Reddit を引かない
+    assert {"search:b:hn", "search:b:reddit"} <= set(keys)
+    assert not [k for k in keys if "gnews" in k]                                                              # Google ニュースの検索は作らない（2026-12-04）
     assert "search:b:discourse-forum.level1techs.com" in keys
     assert not [k for k in keys if k.startswith(("search:c:", "search:d:"))]
     assert "search:b:reddit" not in [s.key for s in sources.search_sources(cfg, cs, reddit_key=False)]
@@ -397,20 +368,18 @@ def test_export_json_csv_and_formula_guard(client):
 
 
 def test_refresh_uses_channel_search_sources(monkeypatch):
-    """取得の流れ: チャンネルの設定からも検索のソースを作って取り、記事は保存される。"""
-    channels.save({"channels": [ch(id="x", include=["Qwen"], lang="ja")]})
-    seen = {}
+    """取得の流れ: チャンネルの設定からも検索のソースを作って取り、記事は保存される（HN の検索で確かめる）。"""
+    channels.save({"channels": [ch(id="x", include=["Qwen"], lang="en")]})
 
-    async def fake(url_channel, lang):
-        seen["lang"] = lang
-        return [sources.make_item(kind="news", source="ITmedia", source_key="search:x:gnews-ja", title="Qwen 記事", url="https://news.google.com/rss/articles/zz")]
+    async def fake(channel):
+        return [sources.make_item(kind="news", source="HN", source_key="search:x:hn", title="Qwen 記事", url="https://example.test/qwen")]
 
-    monkeypatch.setattr(sources, "fetch_gnews", fake)
-    # 外へ通信しない: 検索のソースのうち Google ニュースだけを残し、その取得も上でモックしてある
-    monkeypatch.setattr(sources, "build_sources", lambda cfg, chs=None: [s for s in sources.search_sources(cfg, chs or []) if "gnews" in s.key])
+    monkeypatch.setattr(sources, "fetch_hn_search", fake)
+    # 外へ通信しない: 検索のソースのうち HN だけを残し、その取得も上でモックしてある
+    monkeypatch.setattr(sources, "build_sources", lambda cfg, chs=None: [s for s in sources.search_sources(cfg, chs or []) if s.key.endswith(":hn")])
     service._last.update(started=0.0)
     result = asyncio.run(service.refresh(force=True))
-    assert result["new"] == 1 and seen["lang"] == "ja"
+    assert result["new"] == 1
 
 
 def test_forum_search_drops_posts_without_the_channel_terms(monkeypatch):

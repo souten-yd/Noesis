@@ -14,6 +14,8 @@ export interface NewsItem {
   channel?: string | null;
   /** 英語の抜粋を日本語に訳したもの（summary がその訳になり、元の抜粋は summary_original） */
   translated?: boolean; summary_original?: string; has_body?: boolean;
+  /** 出どころの印: google_news＝取り込み済みの Google ニュース経由の記事（新しくは取らない） */
+  via?: string;
   /** 機械翻訳（QuickMT など。translate.py）。題・概要の訳と、エンジン・高品質の訳か・訳せなかった文があるか */
   mt?: MachineTranslation; mt_summary?: boolean;
   /** 同じ記事の別の出どころの数（代表の記事だけ。一覧では 1 件にまとめて出す）と、その出どころの名前 */
@@ -358,7 +360,6 @@ export interface FetchHistoryRow { at: string; ok: boolean; status: number | nul
 export interface ManageDetail { item: ManagedSource; history: FetchHistoryRow[]; articles: { id: number; title: string; url: string; published_at: string }[] }
 export interface GeneratedFeed { kind: "rss" | "github"; value: string; name: string; lang: "ja" | "en" }
 export type GenerateRequest =
-  | { type: "keyword"; keyword: string; lang: "ja" | "en" }
   | { type: "github"; target: string; what: "releases" | "commits" | "tags"; branch?: string }
   | { type: "steam"; target: string }
   | { type: "arxiv"; cats: string[] };

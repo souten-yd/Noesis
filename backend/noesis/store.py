@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from noesis import channels as channels_mod
 from noesis import db as news_db
 from noesis.db import NewsAction, NewsItem
-from noesis import prefs, profile, rcache, searchindex, writer, ztext
+from noesis import gnews, prefs, profile, rcache, searchindex, writer, ztext
 from noesis import sources as sources_mod
 from noesis.sources import plain, safe_url
 from noesis.topics import extract_topics
@@ -453,6 +453,8 @@ def present(item: NewsItem, state: dict, score: float | None = None) -> dict:
            "image_ai": bool(item.image_ai),
            "published_at": iso(item.published_at),
            "topics": topics_of(item), "state": state, "persisted": not getattr(item, "_unsaved", False)}
+    if gnews.is_google_news(item.url or "") or "news.google.com" in (item.source_key or "") or ":gnews-" in (item.source_key or ""):
+        row["via"] = "google_news"      # 取り込み済みの Google ニュース経由の記事（消さない・印だけ。2026-12-04 から新しくは取らない）
     if getattr(item, "body_state", 0) == 1:      # 本文を取り出してある印（本文は出さない。元のページを開く）
         row["has_body"] = True
     if item.summary_ja:      # 訳した概要を summary に出し、元の抜粋は開いたとき見られるよう別に持つ

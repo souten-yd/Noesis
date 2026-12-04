@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
-from noesis import sourcemgr, sources
+from noesis import egress, sourcemgr, sources
 from noesis.dedup import normalize_url
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -197,6 +197,11 @@ def build_preview(cfg: dict, raw_rows: list[dict]) -> dict:
             sources.https_url(url)
         except sources.ConfigError:
             row.update(status="invalid", reason="https の URL ではありません" if url else "URL がありません")
+            rows.append(row)
+            continue
+        denied = egress.denied_reason(url)
+        if denied:
+            row.update(status="invalid", reason=denied)
             rows.append(row)
             continue
         key = feed_key(url)
