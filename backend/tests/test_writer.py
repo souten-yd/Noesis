@@ -398,3 +398,48 @@ def test_systemd_unit_content(tmp_path):
     assert "ExecStart=" in unit and "cli run" in unit.replace("-m noesis.", "") or "noesis.cli run" in unit
     assert "User=" not in unit and "SECRET" not in unit.upper() and "KEY=" not in unit
     assert not (tmp_path / ".config" / "systemd").exists()      # 実際には入れない
+
+
+def test_sigterm_stops_within_deadline_even_when_writer_is_busy(tmp_path):
+    """目的: 書き手が長い仕事の最中でも、停止の合図（SIGTERM）から 20 秒以内に止まり、DB が壊れない。理由を標準エラーへ残す。
+    根拠: 2026-12-05 05:21 常駐の noesis.service が停止で 2 分かかり SIGKILL された（writer.shutdown が書き手の仕事の後ろで無期限に待っていた）。
+    実際の起動の経路（cli の uvicorn・停止の見張り）で確かめる。"""
+    data = tmp_path / "d"
+    script = tmp_path / "run.py"
+    port = 19400 + os.getpid() % 500
+    script.write_text(textwrap.dedent(f"""
+        import asyncio, sys, time
+        from contextlib import asynccontextmanager
+        from noesis import main as m, sources, store, writer
+        orig = m.app.router.lifespan_context
+        @asynccontextmanager
+        async def ls(app):
+            async with orig(app):
+                store.stage_items([sources.make_item(kind="news", source="S", source_key="rss:s", title=f"記事 {{i}}", url=f"https://a.test/{{i}}") for i in range(3)])
+                asyncio.create_task(asyncio.to_thread(writer.run, "news.long", lambda: time.sleep(300)))      # 書き手を長く塞ぐ
+                open({str(tmp_path / 'ready')!r}, "w").write("1")
+                yield
+        m.app.router.lifespan_context = ls
+        from noesis.cli import main
+        sys.exit(main(["run"]))
+    """))
+    env = {**os.environ, "NOESIS_DATA": str(data), "NOESIS_AUTO": "0", "NOESIS_PORT": str(port), "NOESIS_HOST": "127.0.0.1",
+           "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    unblock = lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT})  # noqa: E731
+    proc = subprocess.Popen([sys.executable, str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=unblock)
+    try:
+        assert wait_for(lambda: (tmp_path / "ready").exists(), 30)
+        time.sleep(1.5)
+        t0 = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=30)
+        assert time.monotonic() - t0 < 20
+        out = proc.stdout.read().decode()
+        assert "停止時の保存が" in out and "news.long" in out      # 止まらなかった理由が残る
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    import sqlite3
+    db_file = data / "news" / "news.sqlite3"
+    if db_file.exists():
+        assert sqlite3.connect(db_file).execute("PRAGMA integrity_check").fetchone()[0] == "ok"

@@ -22,6 +22,7 @@ import time
 from collections import Counter, deque
 from collections.abc import Callable
 from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -144,6 +145,7 @@ class Coordinator:
         self.failures = 0
         self.last_error = ""
         self.stopped = False
+        self.current: tuple[str, float] | None = None      # 書き手が今やっている仕事の名前と始めた時刻（停止が間に合わないとき、理由を記録に出す）
 
     # ---- スレッド ----
 
@@ -174,7 +176,11 @@ class Coordinator:
         self.writes[name] += 1
         if rest.active():
             self.rest_writes.append({"at": datetime.now(_UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "name": name, "user": bool(user)})
-        result = fn()
+        self.current = (name, time.monotonic())
+        try:
+            result = fn()
+        finally:
+            self.current = None
         if name.startswith(DB_WRITE_PREFIXES) and not self.stopped:      # DB を書いた処理だけ、WAL を checkpoint する機会（次の間隔）を作る
             if self._since is None:
                 self._since = time.monotonic()
@@ -205,6 +211,7 @@ class Coordinator:
             except queue.Empty:
                 job = None
             if job is _STOP:
+                self._fail_pending()
                 return
             if job is not None and job[3] is not None:
                 name, fn, user, fut = job
@@ -216,6 +223,16 @@ class Coordinator:
                 self._tick()
             except Exception:  # noqa: BLE001
                 logger.exception("まとめ書きの確認に失敗しました")
+
+    def _fail_pending(self) -> None:
+        """停止のあとに残った仕事は、待っている呼び手が永久に待たないよう、失敗で返す。"""
+        while True:
+            try:
+                job = self._q.get_nowait()
+            except queue.Empty:
+                return
+            if job is not _STOP and job is not None and job[3] is not None:
+                job[3].set_exception(RuntimeError("停止中のため書けません"))
 
     # ---- 設定 ----
 
@@ -711,16 +728,28 @@ class Coordinator:
         except OSError:
             pass
 
-    def shutdown(self) -> dict:
-        """停止: バッファを書いて、WAL を空にして、スレッドを止める。"""
+    def shutdown(self, timeout: float = 10.0) -> dict:
+        """停止: バッファを書いて、WAL を空にして、スレッドを止める。
+
+        書き手が長い仕事（SQLite の 1 トランザクション）の最中なら、timeout 秒まで待つ。間に合わなければ、理由を記録に出して諦める
+        （途中のトランザクションは SQLite が戻す・バッファの分は次回の取得で取り直す）。systemd の TimeoutStopSec 内に必ず止めるため。
+        """
         info: dict = {}
         if self._thread is not None and self._thread.is_alive():
+            fut: Future = Future()
+            self._q.put(("flush:shutdown", lambda: self._final(), True, fut))
             try:
-                info = self.run("flush:shutdown", lambda: self._final(), user=True)
+                info = fut.result(timeout=timeout)
+            except FuturesTimeout:
+                cur = self.current
+                from noesis import logbuf
+
+                logbuf.stop_note("停止時の保存が %.0f 秒で終わりませんでした: 書き手は %s を実行中（%.0f 秒）・未保存のバッファ %d 件。SQLite の未確定の書き込みは戻ります"
+                                 % (timeout, cur[0] if cur else "?", time.monotonic() - cur[1] if cur else 0, self.buf.count()))
             except Exception:  # noqa: BLE001
                 logger.exception("停止時の保存に失敗しました")
             self._q.put(_STOP)
-            self._thread.join(timeout=10)
+            self._thread.join(timeout=0.5)
         elif not self.buf.empty():
             info = self._final()
         self.stopped = True

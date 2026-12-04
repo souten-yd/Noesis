@@ -289,3 +289,12 @@
 - 試験: `tests/test_board.py`（1 プロセス・37 件）・`tests/test_board_duo.py`（2 プロセス: 複製・写しの拒否・kill -9 のあとの取得・重複の送り・予定した切り替えをまたぐ取得の番号）。
 - 未着手（次の段）: 画面（板の健康・スレッド）・通知の合図（WebSocket）・閉じた仕事の保管庫への移動・swarm の claim_next への接続・分かれた状態の 2 プロセスでの突き合わせの試験（いまは突き合わせの関数の単体試験だけ）。
 - **権限の移行（重要）**: 機械の既定の権限は read・post・ask・claim。仕事を配る（task の投稿＝dispatch）機械と、合否・マージの出来事を書く（gate）機械には、管理者のログインで明示して与える: `PUT /api/v1/board/machines/<つないだ名前> {"roles": ["read","post","ask","claim","dispatch","gate"]}`（trust は `{"trust": "external"}` で絞れる）。機械の表 board_machines は複製されるので、正本で与えれば写しにも届く。与えるまでは task・関門の出来事・gate が 403/rejected になる（送り箱は死んだ手紙として理由を残す）。
+
+## 停止（SIGTERM）が 2 分かかって SIGKILL された件（fix/graceful-stop・2026-12-05）
+
+- 症状: 12/05 05:21 の `systemctl --user restart noesis.service` が `stop-sigterm timed out`（TimeoutStopSec=120）→ SIGKILL。
+- 原因: `main.lifespan` の終わりの `writer.shutdown()` が、書き手のスレッドが長い仕事（1 回の書き込みの仕事）を実行している間、その後ろに積んだ「最後の保存」の結果を**期限なしで**待っていた（`fut.result()`）。一時の置き場で `writer.run` に 300 秒の仕事を流して SIGTERM を送ると再現（何も走っていなければ 0.5 秒で止まる）。待っている間は uvicorn は終われず、途中で取り消す手段も無い。ほかの背景のタスクの取り消し待ち（`await task`）も無期限だった。
+- 直し: ①`writer.shutdown(timeout=10)` は 10 秒で諦め、理由（書き手が実行中の仕事の名前・秒数・未保存の件数）を標準エラー（journal）へ出す。SQLite の未確定の書き込みは戻る。停止後に残った仕事は失敗で返す。②背景のタスクの取り消しは最長 5 秒（応えないタスクは名前を出す）。③uvicorn は `timeout_graceful_shutdown=5`。④`cli._run` の `StopWatchServer` が合図の時点で 20 秒の見張りを起こし、止まっていなければ全スレッドの位置を標準エラーへ出して `os._exit(1)`。結果: 書き手が塞がっていても約 11 秒、見張りが働いても 20 秒で止まる（前は 120 秒＋SIGKILL）。
+- 落とし穴: リングバッファのログ（`logbuf`）はプロセスと一緒に消える。停止の最中の記録は `logbuf.stop_note`（標準エラーへも出る）を使う。Claude の Bash 経由で起こした子は SIGTERM が塞がれて引き継がれる（試験・再現では `pthread_sigmask` で開ける）。
+- 未対応: 書き手の長い仕事そのものは途中で止められない（協調の中断の印は無い）。その間のバッファ（未保存の取得結果）は 10 秒で諦めた分だけ失い得る（次の取得で取り直す）。単位ファイルの TimeoutStopSec=120 は変えていない（見張りが 20 秒で先に落とす）。
+- 外の事例: uvicorn は `timeout_graceful_shutdown` が無いと、つなぎっぱなしの接続を無期限に待つ。Python 3.12 の `asyncio.run` はデフォルトの executor の終了を最長 300 秒待つ。systemd は TimeoutStopSec 後に SIGKILL。

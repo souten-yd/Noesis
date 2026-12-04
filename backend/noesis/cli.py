@@ -334,8 +334,58 @@ def _run(args: argparse.Namespace) -> int:
     host, port = config.listen()
     access = bool(settings.load()["storage"]["access_log"])      # アクセスのログは既定で切（書き込みを増やさない）
     print(f"待ち受け: http://{host}:{port}")
-    uvicorn.run("noesis.main:app", host=host, port=port, log_level="warning", access_log=access)
+    config_ = uvicorn.Config("noesis.main:app", host=host, port=port, log_level="warning", access_log=access,
+                             timeout_graceful_shutdown=GRACEFUL_SECONDS)      # つなぎっぱなしの接続に止められない
+    _make_stop_watch_server()(config_).run()
     return 0
+
+
+GRACEFUL_SECONDS = 5      # 接続を閉じるのを待つ時間（systemd の TimeoutStopSec=120 より十分短く・止まるまで最長 DEADLINE_SECONDS）
+DEADLINE_SECONDS = 20      # 停止の合図から、何があっても落とすまでの時間
+
+
+def _dump_threads() -> str:
+    import sys
+    import threading
+    import traceback
+
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for ident, frame in sys._current_frames().items():  # noqa: SLF001
+        out.append(f"--- {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame)[-6:]))
+    return "\n".join(out)
+
+
+def _arm_deadline(seconds: float = DEADLINE_SECONDS) -> None:
+    """停止の合図から seconds 秒で止まっていなければ、止まらない理由（全スレッドの今の位置）を記録に出して終わる。
+    SQLite の書き込みの途中でも、未確定の分は WAL が戻す。120 秒待たされて SIGKILL されるより、理由が残る。"""
+    import os
+    import threading
+    import time
+
+    def run() -> None:
+        time.sleep(seconds)
+        from noesis import logbuf
+
+        logbuf.stop_note(f"停止の合図から {seconds:g} 秒で止まりませんでした。強制的に終わります。各スレッドの位置:\n{_dump_threads()}")
+        os._exit(1)
+
+    threading.Thread(target=run, name="noesis-stop-deadline", daemon=True).start()
+
+
+def _make_stop_watch_server():
+    import uvicorn
+
+    class StopWatchServer(uvicorn.Server):
+        _armed = False
+
+        def handle_exit(self, sig, frame):  # noqa: ANN001
+            if not self._armed:
+                self._armed = True
+                _arm_deadline()
+            super().handle_exit(sig, frame)
+
+    return StopWatchServer
 
 
 def main(argv: list[str] | None = None) -> int:
