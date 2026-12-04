@@ -4,7 +4,7 @@
 
 ## 形
 - 板の正本は Noesis（QNAP が正本・PC は複製）。表 `board_posts`（追記だけ・id が順序）・`board_tasks`（仕事の今の状態・取得の持ち主と番号と期限）・`board_machines`（機械ごとの権限と信頼）。複製は既存の `repl_log` の trigger に乗る（新しい経路なし）。
-- 認証は機械ごとの鍵＝連携トークン（scope=link）。機械の名前はトークンの持ち主（つないだ名前）から決め、本文の申告は信じない。権限は read・post・ask・claim・dispatch・gate（既定は全部。管理者が機械ごとに絞る・取り消せる）。
+- 認証は機械ごとの鍵＝連携トークン（scope=link）。機械の名前はトークンの持ち主（つないだ名前）から決め、本文の申告は信じない。権限は read・post・ask・claim・dispatch・gate。**新しくつないだ機械の既定は read・post・ask・claim だけ**。dispatch（仕事を配る）・gate（完了を決める）は管理者が `PUT /board/machines/{name}` で明示して与えたときだけ（取り消せる）。
 - 書く・取る・延長・手放す・合否は **正本だけ**。写し・切り替え中の新しい取得は 409（`not_primary`）。延長だけは切り替え中も通す（WriteFence の例外）。
 
 ## 取得（claim）

@@ -27,6 +27,7 @@ def machine(node, name: str = "pc-duo") -> httpx.Client:
     pub = X25519PrivateKey.generate().public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     r = httpx.post(f"{node.url}/api/v1/link/pair", json={"code": code, "name": name, "public_key": base64.b64encode(pub).decode()}, timeout=30)
     assert r.status_code == 200, r.text
+    node.api("PUT", f"/board/machines/{name}", json={"roles": ["read", "post", "ask", "claim", "dispatch", "gate"]}).raise_for_status()      # 既定では dispatch・gate は無い。管理者が明示して与える
     return httpx.Client(base_url=f"{node.url}/api/v1", headers={"Authorization": f"Bearer {r.json()['token']}"}, timeout=30)
 
 

@@ -273,3 +273,4 @@
 - 入口の設計は `docs/PLAN-board.md`。コードは `backend/noesis/board.py`（中身）・`board_router.py`（API）・`board_guard.py`（秘密・指示らしい文の検査）。表は news DB の `board_posts`・`board_tasks`・`board_machines`（複製の対象なので、既存の `repl_log` に自動で乗る）。
 - 試験: `tests/test_board.py`（1 プロセス・37 件）・`tests/test_board_duo.py`（2 プロセス: 複製・写しの拒否・kill -9 のあとの取得・重複の送り・予定した切り替えをまたぐ取得の番号）。
 - 未着手（次の段）: 画面（板の健康・スレッド）・通知の合図（WebSocket）・閉じた仕事の保管庫への移動・swarm の claim_next への接続・分かれた状態の 2 プロセスでの突き合わせの試験（いまは突き合わせの関数の単体試験だけ）。
+- **権限の移行（重要）**: 機械の既定の権限は read・post・ask・claim。仕事を配る（task の投稿＝dispatch）機械と、合否・マージの出来事を書く（gate）機械には、管理者のログインで明示して与える: `PUT /api/v1/board/machines/<つないだ名前> {"roles": ["read","post","ask","claim","dispatch","gate"]}`（trust は `{"trust": "external"}` で絞れる）。機械の表 board_machines は複製されるので、正本で与えれば写しにも届く。与えるまでは task・関門の出来事・gate が 403/rejected になる（送り箱は死んだ手紙として理由を残す）。

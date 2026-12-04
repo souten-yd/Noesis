@@ -33,14 +33,40 @@ def machine(client, name: str) -> FakeControlDeck:
     return peer
 
 
+ALL_ROLES = ["read", "post", "ask", "claim", "dispatch", "gate"]
+
+
+def grant(client, name: str, roles=ALL_ROLES) -> None:
+    assert client.put(f"/api/v1/board/machines/{name}", json={"roles": roles}, headers=CSRF_HEADERS).status_code == 200
+
+
 @pytest.fixture()
 def pc(client):
-    return machine(client, "pc-a")
+    m = machine(client, "pc-a")
+    grant(client, "pc-a")      # 配り手・関門の機械として、管理者が明示して与える（既定では与えない）
+    return m
 
 
 @pytest.fixture()
 def mac(client):
-    return machine(client, "mac-b")
+    m = machine(client, "mac-b")
+    grant(client, "mac-b")
+    return m
+
+
+def test_default_roles_exclude_dispatch_and_gate_until_granted(client):
+    # 目的: 新しくつないだ機械は read・post・ask・claim だけ。仕事を配る（dispatch）・完了を決める（gate）は管理者が明示して与えたときだけ通る（板に紛れ込む指示への守り・11.1）
+    m = machine(client, "fresh-c")
+    t = task()
+    assert post(m, t)[0]["status"] == "rejected" and "dispatch" in post(m, task())[0]["reason"]
+    assert post(m, p("outcome", {"event": "merged"}))[0]["status"] == "rejected"
+    assert m.post("/board/tasks/x-aaaaaa/gate", {"passed": ["t1"]}).status_code == 403
+    assert post(m, p("message", {"text": "普通の書き込みは通る"}))[0]["status"] == "ok"
+    assert [x for x in client.get("/api/v1/board/machines").json()["machines"] if x["name"] == "fresh-c"][0]["roles"] == ["ask", "claim", "post", "read"]
+    grant(client, "fresh-c", ["read", "post", "ask", "claim", "dispatch", "gate"])
+    assert post(m, t)[0]["status"] == "ok"
+    assert m.post(f"/board/tasks/{t['uid']}/gate", {"passed": ["t1"]}).status_code in (200, 409)
+    assert post(m, p("outcome", {"event": "merged"}))[0]["status"] == "ok"
 
 
 @pytest.fixture(autouse=True)
@@ -176,6 +202,7 @@ def test_read_marks_trust_and_filters(pc):
 def test_concurrent_claims_have_exactly_one_winner(client):
     # 目的: 同時の claim で勝つのは 1 人（Write Coordinator の 1 本の書き手で原子的）。負けは「取れる物が無い」
     ms = [machine(client, f"m{i}") for i in range(6)]
+    grant(client, "m0")
     make_task(ms[0])
     out: list = []
 
