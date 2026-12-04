@@ -616,7 +616,25 @@ def _sql_dt(value: datetime) -> str:
     return kg._sql_dt(value)  # noqa: SLF001
 
 
-def overview(db: Session, scopes: list[str], *, limit: int | None = None, isolated: int | None = None, edges_max: int | None = None, timing: dict | None = None) -> dict:
+FIRST_EDGE_RATIO = 3      # 最初の 1 枚の線は、点の数のこの倍まで（全体の既定＝点 1 万・線 3 万と同じ比）
+FRAME_KEEP, FRAME_PAD, FRAME_MIN = 0.97, 20.0, 30      # 見える範囲: 中心から 97% の点が入る範囲に余白 20（画面の pages/KnowledgeMap.tsx と同じ決まり）
+
+
+def _frame(db: Session, ids: list[int]) -> dict | None:
+    """保存した配置での、全体の地図の見える範囲。最初の 1 枚（少ない点）を、あとから全部が届いたときと同じ範囲で描くために返す（届いたときに絵が動かない）。配置が無ければ None。"""
+    if not ids:
+        return None
+    pts = [(float(x), float(y)) for x, y in db.connection().exec_driver_sql(f"SELECT x, y FROM map_layout WHERE entity_id IN {kg_view.IDS_IN}", (kg_view.id_list(ids),))]
+    if len(pts) <= FRAME_MIN:
+        return None
+    rs = sorted(math.hypot(x, y) for x, y in pts)
+    lim = rs[int(len(rs) * FRAME_KEEP)]
+    inner = [(x, y) for x, y in pts if math.hypot(x, y) <= lim]
+    xs, ys = [p[0] for p in inner], [p[1] for p in inner]
+    return {"x": [round(min(xs) - FRAME_PAD, 4), round(max(xs) + FRAME_PAD, 4)], "y": [round(min(ys) - FRAME_PAD, 4), round(max(ys) + FRAME_PAD, 4)]}
+
+
+def overview(db: Session, scopes: list[str], *, limit: int | None = None, isolated: int | None = None, edges_max: int | None = None, timing: dict | None = None, first: int | None = None) -> dict:
     """最初に出す全体の地図。次数＋最近（RECENT_DAYS 日）の線 2 倍の重みの上位 limit 点・その間の線（確かさの順に edges_max 本まで）・まとまり・孤立した点。
     上限は設定（map.limits）。引数で渡せば（天井まで）それを使う。timing に辞書を渡すと段ごとの秒（rank 集計・nodes 点の読み出し・edges 線・isolated・layout）を入れる（map-bench 用）。1 回の集計 SQL で次数を数える。点の番号は json_each で 1 つの引数にして渡す（点が何万でも SQL の引数の上限に当たらない）。"""
     cfg = map_limits()
@@ -646,6 +664,14 @@ def overview(db: Session, scopes: list[str], *, limit: int | None = None, isolat
     lap("rank")
     deg = {int(o): (int(d), int(r or 0)) for o, d, r in ranked}
     ids = list(deg)
+    # 最初の 1 枚（first）: 上位 first 点とその間の線だけを返し、残りは画面があとから全体を取りに来る（初期表示を軽く。docs/design-map-performance.md）。
+    # 全体と同じ順位の先頭なので、あとから届く全体は「点が増えるだけ」。丸の大きさの段（全体の degree の分布）と見える範囲（frame）も付けて、届いたときに絵が動かないようにする。
+    head: dict | None = None
+    if first is not None and 0 < first < len(ids):
+        head = {"of": len(ids), "degrees": sorted((d for d, _r in deg.values()), reverse=True), "frame": _frame(db, ids)}
+        ids = ids[:max(10, int(first))]
+        edges_max = min(edges_max, len(ids) * FIRST_EDGE_RATIO)
+        isolated = 0
     ents = _entity_rows(db, ids)
     comm = _community_of(db, ids)
     lap("nodes")
@@ -682,7 +708,7 @@ def overview(db: Session, scopes: list[str], *, limit: int | None = None, isolat
     lap("communities")
     layout = attach_layout(db, nodes)
     lap("layout")
-    return {"nodes": nodes, "edges": edges, "isolated": iso, "communities": comms, "layout": layout,
+    return {"nodes": nodes, "edges": edges, "isolated": iso, "communities": comms, "layout": layout, **({"first": head} if head else {}),
             "totals": {"with_relations": total_with, "edges": total_edges, "shown_nodes": len(nodes), "shown_edges": len(edges)},
             "truncated": total_with > len(nodes) or truncated_edges, "limit": limit,
             "limits": {"nodes": limit, "edges": edges_max, "isolated": isolated, "ceiling": dict(ceil)}}

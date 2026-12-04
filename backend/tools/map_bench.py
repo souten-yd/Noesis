@@ -170,7 +170,7 @@ def measure_server(data_dir: Path, sizes: list[int], runs: int, label: str) -> l
 
 # ---- 画面の測定 ----
 
-def measure_browser(data_dir: Path, sizes: list[int], browser: str, port: int, tmp: Path, gl: str = "gpu") -> list[dict]:
+def measure_browser(data_dir: Path, sizes: list[int], browser: str, port: int, tmp: Path, gl: str = "gpu", viewport: tuple[int, int] = (1280, 800), cpu: int = 1, shots: str = "") -> list[dict]:
     node = shutil.which("node")
     if not node or not (ROOT / "frontend" / "node_modules" / "@playwright").exists():
         print("画面の測定には node と frontend/node_modules（Playwright）が要ります。--no-browser で飛ばせます", file=sys.stderr)
@@ -203,7 +203,7 @@ def measure_browser(data_dir: Path, sizes: list[int], browser: str, port: int, t
             ceil = settings.MAP_LIMIT_CEIL
             cfgs.append({"size": s, "limits": {"nodes": min(s, ceil["nodes"]), "edges": min(s * 3, ceil["edges"]), "isolated": 0, "community_nodes": 1000, "community_edges": 5000}})
         spec = tmp / "spec.json"
-        spec.write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "user": user, "password": pw, "browser": browser, "gl": gl, "settings_path": str(data_dir / "news" / "settings.json"), "cases": cfgs}), encoding="utf-8")
+        spec.write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "user": user, "password": pw, "browser": browser, "gl": gl, "viewport": list(viewport), "cpu": cpu, "shots": shots, "settings_path": str(data_dir / "news" / "settings.json"), "cases": cfgs}), encoding="utf-8")
         p = subprocess.run([node, "scripts/map-bench.mjs", str(spec)], cwd=ROOT / "frontend", capture_output=True, text=True, timeout=3600, env={**os.environ, "NOESIS_DATA": str(data_dir)})
         if p.stderr.strip():
             print(p.stderr.strip()[-3000:], file=sys.stderr, flush=True)
@@ -240,7 +240,7 @@ def decide(rows: list[dict]) -> dict:
 
 
 def markdown(report: dict) -> str:
-    lines = [f"# 知識の地図の上限の実測（{report['at']}）", "", f"- データ: {report['dataset']}", f"- 機材: {report['machine']}", f"- ブラウザ: {report.get('browser') or '（測っていない）'}（ヘッドレス。描画: {report.get('renderer') or '-'}）", ""]
+    lines = [f"# 知識の地図の上限の実測（{report['at']}）", "", f"- データ: {report['dataset']}", f"- 機材: {report['machine']}", f"- ブラウザ: {report.get('browser') or '（測っていない）'}（ヘッドレス。描画: {report.get('renderer') or '-'}。画面: {report.get('screen') or '-'}）", ""]
     for name, block in report["tables"].items():
         lines += [f"## {name}", "", "| 点 | 線 | 集計+取り出し(s) | 集計 | 点 | 線 | 配置 | JSON(KB) | gzip(KB) | サーバー RSS(MB) | まとまり(s) | 描画(s) | 操作の P50(ms) | 操作の P95(ms) | 平均(ms) | fps | ブラウザ JS ヒープ(MB) |",
                   "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -254,6 +254,12 @@ def markdown(report: dict) -> str:
         for r in block["rows"]:
             if (r.get("browser") or {}).get("error"):
                 lines.append(f"- 点 {r['size']} の画面の測定は失敗: {r['browser']['error'][:160]}")
+        if any((r.get("browser") or {}).get("stages") for r in block["rows"]):
+            lines += ["", "開いてからの段ごとの時刻（ms）: 応答が届く → 配置の組み立ての前 → 後 → グラフへ入れ始め → 描き終わり", "", "| 点 | 最初に描く点 | 応答(KB・圧縮後) | 応答(ms) | 応答が届く | 組み立ての前 | 後 | 入れ始め | 描き終わり（最初の 1 枚） | 全体が入る |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            for r in block["rows"]:
+                s = (r.get("browser") or {}).get("stages")
+                if s:
+                    lines.append(f"| {r['size']} | {(r.get('browser') or {}).get('first_nodes', '-')} | {s.get('api_kb')} | {s.get('api_ms')} | {s.get('api')} | {s.get('build0')} | {s.get('build1')} | {s.get('draw0')} | {s.get('drawn')} | {s.get('full') or '-'} |")
         d = block["decision"]
         lines += ["", f"既定の決め方: サーバー {BUDGET['server_s']} 秒・描画 {BUDGET['draw_s']} 秒・操作 {BUDGET['fps']:.0f}fps（P50 の逆数）以内に収まる最大の点の数 = **{d['max_ok']}**"
                   + ("" if d["browser_included"] else "（画面は測っていない＝サーバーだけの判断）"), ""]
@@ -272,6 +278,9 @@ def main() -> int:
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--browser", default="chromium", choices=["chromium", "firefox", "webkit"])
     ap.add_argument("--gl", default="gpu", choices=["gpu", "swiftshader"], help="chromium の描画: gpu（実 GPU）・swiftshader（ソフトウェア。GPU の無い機器の下限の目安）")
+    ap.add_argument("--viewport", default="1280x800", help="画面の大きさ（幅x高さ。768 未満の幅は携帯として開く＝タッチ・画素の密度 3）")
+    ap.add_argument("--cpu", type=int, default=1, help="CPU を何分の 1 に遅くするか（chromium だけ。携帯の目安は 4）")
+    ap.add_argument("--shots", default="", help="描き終わった画面の写真の置き場（空なら撮らない）")
     ap.add_argument("--runs", type=int, default=3, help="サーバーの測定の回数（中央値）")
     ap.add_argument("--edge-ratio", type=float, default=2.5, help="合成の線の数 / 関係のある点の数")
     ap.add_argument("--port", type=int, default=18799)
@@ -292,7 +301,9 @@ def main() -> int:
         report["dataset"] = f"合成（点 {info['nodes']}・孤立 {info['isolated']}・線 {info['edges']}・まとまり {info['communities']}）"
         rows = measure_server(syn, sizes, a.runs, "合成")
         if not a.no_browser:
-            br = measure_browser(syn, [r["size"] for r in rows if not r.get("error")], a.browser, a.port, work, a.gl)
+            vw, vh = (int(x) for x in a.viewport.lower().split("x"))
+            br = measure_browser(syn, [r["size"] for r in rows if not r.get("error")], a.browser, a.port, work, a.gl, (vw, vh), max(1, a.cpu), a.shots)
+            report["screen"] = f"{vw}×{vh}・CPU 1/{max(1, a.cpu)}"
             by = {b["size"]: b for b in br}
             for r in rows:
                 r["browser"] = by.get(r["size"])

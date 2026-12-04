@@ -84,15 +84,25 @@ export const TOP_N = 20, TOP_FRAC = 0.05, TOP_SCALE = 3, TIERS = 20;      // 主
 export const TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45;
 export const TOP_GLOW = { radius: 6.5, alpha: 0.55, alphaLight: 0.4 };      // 主役の光: 半径は丸の半径の倍率（ふつうは 3.2）・中心の濃さ
 export interface DegreeTiers { tier: Int8Array; top: Int16Array }      // top[i]: 主役の順位 0〜TOP_N-1・主役でなければ -1
-export function degreeTiers(degrees: ArrayLike<number>, ids: ArrayLike<number>): DegreeTiers {
+/** 見える範囲 bb（世界の座標）を幅 w・高さ h の画面に出したとき、世界の 1 単位が画面の何 px になるか（拡大しない＝ratio 1）。
+ *  sigma 3.0.2 の座標の変換（normalization の createNormalizationFunction・getCorrectionRatio・matrixFromCamera）と同じ式。グラフを sigma につなぐ前に丸の倍率を決めるのに使う
+ *  （つないでから測ると、全部の点・線をもう 1 回計算し直すことになる）。sigma の版を上げたら、e2e/map-first.spec.ts の「測り直した値と同じ」が食い違いを見つける。 */
+export function frameScale(bb: { x: [number, number]; y: [number, number] }, w: number, h: number, pad: number): number {
+  const bw = bb.x[1] - bb.x[0] || 1, bh = bb.y[1] - bb.y[0] || 1, vr = h / w, gr = bh / bw;
+  const corr = (vr < 1 && gr > 1) || (vr > 1 && gr < 1) ? 1 : Math.min(Math.max(gr, 1 / gr), Math.max(1 / vr, vr));
+  return ((Math.min(w, h) - 2 * pad) * corr) / Math.max(bw, bh);
+}
+/** all: 地図の全体の degree（渡した点がその上位の一部のとき。最初の 1 枚）。段の境目と主役の数を全体で決めるので、あとから全体が届いても丸の大きさが変わらない。 */
+export function degreeTiers(degrees: ArrayLike<number>, ids: ArrayLike<number>, all?: ArrayLike<number>): DegreeTiers {
   const n = degrees.length, tier = new Int8Array(n), top = new Int16Array(n).fill(-1);
   const order = Array.from({ length: n }, (_, i) => i).filter((i) => degrees[i] > 0).sort((a, b) => degrees[b] - degrees[a] || ids[a] - ids[b]);
-  const nt = Math.min(TOP_N, Math.max(1, Math.ceil(order.length * TOP_FRAC)));
+  const whole = all ? Array.from(all).filter((d) => d > 0).sort((a, b) => a - b) : null;      // 小さい順
+  const nt = Math.min(TOP_N, Math.max(1, Math.ceil((whole ? whole.length : order.length) * TOP_FRAC)));
   order.slice(0, nt).forEach((i, k) => { top[i] = k; tier[i] = TIERS - 1; });
-  const rest = order.slice(nt).map((i) => degrees[i]).reverse();      // 小さい順
+  const rest = whole ? whole.slice(0, Math.max(0, whole.length - nt)) : order.slice(nt).map((i) => degrees[i]).reverse();      // 小さい順
   const first = new Map<number, number>();      // degree → それより小さい点の数（同じ数は同じ段）
   rest.forEach((d, k) => { if (!first.has(d)) first.set(d, k); });
-  for (const i of order.slice(nt)) tier[i] = Math.min(TIERS - 1, Math.floor((TIERS * first.get(degrees[i])!) / rest.length));
+  for (const i of order.slice(nt)) tier[i] = rest.length ? Math.min(TIERS - 1, Math.floor((TIERS * (first.get(degrees[i]) ?? rest.length)) / rest.length)) : 0;
   return { tier, top };
 }
 /** 拡大・縮小と丸・線の画面上の大きさ（sigma の zoomToSizeRatioFunction。画面の大きさ＝大きさ ÷ この値。ratio は 1 より大きいと縮小・小さいと拡大）。
