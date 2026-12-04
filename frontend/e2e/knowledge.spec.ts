@@ -125,7 +125,7 @@ for (const vp of SIZES) {
         const tmin = await stat(page, "topMin");
         expect(await stat(page, "topCount")).toBeGreaterThan(0);
         expect(await stat(page, "topCount")).toBeLessThanOrEqual(20);
-        expect(tmin).toBeGreaterThan(smax * 3.5);      // 主役は、ほかの最大の約 5 倍（35.8〜45 ÷ 7 ＝ 5.1〜6.4 倍）
+        expect(tmin).toBeGreaterThan(smax * 2.5);      // 主役は、ほかの最大の約 3 倍（21.6〜27 ÷ 7 ＝ 3.1〜3.9 倍。利用者 2026-12-04「5 倍は大きすぎる。3 倍くらい」）
         expect(await stat(page, "tiers")).toBeGreaterThan(1);      // 関係の数の段が複数に分かれる
         expect(await stat(page, "isoShown")).toBe(0);
         expect(await stat(page, "edgeColors")).toBe(1);

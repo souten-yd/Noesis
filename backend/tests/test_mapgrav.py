@@ -308,5 +308,5 @@ def test_degree_tier_constants_are_pinned_in_the_screen_formula():
     from pathlib import Path
 
     ts = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "features" / "knowledge" / "mapLayout.ts").read_text(encoding="utf-8")
-    assert "TOP_N = 20" in ts and "TOP_SCALE = 5" in ts and "TIERS = 20" in ts and "TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45" in ts
+    assert "TOP_N = 20" in ts and "TOP_SCALE = 3" in ts and "TIERS = 20" in ts and "TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45" in ts
     assert "export function degreeTiers" in ts and "export const tierRadius" in ts and "export const tierDim" in ts
