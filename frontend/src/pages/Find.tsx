@@ -101,7 +101,7 @@ export default function FindPage() {
   const channels = useNewsChannels().data?.channels ?? [];
   const all = kind === "all";
   return (
-    <div data-testid="find-page" className="mx-auto max-w-3xl px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6">
+    <div data-testid="find-page" className={`mx-auto px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6 ${q !== "" && all ? "max-w-3xl lg:max-w-[1400px]" : "max-w-3xl"}`}>
       <PageHeader title="探す" lead="記事・物・資料を、アーカイブ全体からまとめて探します。" />
       <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
         <span aria-current="true" className="grid min-h-11 place-items-center rounded-full bg-zinc-900 px-4 text-[13px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">探す</span>
@@ -113,9 +113,14 @@ export default function FindPage() {
         <>
           <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="find-title">「{q}」の検索結果</p>
           <div className="mt-2"><Segmented value={kind} onChange={setKind} items={KINDS} label="種類" testId="find-kind" rail /></div>
-          {(all || kind === "articles") && <Articles q={q} all={all} onPick={setKind} />}
-          {(all || kind === "things") && <Things q={q} all={all} onPick={setKind} />}
-          {(all || kind === "docs") && <Docs q={q} all={all} onPick={setKind} />}
+          {/* PC（1024px 以上）の「すべて」: 左に記事（主）・右に物と資料。1 つの種類を選ぶと読みやすい幅の 1 列 */}
+          <div data-testid="find-results" className={all ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,2fr)] lg:items-start lg:gap-x-10 xl:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)]" : ""}>
+            {(all || kind === "articles") && <Articles q={q} all={all} onPick={setKind} />}
+            <div className="min-w-0">
+              {(all || kind === "things") && <Things q={q} all={all} onPick={setKind} />}
+              {(all || kind === "docs") && <Docs q={q} all={all} onPick={setKind} />}
+            </div>
+          </div>
           <ArticleSheetHost fields={channels.map((c) => ({ id: c.id, name: c.name, color: c.color }))} onTopic={(t) => navigate(`/find?q=${encodeURIComponent(t)}`)} />
         </>
       )}

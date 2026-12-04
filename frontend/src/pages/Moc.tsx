@@ -10,7 +10,7 @@ const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP", { 
 export function MocIndexPage() {
   const q = useMocIndex();
   return (
-    <div className="nh-page mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-index">
+    <div className="nh-page pc-cols mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-index">
       <PageHeader back={{ to: "/entities", label: "Things の一覧" }} title="主題の入口" lead="調べ始める入口です。まとまりは関係（一緒に出る・型つき）から夜に自動で作ります。チャンネルは設定の検索テーマです。" />
       {q.isLoading && <LoadingRows rows={2} className="h-32" />}
       {q.isError && <ErrorNote onRetry={() => void q.refetch()}>入口を読み込めませんでした。</ErrorNote>}

@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { SPLIT, SplitView } from "../layouts/SplitView";
+import { useMediaQuery } from "../layouts/useShellHooks";
 import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityRow, type EntityType } from "../api/news";
 import { hoursSince } from "../api/events";
 import { mergeStage, useMergeAction, useMergeCandidates } from "../api/things";
@@ -20,10 +22,11 @@ const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP", { 
 function Row({ e, days, max }: { e: EntityRow; days: number; max: number }) {
   const fresh = hoursSince(e.last_seen) < 24;
   const n = days ? e.period_count : e.article_count;
+  const cur = useParams().id === String(e.id);      // PC の 2 列で、右に出している 1 件
   return (
     <li className="min-w-0">
-      <Link to={`/entities/${e.id}`} data-testid="entity-row" style={typeColorVars(e.type)}
-        className="nh-lift relative flex h-full min-h-[4.5rem] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-zinc-200 bg-white py-2.5 pl-4 pr-3 hover:border-accent-600 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-accent-400">
+      <Link to={`/entities/${e.id}`} data-testid="entity-row" style={typeColorVars(e.type)} data-kb-row aria-current={cur ? "page" : undefined}
+        className={`nh-lift relative flex h-full min-h-[4.5rem] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border bg-white py-2.5 pl-4 pr-3 hover:border-accent-600 dark:bg-zinc-900 dark:hover:border-accent-400 ${cur ? "border-accent-600 ring-1 ring-accent-600 dark:border-accent-400 dark:ring-accent-400" : "border-zinc-200 dark:border-zinc-800"}`}>
         <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-[var(--tc)] dark:bg-[var(--tcd)]" />
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">{e.name}</span>
@@ -65,7 +68,15 @@ function MergePanel() {
   );
 }
 
+/** 携帯・狭い PC: 一覧のページと 1 件のページを行き来する。PC（1280px 以上）: 左に一覧・右に 1 件（SplitView）。一覧の絞り込みは 1 件を開いても残る。 */
 export default function EntitiesPage() {
+  const split = useMediaQuery(SPLIT);
+  const { id } = useParams();
+  if (!split) return id ? <EntityPage /> : <EntitiesList />;
+  return <SplitView label="物の一覧" list={<EntitiesList pane level={id ? 2 : 1} />} detail={id ? <EntityPage /> : null} emptyTitle="物を選んでください" emptyHint="左の一覧から選ぶと、概要・関係・記事の年表がここに出ます。j / k キーで前後へ移れます。" />;
+}
+
+function EntitiesList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 | 2 }) {
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [days, setDays] = useState(0);
@@ -75,8 +86,8 @@ export default function EntitiesPage() {
   const max = Math.max(1, ...items.map((e) => (days ? e.period_count : e.article_count)));
   const filtered = Boolean(q.trim() || type || days);
   return (
-    <div className="nh-page mx-auto max-w-4xl space-y-4 p-3 md:p-6" data-testid="entities-page">
-      <PageHeader title="物" lead={<>記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</>}>
+    <div className={pane ? "space-y-3 p-4" : "nh-page mx-auto max-w-4xl space-y-4 p-3 md:p-6"} data-testid="entities-page">
+      <PageHeader level={level} title="物" lead={pane && level === 2 ? undefined : <>記事から AI（無料の LLM）が取り出した、モデル・ソフト・組織などの一覧です。{AI_MARK}なので、間違いを含みます。</>}>
         <p className="mt-3 flex flex-wrap gap-2">
           <ChipLink to="/moc" testId="things-moc-link">主題の入口</ChipLink>
           <ChipLink to="/map" testId="things-map-link">知識の地図</ChipLink>
@@ -104,7 +115,7 @@ export default function EntitiesPage() {
       {list.data && items.length > 0 && (
         <section aria-label="Things の一覧" className="space-y-2">
           <p className="num text-xs text-zinc-500" data-testid="entities-total">{list.data.total} 件{days ? `（大きい数は直近 ${days} 日の記事）` : ""}</p>
-          <ul className="nh-stagger grid gap-2 sm:grid-cols-2">{items.map((e) => <Row key={e.id} e={e} days={days} max={max} />)}</ul>
+          <ul className={`nh-stagger grid gap-2 ${pane ? "" : "sm:grid-cols-2"}`}>{items.map((e) => <Row key={e.id} e={e} days={days} max={max} />)}</ul>
         </section>
       )}
       <MergePanel />
@@ -115,12 +126,13 @@ export default function EntitiesPage() {
 export function EntityPage() {
   const id = Number(useParams().id);
   const q = useEntity(id);
+  const split = useMediaQuery(SPLIT);
   if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={4} className="h-24" /></div>;
   if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>そのThingsは見つかりません。<Link to="/entities" className="ml-2 font-semibold underline">Thingsの一覧へ</Link></ErrorNote></div>;
   const d = q.data;
   return (
-    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
-      <PageHeader back={{ to: "/entities", label: "Thingsの一覧" }} title={d.name} titleTestId="entity-name">
+    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
+      <PageHeader back={split ? undefined : { to: "/entities", label: "Thingsの一覧" }} title={d.name} titleTestId="entity-name">
         <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
           <TypeBadge type={d.type} />{hoursSince(d.last_seen) < 24 && <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><span className="nh-live" />24 時間以内に動き</span>}
         </p>
