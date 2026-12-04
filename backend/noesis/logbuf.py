@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import re
 from collections import deque
 from logging.handlers import RotatingFileHandler
@@ -57,3 +58,13 @@ def install(file_log: bool = False) -> RingHandler:
 
 def recent(limit: int = 200) -> list[dict]:
     return list(_ring.lines)[-limit:]
+
+
+def stop_note(message: str) -> None:
+    """停止の最中の記録。リングバッファはプロセスと一緒に消えるので、標準エラー（systemd の journal）へも書く。"""
+    logging.getLogger("noesis").error(message)
+    try:
+        sys.stderr.write(f"noesis 停止: {message}\n")
+        sys.stderr.flush()
+    except Exception:  # noqa: BLE001, S110
+        pass

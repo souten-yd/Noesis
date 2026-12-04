@@ -93,10 +93,10 @@ async def lifespan(app: FastAPI):
             udp.close()
         for task in tasks:
             task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        # 取り消しに応えない背景のタスクがあっても、最長 5 秒で先へ進む（止まらないものは名前を記録に出す）
+        _done, pending = await asyncio.wait(tasks, timeout=5)
+        for task in pending:
+            logbuf.stop_note(f"停止の合図に応えない背景のタスク: {task.get_coro()}")
         # 正常な停止（SIGTERM など）: バッファを書いてから終わる。直前の負荷の点も積んでおく（SIGTERM のときは必ず書き出す）
         try:
             loadlog.stage()
