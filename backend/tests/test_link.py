@@ -248,7 +248,9 @@ def test_link_token_cannot_call_any_management_api(client, cd):
     根拠: 2026-11-24 利用者の構想「管理はできない」。新しい管理の API を足して依存を付け忘れたら、この試験が落ちる。"""
     allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
                       ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair"),
-                      ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}")}      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
+                      ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}"),
+                      ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
+                      ("POST", "/api/v1/board/tasks/{uid}/transition"), ("POST", "/api/v1/board/tasks/{uid}/gate")}      # 掲示板（機械の鍵＝link。権限は board_machines の roles で絞る）      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
     checked = 0
     for route in api_routes(client.app):
         calls = _calls(route.dependant)

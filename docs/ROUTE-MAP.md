@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 33 本（作成中 0 本）、ノード: 19 個
+- ルート: 34 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 472 件: 合格 472・既知の不合格 0・新しい不合格 0
+- 検査 489 件: 合格 489・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 230 | 0 | 0 |
+| `api_auth` | 241 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 10 | 0 | 0 |
-| `guard` | 86 | 0 | 0 |
+| `guard` | 89 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 120 | 0 | 0 |
+| `owner_exists` | 123 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -72,7 +72,7 @@ flowchart LR
 | `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ | `read_token` `budget` | `backend/noesis/retrieval_router.py`<br>`backend/noesis/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし |
 
-### ControlDeck とのつなぎ（4 本）
+### ControlDeck とのつなぎ（5 本）
 
 ```mermaid
 flowchart LR
@@ -83,6 +83,7 @@ flowchart LR
   controldeck -->|"link-pair (api)"| backend
   controldeck -->|"link-read (api)"| news
   controldeck -->|"link-write (api)"| backend
+  controldeck -->|"link-board (api)"| backend
   controldeck -->|"link-secret (file)"| secret_store
 ```
 
@@ -91,6 +92,7 @@ flowchart LR
 | `link-pair` | つないだ ControlDeck | Noesis の API（FastAPI） | api | つなぐ番号の受け付け（POST /link/pair。認証なし） | `rate_limit` `approval` | `backend/noesis/link_router.py`<br>`backend/noesis/link.py` | 番号は 6 桁・10 分・1 回だけ・メモリだけ。同じ番号の間違い 5 回で無効・同じ IP は 10 分に 8 回で 429。管理者が画面で番号を出したときだけ受ける |
 | `link-read` | つないだ ControlDeck | ニュース・分析（記事の DB） | api | 変更の配り（/changes）・検索・調査の読み取り（トークンの範囲だけ。既定は公開） | `read_token` `auth` | `backend/noesis/link_router.py`<br>`backend/noesis/retrieval_router.py`<br>`backend/noesis/changes.py` | 金庫は vault スコープのトークンだけ |
 | `link-write` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ） | `link_token` `vault` | `backend/noesis/link_router.py`<br>`backend/noesis/knowledge_router.py`<br>`backend/noesis/knowledge/intake.py` | 管理の API には入れない。知識への書き込みは intake の入口 |
+| `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象） |
 | `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/noesis/link.py`<br>`backend/noesis/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
 
 ### 収集（外から取る）（6 本）

@@ -21,7 +21,8 @@ const ICONS = {
   diag: icon(<path d="M3 12h4l3-8 4 16 3-8h4" />),
 };
 
-/** まとめた行き先の中の 1 つ。match はこの項目が選ばれている道の前置き（/map は /map・/map/…）。max はページの幅（切り替えの並びを揃える）。 */
+/** まとめた行き先の中の 1 つ。max はページの幅と同じにする（PC の 2 段組み .pc-cols のページは、主の領域が 960px 以上で 72rem）。
+ * match はこの項目が選ばれている道の前置き（/map は /map・/map/…）。max はページの幅（切り替えの並びを揃える）。 */
 export interface SectionItem { to: string; label: string; match: string[]; max: string }
 export interface Destination { id: string; to: string; label: string; icon: ReactNode; /** この行き先に属する道 */ owns: string[]; sections?: SectionItem[] }
 
@@ -34,22 +35,22 @@ export const DESTINATIONS: Destination[] = [
       { to: "/map", label: "地図", match: ["/map"], max: "max-w-5xl" },
       { to: "/entities", label: "物", match: ["/entities"], max: "max-w-4xl" },
       { to: "/events", label: "出来事", match: ["/events"], max: "max-w-3xl" },
-      { to: "/moc", label: "主題の入口", match: ["/moc"], max: "max-w-3xl" },
+      { to: "/moc", label: "主題の入口", match: ["/moc"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
     ],
   },
   {
     id: "motion", to: "/watch", label: "動き", icon: ICONS.motion, owns: ["/watch", "/analytics"],
     sections: [
       { to: "/watch", label: "見張り", match: ["/watch"], max: "max-w-3xl" },
-      { to: "/analytics", label: "話題の動き", match: ["/analytics"], max: "max-w-6xl" },
+      { to: "/analytics", label: "話題の動き", match: ["/analytics"], max: "max-w-[1400px]" },
     ],
   },
   {
     id: "settings", to: "/settings", label: "設定", icon: ICONS.settings, owns: ["/settings", "/sources", "/diagnostics"],
     sections: [
-      { to: "/settings", label: "設定", match: ["/settings"], max: "max-w-3xl" },
+      { to: "/settings", label: "設定", match: ["/settings"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
       { to: "/sources", label: "取得先の管理", match: ["/sources"], max: "max-w-6xl" },
-      { to: "/diagnostics", label: "診断", match: ["/diagnostics"], max: "max-w-3xl" },
+      { to: "/diagnostics", label: "診断", match: ["/diagnostics"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
     ],
   },
 ];

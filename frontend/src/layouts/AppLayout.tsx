@@ -10,6 +10,7 @@ import { DESTINATIONS, IconMenu, LEGACY_NAV, destinationOf } from "./nav";
 import { FindBox } from "./FindBox";
 import { ReplicaBanner } from "./ReplicaBanner";
 import { SectionSwitch } from "./SectionSwitch";
+import { SPLIT, isSplitPath } from "./SplitView";
 import { useDrawerDrag } from "./useDrawerDrag";
 import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
 import { useShellMetrics } from "./useShellMetrics";
@@ -82,7 +83,10 @@ export function AppLayout({ username }: { username: string }) {
   const findInput = useRef<HTMLInputElement>(null);
   useEffect(() => {      // Ctrl+K / ⌘K で探す欄へ
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); findInput.current?.focus(); }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); findInput.current?.focus(); return; }
+      // 「/」でも探す欄へ（入力中・板が開いている間は文字として打てる）
+      const t = e.target as HTMLElement | null;
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) && !document.querySelector("[role=dialog][aria-modal=true]:not([inert])")) { e.preventDefault(); findInput.current?.focus(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -107,7 +111,8 @@ export function AppLayout({ username }: { username: string }) {
   const iconBtn = "grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800";
   const here = destinationOf(location.pathname).id;
   const tabs = navStyle === "tabs";
-  const fill = location.pathname === "/map";      // 知識の地図は主の領域いっぱい（余白なし・スクロールしない。段 5）
+  const split = useMediaQuery(SPLIT) && isSplitPath(location.pathname);      // PC の一覧と詳細の 2 列（出来事・物）。欄ごとにスクロールする
+  const fill = location.pathname === "/map" || split;      // 知識の地図は主の領域いっぱい（余白なし・スクロールしない。段 5）
   // 横の動きは自分で受ける（メニューを引く）。縦のスクロールだけブラウザに任せる。
   const panY = { touchAction: "pan-y pinch-zoom" } as const;
   return (
@@ -139,7 +144,7 @@ export function AppLayout({ username }: { username: string }) {
           </div>
         )}
         <ReplicaBanner />
-        <main data-shell-main data-fill={fill || undefined} style={panY} className={`min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
+        <main data-shell-main data-fill={fill || undefined} style={panY} className={`@container min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
           <SectionSwitch compact={fill} />
           <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
         </main>
