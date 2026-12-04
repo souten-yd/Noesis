@@ -125,6 +125,9 @@ ROUTES: tuple[Route, ...] = (
           _o("link_router.py", "retrieval_router.py", "changes.py"), "link", "金庫は vault スコープのトークンだけ"),
     Route("link-write", "controldeck", "backend", "api", "借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ）", ("link_token", "vault"),
           _o("link_router.py", "knowledge_router.py", "knowledge/intake.py"), "link", "管理の API には入れない。知識への書き込みは intake の入口"),
+    Route("link-board", "controldeck", "backend", "api", "分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409）", ("link_token", "no_secrets", "approval"),
+          _o("board_router.py", "board.py", "board_guard.py"), "link",
+          "機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）"),
     Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）", ("link_token", "no_secrets"),
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
     # ------------------------------------------------------------ fetch

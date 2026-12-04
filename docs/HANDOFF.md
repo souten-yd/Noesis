@@ -9,6 +9,8 @@
 > 2026-12-01（2）: 待ち受けのポートを **8790 に固定**した（利用者の決定。8787 は使わない）。QNAP の別のアプリ（node）が 8787・8788 を使っていたため。TCP の待ち受け・LAN の発見の UDP・QPKG（更新でも 8790 に戻る）・画面の案内・ControlDeck の探し方（8790 だけ）。推論 PC の常駐も hub.json を 8790 にした。
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
+> 2026-12-04: **分散の掲示板 段 1**（feat/board-stage1）。板の表・API・取得（claim・取得の番号）・期限の回収・突き合わせを Noesis に入れた。設計の入口は `docs/PLAN-board.md`。ControlDeck 側の送り箱と MCP は ControlDeck の feat/board-stage1。
+
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
 最終更新: 2026-12-01（画面の作り直し 段 0〜7・重複の整理。その前は 2026-11-30 の QNAP の読み書きの最小化とメモリの計画〔feat/qnap-io-memory〕。その前は Noesis 同士のデータリンクと負荷の計測〔feat/peer-link〕。その前は 知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
@@ -267,3 +269,9 @@
 - 設計は ARCHITECTURE の「arXiv の取り込み」。部品は `arxiv.py`、補いと言及は connector `arxiv_api`（`conn_impl.arxiv_api`）、RSS の整理は `service.refresh` の `arxiv.merge_feed_items`。試験は `tests/test_arxiv.py`（偽の RSS・Atom。外へ通信しない）。
 - **本番へ入れたあとに見ること**: ① arXiv の分野ごとの 1 日の新着の件数（funnel の arxiv・source_key ごとの saved／`same_arxiv_id`／`replace_not_stored`）② 保存済みの connectors.json に arxiv の件数（3,000/日）が残っていて足りるか ③ 新着の記事が全件になったので、下ごしらえ・取り出しの LLM の割り当てを食わないか（prep の上限・夜の埋め戻し）④ `arxiv_api` の 1 回の実行時間と、補い・言及の件数（connector の last）。
 - 落とし穴: 補いの空きは `polling` の `ok_at`（この版から記録）。入れた直後は一度も記録が無いので、最初の成功の 1 回あとから補いが働く。RSS 取得の 3 秒の間隔は、同時 4 本の取得では sleep 上限 10 秒に当たり厳密ではない（既存の仕組み）。
+
+## 掲示板 段 1（feat/board-stage1・2026-12-04）
+- 入口の設計は `docs/PLAN-board.md`。コードは `backend/noesis/board.py`（中身）・`board_router.py`（API）・`board_guard.py`（秘密・指示らしい文の検査）。表は news DB の `board_posts`・`board_tasks`・`board_machines`（複製の対象なので、既存の `repl_log` に自動で乗る）。
+- 試験: `tests/test_board.py`（1 プロセス・37 件）・`tests/test_board_duo.py`（2 プロセス: 複製・写しの拒否・kill -9 のあとの取得・重複の送り・予定した切り替えをまたぐ取得の番号）。
+- 未着手（次の段）: 画面（板の健康・スレッド）・通知の合図（WebSocket）・閉じた仕事の保管庫への移動・swarm の claim_next への接続・分かれた状態の 2 プロセスでの突き合わせの試験（いまは突き合わせの関数の単体試験だけ）。
+- **権限の移行（重要）**: 機械の既定の権限は read・post・ask・claim。仕事を配る（task の投稿＝dispatch）機械と、合否・マージの出来事を書く（gate）機械には、管理者のログインで明示して与える: `PUT /api/v1/board/machines/<つないだ名前> {"roles": ["read","post","ask","claim","dispatch","gate"]}`（trust は `{"trust": "external"}` で絞れる）。機械の表 board_machines は複製されるので、正本で与えれば写しにも届く。与えるまでは task・関門の出来事・gate が 403/rejected になる（送り箱は死んだ手紙として理由を残す）。
