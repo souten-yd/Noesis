@@ -367,6 +367,10 @@ def test_archive_keep_prunes_but_keeps_starred(client):
     ids = [add(f"https://k.test/{i}", title=f"k{i}", published=NOW - timedelta(days=i)) for i in range(5)]
     act(uid, ids[4], "star")
     channels.save({"channels": [ch()], "archive_keep": 1000})
+    from noesis import settings
+    st = settings.load()
+    st["storage"]["retention"]["enabled"] = False      # 旧の件数の上限の動き（保持の決まりが入っているときは安全弁で、test_retention.py）
+    settings.save(st)
     with news_db.session() as db:
         assert store.prune(db, channels.load()["archive_keep"]) == 0
         assert store.prune(db, 2) == 3           # 古い順に消す。star の k4 は残る
