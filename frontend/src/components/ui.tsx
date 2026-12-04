@@ -87,19 +87,51 @@ export function ErrorNote({ children, onRetry, className = "" }: { children: Rea
 
 // ---- ページの見出し ----
 /** どのページも同じ形の見出し（戻る・題・ひとことの説明・右の操作）。題の大きさ・太さをそろえる。 */
-export function PageHeader({ title, lead, back, actions, children, titleTestId }: {
+export function PageHeader({ title, lead, back, actions, children, titleTestId, level = 1 }: {
   title: ReactNode; lead?: ReactNode; back?: { to: string; label: string }; actions?: ReactNode; children?: ReactNode; titleTestId?: string;
+  /** 2: PC の 2 列で、右に詳細（題は h1）が出ているときの一覧の見出し（1 つの画面に h1 を 2 つ置かない） */
+  level?: 1 | 2;
 }) {
+  const H = level === 1 ? "h1" : "h2";
   return (
     <header className="min-w-0">
       {back && <Link to={back.to} className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-xs font-medium text-accent-700 hover:bg-accent-600/10 dark:text-accent-300"><span aria-hidden>←</span>{back.label}</Link>}
       <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
-        <h1 className="min-w-0 flex-1 break-words text-2xl font-bold leading-tight tracking-tight" data-testid={titleTestId}>{title}</h1>
+        <H className={`min-w-0 flex-1 break-words font-bold leading-tight tracking-tight ${level === 1 ? "text-2xl" : "text-lg"}`} data-testid={titleTestId}>{title}</H>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {lead && <p className="mt-1.5 max-w-prose text-xs leading-relaxed text-zinc-500">{lead}</p>}
       {children}
     </header>
+  );
+}
+
+// ---- 長い本文を折りたたむ ----
+/** 中身が max（px）より高いときだけ、下をぼかして切り、「続きを読む」で開く（PC の「今週」のまとめ・今週の流れ。docs/design-pc-layout.md）。
+ *  短い中身には何も足さない。高さは中の箱を測る（中身が後から届いても追う）。 */
+export function Clamp({ max, children, testId, more = "続きを読む" }: { max: number; children: ReactNode; testId?: string; more?: string }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const fit = () => setOver(el.offsetHeight > max + 40);      // 少しだけ長いものは切らない（切った分より「続きを読む」の方が場所を取る）
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [max]);
+  const cut = over && !open;
+  return (
+    <div data-testid={testId} data-clamped={cut ? "true" : "false"}>
+      <div style={cut ? { maxHeight: max, overflow: "hidden", WebkitMaskImage: "linear-gradient(#000 calc(100% - 56px), transparent)", maskImage: "linear-gradient(#000 calc(100% - 56px), transparent)" } : undefined}>
+        <div ref={inner}>{children}</div>
+      </div>
+      {over && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="clamp-toggle"
+        className="nh-press mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[13px] font-semibold text-accent-700 hover:bg-accent-600/10 dark:text-accent-300">{open ? "たたむ" : more}<span aria-hidden>{open ? "▴" : "▾"}</span></button>}
+    </div>
   );
 }
 

@@ -876,6 +876,83 @@ class Job(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class BoardPost(Base):
+    """掲示板の書き込み（追記だけ。board.py・docs/PLAN-board.md）。id は Noesis が振る順序の番号（各機械の時計は参考だけ）。uid は送り手が付ける冪等の鍵（同じ uid は 2 回入れない）。
+    quarantined=1 は指示らしい文を含むため隔離したもの（読み手へは返さない・捨てない）。心拍は保存しない（メモリだけ）。区分（sens）は public だけを受ける。"""
+
+    __tablename__ = "board_posts"
+    __table_args__ = (UniqueConstraint("uid", name="uq_board_post_uid"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uid: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))
+    machine: Mapped[str] = mapped_column(String(60))
+    author: Mapped[str] = mapped_column(Text, default="{}")
+    task_uid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    thread: Mapped[str] = mapped_column(String(64), default="")
+    sens: Mapped[str] = mapped_column(String(12), default="public")
+    refs: Mapped[str] = mapped_column(Text, default="[]")
+    schema_v: Mapped[int] = mapped_column(Integer, default=1)
+    body: Mapped[str] = mapped_column(Text, default="{}")
+    client_ts: Mapped[str] = mapped_column(String(24), default="")
+    created_at: Mapped[str] = mapped_column(String(24), default="")
+    quarantined: Mapped[int] = mapped_column(Integer, default=0)
+    q_reason: Mapped[str] = mapped_column(String(160), default="")
+
+
+Index("ix_board_posts_task", BoardPost.task_uid, BoardPost.id)
+Index("ix_board_posts_kind", BoardPost.kind, BoardPost.id)
+
+
+class BoardTask(Base):
+    """掲示板の仕事の今の状態（board.py）。取得（claim）はここの 1 行を原子的に書き換える。token は取得の番号（世代 << 32 | 取るたびに増える数）で、古い持ち主の書き込みを断る。
+    lease_until が過ぎた取得は回収され、再開待ちへ戻る。"""
+
+    __tablename__ = "board_tasks"
+
+    uid: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state: Mapped[str] = mapped_column(String(16), default="submitted")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    depends_on: Mapped[str] = mapped_column(Text, default="[]")
+    scope: Mapped[str] = mapped_column(Text, default="{}")
+    trust: Mapped[str] = mapped_column(String(12), default="any")
+    acceptance: Mapped[str] = mapped_column(Text, default="[]")
+    budget: Mapped[str] = mapped_column(Text, default="{}")
+    parent: Mapped[str] = mapped_column(String(64), default="")
+    escalation: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    holder: Mapped[str] = mapped_column(Text, default="{}")
+    holder_machine: Mapped[str] = mapped_column(String(60), default="")
+    token: Mapped[int] = mapped_column(BigInteger, default=0)
+    n: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[str] = mapped_column(String(24), default="")
+    claimed_at: Mapped[str] = mapped_column(String(24), default="")
+    last_progress_at: Mapped[str] = mapped_column(String(24), default="")
+    stall_asked_at: Mapped[str] = mapped_column(String(24), default="")
+    checkpoint: Mapped[str] = mapped_column(Text, default="{}")
+    dup_work: Mapped[str] = mapped_column(Text, default="[]")
+    created_by: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[str] = mapped_column(String(24), default="")
+    updated_at: Mapped[str] = mapped_column(String(24), default="")
+
+
+Index("ix_board_tasks_state", BoardTask.state, BoardTask.priority)
+
+
+class BoardMachine(Base):
+    """掲示板に書く機械（つないだ ControlDeck の名前）と、その権限（roles）・信頼（trust: internal｜external）。機械の鍵（連携トークン）は取り消せる。"""
+
+    __tablename__ = "board_machines"
+
+    name: Mapped[str] = mapped_column(String(60), primary_key=True)
+    roles: Mapped[str] = mapped_column(Text, default="[]")
+    trust: Mapped[str] = mapped_column(String(12), default="internal")
+    created_at: Mapped[str] = mapped_column(String(24), default="")
+    updated_at: Mapped[str] = mapped_column(String(24), default="")
+
+
 Index("ix_jobs_pick", Job.status, Job.kind, Job.id)
 Index("ix_jobs_ref", Job.kind, Job.ref_id)
 

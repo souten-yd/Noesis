@@ -22,7 +22,7 @@ logger = logging.getLogger("noesis.replication.merge")
 
 PAGE_ROWS = 300
 HANDLED = frozenset({"news_items", "news_body", "news_cold", "news_translation", "article_entities", "event_articles", "events", "entities", "entity_aliases", "relationships", "claims",
-                     "news_actions", "watch_items", "entity_notes"})
+                     "news_actions", "watch_items", "entity_notes", "board_posts", "board_tasks"})
 
 
 def _cols(con, table: str) -> list[str]:
@@ -89,6 +89,8 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
         actions: list[int] = []
         watches: list[int] = []
         notes: list[int] = []
+        bposts: list[int] = []
+        btasks: list[str] = []
         cfgs: set[str] = set()
         skipped: dict[str, int] = {}
         deleted = 0
@@ -127,6 +129,10 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
                 watches.append(ids[0])
             elif tbl == "entity_notes":
                 notes.append(ids[0])
+            elif tbl == "board_posts":
+                bposts.append(ids[0])
+            elif tbl == "board_tasks":
+                btasks.append(ids[0])
             else:
                 skipped[tbl] = skipped.get(tbl, 0) + 1
         withheld = 0
@@ -179,6 +185,9 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
             row = _row(con, "entity_notes", "entity_id = ?", (nid,))
             if ok("entity_notes", row) and keys.key(nid):
                 out["notes"].append({"entity": keys.key(nid), "row": _without(row, "entity_id")})
+        from noesis import board
+
+        out["board"] = board.merge_bundle(con, bposts, btasks)
         configs = []
         for name in sorted(cfgs):
             d = con.execute("SELECT ver, body, at FROM repl_docs WHERE name = ?", (name,)).fetchone()
@@ -353,6 +362,9 @@ def apply(page: dict, *, split_at: str = "") -> dict:
                     add("entity_notes(更新)")
                 else:
                     dup("entity_notes")
+            from noesis import board
+
+            board.merge_apply(c, items.get("board") or {}, add, dup, lost)
         return st
     st = writer.run("news.replication.merge", do, user=False)
     st["channel_remap"] = remap

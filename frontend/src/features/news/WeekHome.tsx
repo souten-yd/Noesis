@@ -9,7 +9,8 @@ import { useStation } from "../../api/station";
 import { useWatchChanges } from "../../api/watch";
 import { HotMini } from "../analytics/HotMini";
 import { ArticleRow } from "./ArticleSheet";
-import { DigestCards } from "./DigestCards";
+import { DigestBrief } from "./DigestBrief";
+import { useMediaQuery } from "../../layouts/useShellHooks";
 import { NewsStation, weekLabel } from "./NewsStation";
 
 export type WeekTab = "home" | "latest" | "archive";
@@ -79,7 +80,7 @@ function BackToOldTop() {
   const save = useSavePrefs();
   if (!expert || !data) return null;
   return (
-    <div className="order-6 flex flex-wrap items-center justify-center gap-3 border-t border-zinc-200 pt-4 text-xs text-zinc-500 dark:border-zinc-800 lg:col-span-2" data-testid="week-expert">
+    <div className="flex flex-wrap items-center justify-center gap-3 border-t border-zinc-200 pt-4 text-xs text-zinc-500 dark:border-zinc-800" data-testid="week-expert">
       <span>古い形のトップ（放送・マガジン・新聞・経済紙・テキスト）も選べます。</span>
       <button type="button" className="nw-btn" data-testid="back-to-old-top" disabled={save.isPending}
         onClick={() => save.mutate({ ...data, display: { ...data.display, design: "broadcast" } })}>前のトップに戻す</button>
@@ -87,39 +88,45 @@ function BackToOldTop() {
   );
 }
 
-/** 今週のタブの本体。ステーション → まとめ → 新着 3 件 → 動き → 急に増えた語。PC は右に 340px の列（まとめ・動き・急に増えた語）。 */
+/** PC の配置に切り替える幅（左の帯 256px を引いても主の列が 760px 以上ある）。docs/design-pc-layout.md 2 章。 */
+export const WIDE = "(min-width: 1024px)";
+
+/** 今週のタブの本体（docs/design-pc-layout.md 3.1）。上から: 要点（全体の 3 行）→ 分野ごとの今週（流れとトップニュース）→ 新着 → 動き・急に増えた語。
+ *  携帯: 1 列・分野のカードは指でめくる。PC（1024px 以上）: 分野のカードはめくらず格子で全部見せ、新着の右に補助の列（動き・急に増えた語）。
+ *  以前の「まとめ」の 2 つのバブルは出さない（要点と分野のカードが役目を持つ。全文は要点の「全文と出典」とアーカイブ）。 */
 export function WeekHome({ week, onWeek, channels, onTopic, onChannel, onLatest, onRefresh, refreshing, lastFetched }: {
   week: string; onWeek: (w: string) => void; channels: Field[]; onTopic: (t: string) => void; onChannel: (id: string) => void;
   onLatest: () => void; onRefresh: () => void; refreshing: boolean; lastFetched?: string;
 }) {
+  const wide = useMediaQuery(WIDE);
   const latest = useNewsItems({ view: "latest", kinds: "", q: "", date: "", topic: "", source: "", channel: "" }, true);
   const byId = new Map(channels.map((c) => [c.id, c]));
   const rows = (latest.data?.pages.flatMap((p) => p.items) ?? []).filter((i) => !i.state.hide).slice(0, 3);
   return (
-    <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-x-8 lg:gap-y-6" data-testid="week-home">
-      <div className="order-1 min-w-0 lg:col-start-1 lg:row-start-1"><NewsStation variant="week" week={week} onWeek={onWeek} /></div>
-      <div className="contents min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:flex lg:flex-col lg:gap-6">
-        <div className="order-2 min-w-0">
-          <div className="wk-sec"><h2>まとめ</h2></div>
-          <DigestCards onTopic={onTopic} channels={channels} onChannel={onChannel} />
-        </div>
-        <div className="order-4 flex min-w-0 flex-col gap-6">
+    <div className="flex flex-col gap-6 lg:gap-8" data-testid="week-home" data-layout={wide ? "wide" : "narrow"}>
+      <DigestBrief onTopic={onTopic} channels={channels} onChannel={onChannel} />
+      <section aria-labelledby="wk-fields" className="min-w-0">
+        <div className="wk-sec"><h2 id="wk-fields">分野ごとの今週</h2></div>
+        <NewsStation variant="week" week={week} onWeek={onWeek} layout={wide ? "grid" : "carousel"} />
+      </section>
+      <div className="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
+        <section aria-labelledby="wk-new" className="min-w-0">
+          <div className="wk-sec"><h2 id="wk-new">新着</h2><button type="button" className="wk-link" onClick={onLatest}>すべて見る</button></div>
+          {latest.isLoading ? <div className="nw-skel" aria-busy="true" aria-label="読み込み中" style={{ minHeight: 160 }} /> : latest.isError ? (
+            <p role="alert" className="nw-note">記事を読み込めませんでした。</p>
+          ) : rows.length === 0 ? (
+            <EmptyState title="まだ記事がありません" hint="取得すると、ここに新着が並びます。" action={<button type="button" className="nw-btn on" onClick={onRefresh} disabled={refreshing}>今すぐ取得する</button>} />
+          ) : (
+            <List>{rows.map((it) => <ArticleRow key={it.id} testId="week-item" item={it} field={it.channel ? byId.get(it.channel) : undefined} dimRead />)}</List>
+          )}
+        </section>
+        <aside aria-label="動きと急に増えた語" className="wk-aside flex min-w-0 flex-col gap-6">
           <MovesRow />
           <HotMini />
-        </div>
+        </aside>
       </div>
-      <section aria-labelledby="wk-new" className="order-3 min-w-0 lg:col-start-1 lg:row-start-2">
-        <div className="wk-sec"><h2 id="wk-new">新着</h2><button type="button" className="wk-link" onClick={onLatest}>すべて見る</button></div>
-        {latest.isLoading ? <div className="nw-skel" aria-busy="true" aria-label="読み込み中" style={{ minHeight: 160 }} /> : latest.isError ? (
-          <p role="alert" className="nw-note">記事を読み込めませんでした。</p>
-        ) : rows.length === 0 ? (
-          <EmptyState title="まだ記事がありません" hint="取得すると、ここに新着が並びます。" action={<button type="button" className="nw-btn on" onClick={onRefresh} disabled={refreshing}>今すぐ取得する</button>} />
-        ) : (
-          <List>{rows.map((it) => <ArticleRow key={it.id} testId="week-item" item={it} field={it.channel ? byId.get(it.channel) : undefined} dimRead />)}</List>
-        )}
-      </section>
       <BackToOldTop />
-      {lastFetched && <p className="order-5 text-center text-[11px] text-zinc-500 lg:col-span-2">最後に取得: {lastFetched}</p>}
+      {lastFetched && <p className="text-center text-[11px] text-zinc-500">最後に取得: {lastFetched}</p>}
     </div>
   );
 }

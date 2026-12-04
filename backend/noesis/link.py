@@ -197,6 +197,12 @@ def peer_of_token(token_id: int) -> int:
     return int(row[0]) if row else 0
 
 
+def peer_name(token_id: int) -> str:
+    """連携トークンの持ち主の機械の名前（掲示板が書き手を決める。本文の申告は信じない）。"""
+    row = auth._db().execute("SELECT name FROM link_peers WHERE token_id = ?", (token_id,)).fetchone()  # noqa: SLF001
+    return str(row[0]) if row else ""
+
+
 def list_secrets() -> list[dict]:
     """受け取った鍵の名前と時刻（値は出さない）。"""
     rows = auth._db().execute("SELECT s.name, s.received_at, s.peer_id, p.name FROM link_secrets s LEFT JOIN link_peers p ON p.id = s.peer_id ORDER BY s.name").fetchall()  # noqa: SLF001
