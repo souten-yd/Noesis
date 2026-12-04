@@ -39,10 +39,11 @@ export const DESTINATIONS: Destination[] = [
     ],
   },
   {
-    id: "motion", to: "/watch", label: "動き", icon: ICONS.motion, owns: ["/watch", "/analytics"],
+    id: "motion", to: "/watch", label: "動き", icon: ICONS.motion, owns: ["/watch", "/analytics", "/board"],
     sections: [
       { to: "/watch", label: "見張り", match: ["/watch"], max: "max-w-3xl" },
       { to: "/analytics", label: "話題の動き", match: ["/analytics"], max: "max-w-[1400px]" },
+      { to: "/board", label: "掲示板", match: ["/board"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
     ],
   },
   {

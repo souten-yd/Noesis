@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import and_, func, select, text
 
 from noesis import timeutil
-from noesis import backup, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, retention, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import backup, board_view, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, retention, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
 from noesis.db import NewsFetchLog, NewsItem
@@ -372,6 +372,7 @@ def problems(section: dict) -> list[dict]:
     if q.get("enabled") and q.get("last_error"):
         out.append({"area": "qnap", "level": "warn", "text": f"QNAP の機械との同期に失敗しています（{q['last_error'][:80]}）"})
     out.extend(backup.problems(section["backup"]) if section.get("backup") else [])
+    out.extend(board_view.problems())      # 掲示板: 人の答えが要る質問・期限切れ・隔離（読むだけ）
     return out
 
 

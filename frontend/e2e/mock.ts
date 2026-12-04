@@ -11,6 +11,7 @@ import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAna
 import type { EventDetail, EventRow } from "../src/api/events";
 import type { Station } from "../src/api/station";
 import type { WatchChanges, WatchRow } from "../src/api/watch";
+import type { BoardOverview, BoardTask, BoardThread, BoardThreadRow } from "../src/api/board";
 import type { Digest, EntityDetail, EntityRow, NewsHome, NewsItem, NewsPrefs, NewsRuntimeSettings } from "../src/api/news";
 
 const NOW = Date.now();
@@ -385,6 +386,8 @@ export const CONNECTORS = [
 export interface MockState {
   /** 金庫（守る資料）を読む権限が無い利用者（資料の検索で include_vault=true は 403） */
   noVault?: boolean;
+  /** 掲示板の見本（答える・閉じるで変わる） */
+  board?: BoardOverview;
   /** ウォッチリスト（POST/DELETE で変わる）。見た＝seen で変化は空になる */
   watch?: WatchRow[]; watchSeen?: boolean;
   authenticated: boolean; setupNeeded: boolean; setupTokenRequired?: boolean; username: string; keySet: boolean; prefs: NewsPrefs; settings: NewsRuntimeSettings;
@@ -420,6 +423,35 @@ export interface MockState {
   /** 名寄せの候補の決めた操作（confirm:id・dismiss:id・undo:id） */
   mergeActions?: string[];
 }
+
+
+const BT0: BoardTask = { uid: "", state: "submitted", title: "", priority: 0, depends_on: [], holder: {}, holder_machine: "", token: 0, lease_until: "", claimed_at: "", last_progress_at: "", attempts: 0, max_attempts: 3, escalation: 0, checkpoint: {}, acceptance: [{ id: "t1", text: "試験が通る", passed: false }], dup_work: [], created_at: ago(120), scope: {} };
+export const BOARD_BASE: BoardOverview = {
+  primary: true,
+  questions: [{ uid: "q-aaaaaaaa1", thread: "q-aaaaaaaa1", task_uid: "t-work0001", kind: "input_required", text: "本番の再起動を今夜してよいですか", default_action: "明日の朝まで待つ", deadline: new Date(Date.now() + 40 * 60000).toISOString(), machine: "pc-a", at: ago(30) }],
+  tasks: [
+    { ...BT0, uid: "t-work0001", state: "working", title: "掲示板の画面を作る", holder: { cli: "claude" }, holder_machine: "pc-a", token: 4294967297, lease_until: new Date(Date.now() + 9 * 60000).toISOString(), checkpoint: { next: "試験を書く", branch: "task/t-work0001-1", commit: "abc1234" } },
+    { ...BT0, uid: "t-wait0002", state: "submitted", title: "関門の記録を板へ送る" },
+    { ...BT0, uid: "t-dead0003", state: "quarantined", title: "古い設定の移行", attempts: 3 },
+  ],
+  by_state: { working: 1, submitted: 1, quarantined: 1, completed: 5 },
+  machines: [{ name: "pc-a", roles: ["read", "post", "ask", "claim", "dispatch", "gate"], trust: "internal", last_seen: ago(1) }, { name: "mac-b", roles: ["read", "post", "ask", "claim"], trust: "internal", last_seen: ago(300) }],
+  health: { expired_now: 0, expired_24h: 2, resume_wait: 1, stalled: 0, quarantined_tasks: 1, quarantined_posts: 0, rejected: 3, rejected_reasons: { "区分が public でない": 2, "必須の欄が足りません": 1 }, since: ago(600), posts: 41, open_questions: 1 },
+};
+const BOARD_THREADS: BoardThreadRow[] = [
+  { key: "q-aaaaaaaa1", category: "question", label: "質問", title: "本番の再起動を今夜してよいですか", n: 1, last_at: ago(30), last_id: 40, machines: ["pc-a"], needs_human: true, task_uid: "", task_state: "" },
+  { key: "task:t-work0001", category: "task", label: "仕事", title: "掲示板の画面を作る", n: 6, last_at: ago(5), last_id: 39, machines: ["pc-a", "noesis"], needs_human: false, task_uid: "t-work0001", task_state: "working" },
+  { key: "task:t-dead0003", category: "task", label: "仕事", title: "古い設定の移行", n: 4, last_at: ago(200), last_id: 30, machines: ["mac-b"], needs_human: false, task_uid: "t-dead0003", task_state: "quarantined" },
+  { key: "m-note0001", category: "talk", label: "連絡", title: "今日は Noesis の更新があります", n: 1, last_at: ago(90), last_id: 20, machines: ["pc-a"], needs_human: false, task_uid: "", task_state: "" },
+  { key: "task:t-ev000001", category: "event", label: "出来事", title: "gate_attempt", n: 1, last_at: ago(400), last_id: 10, machines: ["pc-a"], needs_human: false, task_uid: "", task_state: "" },
+];
+const BOARD_THREAD = (key: string): BoardThread => ({
+  key, needs_human: key === "q-aaaaaaaa1", task: key.startsWith("task:") ? (BOARD_BASE.tasks.find((t) => `task:${t.uid}` === key) ?? null) : null,
+  posts: [
+    { id: 1, uid: "p-1aaaaaa", kind: key.startsWith("task:") ? "task" : "input_required", machine: "pc-a", author: { role: "dispatcher" }, task_uid: null, thread: "", refs: [], body: { goal: "掲示板の画面を作る", question: "本番の再起動を今夜してよいですか" }, at: ago(120), trust: "instruction" },
+    { id: 2, uid: "p-2aaaaaa", kind: "checkpoint", machine: "pc-a", author: { cli: "claude" }, task_uid: "t-work0001", thread: "", refs: [], body: { next: "試験を書く", branch: "task/t-work0001-1", commit: "abc1234" }, at: ago(20), trust: "untrusted_material" },
+  ],
+});
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
@@ -527,6 +559,17 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (!state.authenticated) return json(route, { detail: "ログインしてください" }, 401);
     if (is("GET", "/auth/hub")) return json(route, { host: "127.0.0.1", port: 8790, cookie_secure: false, discovery_port: 8790 });
     if (is("PUT", "/auth/hub")) return json(route, { ...(body as object), restart_needed: true });
+
+
+    if (path.startsWith("/board/view")) {
+      const b = state.board ?? (state.board = structuredClone(BOARD_BASE));
+      if (is("GET", "/board/view/overview")) return json(route, b);
+      if (is("GET", "/board/view/threads")) return json(route, { threads: BOARD_THREADS.filter((t) => !url.searchParams.get("category") || t.category === url.searchParams.get("category")).filter((t) => !(t.needs_human && b.questions.length === 0)), counts: { task: 2, question: 1, event: 1, talk: 1 } });
+      if (is("GET", "/board/view/thread")) return json(route, BOARD_THREAD(url.searchParams.get("key") ?? ""));
+      if (is("POST", "/board/view/answer")) { b.questions = []; return json(route, { id: 99 }); }
+      if (is("POST", /^\/board\/view\/tasks\/[^/]+\/close$/)) { b.tasks = b.tasks.filter((t) => t.uid !== path.split("/")[4]); return json(route, { state: "canceled" }); }
+      if (is("POST", /^\/board\/view\/tasks\/[^/]+\/extend$/)) return json(route, { ok: true });
+    }
 
     if (path.startsWith("/watch")) {
       const rows = state.watch ?? (state.watch = []);

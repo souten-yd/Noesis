@@ -11,7 +11,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from noesis import board, link
+from noesis import board, board_view, link
 from noesis.auth import AuthUser, link_user, require_admin
 
 router = APIRouter(prefix="/board", tags=["board"])
@@ -21,6 +21,7 @@ async def _machine(user: AuthUser) -> str:
     name = await asyncio.to_thread(link.peer_name, user.token_id)
     if not name:
         raise HTTPException(status_code=403, detail="機械の名前を決められません（つなぎ直してください）")
+    board.touch(name)
     return name
 
 
@@ -135,3 +136,49 @@ class ResolveBody(BaseModel):
 @router.post("/quarantine/{post_id}/resolve")
 async def resolve(post_id: int, body: ResolveBody, user: AuthUser = Depends(require_admin)):
     return await _call(board.resolve_quarantine, post_id, body.release)
+
+
+# ---- 画面（管理者）。読む API と、人の操作（答える・閉じる・延長する） ----
+
+@router.get("/view/overview")
+async def view_overview(user: AuthUser = Depends(require_admin)):
+    return await asyncio.to_thread(board_view.overview)
+
+
+@router.get("/view/threads")
+async def view_threads(category: str = "", limit: int = 60, user: AuthUser = Depends(require_admin)):
+    return await asyncio.to_thread(board_view.threads, category, limit)
+
+
+@router.get("/view/thread")
+async def view_thread(key: str = Query(max_length=80), user: AuthUser = Depends(require_admin)):
+    return await _call(board_view.thread, key)
+
+
+class AnswerBody(BaseModel):
+    thread: str = Field(max_length=80)
+    text: str = Field(max_length=board.TEXT_MAX)
+
+
+@router.post("/view/answer")
+async def view_answer(body: AnswerBody, user: AuthUser = Depends(require_admin)):
+    return await _call(board_view.answer, user.username, body.thread, body.text)
+
+
+class CloseBody(BaseModel):
+    to: str = Field(max_length=16)
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/view/tasks/{uid}/close")
+async def view_close(uid: str, body: CloseBody, user: AuthUser = Depends(require_admin)):
+    return await _call(board_view.close, user.username, uid, body.to, body.note)
+
+
+class MinutesBody(BaseModel):
+    minutes: int = Field(default=15, ge=1, le=60)
+
+
+@router.post("/view/tasks/{uid}/extend")
+async def view_extend(uid: str, body: MinutesBody, user: AuthUser = Depends(require_admin)):
+    return await _call(board_view.extend, uid, body.minutes)
