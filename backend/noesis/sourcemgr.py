@@ -104,7 +104,7 @@ def entries(cfg: dict) -> list[dict]:
                                                                                          "discourse": value, "hackernews": "news.ycombinator.com", "huggingface": "huggingface.co"}.get(kind, "")
         out.append({"key": key, "kind": kind, "format": format_of(kind, value), "name": name, "value": value, "domain": domain,
                     "enabled": key not in off, "interval": ivs.get(key, 0), "groups": presets.groups_of(kind, value),
-                    "fixed": key in fixed, "origin": origins.get(key) or infer_origin(kind, value, name), "origin_set": key in origins, "category": cats.get(key, "")})
+                    "fixed": key in fixed, "origin": origins.get(key) or infer_origin(kind, value, name), "origin_set": key in origins, "pin": cfg.get("pins", {}).get(key, ""), "category": cats.get(key, "")})
     return out
 
 
@@ -126,6 +126,7 @@ def remove(cfg: dict, keys: set[str]) -> None:
     cfg["disabled"] = [k for k in cfg.get("disabled", []) if k not in keys]
     cfg["fixed"] = [k for k in cfg.get("fixed", []) if k not in keys]
     cfg["origins"] = {k: v for k, v in cfg.get("origins", {}).items() if k not in keys}
+    cfg["pins"] = {k: v for k, v in cfg.get("pins", {}).items() if k not in keys}
     cfg["categories"] = {k: v for k, v in cfg.get("categories", {}).items() if k not in keys}
 
 
@@ -165,7 +166,7 @@ def add(cfg: dict, items: list[dict]) -> int:
     return added
 
 
-def apply(cfg: dict, action: str, keys: list[str], interval: int | None = None, origin: str | None = None) -> dict:
+def apply(cfg: dict, action: str, keys: list[str], interval: int | None = None, origin: str | None = None, pin: str | None = None) -> dict:
     """一括の操作（enable・disable・delete・interval・fixed・auto・origin）を cfg に反映して返す（保存は呼び出し側）。interval=0 は「既定に戻す」。"""
     chosen = set(keys)
     known = {e["key"] for e in entries(cfg)}
@@ -198,6 +199,16 @@ def apply(cfg: dict, action: str, keys: list[str], interval: int | None = None, 
             else:
                 raise sources.ConfigError("出どころの種類が違います")
         cfg["origins"] = table
+    elif action == "pin":      # 優先度の固定（high=常に最優先・low=常に最低・空=自動に戻す）
+        if pin not in (None, "", "auto", "high", "low"):
+            raise sources.ConfigError("固定は high・low・auto のどれかです")
+        table = dict(cfg.get("pins", {}))
+        for k in chosen:
+            if pin in ("high", "low"):
+                table[k] = pin
+            else:
+                table.pop(k, None)
+        cfg["pins"] = table
     else:
         raise sources.ConfigError("知らない操作です")
     return cfg

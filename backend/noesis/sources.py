@@ -53,6 +53,7 @@ DEFAULT_CONFIG: dict = {
     "fixed": [],           # 間隔を自動で変えず、基準のまま取るソースの source_key（Adaptive Polling の対象外）
     "origins": {},         # 出どころの種類（official・press・blog・community・paper・other）を利用者が決めたソース。{source_key: 種類}。無ければドメインから推定
     "categories": {},      # 取り込んだ CSV・OPML の分類。{source_key: 名前}
+    "pins": {},            # 優先度を手で固定したソース。{source_key: "high"（常に最優先）か "low"（常に最低）}。自動の計算（priority.py）は上書きしない
 }
 ORIGINS = ("official", "press", "blog", "community", "paper", "other")
 ORIGIN_LABELS = {"official": "公式", "press": "報道", "blog": "ブログ", "community": "コミュニティ", "paper": "論文", "other": "その他"}
@@ -212,6 +213,14 @@ def normalize(raw: object, skipped: list[str] | None = None) -> dict:
                 out[field_name][str(k)[:600]] = v
             elif str(v).strip():
                 out[field_name][str(k)[:600]] = str(v).strip()[:40]
+    pins = raw.get("pins", {})
+    if not isinstance(pins, dict) or len(pins) > MAX_DISABLED:
+        raise ConfigError("pins は {source_key: high か low} の表です")
+    out["pins"] = {}
+    for k, v in pins.items():
+        if v not in ("high", "low"):
+            raise ConfigError("pins の値は high か low です")
+        out["pins"][str(k)[:600]] = v
     def page_item(page: object) -> dict:
         if not isinstance(page, dict):
             raise ConfigError("pages の各項目は {name, url} です")
@@ -420,6 +429,19 @@ async def fetch_rss(feed: dict) -> list[dict]:
         raise RuntimeError(f"フィードを読めません: {exc}") from exc
     if meta:
         meta.new_etag, meta.new_last_modified = head.get("etag", ""), head.get("last-modified", "")
+    if urlsplit(feed["url"]).hostname == "news.google.com":
+        items = gnews_items(items)
+    return items
+
+
+def gnews_items(items: list[dict]) -> list[dict]:
+    """Google ニュースの RSS（転送の URL で配信される まとめ）: 題「見出し - 配信元」を見出しと配信元へ分ける。
+    見出しだけにすると、一次の取得先が出した同じ記事と重複として束ねられる（dedup）。抜粋は見出しの繰り返しなので持たず、画像も付けない。"""
+    for item in items:
+        title, _, publisher = item["title"].rpartition(" - ")
+        if title and publisher and len(publisher) <= 60:
+            item["title"], item["source"] = title.strip(), publisher.strip()
+        item["summary"], item["image_url"] = "", None
     return items
 
 

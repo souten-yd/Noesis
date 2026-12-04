@@ -132,11 +132,11 @@ ROUTES: tuple[Route, ...] = (
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
     # ------------------------------------------------------------ fetch
     Route("fetch-feeds", "web", "news", "egress", "ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API）", ("ssrf_guard", "robots", "budget"),
-          _o("sources.py", "arxiv.py", "connectors.py", "conn_impl.py", "conn_v08.py", "net.py", "polling.py", "politeness.py", "sitemap_discover.py", "service.py"), "fetch",
+          _o("sources.py", "arxiv.py", "connectors.py", "conn_impl.py", "conn_v08.py", "net.py", "polling.py", "priority.py", "politeness.py", "sitemap_discover.py", "service.py"), "fetch",
           "取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない"),
     Route("fetch-bodies", "web", "news", "egress", "記事の本文の取得（1 分・1 日の上限。robots を守る）", ("ssrf_guard", "robots", "budget"),
           _o("bodies.py"), "fetch", "リダイレクト先のホストの robots も見る"),
-    Route("fetch-images", "web", "news", "egress", "画像の無い記事の og:image（取り込み済みの Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。news.google.com へは接続しない）", ("ssrf_guard", "budget"),
+    Route("fetch-images", "web", "news", "egress", "画像の無い記事の og:image（Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。転送ページへは取りに行かない）", ("ssrf_guard", "budget"),
           _o("images.py", "gnews.py"), "fetch", "新しく入った記事だけ・1 回の件数と時間に上限"),
     Route("fetch-probe", "web", "backend", "egress", "利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回", ("ssrf_guard", "robots", "approval", "admin"),
           _o("probe.py", "router.py"), "fetch", "ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる"),

@@ -9,7 +9,7 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 488 件: 合格 488・既知の不合格 0・新しい不合格 0
+- 検査 489 件: 合格 489・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
@@ -20,7 +20,7 @@
 | `guard` | 89 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 123 | 0 | 0 |
+| `owner_exists` | 124 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -114,9 +114,9 @@ flowchart LR
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/noesis/sources.py`<br>`backend/noesis/arxiv.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/conn_impl.py`<br>`backend/noesis/conn_v08.py`<br>`backend/noesis/net.py`<br>`backend/noesis/polling.py`<br>`backend/noesis/politeness.py`<br>`backend/noesis/sitemap_discover.py`<br>`backend/noesis/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
+| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/noesis/sources.py`<br>`backend/noesis/arxiv.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/conn_impl.py`<br>`backend/noesis/conn_v08.py`<br>`backend/noesis/net.py`<br>`backend/noesis/polling.py`<br>`backend/noesis/priority.py`<br>`backend/noesis/politeness.py`<br>`backend/noesis/sitemap_discover.py`<br>`backend/noesis/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
 | `fetch-bodies` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 記事の本文の取得（1 分・1 日の上限。robots を守る） | `ssrf_guard` `robots` `budget` | `backend/noesis/bodies.py` | リダイレクト先のホストの robots も見る |
-| `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image（取り込み済みの Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。news.google.com へは接続しない） | `ssrf_guard` `budget` | `backend/noesis/images.py`<br>`backend/noesis/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
+| `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image（Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。転送ページへは取りに行かない） | `ssrf_guard` `budget` | `backend/noesis/images.py`<br>`backend/noesis/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
 | `fetch-probe` | 公開インターネット（RSS・Web・API） | Noesis の API（FastAPI） | egress | 利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回 | `ssrf_guard` `robots` `approval` `admin` | `backend/noesis/probe.py`<br>`backend/noesis/router.py` | ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる |
 | `fetch-wikidata` | Wikidata | ニュース・分析（記事の DB） | egress | 名寄せの候補の問い合わせ（Wikidata の Action API。読むだけ・認証なし） | `ssrf_guard` `budget` | `backend/noesis/wikidata.py`<br>`backend/noesis/auto_resolve.py` | 夜の仕事の回数に上限。通信は net.get |
 | `fetch-translate-model` | 公開インターネット（RSS・Web・API） | データの置き場（SQLite・設定・バックアップ） | egress | 軽い翻訳（QuickMT）のモデルの取得（初回だけ） | `ssrf_guard` `budget` `path_check` | `backend/noesis/translate.py` | 取得は egress.guarded_client。置き場の中だけへ書く |
