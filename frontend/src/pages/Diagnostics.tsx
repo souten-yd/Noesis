@@ -97,7 +97,7 @@ export default function DiagnosticsPage() {
   const d = q.data, s = d.storage, m = d.machine, l = d.llm;
   const stalled = d.fetch.sources.filter((x) => x.stalled || x.budget_blocked);
   return (
-    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="diag-page">
+    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="diag-page">
       <PageHeader title="診断" lead="取得・LLM・保存・機械の今の状態です。気づいた問題は上にまとめて出します。"
         actions={<a href="/api/v1/diagnostics/bundle" download className={`${ghost} nh-press inline-flex min-h-11 items-center rounded-full px-4`} data-testid="bundle-link">診断の束を書き出す</a>} />
       <Problems d={d} />
