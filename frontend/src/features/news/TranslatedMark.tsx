@@ -60,8 +60,13 @@ export function TranslatedMark({ item }: { item: NewsItem }) {
 }
 
 /** 本文を取り出してある記事の印（本文はNoesisでは出さない。元のページを開く）。 */
-export function BodyMark({ item }: { item: Pick<NewsItem, "has_body"> }) {
+export function BodyMark({ item }: { item: Pick<NewsItem, "has_body" | "via"> }) {
   const expert = useExpertOn();      // 「本文あり」の印はエキスパートのときだけ（利用者の決定 2026-12-01）
-  if (!item.has_body || !expert) return null;
-  return <span className="nw-body" data-testid="body-mark" title="本文を取り出して保存してあります（下ごしらえと検索の質に使います。本文は元のページで読めます）">本文あり</span>;
+  if (!expert || (!item.has_body && !item.via)) return null;
+  return (
+    <>
+      {item.has_body && <span className="nw-body" data-testid="body-mark" title="本文を取り出して保存してあります（下ごしらえと検索の質に使います。本文は元のページで読めます）">本文あり</span>}
+      {item.via === "google_news" && <span className="nw-body" data-testid="via-mark" title="Google ニュース経由で取り込んだ記事です（2026-12-04 から新しくは取りません。記事は消していません）">Google ニュース経由</span>}
+    </>
+  );
 }
