@@ -100,6 +100,8 @@ export interface NewsPreset {
   lang: "ja" | "en"; note: string; key: boolean; verified: string;
   /** 取得の間隔の既定（分。0 は設定の既定）・おすすめ・確かめたときの最新の記事の日と件数・365 日基準で入れた公式（stale） */
   interval?: number; recommended?: boolean; latest?: string; count?: number; stale?: boolean;
+  /** 利用条件の区分（org_release＝組織の発表・media_per_site＝媒体で個別の規約は未読。後者はおすすめに入れない） */
+  terms?: string;
 }
 export interface NewsExcluded { group: string; name: string; value: string; reason: string }
 export interface NewsPresets { groups: { id: string; label: string; hint: string; count: number }[]; items: NewsPreset[]; verified: string; excluded?: NewsExcluded[] }

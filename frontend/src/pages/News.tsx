@@ -81,7 +81,7 @@ export default function NewsPage() {
 
   if (oldQ.trim()) return <Navigate to={`/find?q=${encodeURIComponent(oldQ.trim())}`} replace />;
   return (
-    <div className={isWeek ? "mx-auto max-w-6xl px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
+    <div className={isWeek ? "mx-auto max-w-[1400px] px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
       <div {...root} data-testid="news-root" data-news-root>
         {isWeek && (
           <WeekBar tab={tab} week={stWeek} onWeek={setStWeek} onRefresh={runRefresh} refreshing={refresh.isPending}

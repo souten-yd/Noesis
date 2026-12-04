@@ -1,5 +1,5 @@
 /** ニュースステーション（トップ画面の最上部）の画面。目的: 分野を選ぶ・1 枚目が「今週の流れ」・指（スワイプ）／矢印／キーでカードをめくれる・カードに元の記事・イベント・物へのリンクがある・
- *  過去の週へ切り替えられる・320px と PC 幅で横にはみ出さない（ライト・ダーク）。API は模擬（外へ通信しない）。
+ *  過去の週へ切り替えられる・320px と PC 幅で横にはみ出さない（ライト・ダーク）。PC（1024px 以上）の新しい「今週」はめくらず格子で全部見せる（2026-12-04）。API は模擬（外へ通信しない）。
  *  根拠: 利用者 2026-11-30「分野ごとのカードを横にめくる（スマホは指・PC は矢印とキー）」・AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
@@ -20,6 +20,24 @@ for (const vp of SIZES) {
         await expect(st).toBeVisible();
         await expect(st.getByTestId("station-flow")).toContainText("今週は月曜に");
         await expect(st.getByTestId("station-card")).toHaveCount(3);
+        if (vp.width >= 1024) {
+          // PC（1024px 以上。利用者 2026-12-04「半分切れてて…PC に最適化されていない」）: めくらず全部見せる。矢印・キーでの送りは無い（docs/design-pc-layout.md 3.1）
+          await expect(st).toHaveAttribute("data-layout", "grid");
+          await expect(st.getByRole("button", { name: "次のカード" })).toHaveCount(0);
+          for (const name of ["見本の見出し 1", "見本の見出し 2", "見本の見出し 3"]) await expect(st.getByText(name)).toBeVisible();
+          await expect(st.getByRole("link", { name: /元の記事/ }).first()).toHaveAttribute("href", "https://news.example.test/a/1");
+          await expect(st.getByRole("link", { name: "Qwen 3.5" }).first()).toHaveAttribute("href", "/entities/2");
+          await st.getByRole("tab", { name: "暗号資産" }).click();
+          await expect(st.getByTestId("station-flow")).toContainText("ビットコイン");
+          await expect(st.getByTestId("station-card")).toHaveCount(1);
+          await expectNoHorizontalOverflow(page);
+          await shot(page, `station-${vp.name}-${scheme}`);
+          await page.getByTestId("week-menu-button").click();
+          await page.getByRole("menuitem", { name: /11\/16 の週/ }).click();
+          await expect(st.getByRole("tab")).toHaveCount(1);
+          expect(state.unhandled).toEqual([]);
+          return;
+        }
         const track = st.getByTestId("station-track");
         await expect(track).toHaveCSS("transform", /matrix\(1, 0, 0, 1, 0, 0\)|none/);
         await st.getByRole("button", { name: "次のカード" }).or(st.getByTestId("station-track")).first().waitFor();

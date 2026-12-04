@@ -6,7 +6,7 @@ import { useExpertOn } from "../ui/useUiPrefs";
 const external = (url: string) => /^https?:\/\//.test(url);
 
 /** [n] を出典の記事へのリンクにする。本文は文字として出す（HTML は解釈しない）。 */
-function withCitations(text: string, sources: Digest["sources"]): ReactNode[] {
+export function withCitations(text: string, sources: Digest["sources"]): ReactNode[] {
   return text.split(/(\[\d{1,3}\])/).map((part, i) => {
     const m = /^\[(\d{1,3})\]$/.exec(part);
     const src = m ? sources?.find((s) => s.n === Number(m[1])) : undefined;
@@ -108,7 +108,7 @@ function Badges({ digest }: { digest: Digest }) {
   );
 }
 
-const dayLabel = (d: Digest) => (d.period === "weekly" ? `${d.day} の週` : d.day);
+export const dayLabel = (d: Digest) => (d.period === "weekly" ? `${d.day} の週` : d.day);
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
   || !!document.querySelector('.nw[data-reduce="true"]');
 

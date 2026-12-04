@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from noesis import replication
-from noesis import __version__, backup_router, config, memtrim, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
+from noesis import __version__, backup_router, config, memtrim, analysis, autoupdate, maintenance, migration, migration_router, route_map_api, analytics, analytics_router, auth, auth_router, diag_router, entities_router, events_router, station_router, connectors_router, retrieval_router, things_router, watch_router, translate_router, kg_router, link_router, board, board_router, knowledge_router, load_router, peer, peer_router, replica, replication_router, replication_ops, replication_switch, qnap_machine, qnap_router, loadlog, discovery, logbuf, metrics, router, service, settings, update_router, updater, writer
 
 logger = logging.getLogger("noesis.main")
 
@@ -84,6 +84,7 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(replication_switch.loop()))      # 予定した切り替え・自動の昇格・戻ったときの突き合わせ・好みの正本へ戻す（段 R3）
         tasks.append(asyncio.create_task(replica.loop()))      # 写しのニュースの DB を 15 秒ごとに正本へ追いつかせる（写しでなければ何もしない）
         tasks.append(asyncio.create_task(qnap_machine.loop()))
+        tasks.append(asyncio.create_task(board.reaper_loop()))      # 掲示板の期限切れの取得を回収（正本だけ・回収する物が無ければ書かない）
     udp = await discovery.start()
     try:
         yield
@@ -184,6 +185,7 @@ def create_app() -> FastAPI:
     api.include_router(update_router.router)
     api.include_router(analytics_router.router)
     api.include_router(link_router.router)
+    api.include_router(board_router.router)
     api.include_router(knowledge_router.router)
     api.include_router(load_router.router)
     api.include_router(peer_router.router)

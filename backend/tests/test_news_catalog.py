@@ -50,8 +50,8 @@ def test_catalog_shape_unique_https_grouped_verified_free():
         if e["kind"] == "reddit":
             assert "キー" in e["note"]       # 取得の確認はしていない印
         else:
-            assert re.fullmatch(r"20\d\d-\d\d-\d\d", e["latest"]) and e["count"] >= 1 and e["verified"] == presets.CATALOG["verified"]
-            age = (datetime.fromisoformat(presets.CATALOG["verified"]) - datetime.fromisoformat(e["latest"])).days
+            assert re.fullmatch(r"20\d\d-\d\d-\d\d", e["latest"]) and e["count"] >= 1 and e["verified"] <= presets.CATALOG["verified"]
+            age = (datetime.fromisoformat(e["verified"]) - datetime.fromisoformat(e["latest"])).days      # 項目ごとの確かめた日から数える（2026-12-04 追加分は別の日）
             assert age <= (365 if e.get("stale") else 90)
     assert all(x["reason"] and x["group"] in groups for x in presets.EXCLUDED)
 

@@ -9,7 +9,7 @@ import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMapSearch } from "../stores";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, useOverviewFirst, type OverviewNode } from "../api/things";
-import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, countOverlaps, sizeCap, degreeTiers, makeFreeSpace, tierDim, tierRadius, frameScale, RADIUS_MAX, TOP_GLOW, type Pos } from "../features/knowledge/mapLayout";
+import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, countOverlaps, sizeCap, degreeTiers, makeFreeSpace, tierDim, tierRadius, frameScale, zoomSize, RADIUS_MAX, TOP_GLOW, type Pos } from "../features/knowledge/mapLayout";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
 
 /** 知識の地図（/map）。Obsidian のグラフビューのように、**最初に全体**（サーバーが返す主要な点＝上限は設定 map.limits・既定は docs/ARCHITECTURE.md「地図の上限」と、まとまりの代表）を出し、近づく（拡大・まとまりを押す）と中を開く。
@@ -146,7 +146,7 @@ export default function KnowledgeMapPage() {
   const nodes = useRef(new Map<number, NodeRec>());      // いま描いている点
   const edges = useRef(new Set<number>());
   const nodeSize = (imp: number) => radiusOf(imp, sizing.current.cap) * sizing.current.m;
-  /** 点の大きさ。全体の絵は関係の数の段（mapLayout の degreeTiers・上位 20 は約 5 倍）。段の無い点（ローカル・あとから足した点・孤立）は重要度の半径。 */
+  /** 点の大きさ。全体の絵は関係の数の段（mapLayout の degreeTiers・上位 20 は約 3 倍）。段の無い点（ローカル・あとから足した点・孤立）は重要度の半径。 */
   const sizeOfAttr = (a: Record<string, unknown>) => (a.tier !== undefined ? tierRadius(a.tier as number, a.top as number) * sizing.current.m : nodeSize(a.imp as number));
   const pos = useRef(new Map<number, Pos>());
   const centers = useRef(new Map<number, Pos & { r: number }>());
@@ -433,7 +433,7 @@ export default function KnowledgeMapPage() {
     return pts.length ? hit.size / pts.length : 0;
   };
   /** 丸の倍率 m を、丸が重ならない最大に決める（計算で。探索しない）。配置は丸の縁の間が OVERLAP_GAP 以上（世界の単位）なので、画面の 1 世界単位 s px のとき、
-   *  半径 r・倍率 m の丸は、拡大しない（ratio 1）ときの縁の間が d·s − (ra+rb)·m ≥ 0 ⇔ m ≤ s。さらに引いた（ratio ≤ MAX_RATIO）ときは丸が縮む率（√ratio）より間隔が縮む率（ratio）が速いので m ≤ s/√MAX_RATIO。
+   *  半径 r・倍率 m の丸は、拡大しない（ratio 1）ときの縁の間が d·s − (ra+rb)·m ≥ 0 ⇔ m ≤ s。引いた（ratio > 1）ときは丸も間隔と同じ率で縮む（mapLayout の zoomSize）ので重ならないまま。1/√MAX_RATIO は以前（丸が √ でしか縮まなかった頃）の条件で、今はゆとりとして残している（等倍の丸の大きさを変えないため）。
    *  拡大する（ratio < 1）と間隔は 1/ratio・丸は 1/√ratio で、間隔の方が速く広がるので重ならないまま。上限 1.1。点の大きさ nodeScale を上げたときは、見える範囲を 1/nodeScale に絞る（applyView）＝座標を広げたのと同じ。 */
   const mOf = (s1: number) => { const m = Math.min(1.1, Math.max(0.05, s1 / Math.sqrt(MAX_RATIO))); return Number.isFinite(m) ? m : 0.3; };
   /** 描いたあとの画面で測る（見える範囲が決まっていない小さな地図・試験の照合）。 */
@@ -604,7 +604,7 @@ export default function KnowledgeMapPage() {
       graphRef.current = g;
       sg = new sm.default(g, box.current, {
         renderEdgeLabels: false, hideLabelsOnMove: false, labelRenderedSizeThreshold: 9 - 7 * cfgRef.current.labels, labelDensity: 0.4 + 0.6 * cfgRef.current.labels, labelGridCellSize: 120, labelSize: 11, labelFont: "system-ui, sans-serif", labelColor: { color: theme.current.label },
-        zIndex: true, minCameraRatio: 0.02, maxCameraRatio: MAX_RATIO, itemSizesReference: "screen", zoomToSizeRatioFunction: Math.sqrt, defaultEdgeType: "line", enableEdgeEvents: false,
+        zIndex: true, minCameraRatio: 0.02, maxCameraRatio: MAX_RATIO, itemSizesReference: "screen", zoomToSizeRatioFunction: zoomSize, defaultEdgeType: "line", enableEdgeEvents: false,
         nodeReducer: (key, a) => {
           const f = nodeFlags.current.get(key);
           const out = a;      // sigma は属性の写しを渡すので、そのまま書き換えてよい

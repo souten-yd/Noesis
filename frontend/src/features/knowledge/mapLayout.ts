@@ -80,7 +80,7 @@ export const sizeCap = (imps: number[]) => {
 /** 関係の数（degree）の段。上位 TOP_N 位（点が少ないときは 5%）は「主役」（半径を約 TOP_SCALE 倍・強い光・名前は常に出す）。残りは degree の分位で TIERS 段（同じ数は同じ段・段は 0〜TIERS-1）。
  *  段ごとに半径（TIER_R_MIN→TIER_R_MAX）と明るさ（TIER_DIM_MIN→1）が段階的に変わる。式と境目はここ 1 か所（News の地図の写しも同じ値）。
  *  degree が 0 の点（孤立）は主役にも段にも数えず、段 0。 */
-export const TOP_N = 20, TOP_FRAC = 0.05, TOP_SCALE = 5, TIERS = 20;      // 主役の数は min(TOP_N, 点の 5%)＝点が少ない地図で全部が主役にならない
+export const TOP_N = 20, TOP_FRAC = 0.05, TOP_SCALE = 3, TIERS = 20;      // 主役の数は min(TOP_N, 点の 5%)＝点が少ない地図で全部が主役にならない
 export const TIER_R_MIN = 1.6, TIER_R_MAX = 7, TIER_DIM_MIN = 0.45;
 export const TOP_GLOW = { radius: 6.5, alpha: 0.55, alphaLight: 0.4 };      // 主役の光: 半径は丸の半径の倍率（ふつうは 3.2）・中心の濃さ
 export interface DegreeTiers { tier: Int8Array; top: Int16Array }      // top[i]: 主役の順位 0〜TOP_N-1・主役でなければ -1
@@ -105,7 +105,11 @@ export function degreeTiers(degrees: ArrayLike<number>, ids: ArrayLike<number>, 
   for (const i of order.slice(nt)) tier[i] = rest.length ? Math.min(TIERS - 1, Math.floor((TIERS * (first.get(degrees[i]) ?? rest.length)) / rest.length)) : 0;
   return { tier, top };
 }
-/** 段の半径（世界の単位）。主役は RADIUS_MAX の TOP_SCALE 倍から順位で 2 割まで細る（35.8〜45）。 */
+/** 拡大・縮小と丸・線の画面上の大きさ（sigma の zoomToSizeRatioFunction。画面の大きさ＝大きさ ÷ この値。ratio は 1 より大きいと縮小・小さいと拡大）。
+ *  縮小（ratio > 1）: 縮小の倍率どおりに小さくする（間隔と同じ率。利用者 2026-12-04「縮小したときに、丸のサイズがそれに応じて縮小してほしい」。以前は √ で、1.5 倍引いても丸は 1.22 分の 1 にしかならなかった）。
+ *  拡大（ratio < 1）: √ のまま（ゆっくり大きくなる。間隔の方が速く広がるので、拡大しても丸が画面を埋めない）。ratio 1 でつながる。線の太さも同じ率。 */
+export const zoomSize = (ratio: number) => (ratio > 1 ? ratio : Math.sqrt(ratio));
+/** 段の半径（世界の単位）。主役は RADIUS_MAX の TOP_SCALE 倍から順位で 2 割まで細る（21.6〜27。利用者 2026-12-04「5 倍は大きすぎる。3 倍くらいでよかった」で 5 → 3）。 */
 export const tierRadius = (tier: number, top: number) => (top >= 0 ? RADIUS_MAX * TOP_SCALE * (1 - (0.2 * top) / (TOP_N - 1)) : TIER_R_MIN + ((TIER_R_MAX - TIER_R_MIN) * tier) / (TIERS - 1));
 /** 段の明るさ（背景との混ぜ率 0〜1。主役は 1）。 */
 export const tierDim = (tier: number, top: number) => (top >= 0 ? 1 : TIER_DIM_MIN + ((1 - TIER_DIM_MIN) * tier) / (TIERS - 1));
