@@ -45,7 +45,9 @@ class NewsItem(Base):
     __table_args__ = (Index("ix_news_items_user_id", "user_id", sqlite_where=text("user_id IS NOT NULL")),
                       Index("ix_news_items_dup_of", "dup_of", sqlite_where=text("dup_of IS NOT NULL")),
                       # kind 単独の索引は、記事の過半が同じ kind（news）で、kind = 'news' の一覧が全件を拾って並べ直した（60 ms）。新しい順を同じ索引で引ける形にする
-                      Index("ix_news_items_kind_pub", "kind", "published_at"))
+                      Index("ix_news_items_kind_pub", "kind", "published_at"),
+                      # 保持の段下げ（retention.py）が「分野・段・古さ」で対象を引く。既にあるファイルには _LATE_INDEX_SQL が足す
+                      Index("ix_news_items_retain", "store_focus", "store_level", "published_at"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(16))
@@ -85,6 +87,10 @@ class NewsItem(Base):
     body_state: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # 1 年より古い記事の抜粋を圧縮して news_cold へ移した印（summary は空。索引からは抜粋を外す）
     cold: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 保持の段（retention.py。古くなった記事を消さずに縮める）: 0 全部／1 本文の訳と画像の描写を手放す／2 本文も手放す（題・要約・要素は残る）／3 題・URL・日付だけ。上げ戻さない
+    store_level: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 保持の分野: 0 未判定（新しい記事。古くなる前に判定する）／1 一般／2 重点分野（情報源の分類・チャンネルで判定。段下げが遅い）
+    store_focus: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class NewsBody(Base):
@@ -1015,6 +1021,7 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("ana_count", "lag_sum", "BIGINT NOT NULL DEFAULT 0"), ("ana_count", "lag_n", "INTEGER NOT NULL DEFAULT 0"),
                                         ("ana_count", "lag_fast", "INTEGER NOT NULL DEFAULT 0"),
                                         ("news_items", "body_state", "INTEGER NOT NULL DEFAULT 0"), ("news_items", "cold", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("news_items", "store_level", "INTEGER NOT NULL DEFAULT 0"), ("news_items", "store_focus", "INTEGER NOT NULL DEFAULT 0"),
                                         ("claims", "document_id", "INTEGER"), ("claims", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"),
                                         ("claims", "ai_use", "VARCHAR(12) NOT NULL DEFAULT 'allowed'"),
                                         ("entities", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"), ("entities", "ai_use", "VARCHAR(12) NOT NULL DEFAULT 'allowed'"),
@@ -1090,6 +1097,7 @@ def _add_missing_columns(conn) -> None:
     _partial_indexes(conn)
     if "kind" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")} and "published_at" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")}:
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_kind_pub ON news_items (kind, published_at)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_retain ON news_items (store_focus, store_level, published_at)")      # 保持の段下げ（retention.py）
         conn.exec_driver_sql("DROP INDEX IF EXISTS ix_news_items_kind")      # (kind, published_at) の先頭が kind なので、kind 単独の索引は要らない
     _rebuild_claims(conn)
 

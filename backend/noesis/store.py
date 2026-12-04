@@ -1,7 +1,7 @@
 """ニュースの保存と検索（記事の更新・保存期間・出来事の記録・一覧・アーカイブ・話題の動き）。
 
 - 同じ url は 1 行（題・抜粋・画像・話題だけ更新。published_at は最初の値を保つ＝アーカイブの並びが動かない）。
-- 保存期間: アーカイブなので消さない。ただし MAX_ITEMS を超えたら古い順に消す（star された記事は残す）。
+- 保存期間: 消さずに縮める（retention.py の段下げ）。件数の上限（MAX_ITEMS・archive_keep）は retention が切のときの旧の決まり＝入っているときは最後の安全弁（大きな値・star と知識の記事は残す）。
 - 全文検索は SQLite なら FTS5 の 2 つの索引（日本語は trigram で 3 文字以上の部分一致・英語は porter）を BM25 で合わせて順位づける（searchindex.py）。短い語・FTS5 が無いときは LIKE。
 - 日の区切りは、サーバーの地域の時刻（日本なら日本時間の 0 時）。DB には UTC で持つ。
 """
@@ -272,11 +272,19 @@ def prune(db: Session, limit: int | None = None, removed_urls: list[str] | None 
     """残す件数（設定のアーカイブ。既定 MAX_ITEMS）を超えた分を古い順に消す（star は残す）。消した件数。
     removed_urls を渡すと、消した記事の URL をそこへ足す（RAG から一緒に消す設定のとき）。"""
     cap = MAX_ITEMS if limit is None else limit
+    from noesis import retention
+
+    keep_known = False
+    if limit is not None and retention.config()["enabled"]:
+        cap, keep_known = max(cap, retention.SAFETY_ITEMS), True      # 保持の決まりが入っているあいだは、件数では消さない（最後の安全弁として大きな値でだけ）
     total = db.scalar(select(func.count(NewsItem.id))) or 0
     if total <= cap:
         return 0
     starred = select(NewsAction.item_id).where(NewsAction.action == "star")
-    ids = list(db.scalars(select(NewsItem.id).where(NewsItem.id.not_in(starred))
+    cond = [NewsItem.id.not_in(starred)]
+    if keep_known:      # 安全弁が働くときも、知識にした記事（出来事・要素を取り出した記事）は残す
+        cond += [NewsItem.id.not_in(select(news_db.EventArticle.article_id)), NewsItem.extract_v == 0]
+    ids = list(db.scalars(select(NewsItem.id).where(*cond)
                           .order_by(NewsItem.published_at.asc(), NewsItem.id.asc()).limit(total - cap)))
     if removed_urls is not None:
         for i in range(0, len(ids), 500):

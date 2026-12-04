@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 
-from noesis import backup, bodies, rest, searchindex, settings, translate, translate_flow, writer, ztext
+from noesis import backup, bodies, rest, retention, searchindex, settings, translate, translate_flow, writer, ztext
 from noesis import db as news_db
 from noesis.db import NewsCold, NewsItem
 
@@ -87,6 +87,10 @@ async def tick() -> dict:
     if not rest.blocks_analysis():
         out["index"] = await asyncio.to_thread(index_step)
         out["compact"] = await asyncio.to_thread(compact_step)
+        try:
+            out["retention"] = await asyncio.to_thread(retention.step)      # 古い記事の段下げ（消さずに縮める）。対象が無ければ書かない
+        except Exception:  # noqa: BLE001 - 段下げの失敗で巡回を止めない
+            logger.exception("保持の段下げに失敗しました")
     out["bodies"] = await bodies.run_once()
     try:
         out["translate"] = await translate_flow.run_once()      # 軽い翻訳（QuickMT）。切・お休み・モデル無し・取得の最中は何もしない

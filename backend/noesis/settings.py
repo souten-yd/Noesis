@@ -43,7 +43,8 @@ DEFAULTS: dict = {
     # お休みモード（rest.py）。既定は切。休止中の動き: keep_memory / stop_all / flush_at_limit
     "rest": {"enabled": False, "start": "01:00", "end": "06:00", "mode": "keep_memory"},
     # 保存とログ（Write Coordinator・writer.py）。log_file・access_log は再起動で効く
-    "storage": {"flush_minutes": FLUSH_DEFAULT, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048},
+    "storage": {"flush_minutes": FLUSH_DEFAULT, "max_items": 1000, "max_mb": 128, "log_file": False, "access_log": False, "compress_years": 1, "import_max_mb": 2048,
+                "retention": {"enabled": True, "max_gb": 20, "tier_days": [90, 365, 1095], "focus_categories": [], "focus_channels": [], "fetch_log_days": 30}},
     # 本文の取り出し（bodies.py）: 重要度の高い記事から、1 日 per_day 件・1 分 per_minute 件まで
     "body": {"enabled": True, "per_day": 2000, "per_minute": 6, "analysis_wait_hours": 6},
     # 軽い翻訳（translate.py）。engine は quickmt（英→日・CTranslate2・int8）か off。モデルは利用者の操作で取得する（設定の「翻訳」の節）。
@@ -82,6 +83,26 @@ def _clock(value: object, label: str) -> str:
     if not _CLOCK.match(text):
         raise ConfigError(f"{label}は HH:MM の形です")
     return text
+
+
+def _names(raw: object, label: str) -> list[str]:
+    if not isinstance(raw, list) or any(not isinstance(x, str) for x in raw):
+        raise ConfigError(f"{label}は文字の一覧です")
+    return list(dict.fromkeys(x.strip()[:80] for x in raw if x.strip()))[:200]
+
+
+def _retention(raw: dict) -> dict:
+    """ニュースの保持の決まり（retention.py）。段の境目の日数は 3 つ（昇順）。max_gb は DB の使用量の上限（0 は容量では縮めない）。"""
+    days = raw.get("tier_days", [90, 365, 1095])
+    if not isinstance(days, list) or len(days) != 3:
+        raise ConfigError("保持の段の境目は 3 つの日数です")
+    days = [_int(d, "保持の段の境目（日）", 7, 36500) for d in days]
+    if days != sorted(set(days)):
+        raise ConfigError("保持の段の境目は昇順にしてください")
+    return {"enabled": _bool(raw, "enabled", True), "max_gb": _int(raw.get("max_gb", 20), "ニュースの DB の容量の上限（GB。0 は上限なし）", 0, 100000),
+            "tier_days": days, "focus_categories": _names(raw.get("focus_categories", []), "重点分野の情報源の分類"),
+            "focus_channels": _names(raw.get("focus_channels", []), "重点分野のチャンネル"),
+            "fetch_log_days": _int(raw.get("fetch_log_days", 30), "取得の記録を残す日数", 1, 3650)}
 
 
 def _table(raw: dict, key: str) -> dict:
@@ -331,7 +352,8 @@ def normalize(raw: object) -> dict:
                       "max_mb": _int(st.get("max_mb", 128), "まとめ書きの容量の上限（MB）", 1, 2048),
                       "log_file": _bool(st, "log_file", False), "access_log": _bool(st, "access_log", False),
                       "compress_years": _int(st.get("compress_years", 1), "古い記事の抜粋を圧縮する年数（0 は圧縮しない）", 0, 30),
-                      "import_max_mb": _int(st.get("import_max_mb", 2048), "データの取り込みの大きさの上限（MB）", 16, 1048576)}
+                      "import_max_mb": _int(st.get("import_max_mb", 2048), "データの取り込みの大きさの上限（MB）", 16, 1048576),
+                      "retention": _retention(_table(st, "retention"))}
     body = _table(raw, "body")
     out["body"] = {"enabled": _bool(body, "enabled", True), "per_day": _int(body.get("per_day", 2000), "本文の取り出しの 1 日の件数", 0, 5000),
                    "per_minute": _int(body.get("per_minute", 6), "本文の取り出しの 1 分の件数", 1, 60),

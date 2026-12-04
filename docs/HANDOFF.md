@@ -275,6 +275,15 @@
 - **本番へ入れたあとに見ること**: ① arXiv の分野ごとの 1 日の新着の件数（funnel の arxiv・source_key ごとの saved／`same_arxiv_id`／`replace_not_stored`）② 保存済みの connectors.json に arxiv の件数（3,000/日）が残っていて足りるか ③ 新着の記事が全件になったので、下ごしらえ・取り出しの LLM の割り当てを食わないか（prep の上限・夜の埋め戻し）④ `arxiv_api` の 1 回の実行時間と、補い・言及の件数（connector の last）。
 - 落とし穴: 補いの空きは `polling` の `ok_at`（この版から記録）。入れた直後は一度も記録が無いので、最初の成功の 1 回あとから補いが働く。RSS 取得の 3 秒の間隔は、同時 4 本の取得では sleep 上限 10 秒に当たり厳密ではない（既存の仕組み）。
 
+## ニュースの保持の決まり（2026-12-04・feat/retention-tiers）
+
+- 件数の上限で消す方式をやめ、古い記事は**消さずに縮める**（`backend/noesis/retention.py`。段 0 全部／1 本文の訳を手放す／2 本文を手放す／3 題・URL・日付だけ）。設定は settings.json の `storage.retention`（enabled・max_gb・tier_days・focus_categories・focus_channels・fetch_log_days）。
+- 一般は 90 日・1 年・3 年で段 1・2・3、重点分野（情報源の分類・チャンネル）は 1 年・3 年で段 1・2。star・出来事の記事は縮めず、要素を取り出した記事は段 2 で止める。容量（max_gb、既定 20）の 90%・100%・110% で一般の境目を 1/2・1/4・1/10 に前倒し。取得の記録は 30 日。
+- `archive_keep` は決まりが入っているあいだ最後の安全弁（500 万件まで消さない・star と知識の記事は残す）。`retention.enabled=false` で旧の動きへ戻る。
+- 年ごとの別 DB（archive-YYYY.sqlite3）は**採らない**: 記事の url の一意・全文検索の trigger・複製の trigger・合流が 1 つの DB を前提にしており、横断の検索と重複の判定を作り直す費用に対し、本体の大きさの削減は段 3 の記事で 1 件あたり約 3〜4KB。本体が 10GB を超えたら再検討する。
+- 段下げの戻し方: 手放した本文・訳は戻らない（元の記事は URL で開く）。戻したいときはバックアップ（世代）から。`store_level` を 0 に戻すだけでは中身は戻らない。再び縮めたくなければ `enabled=false`。
+- 落とし穴: 段下げ前に取り直された記事（古い URL がまだ配信に残る）は抜粋が戻るが、段の印は残る（再度は縮めない）。
+
 ## 掲示板 段 1（feat/board-stage1・2026-12-04）
 - 入口の設計は `docs/PLAN-board.md`。コードは `backend/noesis/board.py`（中身）・`board_router.py`（API）・`board_guard.py`（秘密・指示らしい文の検査）。表は news DB の `board_posts`・`board_tasks`・`board_machines`（複製の対象なので、既存の `repl_log` に自動で乗る）。
 - 試験: `tests/test_board.py`（1 プロセス・37 件）・`tests/test_board_duo.py`（2 プロセス: 複製・写しの拒否・kill -9 のあとの取得・重複の送り・予定した切り替えをまたぐ取得の番号）。
