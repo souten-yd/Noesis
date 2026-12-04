@@ -63,7 +63,7 @@ FEATURES: tuple[Feature, ...] = (
                               "prefs.py", "profile.py", "catalog.json")]
              + [_F + "pages/News.tsx", _F + "api/news.ts", _F + "styles/news.css"]
              + [_F + "pages/Parts.tsx", _F + "features/ui/**"]      # 画面の作り直しの土台（部品の見本・エキスパート・要対応。docs/UI-REDESIGN.md 段 0）
-             + [_N + n for n in ("ArticleLink.tsx", "ArticleSheet.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
+             + [_N + n for n in ("ArticleLink.tsx", "ArticleSheet.tsx", "BroadcastHome.tsx", "DesignHomes.tsx", "DigestBrief.tsx", "DigestCards.tsx", "NewsArchive.tsx", "NewsAside.tsx", "NewsCard.tsx",
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
     _f("find", "探す", "read", "記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う",

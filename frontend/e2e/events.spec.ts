@@ -41,7 +41,7 @@ for (const vp of SIZES) {
         await page.getByTestId("event-link").first().click();
         await expect(page.getByTestId("event-title")).toContainText("Qwen 3.5");
         await expect(page.getByTestId("event-since")).toContainText("初報 4 時間前");
-        await expect(page.getByTestId("event-summary")).toContainText("Alibaba");
+        await expect(page.getByTestId("event-page").getByTestId("event-summary")).toContainText("Alibaba");      // PC（1280px〜）は左に一覧も出ている（一覧の行にも要約がある）
         const rows = page.getByTestId("event-article");
         await expect(rows).toHaveCount(4);
         await expect(rows.first()).toContainText("公式");
