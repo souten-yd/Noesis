@@ -597,3 +597,51 @@
 .nw[data-design="week"] .nw-st-dot[aria-current="true"] { background: var(--nw-fg); }
 .nw[data-design="week"] .nw-kicker { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 600; }
 .nw-hot { padding: 0; border: 0 !important; background: transparent !important; }
+
+/* ===== 今週: 要点（全体の 3 行）と、PC の配置（docs/design-pc-layout.md 3.1）===== */
+.wk-brief { min-width: 0; border: 1px solid var(--nw-line); border-radius: 20px; background: var(--nw-surface); padding: 14px 16px 16px; }
+.wk-brief-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+.wk-brief-head h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.wk-brief-seg { display: inline-flex; gap: 2px; padding: 0 3px; border-radius: 12px; background: color-mix(in srgb, var(--nw-line) 55%, transparent); }
+.wk-brief-seg button { min-height: 44px; min-width: 56px; padding: 0 14px; border: 0; background: transparent; font-size: 13px; color: var(--nw-muted); position: relative; z-index: 0; }
+.wk-brief-seg button::before { content: ""; position: absolute; inset: 4px 0; z-index: -1; border-radius: 10px; border: 1px solid transparent; }
+.wk-brief-seg button[aria-checked="true"] { color: var(--nw-fg); font-weight: 600; }
+.wk-brief-seg button[aria-checked="true"]::before { background: var(--nw-surface); border-color: var(--nw-line); }
+.wk-brief-day { font-size: 12px; }
+.wk-mark { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.wk-mark[data-kind="ai"] { background: rgb(245 158 11 / .14); color: #92400e; }
+:root.dark .wk-mark[data-kind="ai"] { color: #fbbf24; }
+.wk-mark[data-kind="plain"] { border: 1px dashed var(--nw-muted); color: var(--nw-muted); }
+.wk-brief-none { margin: 0; font-size: 13px; }
+.wk-brief-foot { margin: 6px 0 -8px; display: flex; justify-content: flex-end; }
+.wk-brief-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.wk-brief-lines li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; }
+.wk-brief-lines p { margin: 0; font-size: 16px; line-height: 1.65; font-weight: 600; overflow-wrap: anywhere; }
+.wk-brief-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--nw-accent); color: var(--nw-accent-fg); font-size: 13px; font-weight: 700; }
+.wk-brief .nw-cite, .wk-brief-full .nw-cite { color: var(--wk-link); font-weight: 600; font-size: .8em; padding: 6px 3px; }
+.wk-brief-heads { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.wk-brief-heads a { text-decoration: underline; text-underline-offset: 3px; }
+.nw.wk-brief-full { padding: 0; background: transparent; font-size: 15px; }
+@media (min-width: 1024px) {
+  .wk-brief { padding: 18px 22px 22px; }
+  /* 3 行は 3 列に並べる（1 行が 25〜30 字で折り返す。横に長い 1 行にしない） */
+  .wk-brief-lines { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+  .wk-brief-lines li { padding: 2px 22px; border-left: 1px solid var(--nw-line); }
+  .wk-brief-lines li:first-child { padding-left: 0; border-left: 0; }
+  .wk-brief-heads { max-width: 70em; }
+  /* 分野ごとの今週: めくらず格子。分野の札は折り返す。*/
+  .nw[data-design="week"] .nw-st[data-layout="grid"] .nw-st-tabs { flex-wrap: wrap; overflow: visible; }
+  /* トップニュースは 290px 以上で入るだけ並べる。枚数が少なくて全部 1 行に入るときは、行の幅を等分する（右を空けない。--st-n は枚数） */
+  .nw-st-grid { display: grid; gap: 14px; align-items: stretch;
+    grid-template-columns: repeat(auto-fill, minmax(max(290px, calc((100% - (var(--st-n, 3) - 1) * 14px) / var(--st-n, 3))), 1fr)); }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card { margin-right: 0; min-height: 0; }
+  /* 今週の流れは 1 段ぶん使い、広ければ本文を 2 段組みにする（1 行およそ 40 字。1 段のときも 70 字を超えない） */
+  .nw[data-design="week"] .nw-st-grid .nw-st-card[data-testid="station-flow"] { grid-column: 1 / -1; padding: 18px 22px; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-flow { font-size: 16px; line-height: 1.85; columns: 2 30em; column-gap: 44px; max-width: 84em; }
+  .wk-aside { position: sticky; top: 16px; }
+  /* 急に増えた語: 細い列では順位の縦の並び */
+  .wk-aside .nw-hot { margin: 0 !important; }
+  .wk-aside .nw-hot > div { flex-direction: column; align-items: stretch !important; gap: 4px !important; }
+  .wk-aside .nw-hot .nw-kicker { font-size: 17px; font-weight: 700; color: var(--nw-fg); min-height: 0 !important; margin-bottom: 4px; }
+  .wk-aside .nw-hot .nw-btn { justify-content: flex-start; border-radius: 12px; font-size: 13px !important; }
+}

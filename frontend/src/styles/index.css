@@ -78,6 +78,14 @@ body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100; -web
 .nh-page > :nth-child(6), .nh-stagger > :nth-child(6) { animation-delay: 200ms; }
 .nh-page > :nth-child(n+7), .nh-stagger > :nth-child(n+7) { animation-delay: 240ms; }
 
+/* PC の 2 段組み（docs/design-pc-layout.md 2.4）: カードの並ぶページを、入れ物（殻の main・2 列の欄）が 960px 以上のとき 2 段に流す。
+ * 見出し（header）と data-span は段をまたぐ。カードは段の途中で切らない。幅は入れ物で決める（画面の幅ではない。2 列の欄の中でも正しく働く）。 */
+@container (min-width: 960px) {
+  .pc-cols { max-width: 72rem; column-count: 2; column-gap: 1.25rem; }
+  .pc-cols > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem !important; }
+  .pc-cols > header, .pc-cols > [data-span] { column-span: all; }
+}
+
 /* 1 行のまま横へ送る段（選ぶボタンの並び）。スクロールバーは出さない */
 .nh-rail { scrollbar-width: none; overscroll-behavior-x: contain; }
 .nh-rail::-webkit-scrollbar { display: none; }

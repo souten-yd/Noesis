@@ -66,7 +66,7 @@ export default function SettingsPage() {
   const groupRows = (id: string) => ITEMS.filter((i) => i.group === id).map(row);
   const display = ITEMS.find((i) => i.id === "display")!;
   return (
-    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
+    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
       <PageHeader title="設定" />
       <AttentionCard />
       <Group title="表示">

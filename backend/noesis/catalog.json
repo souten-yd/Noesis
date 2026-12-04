@@ -1,6 +1,6 @@
 {
  "verified": "2026-12-04",
- "criteria": "HTTP 200・RSS/Atom として 1 件以上・最新の記事が 90 日以内（政府・規制当局の公式は 365 日）。Reddit は API キーがあるときだけ取るので取得の確認はしていない。",
+ "criteria": "HTTP 200・RSS/Atom として 1 件以上・最新の記事が 90 日以内（政府・規制当局の公式は 365 日）。Reddit は API キーがあるときだけ取るので取得の確認はしていない。 2026-12-04 追加分（パワエレ・航空）は、利用者の CSV（433 件）を verify_candidates.py で 1 件 1 回だけ取り（並列 2・robots.txt を守る・Noesis と同じ User-Agent）、同じ基準で選んだ。各項目の verified が確かめた日。",
  "groups": [
   {
    "id": "ai-official",
@@ -156,6 +156,21 @@
    "id": "rwa-world",
    "label": "ST・RWA・デジタル証券 海外",
    "hint": "セキュリティトークン・RWA・デジタル証券（海外）"
+  },
+  {
+   "id": "power-electronics",
+   "label": "パワエレ・電力変換",
+   "hint": "パワー半導体（SiC・GaN・IGBT）・電源・インバータ・磁性材料・EMC。専門メディアと学会・メーカーの発表"
+  },
+  {
+   "id": "aerospace",
+   "label": "航空・航空宇宙",
+   "hint": "航空機・eVTOL・航空の専門メディアと、メーカー・学会・標準化団体の発表"
+  },
+  {
+   "id": "power-aero",
+   "label": "パワエレ×航空（電動化・認証）",
+   "hint": "More Electric Aircraft・電動推進・機上の電源・DO-160／DO-254 など、両分野の交わり"
   }
  ],
  "items": [
@@ -4796,6 +4811,374 @@
    "latest": "2026-12-03",
    "count": 1,
    "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Semiconductor Engineering",
+   "value": "https://semiengineering.com/feed/",
+   "lang": "en",
+   "interval": 60,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Electronics Weekly",
+   "value": "https://www.electronicsweekly.com/feed/",
+   "lang": "en",
+   "interval": 60,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "EE Times Japan",
+   "value": "https://rss.itmedia.co.jp/rss/2.0/eetimes.xml",
+   "lang": "ja",
+   "interval": 60,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 20,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "EDN Japan",
+   "value": "https://rss.itmedia.co.jp/rss/2.0/edn.xml",
+   "lang": "ja",
+   "interval": 120,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 20,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "MONOist",
+   "value": "https://rss.itmedia.co.jp/rss/2.0/monoist.xml",
+   "lang": "ja",
+   "interval": 60,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 30,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Semiconductor Digest",
+   "value": "https://www.semiconductor-digest.com/feed/",
+   "lang": "en",
+   "interval": 360,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-03",
+   "count": 100,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "IEEE Spectrum 半導体",
+   "value": "https://spectrum.ieee.org/feeds/topic/semiconductors.rss",
+   "lang": "en",
+   "interval": 720,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-01",
+   "count": 30,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "eeNews Europe",
+   "value": "https://www.eenewseurope.com/en/feed/",
+   "lang": "en",
+   "interval": 120,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Semiconductor Today（SiC・GaN）",
+   "value": "https://www.semiconductor-today.com/rss/news.xml",
+   "lang": "en",
+   "interval": 360,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 100,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "EE Power",
+   "value": "https://eepower.com/rss/",
+   "lang": "en",
+   "interval": 360,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 20,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Electronic Design",
+   "value": "https://www.electronicdesign.com/__rss/website-scheduled-content.xml?input=%7B%22sectionAlias%22%3A%22home%22%7D",
+   "lang": "en",
+   "interval": 120,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-03",
+   "count": 25,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "All About Circuits",
+   "value": "https://www.allaboutcircuits.com/rss/",
+   "lang": "en",
+   "interval": 120,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 20,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Power and Beyond（PCIM）",
+   "value": "https://news.pcim.mesago.com/rss/news.xml",
+   "lang": "en",
+   "interval": 360,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-12-04",
+   "count": 40,
+   "terms": "org_release"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "Magnetics Magazine",
+   "value": "https://magneticsmag.com/feed/",
+   "lang": "en",
+   "interval": 720,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-03",
+   "count": 7,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "安川電機 ニュースリリース",
+   "value": "https://www.yaskawa.co.jp/category/newsrelease/news/feed",
+   "lang": "ja",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-11-30",
+   "count": 10,
+   "terms": "org_release"
+  },
+  {
+   "group": "power-electronics",
+   "also": [],
+   "kind": "rss",
+   "name": "パワーエレクトロニクス学会",
+   "value": "https://jipe.org/feed/",
+   "lang": "ja",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-09-14",
+   "count": 10,
+   "terms": "org_release"
+  },
+  {
+   "group": "aerospace",
+   "also": [],
+   "kind": "rss",
+   "name": "AeroTime",
+   "value": "https://www.aerotime.aero/feed",
+   "lang": "en",
+   "interval": 360,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 100,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "aerospace",
+   "also": [],
+   "kind": "rss",
+   "name": "Aviation Wire",
+   "value": "https://www.aviationwire.jp/feed",
+   "lang": "ja",
+   "interval": 60,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "aerospace",
+   "also": [],
+   "kind": "rss",
+   "name": "Dassault Aviation",
+   "value": "https://www.dassault-aviation.com/en/feed/",
+   "lang": "en",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-12-03",
+   "count": 100,
+   "terms": "org_release"
+  },
+  {
+   "group": "aerospace",
+   "also": [],
+   "kind": "rss",
+   "name": "日本航空宇宙学会",
+   "value": "https://www.jsass.or.jp/feed/",
+   "lang": "ja",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-11-02",
+   "count": 4,
+   "terms": "org_release"
+  },
+  {
+   "group": "aerospace",
+   "also": [
+    "power-aero"
+   ],
+   "kind": "rss",
+   "name": "Aerospace Testing International",
+   "value": "https://www.aerospacetestinginternational.com/feed",
+   "lang": "en",
+   "interval": 360,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "aerospace",
+   "also": [
+    "power-aero"
+   ],
+   "kind": "rss",
+   "name": "Vertical",
+   "value": "https://verticalmag.com/feed/",
+   "lang": "en",
+   "interval": 720,
+   "recommended": false,
+   "verified": "2026-12-04",
+   "note": "報道・専門メディア。robots 可・RSS を公開。個別の利用規約は未読のため既定は おすすめに入れない。",
+   "latest": "2026-11-26",
+   "count": 20,
+   "terms": "media_per_site"
+  },
+  {
+   "group": "aerospace",
+   "also": [
+    "power-aero"
+   ],
+   "kind": "rss",
+   "name": "BETA Technologies",
+   "value": "https://beta.team/stories/rss.xml",
+   "lang": "en",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-11-13",
+   "count": 20,
+   "terms": "org_release"
+  },
+  {
+   "group": "aerospace",
+   "also": [
+    "power-aero"
+   ],
+   "kind": "rss",
+   "name": "EUROCAE",
+   "value": "https://www.eurocae.net/feed/",
+   "lang": "en",
+   "interval": 720,
+   "recommended": true,
+   "verified": "2026-12-04",
+   "note": "一次情報（組織の発表）・robots 可・RSS を公開。",
+   "latest": "2026-12-04",
+   "count": 10,
+   "terms": "org_release"
   }
  ],
  "excluded": [
@@ -4854,10 +5237,10 @@
    "reason": "403 ロボット確認"
   },
   {
-   "group": "gpu",
+   "group": "power-electronics",
    "name": "SemiAnalysis",
    "value": "https://newsletter.semianalysis.com/feed",
-   "reason": "応答が 2MB を超える（通信確認の上限）"
+   "reason": "応答が大きすぎる（2MB 超）・有料の購読の記事が混ざる"
   },
   {
    "group": "gpu",
@@ -5914,6 +6297,156 @@
    "name": "RWA市場統計",
    "value": "https://news.google.com/rss/search?q=RWA+market+cap+tokenized+assets&hl=en-US&gl=US&ceid=US%3Aen",
    "reason": "Google ニュースの検索 RSS は取得しない（news.google.com の robots.txt が全面禁止・利用規約が自動の取得を禁じる。2026-12-04 利用者の判断）。置き換えられない（語の検索。取得済みの全記事から、チャンネルの語で拾う範囲に限る）"
+  },
+  {
+   "group": "power-electronics",
+   "name": "Power Electronics News",
+   "value": "https://www.powerelectronicsnews.com/feed/",
+   "reason": "取得を断られる（HTTP 403・ロボット確認）。すり抜けない"
+  },
+  {
+   "group": "power-electronics",
+   "name": "EE Times",
+   "value": "https://www.eetimes.com/feed/",
+   "reason": "取得を断られる（HTTP 403・ロボット確認）。すり抜けない"
+  },
+  {
+   "group": "power-electronics",
+   "name": "SemiWiki",
+   "value": "https://semiwiki.com/feed/",
+   "reason": "EDA・設計が中心でパワエレに遠い・5 件だけ"
+  },
+  {
+   "group": "power-electronics",
+   "name": "The Next Platform",
+   "value": "https://www.nextplatform.com/feed/",
+   "reason": "robots.txt が取得を許していない"
+  },
+  {
+   "group": "power-electronics",
+   "name": "電気新聞",
+   "value": "https://www.denkishimbun.com/feed",
+   "reason": "見つからない（HTTP 404）"
+  },
+  {
+   "group": "power-electronics",
+   "name": "APEC",
+   "value": "https://apec-conf.org/feed/",
+   "reason": "更新なし（最新 2024-06）"
+  },
+  {
+   "group": "power-electronics",
+   "name": "Fraunhofer IZM",
+   "value": "https://www.izm.fraunhofer.de/de/news_events/fraunhofer-izm-rss-newsfeed.rss",
+   "reason": "日付が壊れている（未来の日付）"
+  },
+  {
+   "group": "power-electronics",
+   "name": "Electronic Specifier",
+   "value": "https://www.electronicspecifier.com/feed/",
+   "reason": "広報の転載が多く、既に採る専門メディアと重なる（100 件・本文なし）"
+  },
+  {
+   "group": "power-electronics",
+   "name": "arXiv API の検索 6 件",
+   "value": "https://export.arxiv.org/api/query",
+   "reason": "robots.txt が export.arxiv.org の全体を断る。論文は既存の arXiv の分野の取得（rss.arxiv.org）に任せる"
+  },
+  {
+   "group": "power-electronics",
+   "name": "Google ニュースの検索 RSS 87 件（パワエレ・航空・一般）",
+   "value": "https://news.google.com/rss/search",
+   "reason": "news.google.com の robots.txt が / を全面的に断る（/rss/search も）。Google の利用規約も自動の取得を robots.txt に従わせる。採らない"
+  },
+  {
+   "group": "aerospace",
+   "name": "FlightGlobal",
+   "value": "https://www.flightglobal.com/rss",
+   "reason": "一部が購読者向け（Flight International）。有料は入れない"
+  },
+  {
+   "group": "aerospace",
+   "name": "The Air Current",
+   "value": "https://theaircurrent.com/feed",
+   "reason": "購読制の媒体。有料は入れない"
+  },
+  {
+   "group": "aerospace",
+   "name": "Leeham News",
+   "value": "https://leehamnews.com/feed/",
+   "reason": "購読者向けの記事が混ざる（未確認のため採らない）"
+  },
+  {
+   "group": "aerospace",
+   "name": "Aerospace Technology",
+   "value": "https://www.aerospace-technology.com/feed/",
+   "reason": "更新が遅く（最新 2026-10-26・10 件）広報の転載が中心"
+  },
+  {
+   "group": "aerospace",
+   "name": "Australian Aviation",
+   "value": "https://australianaviation.com.au/feed",
+   "reason": "取得を断られる（HTTP 403・ロボット確認）"
+  },
+  {
+   "group": "aerospace",
+   "name": "Aerospace Tech Review",
+   "value": "https://aerospacetechreview.com/feed/",
+   "reason": "取得を断られる（HTTP 403・ロボット確認）"
+  },
+  {
+   "group": "aerospace",
+   "name": "General Aviation News",
+   "value": "https://generalaviationnews.com/feed/",
+   "reason": "XML として読めない"
+  },
+  {
+   "group": "aerospace",
+   "name": "AIN Online",
+   "value": "https://www.ainonline.com/latest-news/feed",
+   "reason": "見つからない（HTTP 404）"
+  },
+  {
+   "group": "aerospace",
+   "name": "Electric VTOL News",
+   "value": "https://evtol.news/__rss",
+   "reason": "XML として読めない"
+  },
+  {
+   "group": "aerospace",
+   "name": "航空宇宙ビジネス短信",
+   "value": "https://aviation-space-business.blogspot.com/feeds/posts/default",
+   "reason": "https 以外へ移されている（302）"
+  },
+  {
+   "group": "aerospace",
+   "name": "日本航空宇宙工業会",
+   "value": "https://www.sjac.or.jp/feed/",
+   "reason": "記事が 0 件"
+  },
+  {
+   "group": "aerospace",
+   "name": "航空新聞社",
+   "value": "https://www.jwing.net/feed",
+   "reason": "更新なし（最新 2025-01）"
+  },
+  {
+   "group": "aerospace",
+   "name": "ZeroAvia",
+   "value": "https://zeroavia.com/feed/",
+   "reason": "更新が少ない（最新 2026-08・90 日超）"
+  },
+  {
+   "group": "aerospace",
+   "name": "H55",
+   "value": "https://h55.ch/en/feed/",
+   "reason": "更新が少ない（最新 2026-06・90 日超）"
+  },
+  {
+   "group": "aerospace",
+   "name": "JAXA 航空技術",
+   "value": "https://www.aero.jaxa.jp/new_jpn.xml",
+   "reason": "XML として読めない（文字コード・形式の確認が要る）"
   }
  ]
 }

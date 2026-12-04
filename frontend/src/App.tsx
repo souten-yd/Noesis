@@ -11,9 +11,9 @@ import PartsPage from "./pages/Parts";
 import AnalyticsPage from "./pages/Analytics";
 import FindPage from "./pages/Find";
 import KnowledgeMapPage from "./pages/KnowledgeMap";
-import EntitiesPage, { EntityPage } from "./pages/Entities";
+import EntitiesPage from "./pages/Entities";
 import { MocIndexPage, MocPage } from "./pages/Moc";
-import EventsPage, { EventPage } from "./pages/Events";
+import EventsPage from "./pages/Events";
 import WatchPage from "./pages/Watch";
 import NewsSourcesPage from "./pages/NewsSources";
 import SettingsPage from "./pages/Settings";
@@ -51,11 +51,12 @@ export default function App() {
         <Route path="/" element={<NewsPage />} />
         <Route path="/find" element={<FindPage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
+        {/* 一覧と 1 件は同じ部品（PC は 2 列で両方出す。一覧の絞り込みを 1 件を開いても残すため、部品を替えない） */}
         <Route path="/events" element={<EventsPage />} />
-        <Route path="/events/:id" element={<EventPage />} />
+        <Route path="/events/:id" element={<EventsPage />} />
         <Route path="/watch" element={<WatchPage />} />
         <Route path="/entities" element={<EntitiesPage />} />
-        <Route path="/entities/:id" element={<EntityPage />} />
+        <Route path="/entities/:id" element={<EntitiesPage />} />
         <Route path="/map" element={<KnowledgeMapPage />} />
         <Route path="/moc" element={<MocIndexPage />} />
         <Route path="/moc/:kind/:id" element={<MocPage />} />
