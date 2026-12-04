@@ -237,7 +237,7 @@ class WriteFence:
         if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS") or not scope["path"].startswith("/api/v1/") or not replication.fenced():
             return await self.app(scope, receive, send)
         rel = scope["path"][7:]
-        if rel.startswith("/replication/") or rel in ("/auth/login", "/auth/logout"):
+        if rel.startswith("/replication/") or rel in ("/auth/login", "/auth/logout") or (rel.startswith("/board/tasks/") and rel.endswith("/extend")):      # 掲示板の期限の延長は通す（取得済みの仕事は切り替え中も続く。新しい取得・書き込みは断る）
             return await self.app(scope, receive, send)
         given = dict(scope["headers"]).get(auth.INTERNAL_HEADER.encode(), b"").decode()
         if given and hmac.compare_digest(given, auth.internal_secret()):
