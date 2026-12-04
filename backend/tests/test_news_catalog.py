@@ -101,16 +101,13 @@ def test_intervals_and_disabled_in_config_and_build_sources():
 # ---- フィードを作る手伝い ----
 
 def test_feedgen_builds_urls_and_rejects_bad_input():
-    k = feedgen.google_news("ROCm LLM", "en")
-    assert k["value"] == "https://news.google.com/rss/search?q=ROCm%20LLM&hl=en-US&gl=US&ceid=US:en"
-    assert "ceid=JP:ja" in feedgen.google_news("ローカルLLM", "ja")["value"]
     assert feedgen.github("https://github.com/ggml-org/llama.cpp/releases", "releases") == {"kind": "github", "value": "ggml-org/llama.cpp", "name": "llama.cpp", "lang": "en"}
     assert feedgen.github("a/b", "commits", "dev")["value"] == "https://github.com/a/b/commits/dev.atom"
     assert feedgen.github("a/b", "tags")["value"] == "https://github.com/a/b/tags.atom"
     assert feedgen.steam("https://store.steampowered.com/app/1091500/Cyberpunk_2077/")["value"] == "https://store.steampowered.com/feeds/news/app/1091500/"
     assert feedgen.steam("427520")["value"].endswith("/app/427520/")
     assert feedgen.arxiv(["cs.AI", "cs.CL", "cs.AI"])["value"] == "https://rss.arxiv.org/rss/cs.AI+cs.CL"
-    for bad in (lambda: feedgen.google_news(""), lambda: feedgen.google_news("x" * 101), lambda: feedgen.google_news("a", "fr"), lambda: feedgen.github("not a repo"),
+    for bad in (lambda: feedgen.generate({"type": "keyword", "keyword": "ROCm"}), lambda: feedgen.github("not a repo"),
                 lambda: feedgen.github("https://evil.test/a/b"), lambda: feedgen.github("a/b", "commits", "../x"), lambda: feedgen.github("a/b", "wiki"),
                 lambda: feedgen.steam("abc"), lambda: feedgen.steam("https://evil.test/app/1"), lambda: feedgen.arxiv([]), lambda: feedgen.arxiv(["cs.XX"]),
                 lambda: feedgen.arxiv([f"cs.{i}" for i in range(9)]), lambda: feedgen.generate({"type": "x"})):

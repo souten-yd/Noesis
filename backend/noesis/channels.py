@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import quote
 
 from noesis import filecache, writer
 from noesis.config import data_dir
@@ -186,24 +185,3 @@ def first_channel(channels: list[dict], row) -> str | None:
         if matches(channel, kind=row.kind, source_key=row.source_key, title=row.title, summary=row.summary or ""):
             return channel["id"]
     return None
-
-
-# ---- 検索の問い合わせ ----
-
-def query_text(channel: dict) -> str:
-    """検索サイトへ渡す語（含める語の先頭から。空白を含む語は引用符で囲む。OR でつなぐ。外す語は - で除く）。"""
-    words = channel["include"][:SEARCH_TERMS]
-    parts = [f'"{w}"' if " " in w else w for w in words]
-    q = " OR ".join(parts)
-    return q
-
-
-def gnews_url(channel: dict, lang: str) -> str:
-    """Google ニュースの検索の RSS（無料・キー不要）。語は URL に符号化する。"""
-    q = query_text(channel)
-    ui = "hl=ja&gl=JP&ceid=JP:ja" if lang == "ja" else "hl=en-US&gl=US&ceid=US:en"
-    return f"https://news.google.com/rss/search?q={quote(q)}&{ui}"
-
-
-def langs(channel: dict) -> list[str]:
-    return ["ja", "en"] if channel["lang"] == "both" else [channel["lang"]]

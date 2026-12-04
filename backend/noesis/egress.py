@@ -12,6 +12,7 @@ import asyncio
 import ipaddress
 import socket
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 import httpcore
 import httpx
@@ -100,6 +101,29 @@ def _check(host: str, port: int, policy: Policy, addresses: list[str]) -> list[s
     return addresses
 
 
+# 取得しない取得先（robots.txt が全面的に断る・利用規約が自動の取得を禁じる）。名前 → 理由。サブドメインも同じ。
+# 2026-12-04 利用者「Google ニュースは外しておきたい」。news.google.com/robots.txt は User-agent: * に Disallow: /（/rss/search も）。
+# 取得の入口（net・probe・gnews・画像）が全部ここを通るので、どの道からも Google ニュースへは行かない。
+DENIED_HOSTS: dict[str, str] = {
+    "news.google.com": "Google ニュースは取得しません（robots.txt が全面的に断り、利用規約も自動の取得を禁じるため）",
+}
+
+
+def denied_reason(host_or_url: str) -> str:
+    """取得しない取得先なら、その理由。違えば空。URL でもホスト名でもよい。"""
+    host = (urlsplit(host_or_url).hostname if "://" in host_or_url else host_or_url).strip("[]").lower() if host_or_url else ""
+    for name, reason in DENIED_HOSTS.items():
+        if host == name or host.endswith("." + name):
+            return reason
+    return ""
+
+
+def _denied(host: str, policy: Policy) -> None:
+    reason = "" if policy.private_ok else denied_reason(host)
+    if reason:
+        raise EgressRejected(reason)
+
+
 def _port_ok(port: int, policy: Policy) -> None:
     if not policy.private_ok and port not in policy.ports:
         raise EgressRejected(f"ポート {port} への接続は許可していません")
@@ -110,6 +134,7 @@ async def resolve_public(host: str, port: int, policy: Policy = DEFAULT_POLICY) 
     policy.private_ok のときは、私的・ループバックも通す（リンクローカル・メタデータは通さない）。"""
     _port_ok(port, policy)
     host = host.strip("[]")
+    _denied(host, policy)
     addresses = _literal_or_override(host, policy)
     if addresses is None:
         try:
@@ -124,6 +149,7 @@ def resolve_public_sync(host: str, port: int, policy: Policy = DEFAULT_POLICY) -
     """resolve_public の同期版（スレッドで動く処理用）。検査は同じ。"""
     _port_ok(port, policy)
     host = host.strip("[]")
+    _denied(host, policy)
     addresses = _literal_or_override(host, policy)
     if addresses is None:
         try:

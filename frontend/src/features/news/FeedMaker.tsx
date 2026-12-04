@@ -4,21 +4,19 @@ import { CheckResultView } from "./NewsSourceTools";
 
 const ARXIV = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "cs.SD", "eess.AS", "cs.RO", "cs.IR", "cs.NE", "cs.DC", "cs.AR", "cs.NA", "cs.SE", "cs.CR", "cs.MM", "cs.GR", "cs.MA", "cs.PF", "stat.ML"];
 const field = "h-11 min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900";
-const TYPES = [["keyword", "キーワード"], ["github", "GitHub"], ["steam", "Steam"], ["arxiv", "arXiv"]] as const;
+const TYPES = [["github", "GitHub"], ["steam", "Steam"], ["arxiv", "arXiv"]] as const;
 type Type = (typeof TYPES)[number][0];
 
 /** 「フィードを作る」: キーワード（Google ニュース）・GitHub（Release・コミット・タグ）・Steam（ゲーム別）・arXiv（分野の組み合わせ）から URL を作り、通信確認をかけてから足す。
  *  URL の組み立てと入力の検査はサーバー（app/news/feedgen.py）。通信確認が失敗しても「それでも足す」は選べる。 */
 export function FeedMaker({ busy, onAdd }: { busy: boolean; onAdd: (feed: GeneratedFeed) => void }) {
-  const [type, setType] = useState<Type>("keyword");
-  const [keyword, setKeyword] = useState("");
-  const [lang, setLang] = useState<"ja" | "en">("ja");
+  const [type, setType] = useState<Type>("github");
   const [target, setTarget] = useState("");
   const [what, setWhat] = useState<"releases" | "commits" | "tags">("releases");
   const [branch, setBranch] = useState("main");
   const [cats, setCats] = useState<string[]>(["cs.AI", "cs.CL", "cs.LG"]);
   const [state, setState] = useState<{ loading: boolean; feed: GeneratedFeed | null; result: CheckResult | null; failed: string }>({ loading: false, feed: null, result: null, failed: "" });
-  const request = (): GenerateRequest => type === "keyword" ? { type, keyword, lang } : type === "github" ? { type, target, what, branch } : type === "steam" ? { type, target } : { type, cats };
+  const request = (): GenerateRequest => type === "github" ? { type, target, what, branch } : type === "steam" ? { type, target } : { type, cats };
   const make = async () => {
     setState({ loading: true, feed: null, result: null, failed: "" });
     try {
@@ -39,13 +37,6 @@ export function FeedMaker({ busy, onAdd }: { busy: boolean; onAdd: (feed: Genera
         ))}
       </div>
       <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); void make(); }}>
-        {type === "keyword" && (
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input aria-label="キーワード" data-testid="news-maker-keyword" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="例: ROCm LLM" className={field} />
-            <select aria-label="言語" value={lang} onChange={(e) => setLang(e.target.value as "ja" | "en")} className="h-11 rounded-lg border border-zinc-300 bg-white px-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
-              <option value="ja">日本語</option><option value="en">英語</option></select>
-          </div>
-        )}
         {type === "github" && (
           <div className="flex flex-col gap-2 sm:flex-row">
             <input aria-label="リポジトリ" data-testid="news-maker-target" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="owner/repo か GitHub の URL" className={field} />

@@ -1,6 +1,6 @@
 """フィードを作る手伝い（設定 → ニュース → 取得先の管理 →「フィードを作る」）。入力の検査と URL の組み立てだけ（通信はしない。確認は probe.check）。
 
-2026-11-24 利用者「情報収集の蓄積、ナレッジ化を効率的に」→ キーワード（Google ニュースの RSS）・GitHub（Release・コミット・タグの Atom）・Steam（ゲーム別のニュース）・arXiv（分野の組み合わせ）を作る。
+2026-11-24 利用者「情報収集の蓄積、ナレッジ化を効率的に」→ GitHub（Release・コミット・タグの Atom）・Steam（ゲーム別のニュース）・arXiv（分野の組み合わせ）を作る。
 結果は {"kind": "rss"|"github", "value": URL か owner/repo, "name": 名前, "lang": "ja"|"en"}。入力が不正なら ValueError（メッセージは画面に出す）。
 """
 from __future__ import annotations
@@ -16,16 +16,6 @@ ARXIV_CATS = (
 )
 MAX_ARXIV = 8
 GITHUB_KINDS = ("releases", "commits", "tags")
-
-
-def google_news(keyword: str, lang: str = "ja") -> dict:
-    word = " ".join(str(keyword or "").split())
-    if not 1 <= len(word) <= 100 or re.search(r"[\x00-\x1f<>]", word):
-        raise ValueError("キーワードは 1〜100 文字で入れてください")
-    if lang not in ("ja", "en"):
-        raise ValueError("言語は ja か en です")
-    ui = "hl=ja&gl=JP&ceid=JP:ja" if lang == "ja" else "hl=en-US&gl=US&ceid=US:en"
-    return {"kind": "rss", "value": f"https://news.google.com/rss/search?q={quote(word)}&{ui}", "name": f"Google ニュース: {word}（{'日本語' if lang == 'ja' else '英語'}）", "lang": lang}
 
 
 def github(target: str, what: str = "releases", branch: str = "main") -> dict:
@@ -76,14 +66,14 @@ def arxiv(cats: list[str]) -> dict:
 def generate(body: dict) -> dict:
     kind = body.get("type")
     if kind == "keyword":
-        return google_news(body.get("keyword", ""), body.get("lang", "ja"))
+        raise ValueError("キーワードの検索フィードは作れません（Google ニュースの検索 RSS は robots.txt と利用規約で取得できないため）。チャンネルの語は、取得済みの全記事から拾います")
     if kind == "github":
         return github(body.get("target", ""), body.get("what", "releases"), body.get("branch", "main"))
     if kind == "steam":
         return steam(body.get("target", ""))
     if kind == "arxiv":
         return arxiv(body.get("cats", []))
-    raise ValueError("種類は keyword・github・steam・arxiv のどれかです")
+    raise ValueError("種類は github・steam・arxiv のどれかです")
 
 
 def app_of(value: str) -> str:
