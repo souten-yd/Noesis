@@ -6,11 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 from datetime import datetime, timedelta, timezone
-from urllib.parse import parse_qs, unquote
 
-import httpx
 import pytest
 from sqlalchemy import delete
 
@@ -38,42 +35,13 @@ def test_gnews_legacy_id_is_decoded_offline_and_new_style_is_not():
     assert gnews.article_id("https://example.com/articles/abc") is None and gnews.article_id("https://news.google.com/foo") is None
 
 
-def test_gnews_signature_body_and_response_parsing():
-    html = '<c-wiz><div jscontroller="x" data-n-a-sg="SIG123" data-n-a-ts="1700000000"></div></c-wiz>'
-    assert gnews.parse_signature(html) == ("SIG123", "1700000000") and gnews.parse_signature("<html></html>") is None
-    body = gnews.build_body("AU_yqLxyz", "SIG123", "1700000000")
-    req = json.loads(unquote(parse_qs(body)["f.req"][0]))
-    assert req[0][0][0] == "Fbv4je"
-    inner = json.loads(req[0][0][1])
-    assert inner[0] == "garturlreq" and inner[2] == "AU_yqLxyz" and inner[3] == 1700000000 and inner[4] == "SIG123"
-    payload = json.dumps(["garturlres", "https://real.test/a", 1])
-    text = ")]}'\n\n123\n" + json.dumps([["wrb.fr", "Fbv4je", payload, None, None, None, "1"], ["di", 5], ["af.httprm", 5, "x", 1]]) + "\n25\n[[\"e\",4,null,null,131]]"
-    assert gnews.parse_response(text) == "https://real.test/a"
-    assert gnews.parse_response(")]}'\n\n12\n[[\"e\",4]]") is None
-    loop = json.dumps(["garturlres", "https://news.google.com/x", 1])
-    assert gnews.parse_response(json.dumps([["wrb.fr", "Fbv4je", loop]])) is None          # 転送先がまた Google ニュースなら使わない
-
-
-def test_gnews_resolve_new_style_does_two_requests_and_gives_up_on_failure():
+def test_gnews_resolve_is_offline_legacy_only_and_new_style_is_not_fetched():
+    """目的: Google ニュースの転送 URL は通信せずに解ける古い形式だけ解き、新しい形式は取りに行かず None にする。
+    根拠: 2026-12-04 利用者「Google ニュースは外しておきたい」。news.google.com の robots.txt は全面禁止で、署名のページの取得と batchexecute の POST もその対象だった。"""
     gid = "AU_yqL" + "x" * 30
-    page = '<div data-n-a-sg="SIG" data-n-a-ts="42"></div>'
-    seen: list[tuple[str, str]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append((request.method, str(request.url)))
-        if request.method == "GET":
-            return httpx.Response(200, text=page)
-        assert b"SIG" in request.content or "SIG" in unquote(request.content.decode())
-        return httpx.Response(200, text=")]}'\n\n9\n" + json.dumps([["wrb.fr", "Fbv4je", json.dumps(["garturlres", "https://real.test/a", 1])]]))
-
-    def client(h):
-        return httpx.AsyncClient(transport=httpx.MockTransport(h))
-
-    got = asyncio.run(gnews.resolve(f"https://news.google.com/rss/articles/{gid}?oc=5", client(handler)))
-    assert got == "https://real.test/a" and [m for m, _ in seen] == ["GET", "POST"] and seen[0][1].startswith("https://news.google.com/rss/articles/")
-    assert asyncio.run(gnews.resolve(f"https://news.google.com/rss/articles/{gid}", client(lambda r: httpx.Response(429)))) is None
-    assert asyncio.run(gnews.resolve(f"https://news.google.com/rss/articles/{gid}", client(lambda r: httpx.Response(200, text="<html>no sig</html>")))) is None
+    assert asyncio.run(gnews.resolve(f"https://news.google.com/rss/articles/{gid}?oc=5")) is None
     assert asyncio.run(gnews.resolve("https://example.com/x")) is None
+    assert not hasattr(gnews, "build_body") and not hasattr(gnews, "parse_response")
 
 
 def test_gnews_resolve_refuses_private_addresses_with_real_guard():
@@ -108,26 +76,3 @@ def test_channel_fit_beats_a_newer_unrelated_article_in_ranking_and_onair(clean)
     with news_db.session() as db:
         db.query(NewsItem).filter(NewsItem.id == mine).delete(); db.commit()
         assert home.build(db, uid, NOW)["onair"]["id"] == off                        # 合う記事が無ければ全体の 1 位
-
-
-def test_gnews_signature_at_the_end_of_a_large_page_is_found():
-    """目的: Google ニュースの中継のページが 512KB を超え、署名が末尾にあっても解けること。
-
-    根拠: 2026-11-24 本番で中継のページが約 593KB、署名は 591,579 文字目にあり、先頭 512KB だけ読んでいたため
-    Google ニュースの記事は 1 件も元の記事に解けなかった（リーダーの本文・記事の画像が取れない原因の 6 割）。
-    """
-    import asyncio
-
-    import httpx
-
-    from noesis import gnews
-
-    page = ("x" * (600 * 1024)) + '<div data-n-a-sg="SIG" data-n-a-ts="123"></div>'
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.method == "GET":
-            return httpx.Response(200, text=page)
-        return httpx.Response(200, text=')]}\'\n\n[["wrb.fr","Fbv4je","[\\"garturlres\\",\\"https://example.com/a\\",1]",null,null,null,"1"]]')
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    assert asyncio.run(gnews.resolve("https://news.google.com/rss/articles/CBMiAUFVX3lxTE5ldw?hl=ja", client=client)) == "https://example.com/a"

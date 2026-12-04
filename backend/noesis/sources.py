@@ -22,7 +22,7 @@ from email.utils import parsedate_to_datetime
 from typing import Awaitable, Callable
 from urllib.parse import quote, urljoin, urlsplit
 
-from noesis import arxiv, filecache, writer
+from noesis import arxiv, egress, filecache, writer
 from noesis import net
 from noesis import connectors
 from noesis.config import data_dir
@@ -396,6 +396,9 @@ FETCH_META: contextvars.ContextVar["FetchMeta | None"] = contextvars.ContextVar(
 
 
 async def fetch_rss(feed: dict) -> list[dict]:
+    reason = egress.denied_reason(feed["url"])
+    if reason:      # 取得しない取得先（設定に残っている古い項目）。通信せず、理由を注記に出す（設定は消さない）
+        raise SkippedSource(reason)
     meta = FETCH_META.get()
     etag, lm = (meta.etag, meta.last_modified) if meta else ("", "")
     try:
@@ -613,47 +616,21 @@ async def fetch_reddit(sub: str) -> list[dict]:
     return reddit_items(data, sub)
 
 
-# ---- チャンネルの語での検索（Google ニュースの RSS・HN・Discourse・Reddit） ----
+# ---- チャンネルの語での検索（HN・Discourse・Reddit。Google ニュースの検索 RSS は 2026-12-04 にやめた: robots.txt が全面禁止・利用規約が自動の取得を禁じる） ----
 
 def _search_key(channel: dict, engine: str) -> str:
     return f"search:{channel['id']}:{engine}"
 
 
-def gnews_items(raw: bytes, *, url: str, channel: dict, lang: str) -> list[dict]:
-    """Google ニュースの検索の RSS を記事にする。題は「見出し - 配信元」なので配信元を出どころへ分ける。
-    link は Google の転送の URL のことがある（そのまま http/https として扱う）。抜粋は見出しの重複になるので持たない。"""
-    out = []
-    for item in parse_feed(raw, url=url, name="Google ニュース"):
-        title, _, publisher = item["title"].rpartition(" - ")
-        if title and publisher and len(publisher) <= 60:
-            item["title"], item["source"] = title.strip(), publisher.strip()
-        item["source_key"] = _search_key(channel, f"gnews-{lang}")
-        item["summary"] = ""
-        item["image_url"] = None       # 画像は Google の縮小版で小さく、配信元の画像ではない
-        out.append(item)
-    return out
-
-
-async def fetch_gnews(channel: dict, lang: str) -> list[dict]:
-    from noesis import channels as ch
-
-    url = ch.gnews_url(channel, lang)
-    raw = await asyncio.to_thread(net.http_get, url, pace=1.5, timeout=25)
-    try:
-        return gnews_items(raw, url=url, channel=channel, lang=lang)
-    except ET.ParseError as exc:
-        raise RuntimeError(f"フィードを読めません: {exc}") from exc
-
-
 def tag_search(items: list[dict], channel: dict, engine: str) -> list[dict]:
-    """検索の結果にチャンネルの印を付ける。Google ニュース以外（フォーラム・HN・Reddit）の検索は、見出しか抜粋に
+    """検索の結果にチャンネルの印を付ける。フォーラム・HN・Reddit の検索は、見出しか抜粋に
     チャンネルの語が無いものを捨てる（本文の奥で一致しただけの無関係な投稿が入っていた。2026-11-23 本番で「特許」に
     Level1Techs の「Linux の癖」などが 30 件ずつ入った）。"""
     from noesis import channels as ch
 
     out = []
     for item in items:
-        if not engine.startswith("gnews") and not ch.has_terms(f"{item.get('title') or ''}\n{item.get('summary') or ''}", channel["include"]):
+        if not ch.has_terms(f"{item.get('title') or ''}\n{item.get('summary') or ''}", channel["include"]):
             continue
         item["source_key"] = _search_key(channel, engine)
         out.append(item)
@@ -695,12 +672,8 @@ def search_sources(cfg: dict, channels: list[dict], *, reddit_key: bool = False)
         if not channel.get("search") or not channel["include"]:
             continue
         name = channel["name"]
-        if on.get("news"):
-            for lang in ch.langs(channel):
-                out.append(Source(_search_key(channel, f"gnews-{lang}"), f"Google ニュース検索 {name}（{'日本語' if lang == 'ja' else '英語'}）",
-                                  "news", lambda c=channel, l=lang: fetch_gnews(c, l)))
-            if cfg.get("hackernews") and channel["lang"] != "ja":
-                out.append(Source(_search_key(channel, "hn"), f"HN 検索 {name}", "news", lambda c=channel: fetch_hn_search(c)))
+        if on.get("news") and cfg.get("hackernews") and channel["lang"] != "ja":
+            out.append(Source(_search_key(channel, "hn"), f"HN 検索 {name}", "news", lambda c=channel: fetch_hn_search(c)))
         if on.get("forum"):
             out += [Source(_search_key(channel, f"discourse-{d}"), f"{d} 検索 {name}", "forum", lambda c=channel, d=d: fetch_discourse_search(c, d))
                     for d in cfg["discourse"]]

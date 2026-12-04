@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from noesis import presets, sources
+from noesis import egress, presets, sources
 
 CONFIG_KINDS = ("rss", "page", "github", "codeberg", "discourse", "reddit", "hackernews", "huggingface")
 FORMAT_LABELS = {"rss": "RSS/Atom", "page": "一覧の巡回", "github": "GitHub", "codeberg": "Codeberg", "discourse": "フォーラム", "reddit": "Reddit",
@@ -136,6 +136,9 @@ def add(cfg: dict, items: list[dict]) -> int:
         kind, value = str(it.get("kind", "")), str(it.get("value", "")).strip()
         if kind not in CONFIG_KINDS:
             raise sources.ConfigError(f"知らない種類です: {kind[:20]}")
+        reason = egress.denied_reason(value) if kind in ("rss", "page") else ""
+        if reason:      # 取得しない取得先は足せない（目録・取り込み・手入力のどこからでも）。設定に残っている古い項目は取得時に止める
+            raise sources.ConfigError(reason)
         key = key_of(kind, value)
         if key not in {e["key"] for e in entries(cfg)}:
             if kind in ("rss", "page"):
