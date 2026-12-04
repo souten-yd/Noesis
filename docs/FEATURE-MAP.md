@@ -4,8 +4,8 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 26 件、画面: 16 本、API: 235 本、ファイル: 249 件、資料: 13 件、ルートマップのルート: 33 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 1・backend の試験 6・E2E 1 は持ち主が決まらないだけで不合格にしない）
+- 機能: 26 件、画面: 16 本、API: 246 本、ファイル: 252 件、資料: 14 件、ルートマップのルート: 34 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 2・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -44,8 +44,8 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | - | 8 | 6 | 4 | 0 | 0 | 6 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 11 | 0 | 1 | 4 |
+| ControlDeck とのつなぎ（`link`） | - | 19 | 9 | 5 | 0 | 0 | 7 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 12 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -243,10 +243,10 @@
 
 つなぐ。つなぐ番号・連携トークン・仕事の列・LAN の発見
 
-- API（8 本）: `/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
-- ファイル（6 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
-- 試験（backend 4 件）: `test_discovery.py`、`test_link.py`、`test_timeutil.py`、`test_translate.py`
-- ルートマップ（6 本）: `link-pair`、`link-read`、`link-write`、`link-secret`、`lan-discovery`、`peer-serve`
+- API（19 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
+- ファイル（9 件）: `backend/noesis/`（7）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
+- 試験（backend 5 件）: `test_board.py`、`test_discovery.py`、`test_link.py`、`test_timeutil.py`、`test_translate.py`
+- ルートマップ（7 本）: `link-pair`、`link-read`、`link-write`、`link-board`、`link-secret`、`lan-discovery`、`peer-serve`
 
 ### Noesis 同士のデータリンクと負荷の記録（`peer-link`）
 
@@ -254,7 +254,7 @@
 
 - API（39 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/sync`（1）、`/replication/applied_ops`（1）、`/replication/banner`（1）、`/replication/changes`（1）、`/replication/configs`（1）、`/replication/demote`（1）、`/replication/diverged`（1）、`/replication/files`（3）、`/replication/hello`（1）、`/replication/info`（1）、`/replication/notice`（1）、`/replication/ops`（1）、`/replication/outbox`（2）、`/replication/prefer`（1）、`/replication/settings`（1）、`/replication/snapshot`（1）、`/replication/state`（1）、`/replication/status`（1）、`/replication/switch`（7）、`/replication/yield`（1）
 - ファイル（20 件）: `backend/noesis/`（15）、`frontend/src/api/`（2）、`frontend/src/features/news/`（3）
-- 試験（backend 11 件）: `test_autoupdate.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
+- 試験（backend 12 件）: `test_autoupdate.py`、`test_board.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
 - 資料: `docs/REPLICATION.md`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 
@@ -308,6 +308,6 @@
 
 ## 持ち主が決まらないもの（不合格にはしない）
 
-- 資料（1）: `docs/UI-REDESIGN.md`
-- backend の試験（`noesis` を import していない）（6）: `test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
+- 資料（2）: `docs/PLAN-board.md`、`docs/UI-REDESIGN.md`
+- backend の試験（`noesis` を import していない）（7）: `test_board_duo.py`、`test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
 - E2E（画面を開かず、名前でも決まらない）（1）: `peer-howto.spec.ts`
