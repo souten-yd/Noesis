@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import and_, func, select, text
 
 from noesis import timeutil
-from noesis import backup, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import backup, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, retention, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
 from noesis.db import NewsFetchLog, NewsItem
@@ -233,7 +233,7 @@ def search_section(db) -> dict:
     info = bodies_mod.stats(db)
     return {"index": {"available": have, "building": prog["building"], "cursor": prog["cursor"], "hi": prog["hi"], "articles": int(n_items),
                       **({"docs": searchindex.counts(conn)} if have else {})},
-            "body": info, "compress_years": settings.load()["storage"]["compress_years"]}
+            "body": info, "compress_years": settings.load()["storage"]["compress_years"], "retention": retention.status(db)}
 
 
 def link_section(db) -> dict:

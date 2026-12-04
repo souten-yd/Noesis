@@ -274,7 +274,10 @@ def apply(page: dict, *, split_at: str = "") -> dict:
                     add("news_items")
                 else:
                     dup("news_items")
+                lvl = (c.execute("SELECT store_level FROM news_items WHERE id = ?", (have,)).fetchone() or (0,))[0] or 0      # 段下げで手放した物を、相手の全部の写しで戻さない
                 for tbl, key in (("news_body", "body"), ("news_cold", "cold"), ("news_translation", "translation")):
+                    if (tbl == "news_body" and lvl >= 2) or (tbl != "news_body" and lvl >= 3):
+                        continue
                     if a.get(key) and c.execute(f"SELECT 1 FROM {tbl} WHERE item_id = ?", (have,)).fetchone() is None:      # 本文・訳は、無いときだけ（自分の側の物を守る）
                         _insert_child(c, tbl, a[key], cols[tbl], have)
                         add(tbl)
