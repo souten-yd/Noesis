@@ -313,11 +313,12 @@ for _e in CATALOG["items"]:
         _p["also"] = [g for g in dict.fromkeys(_p["also"] + [_e["group"], *_e.get("also", [])]) if g != _p["group"]]
         _p["interval"] = _p["interval"] or _e.get("interval", 0)
         _p["recommended"] = _p["recommended"] or _e.get("recommended", False)
+        _p["terms"] = _p.get("terms") or _e.get("terms", "")
         continue
     _p = {"group": _e["group"], "also": _e.get("also", []), "kind": _e["kind"], "name": _e["name"], "value": _e["value"], "lang": _e.get("lang", "en"),
           "note": _e.get("note", ""), "key": _e["kind"] == "reddit", "verified": _e.get("verified", CATALOG["verified"]), "id": f"{_e['kind']}:{_e['value']}",
           "interval": _e.get("interval", 0), "recommended": _e.get("recommended", False), "latest": _e.get("latest", ""), "count": _e.get("count", 0),
-          "stale": _e.get("stale", False)}
+          "stale": _e.get("stale", False), "terms": _e.get("terms", "")}
     _seen[_k] = _p
     PRESETS.append(_p)
 del _e, _k, _p
