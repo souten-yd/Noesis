@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from noesis import board, board_guard, replication, writer
+from noesis import board_story as story
 from noesis import db as news_db
 from noesis.board import BoardError, _j, epoch_of, iso
 from noesis.db import BoardPost, BoardTask
@@ -20,7 +21,7 @@ from noesis.db import BoardPost, BoardTask
 CATEGORIES = ("task", "question", "event", "talk")
 CATEGORY_LABEL = {"task": "仕事", "question": "質問", "event": "出来事", "talk": "連絡"}
 HUMAN_TO = ("user", "human", "利用者", "人", "人間")      # 質問の宛先がこれなら、人の答えが要る質問として数える
-RECENT_POSTS = 600      # スレッド一覧に使う最近の書き込みの数
+RECENT_POSTS = 1200     # スレッド一覧に使う最近の書き込みの数
 STALE_SECONDS = 600     # 取得中で進捗が 10 分無い＝滞留
 WAIT_SECONDS = 3600     # 未着手のまま 1 時間＝滞留
 CLOSE_TO = ("canceled", "completed")
@@ -30,20 +31,28 @@ def _is_human_question(p: BoardPost, body: dict) -> bool:
     return p.kind == "input_required" or (p.kind == "question" and str(body.get("to") or "").strip().lower() in HUMAN_TO)
 
 
-def thread_key(p: BoardPost) -> str:
-    if p.kind in ("question", "input_required"):
-        return p.thread or p.uid
-    if p.kind == "answer":
-        return p.thread or p.uid
-    if p.kind == "task":
-        return f"task:{p.uid}"
-    if p.task_uid:
-        return f"task:{p.task_uid}"
-    return p.thread or p.uid
+def _row_work(p: BoardPost, task_work: dict[str, str]) -> str:
+    return story.work_of(p.kind, _j(p.body, {}), _j(p.refs, []), p.task_uid, p.uid, p.thread, task_work)
+
+
+def _task_work_map(posts) -> dict[str, str]:
+    """仕事の uid → その仕事が持つ work（明示した書き込みから集める。同じ仕事の他の書き込みも同じスレッドへ入れるため）。"""
+    out: dict[str, str] = {}
+    for p in posts:
+        t = p.task_uid or (p.uid if p.kind == "task" else "")
+        if t and t not in out:
+            w = story.explicit_work(p.kind, _j(p.body, {}), _j(p.refs, []))
+            if w:
+                out[t] = w
+    return out
+
+
+def thread_key(p: BoardPost, task_work: dict[str, str] | None = None) -> str:
+    return _row_work(p, task_work or {})
 
 
 def category_of(key: str, root_kind: str) -> str:
-    if key.startswith("task:") or root_kind in ("task", "checkpoint"):
+    if key.startswith(("task:", "pr:", "branch:", "team:", "work:")) or root_kind in ("task", "checkpoint"):
         return "task"
     if root_kind in ("question", "answer", "input_required"):
         return "question"
@@ -75,56 +84,127 @@ def open_questions(db) -> list[BoardPost]:
     return sorted((p for p in qs if (p.thread or p.uid) not in done), key=lambda p: p.id)
 
 
-def threads(category: str = "", limit: int = 60) -> dict:
+FILTERS = ("", "active", "done", "stumble")      # すべて・進行中（進行中＋関門で待ち）・終わった（マージ済み・失敗・終わった）・つまずきあり
+
+
+def _subject(rows: list[dict]) -> str:
+    """スレッドの題の後ろに付ける一言: 仕事の題 → 決めたこと → 空。"""
+    for r in rows:
+        b = r["body"]
+        if r["kind"] == "task" and (b.get("title") or b.get("goal")):
+            return str(b.get("title") or b.get("goal"))[:70]
+    for r in rows:
+        if r["kind"] == "decision" and r["body"].get("what"):
+            return str(r["body"]["what"])[:70]
+    return ""
+
+
+def _summarize(key: str, ps: list[BoardPost], task_work: dict, task_state: dict, answered: set[str], now: float) -> dict:
+    ps = sorted(ps, key=lambda p: p.id)
+    rows = [board._post_row(p) for p in ps]  # noqa: SLF001
+    said = [story.humanize(r) for r in rows]
+    shown = [h for h in said if not h["fold"]] or said
+    tuid = next((p.task_uid or p.uid for p in reversed(ps) if p.task_uid or p.kind == "task"), "")
+    tstate = task_state.get(tuid, "")
+    needs = any(_is_human_question(p, _j(p.body, {})) for p in ps) and not (key in answered or any(p.kind == "answer" for p in ps))
+    last = ps[-1]
+    status = story.status_of(rows, tstate, epoch_of(last.created_at), now)
+    label = story.work_label(key) if key.startswith(("pr:", "branch:", "team:", "work:", "task:")) or key == story.OTHER else None
+    subject = _subject(rows)
+    title = (f"{label} {subject}".strip() if label is not None else (subject or _title(ps[0])))
+    cat = category_of(key, ps[0].kind)
+    return {"key": key, "category": cat, "label": CATEGORY_LABEL[cat], "title": title, "n": len(ps), "last_at": last.created_at, "last_id": last.id, "status": status, "status_label": story.STATUS_LABEL[status],
+            "summary": shown[-1]["text"][:140], "summary_who": shown[-1]["who"], "has_stumble": any(p.kind == "stumble" and _j(p.body, {}).get("event") != "resolved" for p in ps), "needs_human": bool(needs),
+            "machines": sorted({p.machine for p in ps if p.machine not in ("noesis", "human")})[:6], "task_uid": tuid, "task_state": tstate}
+
+
+def threads(category: str = "", limit: int = 60, filter: str = "") -> dict:  # noqa: A002
+    """開発ごとの 1 行（PR・ブランチ・チーム・仕事ごと。鍵が無い古い書き込みは「その他」）。読むだけ。category は旧い絞り込み（仕事・質問・連絡・出来事）。filter は active・done・stumble。"""
+    import time
+
     limit = max(1, min(int(limit), 200))
+    now = time.time()
     with news_db.session() as db:
         rows = list(db.scalars(select(BoardPost).where(BoardPost.quarantined == 0).order_by(BoardPost.id.desc()).limit(RECENT_POSTS)))
+        task_work = _task_work_map(rows)
         groups: dict[str, list[BoardPost]] = {}
         for p in rows:
-            groups.setdefault(thread_key(p), []).append(p)
+            groups.setdefault(_row_work(p, task_work), []).append(p)
         qkeys = {k for k, ps in groups.items() if any(p.kind in ("question", "input_required") for p in ps)}
-        answered = _answered_keys(db, qkeys)
-        task_state = {u: s for u, s in db.execute(select(BoardTask.uid, BoardTask.state).where(BoardTask.uid.in_([k[5:] for k in groups if k.startswith("task:")])))}
+        answered = _answered_keys(db, {p.thread or p.uid for ps in groups.values() for p in ps if p.kind in ("question", "input_required")} | qkeys)
+        tuids = {p.task_uid or p.uid for ps in groups.values() for p in ps if p.task_uid or p.kind == "task"}
+        task_state = {u: st for u, st in db.execute(select(BoardTask.uid, BoardTask.state).where(BoardTask.uid.in_(tuids)))} if tuids else {}
         out = []
         for key, ps in groups.items():
-            ps.sort(key=lambda p: p.id)
-            root = ps[0]
-            cat = category_of(key, root.kind)
-            if category and cat != category:
+            t = _summarize(key, ps, task_work, task_state, answered, now)
+            if category and t["category"] != category:
                 continue
-            human_open = any(_is_human_question(p, _j(p.body, {})) for p in ps) and key not in answered
-            out.append({"key": key, "category": cat, "label": CATEGORY_LABEL[cat], "title": _title(root), "n": len(ps), "last_at": ps[-1].created_at, "last_id": ps[-1].id,
-                        "machines": sorted({p.machine for p in ps})[:6], "needs_human": bool(human_open),
-                        "task_uid": key[5:] if key.startswith("task:") else "", "task_state": task_state.get(key[5:], "") if key.startswith("task:") else ""})
-        out.sort(key=lambda t: (not t["needs_human"], -t["last_id"]))
+            out.append(t)
         counts = {c: 0 for c in CATEGORIES}
         for t in out:
             counts[t["category"]] += 1
-    return {"threads": out[:limit], "counts": counts}
+        fcounts = {"": len(out), "active": sum(t["status"] in ("active", "gate") for t in out), "done": sum(t["status"] in ("merged", "failed", "done") for t in out), "stumble": sum(t["has_stumble"] for t in out)}
+        if filter == "active":
+            out = [t for t in out if t["status"] in ("active", "gate")]
+        elif filter == "done":
+            out = [t for t in out if t["status"] in ("merged", "failed", "done")]
+        elif filter == "stumble":
+            out = [t for t in out if t["has_stumble"]]
+        out.sort(key=lambda t: (not t["needs_human"], -t["last_id"]))
+    return {"threads": out[:limit], "counts": counts, "filter_counts": fcounts}
+
+
+def _tail(key: str) -> str:
+    return key.split("#")[-1] if "#" in key else key.split(":", 1)[-1]
 
 
 def thread(key: str) -> dict:
-    """1 つのスレッドの中身（古い順）。仕事なら仕事の今の状態も付ける。隔離した書き込みは返さない。"""
+    """1 つのスレッド（開発）の会話（古い順）。仕事なら今の状態も付ける。隔離した書き込みは返さない。
+    鍵は本文・refs の中にあるので、鍵の末尾の文字列で絞ってから鍵を計算し直す（新しい表・索引は作らない）。"""
+    import time
+
     key = str(key)[:80]
     with news_db.session() as db:
         q = select(BoardPost).where(BoardPost.quarantined == 0)
-        if key.startswith("task:"):
-            uid = key[5:]
-            q = q.where((BoardPost.task_uid == uid) | (BoardPost.uid == uid))
+        derived = key.startswith(("pr:", "branch:", "team:", "work:")) or key == story.OTHER
+        if derived:
+            if key == story.OTHER:
+                cand = list(db.scalars(q.order_by(BoardPost.id.desc()).limit(RECENT_POSTS)))
+            else:
+                t = _tail(key)
+                like = or_(BoardPost.body.contains(t, autoescape=True), BoardPost.refs.contains(t, autoescape=True), BoardPost.thread == key)
+                cand = list(db.scalars(q.where(like).order_by(BoardPost.id.desc()).limit(3000)))
+            tw = _task_work_map(cand)
+            tuids = {u for u, w in tw.items() if w == key}
+            if tuids:
+                have = {p.id for p in cand}
+                cand += [p for p in db.scalars(q.where((BoardPost.task_uid.in_(tuids)) | (BoardPost.uid.in_(tuids)))) if p.id not in have]
+            ps = sorted((p for p in cand if _row_work(p, tw) == key), key=lambda p: p.id)[-300:]
         else:
-            q = q.where((BoardPost.thread == key) | (BoardPost.uid == key))
-        posts = [board._post_row(p) for p in db.scalars(q.order_by(BoardPost.id).limit(300))]  # noqa: SLF001
+            if key.startswith("task:"):
+                uid = key[5:]
+                q = q.where((BoardPost.task_uid == uid) | (BoardPost.uid == uid))
+            else:
+                q = q.where((BoardPost.thread == key) | (BoardPost.uid == key))
+            ps = list(db.scalars(q.order_by(BoardPost.id).limit(300)))
+        posts = [board._post_row(p) for p in ps]  # noqa: SLF001
         for r in posts:
             r["trust"] = board.trust_of(r)
-        task = None
-        if key.startswith("task:"):
-            t = db.get(BoardTask, key[5:])
-            task = board.task_row(t) if t else None
+            r["said"] = story.humanize(r)
+        tuid = next((r["task_uid"] or r["uid"] for r in reversed(posts) if r["task_uid"] or r["kind"] == "task"), key[5:] if key.startswith("task:") else "")
+        t = db.get(BoardTask, tuid) if tuid else None
+        task = board.task_row(t) if t else None
         if not posts and task is None:
             raise BoardError(404, "スレッドが見つかりません")
         open_q = [p["uid"] for p in posts if p["kind"] in ("question", "input_required") and _is_human_question_row(p)]
         has_answer = any(p["kind"] == "answer" for p in posts)
-        return {"key": key, "posts": posts, "task": task, "needs_human": bool(open_q) and not has_answer}
+        last_at = epoch_of(posts[-1]["at"]) if posts else 0.0
+        status = story.status_of(posts, task["state"] if task else "", last_at, time.time())
+        label = story.work_label(key) if derived or key.startswith("task:") else ""
+        oq = [{"uid": p["uid"], "thread": p["thread"] or p["uid"], "text": str((p["body"] or {}).get("question") or (p["body"] or {}).get("text") or "")[:300], "default_action": str((p["body"] or {}).get("default_action") or "")[:200],
+               "deadline": str((p["body"] or {}).get("deadline") or ""), "machine": p["machine"], "at": p["at"]}
+              for p in posts if p["kind"] in ("question", "input_required") and _is_human_question_row(p) and not has_answer]
+        return {"key": key, "open_questions": oq, "label": label, "status": status, "status_label": story.STATUS_LABEL[status], "posts": posts, "task": task, "needs_human": bool(open_q) and not has_answer}
 
 
 def _is_human_question_row(p: dict) -> bool:

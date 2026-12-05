@@ -135,7 +135,7 @@ class MachineBody(BaseModel):
 
 @router.put("/machines/{name}")
 async def put_machine(name: str, body: MachineBody, user: AuthUser = Depends(require_admin)):
-    return await _call(board.set_machine, name, body.roles, body.trust)
+    return await _call(board.set_machine, name, body.roles, body.trust, user.username)
 
 
 @router.get("/quarantine")
@@ -160,8 +160,9 @@ async def view_overview(user: AuthUser = Depends(require_admin)):
 
 
 @router.get("/view/threads")
-async def view_threads(category: str = "", limit: int = 60, user: AuthUser = Depends(require_admin)):
-    return await asyncio.to_thread(board_view.threads, category, limit)
+async def view_threads(category: str = "", limit: int = 60, filter: str = Query(default="", max_length=12), user: AuthUser = Depends(require_admin)):  # noqa: A002
+    """開発ごとの 1 行の一覧。filter は active（進行中）・done（終わった）・stumble（つまずきあり）。"""
+    return await asyncio.to_thread(board_view.threads, category, limit, filter)
 
 
 @router.get("/view/thread")

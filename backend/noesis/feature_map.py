@@ -115,7 +115,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("backup.py", "backup_router.py")]),
     # ---------------------------------------------------------------- つなぐ
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board"],
-       code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
+       code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "board_story.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
     _f("skills", "スキルの台帳", "link", "スキルの版・出どころ・検査の結果・許可・使った記録・評価（よく失敗する印・自作の磨き込みの候補）。ControlDeck の台帳の移行（一度だけ・やり直せる・戻せる）", api=["/skills"],
        code=[_B + n for n in ("skills.py", "skills_router.py")] + [_F + "api/skills.ts", _F + "pages/Skills.tsx"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],

@@ -31,8 +31,10 @@ def test_threads_questions_first_and_answer_clears_notice(client, pc):
     ov = get(client, "overview").json()
     assert [x["text"] for x in ov["questions"]] == ["どちらで進めますか"] and ov["health"]["open_questions"] == 1
     th = get(client, "threads").json()
-    assert th["threads"][0]["needs_human"] and th["threads"][0]["category"] == "question"
-    assert set(th["counts"]) == {"task", "question", "event", "talk"} and th["counts"]["task"] == 1 and th["counts"]["talk"] == 1 and th["counts"]["event"] == 1
+    # 仕事に結び付く質問は、その仕事（開発）のスレッドへ入る。鍵の無い連絡・出来事は「その他」へ 1 つにまとまる
+    assert th["threads"][0]["needs_human"] and th["threads"][0]["category"] == "task" and th["threads"][0]["key"] == f"task:{tid}"
+    assert set(th["counts"]) == {"task", "question", "event", "talk"} and th["counts"]["task"] == 1
+    assert [t["key"] for t in th["threads"] if t["key"] == "other"] == ["other"]
     assert any("人の答えが要る質問" in x["text"] for x in board_problems())
     key = ov["questions"][0]["thread"]
     assert put(client, "answer", {"thread": key, "text": "A で"}).status_code == 200
@@ -40,6 +42,7 @@ def test_threads_questions_first_and_answer_clears_notice(client, pc):
     assert not any("人の答えが要る質問" in x["text"] for x in board_problems())
     detail = get(client, f"thread?key={key}").json()
     assert [x["kind"] for x in detail["posts"]] == ["input_required", "answer"] and detail["needs_human"] is False
+    assert get(client, f"thread?key=task:{tid}").json()["open_questions"] == []
     assert detail["posts"][1]["author"]["role"] == "user"
 
 

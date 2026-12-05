@@ -1,8 +1,10 @@
 import { useState } from "react";
 import {
-  KIND_LABEL, STATE_LABEL, useBoardActions, useBoardOverview, useBoardThread, useBoardThreads,
-  type BoardOverview, type BoardPostRow, type BoardQuestion, type BoardTask, type BoardThreadRow,
+  PRIVILEGED_ROLES, ROLE_INFO, ROLE_ORDER, STATE_LABEL, useBoardActions, useBoardOverview, useBoardThread, useBoardThreads,
+  type BoardMachine, type BoardOpenQuestion, type BoardOverview, type BoardPostRow, type BoardTask, type BoardThread, type BoardThreadRow, type ThreadFilter, type ThreadStatus,
 } from "../api/board";
+import { SPLIT } from "../layouts/SplitView";
+import { useMediaQuery } from "../layouts/useShellHooks";
 import { EmptyState, ErrorNote, List, ListRow, LoadingRows, PageHeader, Segmented, Sheet } from "../components/ui";
 import { Card, field, ghost, primary, ExpertBlock } from "../features/news/settingsUi";
 import { useToasts } from "../stores";
@@ -21,9 +23,9 @@ const left = (iso: string) => {
   const s = (new Date(iso).getTime() - Date.now()) / 1000;
   return s < 0 ? "期限切れ" : s < 90 ? "あと 1 分" : `あと ${Math.round(s / 60)} 分`;
 };
-const CATS = [["", "すべて"], ["task", "仕事"], ["question", "質問"], ["talk", "連絡"], ["event", "出来事"]] as const;
+const FILTERS: readonly (readonly [ThreadFilter, string])[] = [["", "すべて"], ["active", "進行中"], ["done", "終わった"], ["stumble", "つまずきあり"]];
 
-function AnswerBox({ q }: { q: BoardQuestion }) {
+function AnswerBox({ q }: { q: BoardOpenQuestion }) {
   const [text, setText] = useState("");
   const { answer } = useBoardActions();
   const toast = useToasts((s) => s.show);
@@ -60,14 +62,94 @@ function TaskRow({ t, onOpen }: { t: BoardTask; onOpen: () => void }) {
     hint={[STATE_LABEL[t.state] ?? t.state, holder && `担当 ${holder}`, t.lease_until && left(t.lease_until)].filter(Boolean).join("・")} />;
 }
 
-function PostItem({ p }: { p: BoardPostRow }) {
-  const b = p.body;
-  const text = ["text", "question", "goal", "what", "next", "event", "fingerprint"].map((k) => b[k]).find((v) => typeof v === "string" && v) as string | undefined;
+const STATUS_TONE: Record<ThreadStatus, string> = {
+  active: "bg-accent-600/10 text-accent-700 dark:text-accent-300", gate: "bg-amber-500/15 text-amber-800 dark:text-amber-300", merged: "bg-emerald-600/15 text-emerald-800 dark:text-emerald-300",
+  failed: "bg-red-500/15 text-red-700 dark:text-red-300", done: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
+};
+const AVATARS = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-rose-600", "bg-orange-600", "bg-indigo-600"];
+const avatarOf = (who: string) => AVATARS[[...who].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATARS.length];
+const TONE_BAR: Record<string, string> = { good: "border-l-emerald-500", bad: "border-l-red-500", ask: "border-l-amber-500", neutral: "border-l-zinc-300 dark:border-l-zinc-600" };
+const clock = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+function StatusChip({ status, label }: { status: ThreadStatus; label: string }) {
+  return <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[status]}`} data-testid="board-status">{label}</span>;
+}
+
+/** 会話の 1 行。話し手（機械・役割・あなた）・人の言葉の要約・時刻。JSON はエキスパートだけ。 */
+function ChatLine({ p }: { p: BoardPostRow }) {
+  const s = p.said, mine = s.who_kind === "human";
   return (
-    <li className="min-w-0 rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-800" data-testid="board-post">
-      <p className="flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-500"><span className="font-semibold text-zinc-700 dark:text-zinc-300">{KIND_LABEL[p.kind] ?? p.kind}</span><span>{p.author?.role === "user" ? "あなた" : p.machine}</span><span>{ago(p.at)}</span></p>
-      {text && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed">{text}</p>}
-      <ExpertBlock testId="board-post-raw"><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[11px]">{JSON.stringify({ id: p.id, uid: p.uid, trust: p.trust, refs: p.refs, body: p.body }, null, 1)}</pre></ExpertBlock>
+    <li className={`flex min-w-0 gap-2 ${mine ? "flex-row-reverse" : ""}`} data-testid="board-post" data-tone={s.tone}>
+      <span aria-hidden className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-white ${mine ? "bg-accent-600" : s.who_kind === "system" ? "bg-zinc-500" : avatarOf(s.who)}`}>{[...s.who][0]}</span>
+      <div className={`min-w-0 max-w-[85%] ${mine ? "text-right" : ""}`}>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-zinc-500" style={mine ? { justifyContent: "flex-end" } : undefined}>
+          <span className="font-semibold text-zinc-700 dark:text-zinc-300" data-testid="board-who">{s.who}</span>{s.role && <span>{s.role}</span>}<time dateTime={s.at} title={s.at}>{clock(s.at)}</time>
+        </p>
+        <p className={`mt-0.5 inline-block max-w-full whitespace-pre-wrap break-words rounded-2xl border-l-4 bg-zinc-100 px-3 py-2 text-left text-sm leading-relaxed dark:bg-zinc-800/70 ${TONE_BAR[s.tone]}`}>{s.text}</p>
+        <ExpertBlock testId="board-post-raw"><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-left text-[11px]">{JSON.stringify({ id: p.id, uid: p.uid, kind: p.kind, trust: p.trust, refs: p.refs, body: p.body }, null, 1)}</pre></ExpertBlock>
+      </div>
+    </li>
+  );
+}
+
+/** 時刻順の会話。畳む記録（スキルの使用・環境・費用・延長）は連続をまとめて 1 行にし、押すと開く。 */
+function Chat({ posts }: { posts: BoardPostRow[] }) {
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const items: ({ one: BoardPostRow } | { many: BoardPostRow[] })[] = [];
+  for (const p of posts) {
+    const last = items[items.length - 1];
+    if (!p.said.fold) items.push({ one: p });
+    else if (last && "many" in last) last.many.push(p);
+    else items.push({ many: [p] });
+  }
+  return (
+    <ol className="space-y-3" data-testid="board-posts">
+      {items.map((it) => {
+        if ("one" in it) return <ChatLine key={it.one.id} p={it.one} />;
+        const id = it.many[0].id;
+        return open.has(id)
+          ? it.many.map((p) => <ChatLine key={p.id} p={p} />)
+          : <li key={id}><button type="button" className="nh-press min-h-11 rounded-full border border-dashed border-zinc-300 px-3 text-xs text-zinc-500 dark:border-zinc-700" data-testid="board-folded" onClick={() => setOpen(new Set(open).add(id))}>畳んだ記録 {it.many.length} 件を開く</button></li>;
+      })}
+    </ol>
+  );
+}
+
+/** 機械の権限の切り替え（管理者・正本だけ）。押すと変更の確認（何ができるようになるか）が出て、「変更する」で PUT /board/machines/{name}。
+ *  外部の機械へ dispatch・gate・skills は付けられない（押せない印と理由を出す。API も 422 で断る）。変更は板に「機械の記録（権限の変更）」として残る。 */
+function MachineRow({ m, canEdit }: { m: BoardMachine; canEdit: boolean }) {
+  const { machine } = useBoardActions();
+  const toast = useToasts((s) => s.show);
+  const [pending, setPending] = useState<string[] | null>(null);
+  const external = m.trust === "external";
+  const next = pending ?? m.roles;
+  const added = next.filter((r) => !m.roles.includes(r)), removed = m.roles.filter((r) => !next.includes(r));
+  const toggle = (r: string) => setPending(next.includes(r) ? next.filter((x) => x !== r) : [...next, r]);
+  return (
+    <li className="min-w-0 rounded-xl border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800" data-testid="board-machine">
+      <p className="break-words font-semibold">{m.name}<span className="ml-2 font-normal text-zinc-500">最後に見た {ago(m.last_seen)}{external && "・外部"}</span></p>
+      <div role="group" aria-label={`${m.name} の権限`} className="mt-1.5 flex flex-wrap gap-1.5">
+        {ROLE_ORDER.map((r) => {
+          const on = next.includes(r), blocked = external && PRIVILEGED_ROLES.includes(r) && !on;
+          return <button key={r} type="button" aria-pressed={on} disabled={!canEdit || blocked || machine.isPending} data-testid={`board-role-${m.name}-${r}`} onClick={() => toggle(r)}
+            className={`nh-press min-h-11 rounded-full border px-3 text-xs disabled:opacity-50 ${on ? "border-accent-600 bg-accent-600/10 font-semibold text-accent-700 dark:text-accent-300" : "border-zinc-300 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"}`}>{on ? "◎ " : "○ "}{r}</button>;
+        })}
+      </div>
+      {external && <p className="mt-1 text-[11px] text-zinc-500" data-testid="board-external-note">外部の機械には dispatch・gate・skills を付けられません（仕事を配る・完了を決める・スキルを書くのは内部の機械だけです）。</p>}
+      {pending && (added.length > 0 || removed.length > 0) && (
+        <div className="mt-2 space-y-1 rounded-xl bg-amber-500/10 p-3" data-testid="board-role-confirm">
+          <p className="text-xs font-semibold">{m.name} の権限を変えます</p>
+          <ul className="space-y-0.5">
+            {added.map((r) => <li key={r} className="break-words">付ける: <b>{r}</b> ＝ {ROLE_INFO[r]}</li>)}
+            {removed.map((r) => <li key={r} className="break-words">外す: <b>{r}</b> ＝ {ROLE_INFO[r]}（できなくなります）</li>)}
+          </ul>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" className={primary} disabled={machine.isPending} data-testid="board-role-apply"
+              onClick={() => machine.mutate({ name: m.name, roles: next }, { onSuccess: () => { setPending(null); toast("権限を変えました"); }, onError: (e) => toast(e.message, "error") })}>変更する</button>
+            <button type="button" className={ghost} onClick={() => setPending(null)} data-testid="board-role-cancel">やめる</button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -101,41 +183,72 @@ function TaskPanel({ t }: { t: BoardTask }) {
   );
 }
 
-function ThreadSheet({ k, onClose }: { k: string | null; onClose: () => void }) {
-  const q = useBoardThread(k);
-  const o = useBoardOverview().data;
-  const question = o?.questions.find((x) => x.thread === k);
+/** 1 つの開発の会話（スマホではシート・PC の広い画面では右の欄に置く）。 */
+function Conversation({ d, title }: { d: BoardThread; title?: string }) {
   return (
-    <Sheet open={!!k} onClose={onClose} title="スレッド" testId="board-thread-sheet">
+    <div className="space-y-3" data-testid="board-conversation">
+      <div className="flex flex-wrap items-center gap-2">
+        {title && <p className="min-w-0 break-words text-sm font-semibold">{title}</p>}
+        <StatusChip status={d.status} label={d.status_label} />
+      </div>
+      {d.task && <TaskPanel t={d.task} />}
+      {d.open_questions.length > 0 && <ul className="space-y-2">{d.open_questions.map((q) => <AnswerBox key={q.uid} q={q} />)}</ul>}
+      <Chat posts={d.posts} />
+    </div>
+  );
+}
+
+function ThreadBody({ k, title }: { k: string; title?: string }) {
+  const q = useBoardThread(k);
+  return (
+    <>
       {q.isLoading && <LoadingRows rows={3} className="h-16" />}
       {q.isError && <ErrorNote onRetry={() => void q.refetch()}>スレッドを読み込めませんでした。</ErrorNote>}
-      {q.data && (
-        <div className="space-y-3">
-          {q.data.task && <TaskPanel t={q.data.task} />}
-          {question && <ul><AnswerBox q={question} /></ul>}
-          <ol className="space-y-2" data-testid="board-posts">{q.data.posts.map((p) => <PostItem key={p.id} p={p} />)}</ol>
-        </div>
-      )}
+      {q.data && <Conversation d={q.data} title={title} />}
+    </>
+  );
+}
+
+function ThreadSheet({ k, title, onClose }: { k: string | null; title?: string; onClose: () => void }) {
+  return (
+    <Sheet open={!!k} onClose={onClose} title="会話" testId="board-thread-sheet">
+      {k && <ThreadBody k={k} title={title} />}
     </Sheet>
   );
 }
 
-function ThreadRow({ t, onOpen }: { t: BoardThreadRow; onOpen: () => void }) {
-  return <ListRow testId="board-thread" onClick={onOpen} tone={t.needs_human ? "caution" : undefined}
-    title={<>{t.needs_human && <span className="mr-1.5 text-[11px] font-semibold">【人の答え】</span>}{t.title}</>}
-    hint={`${t.label}・${t.n} 件・${ago(t.last_at)}${t.machines.length ? `・${t.machines.join(" / ")}` : ""}${t.task_state ? `・${STATE_LABEL[t.task_state] ?? t.task_state}` : ""}`} />;
+/** 開発ごとの 1 行: 題・状態・最後の発言の要約・件数・時刻。 */
+function ThreadRow({ t, onOpen, selected }: { t: BoardThreadRow; onOpen: () => void; selected: boolean }) {
+  return (
+    <button type="button" onClick={onOpen} aria-current={selected || undefined} data-testid="board-thread"
+      className={`nh-row nh-press flex min-h-[64px] w-full items-start gap-3 py-2.5 pl-4 pr-3.5 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ${selected ? "bg-zinc-50 dark:bg-zinc-800/60" : ""}`}>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 break-words text-[15px] font-semibold leading-snug">{t.title}</span>
+          <StatusChip status={t.status} label={t.status_label} />
+          {t.needs_human && <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">人の答え待ち</span>}
+          {t.has_stumble && <span className="text-[11px] text-red-600 dark:text-red-400">つまずきあり</span>}
+        </span>
+        <span className="mt-0.5 block line-clamp-2 break-words text-xs leading-snug text-zinc-500">{t.summary_who}: {t.summary}</span>
+        <span className="num mt-0.5 block text-[11px] text-zinc-400">{t.n} 件・{ago(t.last_at)}</span>
+      </span>
+      <span aria-hidden className="mt-1 shrink-0 text-zinc-300 dark:text-zinc-600">›</span>
+    </button>
+  );
 }
 
 export default function BoardPage() {
-  const [cat, setCat] = useState<string>("");
+  const [filter, setFilter] = useState<ThreadFilter>("");
+  const wide = useMediaQuery(SPLIT);
   const [open, setOpen] = useState<string | null>(null);
   const ov = useBoardOverview();
-  const th = useBoardThreads(cat);
+  const th = useBoardThreads(filter);
   const o = ov.data;
   const problems = o ? problemsOf(o) : [];
   const needs = (o?.questions.length ?? 0) + problems.length;
-  const counts = th.data?.counts;
-  const items = CATS.map(([id, label]) => [id, id && counts ? `${label} ${counts[id as keyof typeof counts]}` : label] as const);
+  const fc = th.data?.filter_counts;
+  const items = FILTERS.map(([id, label]) => [id, fc ? `${label} ${fc[id]}` : label] as const);
+  const openRow = th.data?.threads.find((t) => t.key === open);
   return (
     <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6 @min-[960px]:max-w-6xl" data-testid="board-page">
       <PageHeader title="掲示板" lead="機械と AI がやり取りする板です。普段は何もしなくて構いません。人の答えが要るものだけ、ここに出ます。" />
@@ -155,13 +268,24 @@ export default function BoardPage() {
             : <List testId="board-task-list">{o.tasks.map((t) => <TaskRow key={t.uid} t={t} onOpen={() => setOpen(`task:${t.uid}`)} />)}</List>}
         </Card>
       )}
-      <Card id="board-threads" title="スレッド">
-        <Segmented label="種類" value={cat} onChange={setCat} items={items} testId="board-cats" rail />
-        {th.isLoading && <LoadingRows rows={3} className="h-14" />}
-        {th.isError && <ErrorNote onRetry={() => void th.refetch()}>スレッドを読み込めませんでした。</ErrorNote>}
-        {th.data && th.data.threads.length === 0 && <EmptyState testId="board-empty" title="まだ書き込みがありません" hint="機械や AI が仕事・質問・連絡を書くと、ここに並びます。" />}
-        {th.data && th.data.threads.length > 0 && <List testId="board-thread-list">{th.data.threads.map((t) => <ThreadRow key={t.key} t={t} onOpen={() => setOpen(t.key)} />)}</List>}
-      </Card>
+      <div data-span>
+        <Card id="board-threads" title="開発ごとの会話" hint="1 つの開発（PR・ブランチ・チーム・仕事）が 1 つのスレッドです。押すと、機械どうしのやり取りを時刻順に読めます。">
+          <Segmented label="絞り込み" value={filter} onChange={setFilter} items={items} testId="board-cats" rail />
+          {th.isLoading && <LoadingRows rows={3} className="h-14" />}
+          {th.isError && <ErrorNote onRetry={() => void th.refetch()}>スレッドを読み込めませんでした。</ErrorNote>}
+          {th.data && th.data.threads.length === 0 && <EmptyState testId="board-empty" title={filter ? "あてはまる開発はありません" : "まだ書き込みがありません"} hint="機械や AI が仕事・質問・連絡を書くと、ここに並びます。" />}
+          {th.data && th.data.threads.length > 0 && (
+            <div className={wide ? "grid grid-cols-[minmax(0,26rem)_minmax(0,1fr)] items-start gap-4" : ""}>
+              <List testId="board-thread-list" className={wide ? "max-h-[70vh] overflow-y-auto" : ""}>{th.data.threads.map((t) => <ThreadRow key={t.key} t={t} selected={t.key === open} onOpen={() => setOpen(t.key)} />)}</List>
+              {wide && (
+                <div className="max-h-[70vh] min-w-0 overflow-y-auto rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800" data-testid="board-pane">
+                  {open ? <ThreadBody k={open} title={openRow?.title} /> : <p className="py-8 text-center text-xs text-zinc-500">左の一覧から開発を選ぶと、会話がここに出ます。</p>}
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+      </div>
       {o && (
         <ExpertBlock testId="board-expert">
           <h2 className="text-sm font-semibold">板の健康</h2>
@@ -171,14 +295,15 @@ export default function BoardPage() {
               <div key={k} className="flex justify-between gap-2 border-b border-zinc-100 py-1 dark:border-zinc-800"><dt className="text-zinc-500">{k}</dt><dd className="num font-medium">{v}</dd></div>))}
           </dl>
           {Object.keys(o.health.rejected_reasons).length > 0 && <p className="break-words text-[11px] text-zinc-500">断った理由: {Object.entries(o.health.rejected_reasons).map(([k, v]) => `${k} ${v}`).join(" / ")}</p>}
-          <h2 className="pt-2 text-sm font-semibold">機械</h2>
+          <h2 className="pt-2 text-sm font-semibold">機械の権限</h2>
+          {!o.primary && <p className="text-[11px] text-amber-800 dark:text-amber-300" data-testid="board-machine-readonly">この Noesis は写しなので、権限は正本で変えます。</p>}
           <ul className="space-y-1.5" data-testid="board-machines">
             {o.machines.length === 0 && <li className="text-xs text-zinc-500">板に書いた機械はまだありません。</li>}
-            {o.machines.map((m) => <li key={m.name} className="min-w-0 rounded-xl border border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800"><p className="break-words font-semibold">{m.name}<span className="ml-2 font-normal text-zinc-500">最後に見た {ago(m.last_seen)}{m.trust === "external" && "・外部"}</span></p><p className="break-words text-[11px] text-zinc-500">権限 {m.roles.join("・")}</p></li>)}
+            {o.machines.map((m) => <MachineRow key={m.name} m={m} canEdit={o.primary} />)}
           </ul>
         </ExpertBlock>
       )}
-      <ThreadSheet k={open} onClose={() => setOpen(null)} />
+      {!wide && <ThreadSheet k={open} title={openRow?.title} onClose={() => setOpen(null)} />}
     </div>
   );
 }

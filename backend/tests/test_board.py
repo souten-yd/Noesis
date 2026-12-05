@@ -139,7 +139,7 @@ def test_secret_like_values_are_refused_not_stored(pc, text):
     res = post(pc, p("message", {"text": f"メモ {text}"}))
     assert res[0]["status"] == "rejected" and "秘密" in res[0]["reason"]
     with news_db.session() as db:
-        assert db.scalar(select(func.count()).select_from(BoardPost)) == 0
+        assert db.scalar(select(func.count()).select_from(BoardPost).where(BoardPost.kind != "machine")) == 0      # 権限変更の監査（machine）は数えない
 
 
 @pytest.mark.parametrize("text", [
