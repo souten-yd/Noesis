@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, memtrim, metrics, numeric, polling, prep, rest, settings, sources, station, store, trend, writer
+from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, memtrim, metrics, numeric, polling, prep, priority, rest, settings, sources, station, store, trend, writer
 from noesis import db as news_db
 from noesis import net
 from noesis.db import NewsItem
@@ -77,6 +77,7 @@ def _save(items: list[dict]) -> dict:
     """記事をバッファへ積む（DB へは Write Coordinator が後でまとめて書く。古い記事の削除も、そのまとめ書きの中）。"""
     found = [i["source_key"] for i in items]
     drops: list[tuple[str, str]] = []
+    items = priority.order_items(items)      # 点の高い取得先の記事を先に（同じ回の重複は先に来た記事が正本）
     items, result_dedup = dedup.prepare(items, on_drop=lambda item, why: drops.append((item["source_key"], why)))
     result = store.stage_items(items) if items else {"new": 0, "updated": 0, "changed": [], "new_ids": [], "new_urls": []}
     _note_funnel(found, drops, items, set(result.get("new_urls", [])))
@@ -150,7 +151,7 @@ def _record_polling(results: list, new_urls: list[str], cfg: dict) -> None:
     for source, got, info in results:
         if info.get("skipped"):
             continue
-        base = float(ivs.get(source.key) or source.interval or default)
+        base = _base_minutes(source.key, float(ivs.get(source.key) or source.interval or default), cfg)
         try:
             polling.record(source.key, base=base, fixed=source.key in fixed, ok=info["ok"], new=sum(1 for i in got if i["url"] in fresh),
                            not_modified=bool(info.get("not_modified")), conditional=bool(info.get("conditional")), etag=info.get("etag", ""),
@@ -215,7 +216,7 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
             wanted = set(keys)
             listing = [s for s in listing if s.key in wanted]
         gate = asyncio.Semaphore(CONCURRENCY)
-        results = await asyncio.gather(*[_fetch_one(s, gate) for s in listing])
+        results = _cap_items(await asyncio.gather(*[_fetch_one(s, gate) for s in listing]), cfg)
         items = [item for _, got, _ in results for item in got]
         # arXiv の RSS: 同じ arXiv ID は記事も論文の文書も 1 件（分野をまたいで載る）。replace は既存の更新だけ（arxiv.py）。論文の文書は書誌と要旨だけ（まとめ書きに乗る）
         before = sum(1 for i in items if arxiv.is_feed_key(i.get("source_key", "")))
@@ -267,10 +268,35 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
 TICK_SECONDS = 60
 
 
+def _base_minutes(key: str, configured: float, cfg: dict) -> float:
+    """取得先の基準の間隔（分）: 設定の値（無ければ既定）を、優先度の段と重複の段階で掛け直した値（priority.py）。「固定」の取得先は設定のまま。"""
+    if key in set(cfg.get("fixed", [])):
+        return configured
+    return priority.adjust_base(key, configured, cfg.get("pins", {}))
+
+
 def _effective_interval(source: sources.Source, cfg: dict, default: int) -> float:
-    """いまの取得の間隔（分）: 基準（取得先ごとの設定か既定）を、Adaptive Polling とバックオフで伸ばし縮めた値。固定の取得先は基準のまま。"""
-    base = float(source.interval or default)
-    return polling.effective_minutes(polling.get(source.key), base, source.key in set(cfg.get("fixed", [])))
+    """いまの取得の間隔（分）: 基準（優先度で掛け直した値）を、Adaptive Polling とバックオフで伸ばし縮めた値。固定の取得先は基準のまま。
+    どれだけ伸びても、1 日（元の間隔がそれより長ければ元の間隔）を超えない＝最低の頻度は残す（失敗のバックオフは別）。"""
+    configured = float(source.interval or default)
+    fixed = source.key in set(cfg.get("fixed", []))
+    base = _base_minutes(source.key, configured, cfg)
+    eff = polling.effective_minutes(polling.get(source.key), base, fixed)
+    if fixed or polling.get(source.key).get("fails"):
+        return eff
+    return min(eff, max(float(priority.MAX_MINUTES), configured))
+
+
+def _cap_items(results: list, cfg: dict) -> list:
+    """取得先ごとの 1 回の件数の上限（段による）。新しい順に残す。arXiv の RSS（日ごとにまとめて来る・別の仕組みで束ねる）は対象外。"""
+    pins = cfg.get("pins", {})
+    out = []
+    for source, got, info in results:
+        cap = priority.cap_for(source.key, pins)
+        if len(got) > cap and not arxiv.is_feed_key(source.key):
+            got = sorted(got, key=lambda i: str(i.get("published_at") or ""), reverse=True)[:cap]
+        out.append((source, got, info))
+    return out
 
 
 def _seed_last_fetch(listing: list[sources.Source]) -> None:
@@ -291,9 +317,20 @@ def due_keys(listing: list[sources.Source], last_fetch: dict[str, float], now: f
         every = (s.interval or default_minutes) * 60
         last = last_fetch.get(s.key)
         if last is None or now - last >= every:
-            due.append((float("-inf") if last is None else last - every, s.key))
+            bonus = priority.score_for(s.key) * 3600.0      # 点の高い取得先は、同じ遅れなら先に（最大 1 時間ぶん）
+            due.append((float("-inf") if last is None else last - every - bonus, s.key))
     due.sort()
     return [key for _, key in due[:limit]]
+
+
+def _run_priority() -> None:
+    from noesis import gnews, sourcemgr
+
+    cfg = sources.load_config()
+    listing = [(e["key"], e["origin"]) for e in sourcemgr.entries(cfg) if e["enabled"]]
+    with news_db.session() as db:
+        out = priority.run_daily(db, listing, cfg.get("pins", {}), google=gnews.is_google_news)
+    logger.info("取得先の優先度を計算しました: %s 件・段が変わった %s 件", len(listing), len(out["changed"]))
 
 
 async def news_loop() -> None:
@@ -319,6 +356,11 @@ async def news_loop() -> None:
                             logger.info("ニュースを取得しました: %s 件のソース・新着 %s 件・失敗 %s 件", len(due), result["new"], result["failed"])
             except Exception:  # noqa: BLE001 - 1 回の失敗で見張りを止めない
                 logger.exception("ニュースの取得に失敗しました")
+            try:      # 取得先の優先度（日ごとの記録から 1 日 1 回、自動で点と段を計算し直す。priority.py）
+                if priority.due():
+                    await asyncio.to_thread(_run_priority)
+            except Exception:  # noqa: BLE001
+                logger.exception("取得先の優先度を計算できませんでした")
             try:      # 新しい connector（発見・API・sitemap・変化の検出）。間隔・予算・入切は connectors が見る
                 if not settings.in_quiet(settings.load(), datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():
                     for cid in await connectors.run_due():

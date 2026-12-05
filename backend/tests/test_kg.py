@@ -543,3 +543,15 @@ def test_release_versions_are_changes_not_contradictions():
         {"t": t0 + timedelta(hours=12), "value": "b12701", "doc_id": 3, "kind": "release"},
     ])
     assert [r["mark"] for r in rows] == ["first", "change", "change"]
+
+def test_relation_between_names_resolved_to_the_same_thing_is_skipped(client):
+    """目的: 別の名前が名寄せで同じ物になった関係（主語＝目的語）は入れず、例外にしない（まとめ書きを止めない）。根拠: 2026-12-05 QNAP で
+    この関係の ValueError が 144 回続けてまとめ書きを失敗させ、新着が保存されなかった。"""
+    aid = art(1, [("OpenAI", "org")])
+    with news_db.session() as db:
+        ent = db.get(Entity, ent_id("OpenAI"))
+        doc_id = db.scalar(select(NewsDocument.document_id).where(NewsDocument.news_item_id == aid))
+        rel = {"subject": "OpenAI", "type": "supports", "object": "Open AI", "quote": "", "grounded": False}
+        kg.apply_article_relations(db, [(aid, rel, ent, ent, "m", "v")], {aid: (doc_id, "", "")}, set())      # 前は ValueError
+        db.flush()
+        assert db.scalar(select(Relationship).where(Relationship.type == "supports")) is None

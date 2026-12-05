@@ -132,7 +132,7 @@ ROUTES: tuple[Route, ...] = (
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
     # ------------------------------------------------------------ fetch
     Route("fetch-feeds", "web", "news", "egress", "ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API）", ("ssrf_guard", "robots", "budget"),
-          _o("sources.py", "arxiv.py", "connectors.py", "conn_impl.py", "conn_v08.py", "net.py", "polling.py", "politeness.py", "sitemap_discover.py", "service.py"), "fetch",
+          _o("sources.py", "arxiv.py", "connectors.py", "conn_impl.py", "conn_v08.py", "net.py", "polling.py", "priority.py", "politeness.py", "sitemap_discover.py", "service.py"), "fetch",
           "取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない"),
     Route("fetch-bodies", "web", "news", "egress", "記事の本文の取得（1 分・1 日の上限。robots を守る）", ("ssrf_guard", "robots", "budget"),
           _o("bodies.py"), "fetch", "リダイレクト先のホストの robots も見る"),

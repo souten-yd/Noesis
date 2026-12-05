@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from noesis import channels as channels_mod
-from noesis import polling, portability, rest, writer, feedgen, fetchlog, probe, sourcemgr, digest, home, llm, llm_models, prefs, prep, presets, profile, service, sources, store
+from noesis import polling, portability, priority, rest, writer, feedgen, fetchlog, probe, sourcemgr, digest, home, llm, llm_models, prefs, prep, presets, profile, service, sources, store
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
 from noesis.auth import require_admin
@@ -193,8 +193,10 @@ def _manage_rows(db: Session) -> list[dict]:
     for e in sourcemgr.entries(cfg):
         st = stats.get(e["key"]) or {}
         live = mem.get(e["key"]) or {}
-        snap = polling.snapshot(e["key"], float(e["interval"] or default_min), e["fixed"])
-        rows.append({**e, "poll": {**snap, "next_at": _iso_epoch(snap["next_at"]) if e["enabled"] else ""}, "last_at": st.get("last_at", "") or live.get("at", ""), "last_ok_at": st.get("last_ok_at", "") or live.get("ok_at", ""),
+        pins = cfg.get("pins", {})
+        base = priority.adjust_base(e["key"], float(e["interval"] or default_min), pins) if not e["fixed"] else float(e["interval"] or default_min)
+        snap = polling.snapshot(e["key"], base, e["fixed"])
+        rows.append({**e, "prio": priority.snapshot(e["key"], pins), "poll": {**snap, "next_at": _iso_epoch(snap["next_at"]) if e["enabled"] else ""}, "last_at": st.get("last_at", "") or live.get("at", ""), "last_ok_at": st.get("last_ok_at", "") or live.get("ok_at", ""),
                      "last_ok": st.get("last_ok"), "last_error": st.get("last_error", ""), "last_count": st.get("last_count", 0), "last_status": st.get("last_status"),
                      "last_skipped": st.get("last_skipped", ""), "week": bars.get(e["key"], [None] * 7), "total": totals.get(e["key"], 0)})
     return rows
@@ -224,6 +226,7 @@ class BulkBody(BaseModel):
     keys: list[str] = Field(min_length=1, max_length=300)
     interval: int | None = Field(default=None, ge=0, le=sources.INTERVAL_MAX)
     origin: str | None = Field(default=None, max_length=20)
+    pin: str | None = Field(default=None, max_length=8)
 
 
 @router.post("/sources/manage/bulk")
@@ -240,7 +243,7 @@ async def manage_bulk(body: BulkBody, user: User = Depends(require_admin), db: S
                 return {"key": e["key"], **await probe.check(e["kind"], e["value"], e["name"])}
         return {"results": await asyncio.gather(*[one(e) for e in wanted])}
     try:
-        sourcemgr.apply(cfg, body.action, body.keys, body.interval, body.origin)
+        sourcemgr.apply(cfg, body.action, body.keys, body.interval, body.origin, body.pin)
         saved = sources.save_config(cfg)
     except sources.ConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
