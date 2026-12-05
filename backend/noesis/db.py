@@ -953,6 +953,41 @@ class BoardMachine(Base):
     updated_at: Mapped[str] = mapped_column(String(24), default="")
 
 
+class SkillDoc(Base):
+    """スキルの台帳の文書（skills.py・docs/PLAN-board.md）。section は installed・custom・candidates・deep_ng・kill_switch（ControlDeck の今までの state.json の 5 区画）・eval（評価の保存）・_meta（rev・migrated）。
+    rev は区画ごとでなく台帳全体の通し番号の「この行を最後に変えた番号」（比較して書く CAS は _meta の rev）。中身はスキルの本文ではなく、版・出どころ・検査の結果・許可などの記録だけ（秘密・守る資料は載せない）。"""
+
+    __tablename__ = "skill_docs"
+
+    section: Mapped[str] = mapped_column(String(16), primary_key=True)
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    body: Mapped[str] = mapped_column(Text, default="{}")
+    rev: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[str] = mapped_column(String(24), default="")
+    updated_by: Mapped[str] = mapped_column(String(60), default="")
+
+
+class SkillVersion(Base):
+    """スキルの版の履歴（追記だけ）。同じ（スキル・版）の中身のハッシュは、ダウンロードしたものでは変えられない（変えたい物は派生を別に作る）。自作は磨き込みで上書きでき、その印（rewrites）が残る。"""
+
+    __tablename__ = "skill_versions"
+
+    skill_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    version: Mapped[str] = mapped_column(String(100), primary_key=True)
+    origin: Mapped[str] = mapped_column(String(10), default="download")
+    source: Mapped[str] = mapped_column(String(12), default="")
+    ref: Mapped[str] = mapped_column(String(64), default="")
+    tree_sha256: Mapped[str] = mapped_column(String(64), default="")
+    verdict: Mapped[str] = mapped_column(String(12), default="")
+    scan: Mapped[str] = mapped_column(Text, default="{}")
+    grants: Mapped[str] = mapped_column(Text, default="{}")
+    approved_by: Mapped[str] = mapped_column(String(60), default="")
+    approved_at: Mapped[str] = mapped_column(String(24), default="")
+    rewrites: Mapped[int] = mapped_column(Integer, default=0)
+    machine: Mapped[str] = mapped_column(String(60), default="")
+    created_at: Mapped[str] = mapped_column(String(24), default="")
+
+
 Index("ix_jobs_pick", Job.status, Job.kind, Job.id)
 Index("ix_jobs_ref", Job.kind, Job.ref_id)
 

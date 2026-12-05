@@ -33,3 +33,12 @@
 - 再発: 30 分以内の連続は 1 回。最初の回を除いた回数 = repeats、直し（resolved）の後の回 = after_fix（直したのにまた出た）。
 - API: `GET /board/pitfalls?fp=&files=&text=`（機械の鍵・read。同じ指紋＞同じファイル＞似た症状。結果は信頼しない資料）・`GET /board/pitfalls/overview`（画面用・ログインした人）。画面は `/pitfalls`（設定の中の「つまずき」）。
 - 送る側は ControlDeck（`backend/app/board/pitfalls.py`・送り箱を再利用）。
+
+# スキルの台帳（段 3・feat/skills-registry）
+正本の計画は ControlDeck の `docs/PLAN-board-and-skills.md`（3.4）と `docs/design-skill-ledger.md`（ControlDeck と Noesis の役割の分け方）。コードは `backend/noesis/skills.py`（中身）・`skills_router.py`（API）。
+- 表: `skill_docs`（section＝installed・custom・candidates・deep_ng・kill_switch は ControlDeck の今までの state.json の 5 区画／eval＝評価の保存／_meta＝通し番号 rev と migrated／_snapshot＝移行で置き換える直前の台帳）・`skill_versions`（版の履歴・追記だけ）。複製の対象（repl_log の trigger に自動で乗る・突き合わせは rev の大きい側）。
+- **使った記録は新しい表を作らない**: 板の `board_posts`（kind=skill_use。body: skill・version・run・agent・outcome〔delivered｜success｜failure｜blocked｜ended〕・stumble〔つまずきの指紋〕）を使う。結果が書かれていない使用は、結び付いた仕事の状態（completed→success・failed→failure）から読む。
+- 権限: 読むのは read。台帳へ書く・移行・評価は **`skills` の権限**（`PUT /board/machines/<名前>` で与える。新しくつないだ機械の既定には入れない）。
+- 書き込みは変えた分だけ・読んだ rev との比較（CAS・ずれたら 409 `stale_rev`）・変わりが無ければ rev を増やさない（QNAP の読み書き最小）。秘密らしい値は断る。ダウンロード（git）したスキルの同じ版の中身は変えられない（409 `immutable_version`）。自作は上書きでき rewrites が残る。
+- 移行 `POST /skills/ledger/migrate`: 一度だけ・同じ内容（digest）の 2 回目は何もしない・別の内容は `replace` が要り、直前の台帳を `_snapshot` に残す。`GET /skills/ledger/export` で全部取り出せる（ControlDeck が戻すのに使う）。
+- 評価 `evaluate`: 客観の信号だけ。「よく失敗する」＝結果の出た使用が 5 回以上・失敗 3 回以上・割合 4 割以上／「同じつまずきに結び付く」＝同じ指紋に 2 回以上／自作なら「磨き込みの候補」、ダウンロードは「見直し（変えない）」。画面は `/skills`（ナビには出さない）。

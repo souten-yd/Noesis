@@ -131,6 +131,9 @@ ROUTES: tuple[Route, ...] = (
     Route("board-view", "user", "backend", "api", "掲示板の画面（管理者）: スレッド・仕事・機械・板の健康を読む／人が質問に答える・仕事を閉じる・期限を延ばす。人の答えが要る質問と期限切れ・隔離は診断の要対応（既存の通知）へ", ("admin", "no_secrets", "approval"),
           _o("board_router.py", "board_view.py", "board_guard.py", "diagnostics.py"), "link",
           "管理者の session だけ（機械の鍵では入れない）。人の答えも秘密らしい値は断る。操作は正本だけ（写しは 409）。機械の最後に見た時刻・断った数はメモリだけ（QNAP の読み書き最小）。通知は新しい経路を作らず診断の要対応に乗せる"),
+    Route("link-skills", "controldeck", "backend", "api", "スキルの台帳（段 3）: 版・出どころ・検査の結果・許可・評価の記録を Noesis に置く（変えた分だけの書き込み・rev の比較）。使った記録は板の skill_use を使う（新しい道を作らない）。書くのは正本だけ", ("link_token", "no_secrets", "approval"),
+          _o("skills_router.py", "skills.py", "board_guard.py"), "link",
+          "台帳へ書くのは skills の権限のある機械だけ（管理者が与える）。秘密らしい値は断る。ダウンロードしたスキルの同じ版の中身は変えられない。スキルの本文・検査の箱・配り・外への通信の許可リストの強制は ControlDeck の手元に残る"),
     Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）", ("link_token", "no_secrets"),
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
     # ------------------------------------------------------------ fetch

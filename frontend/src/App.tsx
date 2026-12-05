@@ -8,6 +8,7 @@ import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage, SetupPage } from "./pages/Auth";
 import NewsPage from "./pages/News";
 import PartsPage from "./pages/Parts";
+import SkillsPage from "./pages/Skills";
 import AnalyticsPage from "./pages/Analytics";
 import FindPage from "./pages/Find";
 import KnowledgeMapPage from "./pages/KnowledgeMap";
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="/diagnostics" element={<DiagnosticsPage />} />
         <Route path="/pitfalls" element={<PitfallsPage />} />
         <Route path="/parts" element={<PartsPage />} />
+        <Route path="/skills" element={<SkillsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/:item" element={<SettingsItemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
