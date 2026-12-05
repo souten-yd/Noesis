@@ -138,8 +138,14 @@ def need(m: BoardMachine, role: str) -> None:
         raise BoardError(403, f"この機械の鍵には「{role}」の権限がありません", "no_role")
 
 
-def set_machine(name: str, roles: list[str] | None, trust: str | None) -> dict:
-    """機械の権限・信頼の変更（管理者の操作）。"""
+PRIVILEGED = ("dispatch", "gate", "skills")      # 仕事を配る・関門／マージの出来事を書く・スキルの台帳へ書く。外部（trust=external）の機械には付けない
+
+
+def set_machine(name: str, roles: list[str] | None, trust: str | None, by: str = "") -> dict:
+    """機械の権限・信頼の変更（管理者の操作・正本だけ）。変えたら監査として、板へ system の machine 書き込み（roles_changed）を同じ書き込みの中で残す（追記だけ・複製される）。
+    外部（trust=external）の機械へ dispatch・gate・skills は付けられない（信頼を外部にするときも、それらを外してからにする）。"""
+    if replication.is_passive():
+        raise BoardError(409, "この Noesis は写し（または切り替え中）です。正本で操作してください", "not_primary")
     if roles is not None and any(r not in ROLES for r in roles):
         raise BoardError(422, "権限の名前が正しくありません")
     if trust is not None and trust not in ("internal", "external"):
@@ -148,13 +154,19 @@ def set_machine(name: str, roles: list[str] | None, trust: str | None) -> dict:
     def do() -> dict:
         with news_db.session() as db:
             m = machine_for(db, name)
-            if roles is not None:
-                m.roles = json.dumps(sorted(set(roles)))
-            if trust is not None:
-                m.trust = trust
-            m.updated_at = iso()
+            before, was = sorted(roles_of(m)), m.trust
+            new_roles = sorted(set(roles)) if roles is not None else before
+            new_trust = trust if trust is not None else m.trust
+            bad = [r for r in new_roles if r in PRIVILEGED]
+            if new_trust == "external" and bad:
+                raise BoardError(422, f"外部の機械には {'・'.join(bad)} の権限を付けられません（仕事を配る・完了を決める・スキルを書くのは内部の機械だけです）", "external_privileged")
+            m.roles, m.trust, m.updated_at = json.dumps(new_roles), new_trust, iso()
+            if new_roles != before or new_trust != was:
+                system_post(db, "machine", None, {"event": "roles_changed", "machine": name, "by": by[:40] or "admin", "added": sorted(set(new_roles) - set(before)), "removed": sorted(set(before) - set(new_roles)),
+                                                  "trust": new_trust, "trust_was": was})
+                logger.warning("掲示板の機械の権限を変えました: %s by=%s 付けた=%s 外した=%s trust=%s", name, by or "admin", sorted(set(new_roles) - set(before)), sorted(set(before) - set(new_roles)), new_trust)
             db.commit()
-            return {"name": m.name, "roles": sorted(roles_of(m)), "trust": m.trust}
+            return {"name": m.name, "roles": new_roles, "trust": m.trust}
     return writer.run("news.board.machine", do, user=False)
 
 
@@ -381,6 +393,8 @@ def read_posts(after: int = 0, limit: int = 50, kinds: list[str] | None = None, 
             q = q.where(BoardPost.quarantined == 0)
         if kinds:
             q = q.where(BoardPost.kind.in_(kinds))
+        else:
+            q = q.where(BoardPost.kind != "machine")      # 権限変更の監査（set_machine）は、種類を指定したときだけ機械へ返す。画面は board_view が読む
         if task:
             q = q.where(BoardPost.task_uid == task)
         if thread:
