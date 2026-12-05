@@ -101,9 +101,12 @@ def _check(host: str, port: int, policy: Policy, addresses: list[str]) -> list[s
     return addresses
 
 
-# 取得しない取得先（名前 → 理由。サブドメインも同じ）。いまは空。2026-12-05 利用者「Google ニュースは外すのではなく優先度を落として残す」で、
-# news.google.com を外した（2026-12-04 の #179 は全面遮断）。残した理由・最低の段で取る決まりは AGENTS.md 絶対ルール 7 と ARCHITECTURE 10.5。
-DENIED_HOSTS: dict[str, str] = {}
+# 取得しない取得先（robots.txt が全面的に断る・利用規約が自動の取得を禁じる）。名前 → 理由。サブドメインも同じ。
+# 2026-12-04 利用者「Google ニュースは外しておきたい」。news.google.com/robots.txt は User-agent: * に Disallow: /（/rss/search も）。
+# 取得の入口（net・probe・gnews・画像）が全部ここを通るので、どの道からも Google ニュースへは行かない。
+DENIED_HOSTS: dict[str, str] = {
+    "news.google.com": "Google ニュースは取得しません（robots.txt が全面的に断り、利用規約も自動の取得を禁じるため）",
+}
 
 
 def denied_reason(host_or_url: str) -> str:

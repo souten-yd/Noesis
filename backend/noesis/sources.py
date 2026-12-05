@@ -429,19 +429,6 @@ async def fetch_rss(feed: dict) -> list[dict]:
         raise RuntimeError(f"フィードを読めません: {exc}") from exc
     if meta:
         meta.new_etag, meta.new_last_modified = head.get("etag", ""), head.get("last-modified", "")
-    if urlsplit(feed["url"]).hostname == "news.google.com":
-        items = gnews_items(items)
-    return items
-
-
-def gnews_items(items: list[dict]) -> list[dict]:
-    """Google ニュースの RSS（転送の URL で配信される まとめ）: 題「見出し - 配信元」を見出しと配信元へ分ける。
-    見出しだけにすると、一次の取得先が出した同じ記事と重複として束ねられる（dedup）。抜粋は見出しの繰り返しなので持たず、画像も付けない。"""
-    for item in items:
-        title, _, publisher = item["title"].rpartition(" - ")
-        if title and publisher and len(publisher) <= 60:
-            item["title"], item["source"] = title.strip(), publisher.strip()
-        item["summary"], item["image_url"] = "", None
     return items
 
 
