@@ -91,6 +91,8 @@ def _subject(rows: list[dict]) -> str:
     """スレッドの題の後ろに付ける一言: 仕事の題 → 決めたこと → 空。"""
     for r in rows:
         b = r["body"]
+        if r["kind"] == "outcome" and b.get("title"):      # 関門の記録から送る出来事（post_merge_fix）が運ぶ PR の題
+            return str(b["title"])[:70]
         if r["kind"] == "task" and (b.get("title") or b.get("goal")):
             return str(b.get("title") or b.get("goal"))[:70]
     for r in rows:

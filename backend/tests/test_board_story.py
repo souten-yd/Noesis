@@ -139,3 +139,16 @@ def test_set_machine_audit_external_guard_and_replica(client, pc):
     finally:
         replication.is_passive = orig
     assert r.status_code == 409 and "not_primary" in r.json()["detail"]
+
+
+def test_events_py_bodies_read_as_human_text_and_title_the_thread(client, pc):
+    # 目的: ControlDeck の events.py が実際に作る本文（ControlDeck #968 の test_board_auto.py と同じ形）が、人の言葉・状態・スレッドの題になる
+    fail = {"event": "gate_attempt", "pr": 5, "passed": False, "verdict": "fail", "reason": "この変更で新しく落ちた 3 件・揺れ 2 件", "flaky": 2, "work": "pr:ControlDeck#5"}
+    ok = {"event": "gate_attempt", "pr": 5, "passed": True, "verdict": "pass", "reason": "", "work": "pr:ControlDeck#5"}
+    merged = {"event": "merged", "pr": 5, "work": "pr:ControlDeck#5"}
+    pmf = {"event": "post_merge_fix", "pr": 5, "fix_pr": 6, "title": "機能を足す", "work": "pr:ControlDeck#5"}
+    assert story.humanize(row("outcome", fail))["text"] == "関門: 不合格（揺れ 2 件）"
+    assert story.humanize(row("outcome", ok))["text"] == "関門: 合格" and story.humanize(row("outcome", merged))["text"] == "マージしました"
+    post(pc, *[p("outcome", b, refs=["pr#5"], author={"cli": "controldeck", "role": "gate"}) for b in (fail, ok, merged, pmf)])
+    t = {x["key"]: x for x in get(client, "threads").json()["threads"]}["pr:ControlDeck#5"]
+    assert t["status"] == "merged" and t["title"] == "PR #5（ControlDeck） 機能を足す" and t["n"] == 4
