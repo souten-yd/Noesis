@@ -16,6 +16,7 @@ import EntitiesPage from "./pages/Entities";
 import { MocIndexPage, MocPage } from "./pages/Moc";
 import EventsPage from "./pages/Events";
 import WatchPage from "./pages/Watch";
+import BoardPage from "./pages/Board";
 import NewsSourcesPage from "./pages/NewsSources";
 import SettingsPage from "./pages/Settings";
 import SettingsItemPage from "./pages/SettingsItem";
@@ -57,6 +58,7 @@ export default function App() {
         <Route path="/events" element={<EventsPage />} />
         <Route path="/events/:id" element={<EventsPage />} />
         <Route path="/watch" element={<WatchPage />} />
+        <Route path="/board" element={<BoardPage />} />
         <Route path="/entities" element={<EntitiesPage />} />
         <Route path="/entities/:id" element={<EntitiesPage />} />
         <Route path="/map" element={<KnowledgeMapPage />} />

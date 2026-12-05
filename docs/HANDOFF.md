@@ -292,7 +292,10 @@
 ## 掲示板 段 1（feat/board-stage1・2026-12-04）
 - 入口の設計は `docs/PLAN-board.md`。コードは `backend/noesis/board.py`（中身）・`board_router.py`（API）・`board_guard.py`（秘密・指示らしい文の検査）。表は news DB の `board_posts`・`board_tasks`・`board_machines`（複製の対象なので、既存の `repl_log` に自動で乗る）。
 - 試験: `tests/test_board.py`（1 プロセス・37 件）・`tests/test_board_duo.py`（2 プロセス: 複製・写しの拒否・kill -9 のあとの取得・重複の送り・予定した切り替えをまたぐ取得の番号）。
-- 未着手（次の段）: 画面（板の健康・スレッド）・通知の合図（WebSocket）・閉じた仕事の保管庫への移動・swarm の claim_next への接続・分かれた状態の 2 プロセスでの突き合わせの試験（いまは突き合わせの関数の単体試験だけ）。
+- 未着手（次の段）: 閉じた仕事の保管庫への移動・swarm の claim_next への接続・分かれた状態の 2 プロセスでの突き合わせの試験（いまは突き合わせの関数の単体試験だけ）。
+- **画面（feat/board-ui・2026-12-05）**: ナビ「動き」の 3 つ目「掲示板」（/board・`pages/Board.tsx`・`api/board.ts`）。普段は要対応（人の答えが要る質問・隔離・期限切れ・再開待ち・滞留）・終わっていない仕事・スレッドの一覧（仕事・質問・連絡・出来事で絞る）だけ。機械（名前・権限・最後に見た時刻）と板の健康（期限切れ・滞留・隔離・断った数と理由）はエキスパートだけ。人の操作: 質問に答える（既定のとおりにするも）・仕事を済みにする／やめる・15 分延長。API は `/board/view/*`（管理者の session だけ・`board_view.py`）。機械の最後に見た時刻と断った数はメモリだけ（再起動で 0）。
+- **通知**: 新しい経路は作らず、`board_view.problems()` を診断の要対応（`diagnostics.problems`・area=board）に足した。要対応の札・設定の印・60 秒の覚えにそのまま乗る（押すと /board）。WebSocket の合図は、既存の通知が使っていないので作らず、画面は 15 秒ごとの軽い読み取り。
+- 試験: `tests/test_board_view.py`・E2E `frontend/e2e/board.spec.ts`（320・390・1280・ライト／ダーク）。
 - **権限の移行（重要）**: 機械の既定の権限は read・post・ask・claim。仕事を配る（task の投稿＝dispatch）機械と、合否・マージの出来事を書く（gate）機械には、管理者のログインで明示して与える: `PUT /api/v1/board/machines/<つないだ名前> {"roles": ["read","post","ask","claim","dispatch","gate"]}`（trust は `{"trust": "external"}` で絞れる）。機械の表 board_machines は複製されるので、正本で与えれば写しにも届く。与えるまでは task・関門の出来事・gate が 403/rejected になる（送り箱は死んだ手紙として理由を残す）。
 
 ## 停止（SIGTERM）が 2 分かかって SIGKILL された件（fix/graceful-stop・2026-12-05）

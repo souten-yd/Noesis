@@ -51,6 +51,8 @@ REF_RE = re.compile(r"^[A-Za-z0-9_.:/#-]{1,120}$")
 _AUTHOR_KEYS = ("cli", "model", "role", "account")
 
 _lock = threading.Lock()
+_seen: dict[str, str] = {}      # 機械の名前 → 最後に見た時刻（メモリだけ。画面用・DB へは書かない）
+_stats: dict = {"rejected": 0, "reasons": {}, "since": ""}      # 断った書き込みの数と理由（メモリだけ・再起動で 0）
 _beats: dict[str, tuple[int, float]] = {}      # 仕事 uid → (取得の番号, 期限のエポック秒)。心拍はメモリだけ
 
 
@@ -81,6 +83,30 @@ def _j(value, default):
     except ValueError:
         return default
     return out if isinstance(out, type(default)) else default
+
+
+def touch(machine: str) -> None:
+    """機械が最後に来た時刻を覚える（メモリだけ）。"""
+    _seen[machine] = iso()
+
+
+def seen_map() -> dict[str, str]:
+    return dict(_seen)
+
+
+def _count_reject(reason: str) -> None:
+    if not _stats["since"]:
+        _stats["since"] = iso()
+    _stats["rejected"] += 1
+    key = re.sub(r"[:：（(].*$", "", reason)[:40] or "その他"
+    r = _stats["reasons"]
+    r[key] = r.get(key, 0) + 1
+    if len(r) > 20:
+        r.pop(next(iter(r)))
+
+
+def stats() -> dict:
+    return {"rejected": _stats["rejected"], "reasons": dict(_stats["reasons"]), "since": _stats["since"] or iso()}
 
 
 def epoch_now() -> int:
@@ -305,6 +331,8 @@ def post_many(machine: str, posts: list) -> list[dict]:
                 clean, state, why = validate(raw, m)
                 if clean is None:
                     out.append({"uid": uid, "status": state, "reason": why})
+                    if state == "rejected":
+                        _count_reject(why)
                     continue
                 have = db.scalar(select(BoardPost).where(BoardPost.uid == clean["uid"]))
                 if have is not None:
