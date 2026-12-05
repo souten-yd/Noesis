@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 35 本（作成中 0 本）、ノード: 19 個
+- ルート: 36 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 506 件: 合格 506・既知の不合格 0・新しい不合格 0
+- 検査 519 件: 合格 519・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 251 | 0 | 0 |
+| `api_auth` | 257 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
-| `guard` | 92 | 0 | 0 |
+| `guard` | 95 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 128 | 0 | 0 |
+| `owner_exists` | 132 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -72,18 +72,20 @@ flowchart LR
 | `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ | `read_token` `budget` | `backend/noesis/retrieval_router.py`<br>`backend/noesis/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし |
 
-### ControlDeck とのつなぎ（6 本）
+### ControlDeck とのつなぎ（7 本）
 
 ```mermaid
 flowchart LR
   controldeck["つないだ ControlDeck"]
   backend["Noesis の API（FastAPI）"]
   news["ニュース・分析（記事の DB）"]
+  user["利用者（ブラウザ・iPhone）"]
   secret_store["鍵の保存（暗号化・0600）"]
   controldeck -->|"link-pair (api)"| backend
   controldeck -->|"link-read (api)"| news
   controldeck -->|"link-write (api)"| backend
   controldeck -->|"link-board (api)"| backend
+  user -->|"board-view (api)"| backend
   controldeck -->|"link-skills (api)"| backend
   controldeck -->|"link-secret (file)"| secret_store
 ```
@@ -94,6 +96,7 @@ flowchart LR
 | `link-read` | つないだ ControlDeck | ニュース・分析（記事の DB） | api | 変更の配り（/changes）・検索・調査の読み取り（トークンの範囲だけ。既定は公開） | `read_token` `auth` | `backend/noesis/link_router.py`<br>`backend/noesis/retrieval_router.py`<br>`backend/noesis/changes.py` | 金庫は vault スコープのトークンだけ |
 | `link-write` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ） | `link_token` `vault` | `backend/noesis/link_router.py`<br>`backend/noesis/knowledge_router.py`<br>`backend/noesis/knowledge/intake.py` | 管理の API には入れない。知識への書き込みは intake の入口 |
 | `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/pitfalls.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）。段 2 のつまずきの台帳は stumble の書き込み（生の記録）を指紋で畳んだ整理の層（別の表なし・メモリ・新しい行だけ足す。GET /board/pitfalls は指紋・ファイル・症状で引く・結果は信頼しない資料） |
+| `board-view` | 利用者（ブラウザ・iPhone） | Noesis の API（FastAPI） | api | 掲示板の画面（管理者）: スレッド・仕事・機械・板の健康を読む／人が質問に答える・仕事を閉じる・期限を延ばす。人の答えが要る質問と期限切れ・隔離は診断の要対応（既存の通知）へ | `admin` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board_view.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/diagnostics.py` | 管理者の session だけ（機械の鍵では入れない）。人の答えも秘密らしい値は断る。操作は正本だけ（写しは 409）。機械の最後に見た時刻・断った数はメモリだけ（QNAP の読み書き最小）。通知は新しい経路を作らず診断の要対応に乗せる |
 | `link-skills` | つないだ ControlDeck | Noesis の API（FastAPI） | api | スキルの台帳（段 3）: 版・出どころ・検査の結果・許可・評価の記録を Noesis に置く（変えた分だけの書き込み・rev の比較）。使った記録は板の skill_use を使う（新しい道を作らない）。書くのは正本だけ | `link_token` `no_secrets` `approval` | `backend/noesis/skills_router.py`<br>`backend/noesis/skills.py`<br>`backend/noesis/board_guard.py` | 台帳へ書くのは skills の権限のある機械だけ（管理者が与える）。秘密らしい値は断る。ダウンロードしたスキルの同じ版の中身は変えられない。スキルの本文・検査の箱・配り・外への通信の許可リストの強制は ControlDeck の手元に残る |
 | `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/noesis/link.py`<br>`backend/noesis/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
 
