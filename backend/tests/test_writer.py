@@ -213,6 +213,21 @@ def test_failed_flush_keeps_the_buffer(fast, monkeypatch):
     assert writer.flush("test")["ok"] and count_db() == 4
 
 
+def test_a_broken_extraction_does_not_stop_saving_new_items(fast, monkeypatch):
+    """目的: 取り出し（物・関係）の保存の 1 件の不具合で、新着の記事の保存まで止めない。根拠: 2026-12-05 QNAP で「主語と目的語が同じです」の
+    ValueError 1 件のために、まとめ書きが 144 回続けて失敗し、新着がメモリに溜まったまま保存されなかった。"""
+    from noesis import entities
+
+    store.stage_items(items(3))
+    with writer.get().lock:
+        writer.get().buf.extractions[999999] = {"entities": [], "relations": []}
+    monkeypatch.setattr(entities, "apply_extractions", lambda db, ex: (_ for _ in ()).throw(ValueError("主語と目的語が同じです")))
+    info = writer.flush("test")
+    assert info["ok"] is True and count_db() == 3
+    assert info["extract_skipped"] == 1 and "主語と目的語" in info["extract_error"]
+    assert writer.get().counts().get("extractions", 0) == 0          # 見送った分は積み直さない（同じ失敗を繰り返さない）
+
+
 # ---- お休みモード ----
 
 def test_rest_window_crosses_midnight(clock):
