@@ -95,7 +95,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("translate.py", "translate_flow.py", "translate_router.py")] + [_F + "api/translate.ts", _N + "TranslateCard.tsx"]),
     # ---------------------------------------------------------------- 整える
     _f("collect", "収集と取得先の管理", "manage", "取得先（RSS・GitHub・Reddit ほか）・connector・礼儀・Sitemap・本文と画像の取得・収集の漏斗・取得の履歴", api=["/news/sources", "/connectors", "/documents"],
-       code=[_B + n for n in ("sources.py", "sourcemgr.py", "feedgen.py", "service.py", "polling.py", "politeness.py", "net.py", "probe.py", "sitemap_discover.py",
+       code=[_B + n for n in ("sources.py", "sourcemgr.py", "feedgen.py", "service.py", "polling.py", "priority.py", "politeness.py", "net.py", "probe.py", "sitemap_discover.py",
                               "gnews.py", "images.py", "bodies.py", "fetchlog.py", "funnel.py", "connectors.py", "connectors_router.py", "connector_terms.py",
                               "conn_impl.py", "arxiv.py", "conn_v08.py")]
              + [_F + "pages/NewsSources.tsx", _F + "api/connectors.ts"]
