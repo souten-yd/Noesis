@@ -116,6 +116,8 @@ FEATURES: tuple[Feature, ...] = (
     # ---------------------------------------------------------------- つなぐ
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board"],
        code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py")] + [_F + "api/link.ts", _N + "LinkCard.tsx"]),
+    _f("skills", "スキルの台帳", "link", "スキルの版・出どころ・検査の結果・許可・使った記録・評価（よく失敗する印・自作の磨き込みの候補）。ControlDeck の台帳の移行（一度だけ・やり直せる・戻せる）", api=["/skills"],
+       code=[_B + n for n in ("skills.py", "skills_router.py")] + [_F + "api/skills.ts", _F + "pages/Skills.tsx"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],
        code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py", "replication_files.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
     _f("qnap-machine", "QNAP の機械（QnapAssistant）の操作・負荷・同期", "link", "QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）・ベンチマーク", api=["/qnap"],

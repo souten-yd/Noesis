@@ -22,7 +22,7 @@ logger = logging.getLogger("noesis.replication.merge")
 
 PAGE_ROWS = 300
 HANDLED = frozenset({"news_items", "news_body", "news_cold", "news_translation", "article_entities", "event_articles", "events", "entities", "entity_aliases", "relationships", "claims",
-                     "news_actions", "watch_items", "entity_notes", "board_posts", "board_tasks"})
+                     "news_actions", "watch_items", "entity_notes", "board_posts", "board_tasks", "skill_docs", "skill_versions"})
 
 
 def _cols(con, table: str) -> list[str]:
@@ -91,6 +91,8 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
         notes: list[int] = []
         bposts: list[int] = []
         btasks: list[str] = []
+        sdocs: list[list] = []
+        svers: list[list] = []
         cfgs: set[str] = set()
         skipped: dict[str, int] = {}
         deleted = 0
@@ -133,6 +135,10 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
                 bposts.append(ids[0])
             elif tbl == "board_tasks":
                 btasks.append(ids[0])
+            elif tbl == "skill_docs":
+                sdocs.append(ids)
+            elif tbl == "skill_versions":
+                svers.append(ids)
             else:
                 skipped[tbl] = skipped.get(tbl, 0) + 1
         withheld = 0
@@ -188,6 +194,9 @@ def build(since: int, limit: int, allowed: frozenset[str]) -> dict:
         from noesis import board
 
         out["board"] = board.merge_bundle(con, bposts, btasks)
+        from noesis import skills
+
+        out["skills"] = skills.merge_bundle(con, sdocs, svers)
         configs = []
         for name in sorted(cfgs):
             d = con.execute("SELECT ver, body, at FROM repl_docs WHERE name = ?", (name,)).fetchone()
@@ -365,6 +374,9 @@ def apply(page: dict, *, split_at: str = "") -> dict:
             from noesis import board
 
             board.merge_apply(c, items.get("board") or {}, add, dup, lost)
+            from noesis import skills
+
+            skills.merge_apply(c, items.get("skills") or {}, add, dup, lost)
         return st
     st = writer.run("news.replication.merge", do, user=False)
     st["channel_remap"] = remap

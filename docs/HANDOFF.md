@@ -9,6 +9,8 @@
 > 2026-12-01（2）: 待ち受けのポートを **8790 に固定**した（利用者の決定。8787 は使わない）。QNAP の別のアプリ（node）が 8787・8788 を使っていたため。TCP の待ち受け・LAN の発見の UDP・QPKG（更新でも 8790 に戻る）・画面の案内・ControlDeck の探し方（8790 だけ）。推論 PC の常駐も hub.json を 8790 にした。
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
+> 2026-12-05: **分散の掲示板 段 3（スキルの台帳）**（feat/skills-registry）。台帳の表（skill_docs・skill_versions）・API（/skills）・移行・評価・画面（/skills）を入れた。入口は `docs/PLAN-board.md` の末尾。**権限の移行**: ControlDeck から台帳へ書く機械には管理者が `PUT /api/v1/board/machines/<つないだ名前>` で `"skills"` を足した roles を与える（読むだけなら read で足りる）。本番の移行は司令塔が ControlDeck 側の手順で行う。
+
 > 2026-12-04: **分散の掲示板 段 1**（feat/board-stage1）。板の表・API・取得（claim・取得の番号）・期限の回収・突き合わせを Noesis に入れた。設計の入口は `docs/PLAN-board.md`。ControlDeck 側の送り箱と MCP は ControlDeck の feat/board-stage1。
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
