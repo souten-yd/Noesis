@@ -13,6 +13,8 @@
 """
 from __future__ import annotations
 
+import logging
+
 import hashlib
 import math
 import re
@@ -27,6 +29,8 @@ from sqlalchemy.orm import Session
 from noesis import timeutil
 from noesis import bench, extract
 from noesis.db import Claim, Document, Entity, Evidence, NewsDocument, NewsItem, NewsMeta, Relationship
+
+logger = logging.getLogger("noesis.kg")
 
 _UTC = timezone.utc
 DOC_KINDS = ("news", "paper", "repo", "model", "research", "note", "patent", "standard", "other", "record", "law", "filing", "release", "advisory")      # 後ろ 5 つは v0.8（発言・法令の版・提出書類の知らせ・リリース・脆弱性）
@@ -341,6 +345,11 @@ def apply_article_relations(db: Session, work: list[tuple], docs: dict[int, tupl
     for article_id, rel, subj, obj, model, version in work:
         doc = docs.get(article_id)
         if doc is None or rel["type"] not in REL_TYPES or rel["type"] == "co_occurs":
+            continue
+        if subj.id == obj.id:
+            # 主語と目的語が名寄せで同じ物になった関係は入れない（2026-12-05 QNAP: この 1 件の ValueError でまとめ書き全体が
+            # 144 回続けて失敗し、新着がメモリに溜まったまま保存されなかった）。画面・API から人が入れる関係は add_relationship が断る
+            logger.info("同じ物どうしの関係を入れません: 記事 %s・型 %s・物 %s", article_id, rel["type"], subj.id)
             continue
         document = db.get(Document, doc[0])
         from noesis import rel_quality

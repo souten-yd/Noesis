@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from noesis import board_guard, replication, writer
+from noesis import board_guard, pitfalls, replication, writer
 from noesis import db as news_db
 from noesis.db import BoardMachine, BoardPost, BoardTask
 
@@ -218,7 +218,7 @@ def validate(raw: dict, m: BoardMachine) -> tuple[dict | None, str, str]:
         if ev in ("gate_attempt", "merged", "post_merge_fix"):
             role = "gate"
     elif kind == "stumble":
-        miss = _req(body, "fingerprint")
+        miss = pitfalls.require(body)
     elif kind == "skill_use":
         miss = _req(body, "skill", "version")
     elif kind == "message":

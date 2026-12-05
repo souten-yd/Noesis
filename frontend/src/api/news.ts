@@ -350,6 +350,10 @@ export interface ManagedSource {
   /** 間隔を自動で変えない（固定）。出どころの種類（origin_set が偽なら、ドメインからの推定）・取り込んだ分類 */
   fixed: boolean; origin: string; origin_set: boolean; category: string;
   /** 取得の状態: interval = いまの間隔（分）・auto = 自動で決めている・backoff = 失敗で延ばしている・next_at = 次の取得の予定（ISO・無効なら空）・hit_rate = 304 の当たり率（%） */
+  /** 取得の優先度（priority.py）: tier = 段・label = 表示名・score = 点・why = 理由 1 行・pinned = 手で固定（high/low/空）・factors = 点の因子（エキスパート）・hist = 段の変化の履歴 */
+  prio: { tier: string; label: string; score: number | null; why: string; pinned: string; streak: number; n: number; since: string; cap: number;
+    factors: { primary: number; detail: number; dup: number; fresh: number; down: number; use_rate: number } | null; hist: { d: string; from: string; to: string; score: number | null; why: string }[] };
+  pin: string;
   poll: { interval: number; auto: boolean; backoff: boolean; fails: number; next_at: string; hit_rate: number | null; conditional: number; hits: number; has_etag: boolean };
 }
 export interface ManageList {
@@ -363,7 +367,7 @@ export type GenerateRequest =
   | { type: "github"; target: string; what: "releases" | "commits" | "tags"; branch?: string }
   | { type: "steam"; target: string }
   | { type: "arxiv"; cats: string[] };
-export type BulkAction = "enable" | "disable" | "delete" | "interval" | "fixed" | "auto" | "origin";
+export type BulkAction = "enable" | "disable" | "delete" | "interval" | "fixed" | "auto" | "origin" | "pin";
 
 export interface ImportRow {
   line: number; name: string; url: string; category: string; origin: string; origin_guess: string; interval: number; enabled: boolean; kind: "rss" | "page";
@@ -389,7 +393,7 @@ export function useManageMutations() {
   const done = () => { qc.invalidateQueries({ queryKey: key }); };
   return {
     bulk: useMutation({
-      mutationFn: (b: { action: BulkAction; keys: string[]; interval?: number; origin?: string }) => api<{ count: number }>("/news/sources/manage/bulk", { method: "POST", json: b }),
+      mutationFn: (b: { action: BulkAction; keys: string[]; interval?: number; origin?: string; pin?: string }) => api<{ count: number }>("/news/sources/manage/bulk", { method: "POST", json: b }),
       onSuccess: done,
     }),
     add: useMutation({

@@ -249,7 +249,7 @@ def test_link_token_cannot_call_any_management_api(client, cd):
     allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
                       ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair"),
                       ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}"),
-                      ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
+                      ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("GET", "/api/v1/board/pitfalls"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
                       ("POST", "/api/v1/board/tasks/{uid}/transition"), ("POST", "/api/v1/board/tasks/{uid}/gate"),
                       ("GET", "/api/v1/skills/ledger/state"), ("PUT", "/api/v1/skills/ledger/state"), ("POST", "/api/v1/skills/ledger/migrate"), ("GET", "/api/v1/skills/ledger/export"), ("POST", "/api/v1/skills/ledger/evaluate")}      # 掲示板（機械の鍵＝link。権限は board_machines の roles で絞る）      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
     checked = 0
