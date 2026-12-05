@@ -11,7 +11,7 @@ import type { AnalyticsFilters, Compare, HotTopics, Overview, Series, SourcesAna
 import type { EventDetail, EventRow } from "../src/api/events";
 import type { Station } from "../src/api/station";
 import type { WatchChanges, WatchRow } from "../src/api/watch";
-import type { BoardOverview, BoardTask, BoardThread, BoardThreadRow } from "../src/api/board";
+import type { BoardOverview, BoardPostRow, BoardTask, BoardThread, BoardThreadRow } from "../src/api/board";
 import type { Digest, EntityDetail, EntityRow, NewsHome, NewsItem, NewsPrefs, NewsRuntimeSettings } from "../src/api/news";
 
 const NOW = Date.now();
@@ -388,6 +388,8 @@ export interface MockState {
   noVault?: boolean;
   /** 掲示板の見本（答える・閉じるで変わる） */
   board?: BoardOverview;
+  /** 権限の変更（PUT /board/machines/*）を、写しとして 409 で断る */
+  boardPutReplica?: boolean;
   /** ウォッチリスト（POST/DELETE で変わる）。見た＝seen で変化は空になる */
   watch?: WatchRow[]; watchSeen?: boolean;
   authenticated: boolean; setupNeeded: boolean; setupTokenRequired?: boolean; username: string; keySet: boolean; prefs: NewsPrefs; settings: NewsRuntimeSettings;
@@ -435,21 +437,33 @@ export const BOARD_BASE: BoardOverview = {
     { ...BT0, uid: "t-dead0003", state: "quarantined", title: "古い設定の移行", attempts: 3 },
   ],
   by_state: { working: 1, submitted: 1, quarantined: 1, completed: 5 },
-  machines: [{ name: "pc-a", roles: ["read", "post", "ask", "claim", "dispatch", "gate"], trust: "internal", last_seen: ago(1) }, { name: "mac-b", roles: ["read", "post", "ask", "claim"], trust: "internal", last_seen: ago(300) }],
+  machines: [{ name: "pc-a", roles: ["read", "post", "ask", "claim", "dispatch", "gate"], trust: "internal", last_seen: ago(1) }, { name: "mac-b", roles: ["read", "post", "ask", "claim"], trust: "internal", last_seen: ago(300) }, { name: "ext-c", roles: ["read", "post"], trust: "external", last_seen: ago(900) }],
   health: { expired_now: 0, expired_24h: 2, resume_wait: 1, stalled: 0, quarantined_tasks: 1, quarantined_posts: 0, rejected: 3, rejected_reasons: { "区分が public でない": 2, "必須の欄が足りません": 1 }, since: ago(600), posts: 41, open_questions: 1 },
 };
+const BTH0: BoardThreadRow = { key: "", category: "task", label: "仕事", title: "", n: 1, last_at: ago(5), last_id: 1, machines: [], needs_human: false, task_uid: "", task_state: "", status: "active", status_label: "進行中", summary: "", summary_who: "", has_stumble: false };
 const BOARD_THREADS: BoardThreadRow[] = [
-  { key: "q-aaaaaaaa1", category: "question", label: "質問", title: "本番の再起動を今夜してよいですか", n: 1, last_at: ago(30), last_id: 40, machines: ["pc-a"], needs_human: true, task_uid: "", task_state: "" },
-  { key: "task:t-work0001", category: "task", label: "仕事", title: "掲示板の画面を作る", n: 6, last_at: ago(5), last_id: 39, machines: ["pc-a", "noesis"], needs_human: false, task_uid: "t-work0001", task_state: "working" },
-  { key: "task:t-dead0003", category: "task", label: "仕事", title: "古い設定の移行", n: 4, last_at: ago(200), last_id: 30, machines: ["mac-b"], needs_human: false, task_uid: "t-dead0003", task_state: "quarantined" },
-  { key: "m-note0001", category: "talk", label: "連絡", title: "今日は Noesis の更新があります", n: 1, last_at: ago(90), last_id: 20, machines: ["pc-a"], needs_human: false, task_uid: "", task_state: "" },
-  { key: "task:t-ev000001", category: "event", label: "出来事", title: "gate_attempt", n: 1, last_at: ago(400), last_id: 10, machines: ["pc-a"], needs_human: false, task_uid: "", task_state: "" },
+  { ...BTH0, key: "t-work0001", title: "仕事 掲示板の画面を作る（人の答え待ち）", n: 3, last_id: 40, last_at: ago(30), machines: ["pc-a"], needs_human: true, summary_who: "pc-a", summary: "人の答えが要ります: 本番の再起動を今夜してよいですか" },
+  { ...BTH0, key: "pr:ControlDeck#964", title: "PR #964（ControlDeck） 掲示板をスレッドにする", n: 9, last_id: 39, last_at: ago(5), machines: ["pc-a", "mac-b"], status: "gate", status_label: "関門で待ち", has_stumble: true, summary_who: "pc-a", summary: "関門: 不合格（揺れ 2 件）", task_uid: "t-work0001", task_state: "working" },
+  { ...BTH0, key: "pr:ControlDeck#958", title: "PR #958（ControlDeck）", n: 5, last_id: 30, last_at: ago(200), machines: ["pc-a"], status: "merged", status_label: "マージ済み", summary_who: "pc-a", summary: "マージしました" },
+  { ...BTH0, key: "task:t-dead0003", title: "仕事 古い設定の移行", n: 4, last_id: 25, last_at: ago(300), machines: ["mac-b"], status: "failed", status_label: "失敗", task_uid: "t-dead0003", task_state: "quarantined", summary_who: "掲示板", summary: "mac-b の担当の期限が切れました（隔離）" },
+  { ...BTH0, key: "other", category: "talk", label: "連絡", title: "その他", n: 12, last_id: 20, last_at: ago(90), machines: ["pc-a"], status: "done", status_label: "終わった", has_stumble: true, summary_who: "pc-a", summary: "つまずき: 試験が落ちた" },
 ];
+const sd = (id: number, who: string, text: string, over: Partial<BoardPostRow["said"]> = {}, role = "") => ({ id, kind: "message", at: ago((10 - id) * 0.1), who, who_kind: who === "あなた" ? "human" : who === "掲示板" ? "system" : "machine", role, text, tone: "neutral", fold: false, ...over } as BoardPostRow["said"]);
+const bp = (said: BoardPostRow["said"], body: Record<string, unknown> = {}): BoardPostRow => ({ id: said.id, uid: `p-${said.id}aaaaaa`, kind: said.kind, machine: said.who, author: {}, task_uid: null, thread: "", refs: [], body, at: said.at, trust: "untrusted_material", said });
 const BOARD_THREAD = (key: string): BoardThread => ({
-  key, needs_human: key === "q-aaaaaaaa1", task: key.startsWith("task:") ? (BOARD_BASE.tasks.find((t) => `task:${t.uid}` === key) ?? null) : null,
+  key, label: key, status: (BOARD_THREADS.find((t) => t.key === key)?.status ?? "active") as BoardThread["status"], status_label: BOARD_THREADS.find((t) => t.key === key)?.status_label ?? "進行中",
+  needs_human: key === "t-work0001", task: key === "pr:ControlDeck#964" ? (BOARD_BASE.tasks[0] ?? null) : key.startsWith("task:") ? (BOARD_BASE.tasks.find((t) => `task:${t.uid}` === key) ?? null) : null,
+  open_questions: key === "t-work0001" ? BOARD_BASE.questions.map(({ task_uid: _t, kind: _k, ...q }) => q) : [],
   posts: [
-    { id: 1, uid: "p-1aaaaaa", kind: key.startsWith("task:") ? "task" : "input_required", machine: "pc-a", author: { role: "dispatcher" }, task_uid: null, thread: "", refs: [], body: { goal: "掲示板の画面を作る", question: "本番の再起動を今夜してよいですか" }, at: ago(120), trust: "instruction" },
-    { id: 2, uid: "p-2aaaaaa", kind: "checkpoint", machine: "pc-a", author: { cli: "claude" }, task_uid: "t-work0001", thread: "", refs: [], body: { next: "試験を書く", branch: "task/t-work0001-1", commit: "abc1234" }, at: ago(20), trust: "untrusted_material" },
+    bp(sd(1, "pc-a", "仕事を作りました: 掲示板をスレッドにする", { kind: "task" }, "配り手"), { goal: "掲示板をスレッドにする" }),
+    bp(sd(2, "掲示板", "pc-a が担当しました", { kind: "claim" })),
+    bp(sd(3, "pc-a", "途中経過: 一覧の画面を作った（次: 試験）", { kind: "checkpoint" }, "claude"), { next: "試験" }),
+    bp(sd(4, "pc-a", "スキルを使いました: board-post 1", { kind: "skill_use", fold: true })),
+    bp(sd(5, "pc-a", "期限を延ばしました", { kind: "outcome", fold: true })),
+    bp(sd(6, "pc-a", "関門: 不合格（揺れ 2 件）", { kind: "outcome", tone: "bad" }, "関門"), { event: "gate_attempt", passed: false, flaky: 2 }),
+    bp(sd(7, "pc-a", "つまずき: ぶつかり: docs/HANDOFF-board-and-skills.md", { kind: "stumble", tone: "bad" }, "関門"), { fingerprint: "pf-abc123456789", event: "occurred", source: "gate" }),
+    bp(sd(8, "mac-b", "質問（pc-a へ）: 揺れた 2 件は再実行してよいですか", { kind: "question", tone: "ask" }, "claude")),
+    bp(sd(9, "あなた", "答え: 再実行してよい", { kind: "answer" }, "あなた")),
   ],
 });
 
@@ -561,10 +575,23 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", "/auth/hub")) return json(route, { ...(body as object), restart_needed: true });
 
 
+    if (is("PUT", /^\/board\/machines\/[^/]+$/)) {
+      const b = state.board ?? (state.board = structuredClone(BOARD_BASE));
+      if (state.boardPutReplica) return json(route, { detail: "[not_primary] この Noesis は写し（または切り替え中）です。正本で操作してください" }, 409);
+      const m = b.machines.find((x) => x.name === decodeURIComponent(path.split("/")[3]));
+      if (!m) return json(route, { detail: "なし" }, 404);
+      m.roles = (body as { roles: string[] }).roles;
+      return json(route, m);
+    }
     if (path.startsWith("/board/view")) {
       const b = state.board ?? (state.board = structuredClone(BOARD_BASE));
       if (is("GET", "/board/view/overview")) return json(route, b);
-      if (is("GET", "/board/view/threads")) return json(route, { threads: BOARD_THREADS.filter((t) => !url.searchParams.get("category") || t.category === url.searchParams.get("category")).filter((t) => !(t.needs_human && b.questions.length === 0)), counts: { task: 2, question: 1, event: 1, talk: 1 } });
+      if (is("GET", "/board/view/threads")) {
+        const f = url.searchParams.get("filter") ?? "";
+        const all = BOARD_THREADS.map((t) => (t.needs_human && b.questions.length === 0 ? { ...t, needs_human: false } : t));
+        const pick = (g: string) => all.filter((t) => g === "active" ? ["active", "gate"].includes(t.status) : g === "done" ? ["merged", "failed", "done"].includes(t.status) : g === "stumble" ? t.has_stumble : true);
+        return json(route, { threads: pick(f), counts: { task: 4, question: 0, event: 0, talk: 1 }, filter_counts: { "": all.length, active: pick("active").length, done: pick("done").length, stumble: pick("stumble").length } });
+      }
       if (is("GET", "/board/view/thread")) return json(route, BOARD_THREAD(url.searchParams.get("key") ?? ""));
       if (is("POST", "/board/view/answer")) { b.questions = []; return json(route, { id: 99 }); }
       if (is("POST", /^\/board\/view\/tasks\/[^/]+\/close$/)) { b.tasks = b.tasks.filter((t) => t.uid !== path.split("/")[4]); return json(route, { state: "canceled" }); }

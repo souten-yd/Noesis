@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 27 件、画面: 19 本、API: 262 本、ファイル: 266 件、資料: 16 件、ルートマップのルート: 36 本
+- 機能: 27 件、画面: 19 本、API: 262 本、ファイル: 267 件、資料: 16 件、ルートマップのルート: 36 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -44,9 +44,9 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 27 | 15 | 7 | 2 | 0 | 9 |
+| ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 27 | 16 | 8 | 2 | 0 | 9 |
 | スキルの台帳（`skills`） | `/skills` | 8 | 4 | 1 | 0 | 0 | 1 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 12 | 0 | 1 | 4 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 13 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -246,8 +246,8 @@
 
 - 画面: `/board`（`frontend/src/pages/Board.tsx`）、`/pitfalls`（`frontend/src/pages/Pitfalls.tsx`）
 - API（27 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/pitfalls`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/board/view`（6）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
-- ファイル（15 件）: `backend/noesis/`（9）、`frontend/src/api/`（3）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（2）
-- 試験（backend 7 件）: `test_board.py`、`test_board_view.py`、`test_discovery.py`、`test_link.py`、`test_pitfalls.py`、`test_timeutil.py`、`test_translate.py`
+- ファイル（16 件）: `backend/noesis/`（10）、`frontend/src/api/`（3）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（2）
+- 試験（backend 8 件）: `test_board.py`、`test_board_story.py`、`test_board_view.py`、`test_discovery.py`、`test_link.py`、`test_pitfalls.py`、`test_timeutil.py`、`test_translate.py`
 - E2E（2 件）: `board.spec.ts`、`pitfalls.spec.ts`
 - ルートマップ（9 本）: `link-pair`、`link-read`、`link-write`、`link-board`、`board-view`、`link-skills`、`link-secret`、`lan-discovery`、`peer-serve`
 
@@ -267,7 +267,7 @@
 
 - API（39 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/sync`（1）、`/replication/applied_ops`（1）、`/replication/banner`（1）、`/replication/changes`（1）、`/replication/configs`（1）、`/replication/demote`（1）、`/replication/diverged`（1）、`/replication/files`（3）、`/replication/hello`（1）、`/replication/info`（1）、`/replication/notice`（1）、`/replication/ops`（1）、`/replication/outbox`（2）、`/replication/prefer`（1）、`/replication/settings`（1）、`/replication/snapshot`（1）、`/replication/state`（1）、`/replication/status`（1）、`/replication/switch`（7）、`/replication/yield`（1）
 - ファイル（20 件）: `backend/noesis/`（15）、`frontend/src/api/`（2）、`frontend/src/features/news/`（3）
-- 試験（backend 12 件）: `test_autoupdate.py`、`test_board.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
+- 試験（backend 13 件）: `test_autoupdate.py`、`test_board.py`、`test_board_story.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
 - 資料: `docs/REPLICATION.md`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 

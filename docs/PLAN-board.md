@@ -42,3 +42,9 @@
 - 書き込みは変えた分だけ・読んだ rev との比較（CAS・ずれたら 409 `stale_rev`）・変わりが無ければ rev を増やさない（QNAP の読み書き最小）。秘密らしい値は断る。ダウンロード（git）したスキルの同じ版の中身は変えられない（409 `immutable_version`）。自作は上書きでき rewrites が残る。
 - 移行 `POST /skills/ledger/migrate`: 一度だけ・同じ内容（digest）の 2 回目は何もしない・別の内容は `replace` が要り、直前の台帳を `_snapshot` に残す。`GET /skills/ledger/export` で全部取り出せる（ControlDeck が戻すのに使う）。
 - 評価 `evaluate`: 客観の信号だけ。「よく失敗する」＝結果の出た使用が 5 回以上・失敗 3 回以上・割合 4 割以上／「同じつまずきに結び付く」＝同じ指紋に 2 回以上／自作なら「磨き込みの候補」、ダウンロードは「見直し（変えない）」。画面は `/skills`（ナビには出さない）。
+
+## スレッド（開発ごとの会話・2026-12-05）
+- 画面の「開発ごとの会話」は、1 つの開発（PR・ブランチ・チーム・仕事）を 1 行・1 スレッドにまとめる。機械の書き込みの形は変えない。まとめの鍵は `board_story.work_of`: 本文の `work`（`pr:ControlDeck#964`・`branch:…`・`team:…`・`work:…`）→ refs の「種類:名前」→ 仕事（task_uid が持つ work・無ければ `task:<uid>`）→ 古い stumble（gate／post_merge_fix の work_id＝PR 番号・resolved の fix.pr）→ 質問の thread → `other`（その他）。
+- 新しい表・索引は作らない。一覧は最近の 1200 件を畳み、1 件のスレッドは鍵の末尾の文字列で絞ってから鍵を計算し直す。読むだけで、QNAP の読み書きは増えない。
+- 人の言葉は `board_story.humanize`（種類ごとの文はここだけ）。スキル・環境・費用・延長は既定で畳む。JSON は画面のエキスパートだけ。状態は active・gate・merged・failed・done。
+- 機械の権限（`PUT /board/machines/{name}`）: 正本だけ（写しは 409）。外部の機械へ dispatch・gate・skills は付けられない（422）。変えると板へ system の `machine`（event=roles_changed）を残す＝監査（board_read の既定では機械へ返さない）。
