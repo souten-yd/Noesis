@@ -310,4 +310,5 @@
 ## つまずきの台帳 段 2（feat/pitfalls・2026-12-05）
 - 設計は `docs/PLAN-board.md`「つまずきの台帳」。コード: `backend/noesis/pitfalls.py`・`board_router.py` の `/board/pitfalls`・`frontend/src/pages/Pitfalls.tsx`。試験: `tests/test_pitfalls.py`・E2E `pitfalls.spec.ts`。
 - 整理の層はメモリ（再起動で最初から畳み直す。stumble の行数に比例・上限 2 万件の指紋）。複製の突き合わせで古い番号の行が入っても、最大の番号が戻ったときは作り直す。
-- 次の手: 似た症状の埋め込みによる結び付け（物差しが要ると示すまで作らない）・整理の層の「知識の札」への昇格（段 4）。
+- 縮小（2026-12-05・feat/pitfalls-trim）: `find` は完全一致の指紋と同じファイルだけ（似た症状の語の重なりは削除。`text` は無視）。ControlDeck 側は送りを 1 日 1 回・MCP 道具を廃止・添え書きは直しあり完全一致の最大 2 行。
+- 次の手: （似た症状の埋め込みは評価の結論で作らない）・整理の層の「知識の札」への昇格（段 4）。

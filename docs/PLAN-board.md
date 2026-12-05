@@ -31,8 +31,8 @@
 - **2 層**: 生の記録 = 板の kind=stumble（追記だけ・出来事 1 件）。整理の層 = 同じ指紋を束ねた 1 件（症状・原因・効いた直し・再発の回数）。**別の表を持たず**、生の記録から畳んでメモリに持つ（新しい行だけ足す・保存しない＝QNAP の読み書き最小・複製と突き合わせは板のまま）。LLM は使わない（指紋の一致で束ねる。似た症状は語の重なりで「似ている候補」を出すだけで確定しない）。
 - 書き込みの形: occurred = fingerprint・source（gate｜test｜user_correction｜post_merge_fix｜agent）・symptom・etype・files・at・work_id／resolved = fingerprint・fix（commit・pr・how）・cause・at。秘密・守る資料・指示らしい文は板の関所（board_guard）を通る。
 - 再発: 30 分以内の連続は 1 回。最初の回を除いた回数 = repeats、直し（resolved）の後の回 = after_fix（直したのにまた出た）。
-- API: `GET /board/pitfalls?fp=&files=&text=`（機械の鍵・read。同じ指紋＞同じファイル＞似た症状。結果は信頼しない資料）・`GET /board/pitfalls/overview`（画面用・ログインした人）。画面は `/pitfalls`（設定の中の「つまずき」）。
-- 送る側は ControlDeck（`backend/app/board/pitfalls.py`・送り箱を再利用）。
+- API: `GET /board/pitfalls?fp=&files=&text=`（機械の鍵・read。同じ指紋＞同じファイルだけ。**似た症状（語の重なり）の候補は 2026-12-05 に削除**＝評価 pitfalls-effectiveness で、似ているだけの記録は害と判明。text は無視。結果は信頼しない資料）・`GET /board/pitfalls/overview`（画面用・ログインした人）。画面は `/pitfalls`（設定の中の「つまずき」）。
+- 送る側は ControlDeck（`backend/app/board/pitfalls.py`・送り箱を再利用）。**縮小（2026-12-05）**: 集計と送りは 1 日 1 回・揺れの失敗は入れない・MCP の道具 board_pitfalls は廃止・引くのは関門の添え書きだけ（完全一致＋直しあり・最大 2 行）。画面 `/pitfalls` は読むだけで残す。
 
 # スキルの台帳（段 3・feat/skills-registry）
 正本の計画は ControlDeck の `docs/PLAN-board-and-skills.md`（3.4）と `docs/design-skill-ledger.md`（ControlDeck と Noesis の役割の分け方）。コードは `backend/noesis/skills.py`（中身）・`skills_router.py`（API）。
