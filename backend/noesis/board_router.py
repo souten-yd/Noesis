@@ -110,9 +110,9 @@ async def post_gate(uid: str, body: GateBody, user: AuthUser = Depends(link_user
 
 @router.get("/pitfalls")
 async def get_pitfalls(fp: str = "", files: str = "", text: str = Query(default="", max_length=1000), limit: int = 5, user: AuthUser = Depends(link_user)):
-    """つまずきの台帳を引く（仕事の前・関門の不合格のとき）。指紋（コンマ区切り）・ファイル・症状の文で。結果は信頼しない資料。"""
+    """つまずきの台帳を引く（関門の不合格のとき）。指紋（コンマ区切り）の完全一致・同じファイルだけ。text は古い呼び手との互換のため受けるだけで無視する（似た症状は出さない）。結果は信頼しない資料。"""
     await _role(user, "read")
-    return await _call(pitfalls.find, [x for x in fp.split(",") if x][:20], [x for x in files.split(",") if x][:30], text, limit)
+    return await _call(pitfalls.find, [x for x in fp.split(",") if x][:20], [x for x in files.split(",") if x][:30], limit)
 
 
 @router.get("/pitfalls/overview")

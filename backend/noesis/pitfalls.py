@@ -4,7 +4,7 @@
 - 生の記録 = 掲示板の kind=stumble の書き込み（追記だけ・書き換えない・複製と突き合わせは板と同じ経路）。1 件 = 出来事 1 つ（`event`: occurred｜resolved）。
 - 整理の層 = 同じ指紋（`fingerprint`）の出来事を束ねた 1 件。「症状・原因・効いた直し（コミット・PR）・再発の回数」。**別の表を持たず、生の記録から畳んで作る**
   （メモリに持ち、新しい書き込みだけ足す。QNAP の読み書き最小のため、整理の結果は保存しない・読むときも新しい行だけを読む）。
-  機械的な束ね（指紋の一致）で足りるので LLM は使わない。似た症状（文の語の重なり）は「似ている候補」として別に出す（確定しない）。
+  機械的な束ね（指紋の一致）で足りるので LLM は使わない。**似た症状（語の重なり）の候補は出さない**（2026-12-05 評価: 似ているだけの記録を渡すと害。引くのは完全一致の指紋と同じファイルだけ）。
 
 書き込みの形（`body`）:
 - occurred: fingerprint・source（gate｜test｜user_correction｜post_merge_fix｜agent）・symptom（正規化した文・短く）・etype（誤りの型）・files（場所・最大 8）・at（出来事の時刻 ISO）・work_id（任意）。
@@ -32,7 +32,6 @@ SYMPTOM_MAX = 300
 FILES_MAX = 8
 KEEP_OCC = 400            # 1 件あたり持つ出来事の時刻の数（古いものは捨てる＝メモリの上限）
 MAX_GROUPS = 20000
-_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}|[ぁ-んァ-ヶ一-龥]{2,}")
 
 _lock = threading.Lock()
 _state: dict = {"last_id": 0, "groups": {}}
@@ -165,10 +164,6 @@ def forget() -> None:
         _state.update({"last_id": 0, "groups": {}})
 
 
-def _tokens(text: str) -> set[str]:
-    return {t.lower() for t in _TOKEN.findall(text or "")}
-
-
 def overview(sort: str = "repeats", status: str = "", limit: int = 100) -> dict:
     """画面用の一覧。sort: repeats（再発の多い順）｜recent｜count。"""
     groups = refresh()
@@ -183,12 +178,11 @@ def overview(sort: str = "repeats", status: str = "", limit: int = 100) -> dict:
     return {"items": items[: max(1, min(int(limit), 500))], "totals": totals}
 
 
-def find(fingerprints: list[str] | None = None, files: list[str] | None = None, text: str = "", limit: int = 5) -> dict:
-    """仕事を始める前・関門の不合格のときに引く。同じ指紋 > 同じファイル > 似た症状の順。直し方（fix）つきを先に。"""
+def find(fingerprints: list[str] | None = None, files: list[str] | None = None, limit: int = 5) -> dict:
+    """関門の不合格のときに引く。同じ指紋（完全一致）> 同じファイルの順。似た症状は出さない。直し方（fix）つきを先に。"""
     groups = refresh()
     fps = {f for f in (fingerprints or []) if f}
     fset = {f.strip() for f in (files or []) if f.strip()}
-    want = _tokens(text)
     scored: list[tuple[float, str, dict]] = []
     for g in groups.values():
         score, why = 0.0, ""
@@ -198,12 +192,6 @@ def find(fingerprints: list[str] | None = None, files: list[str] | None = None, 
             hit = fset & set(g["files"])
             if hit:
                 score, why = 40.0 + 5 * len(hit), "same_file"
-            elif want:
-                have = _tokens(g["symptom"])
-                if have:
-                    j = len(want & have) / len(want | have)
-                    if j >= 0.4:
-                        score, why = 20.0 * j, "similar_text"
         if score:
             if g["resolutions"]:
                 score += 3
