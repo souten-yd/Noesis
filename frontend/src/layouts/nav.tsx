@@ -47,12 +47,13 @@ export const DESTINATIONS: Destination[] = [
     ],
   },
   {
-    id: "settings", to: "/settings", label: "設定", icon: ICONS.settings, owns: ["/settings", "/sources", "/diagnostics", "/pitfalls"],
+    id: "settings", to: "/settings", label: "設定", icon: ICONS.settings, owns: ["/settings", "/sources", "/diagnostics", "/pitfalls", "/skills"],
     sections: [
       { to: "/settings", label: "設定", match: ["/settings"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
       { to: "/sources", label: "取得先の管理", match: ["/sources"], max: "max-w-6xl" },
       { to: "/diagnostics", label: "診断", match: ["/diagnostics"], max: "max-w-3xl @min-[960px]:max-w-6xl" },
       { to: "/pitfalls", label: "つまずき", match: ["/pitfalls"], max: "max-w-3xl @min-[960px]:max-w-5xl" },
+      { to: "/skills", label: "スキル", match: ["/skills"], max: "max-w-3xl @min-[960px]:max-w-5xl" },
     ],
   },
 ];
