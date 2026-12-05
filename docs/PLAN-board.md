@@ -26,3 +26,10 @@
 - /board（動き → 掲示板）。管理者の session だけ。普段は「要対応」と仕事・スレッドの一覧だけ、機械と板の健康はエキスパート（日々の承認は 0 の方針: 人にしか答えられないものだけを出す）。
 - 要対応: 人の答えが要る質問（input_required・宛先が利用者の question で、答えがまだ無いもの）・隔離になった仕事・期限切れ・再開待ち・滞留・隔離した書き込み。通知は診断の要対応（area=board）へ載せる（既存の仕組み）。
 - 人の操作は正本だけ（写しは 409）: 答える（thread へ answer・author.role=user）・閉じる（canceled｜completed。担い手の取得は外れ、次の書き込みは stale_token）・延長（取得の番号のまま）。
+
+## つまずきの台帳（段 2・pitfalls.py）
+- **2 層**: 生の記録 = 板の kind=stumble（追記だけ・出来事 1 件）。整理の層 = 同じ指紋を束ねた 1 件（症状・原因・効いた直し・再発の回数）。**別の表を持たず**、生の記録から畳んでメモリに持つ（新しい行だけ足す・保存しない＝QNAP の読み書き最小・複製と突き合わせは板のまま）。LLM は使わない（指紋の一致で束ねる。似た症状は語の重なりで「似ている候補」を出すだけで確定しない）。
+- 書き込みの形: occurred = fingerprint・source（gate｜test｜user_correction｜post_merge_fix｜agent）・symptom・etype・files・at・work_id／resolved = fingerprint・fix（commit・pr・how）・cause・at。秘密・守る資料・指示らしい文は板の関所（board_guard）を通る。
+- 再発: 30 分以内の連続は 1 回。最初の回を除いた回数 = repeats、直し（resolved）の後の回 = after_fix（直したのにまた出た）。
+- API: `GET /board/pitfalls?fp=&files=&text=`（機械の鍵・read。同じ指紋＞同じファイル＞似た症状。結果は信頼しない資料）・`GET /board/pitfalls/overview`（画面用・ログインした人）。画面は `/pitfalls`（設定の中の「つまずき」）。
+- 送る側は ControlDeck（`backend/app/board/pitfalls.py`・送り箱を再利用）。

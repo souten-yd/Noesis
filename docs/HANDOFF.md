@@ -10,6 +10,7 @@
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
 > 2026-12-04: **分散の掲示板 段 1**（feat/board-stage1）。板の表・API・取得（claim・取得の番号）・期限の回収・突き合わせを Noesis に入れた。設計の入口は `docs/PLAN-board.md`。ControlDeck 側の送り箱と MCP は ControlDeck の feat/board-stage1。
+> 2026-12-05: **掲示板 段 2（つまずきの台帳）**（feat/pitfalls）。`pitfalls.py`（stumble を指紋で畳む整理の層・別の表なし）・`GET /board/pitfalls`・`/pitfalls` 画面・試験 `test_pitfalls.py`。入口は `docs/PLAN-board.md`「つまずきの台帳」。送る側は ControlDeck の feat/board-stage2-pitfalls。
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
@@ -97,6 +98,8 @@
 - 既知の小さなずれ: 古い設定ファイルに保存済みの 1 日 300 回は、そのまま残る（既定の 800 回は新しい設定だけ）。まとめ・一言要約はモデルの順番に乗っていない（固定のモデル）。試験で StarletteDeprecationWarning が 1 件出る（動作に影響なし）。
 
 ## 4. 次にやること（順番）
+**取得先の優先度を自動計算に（2026-12-05・feat/source-priority。PR 確認待ち・常駐へ未導入）**: 設計は ARCHITECTURE 10.5。`priority.py` が毎日 1 回、直近 7 日の記録（一次情報・本文・重複・新しさ・下流の使われ方）から点と段を計算し直す。新しい取得先は試用から。重複が続くと間隔を伸ばす（最低 1 日 1 回は残す）。手で固定できる（設定 `pins`）。Google ニュースは #179 の遮断のまま（利用者「今のままで」）。次: 常駐へ入れて 1 週間の変化（取得数・中身）を測る。別の回で先に入った低い点の記事を代表から入れ替える処理は未対応。
+
 **Google ニュースを外した（2026-12-04・feat/drop-google-news。PR 確認待ち・常駐へ未導入）**: 利用者「Google ニュースは外しておきたい」。`news.google.com/robots.txt` が `User-agent: *` に `Disallow: /`（`/rss/search` も）で、利用規約も機械が読める指示に反する自動取得を禁じる。**① 入口の遮断**: `egress.DENIED_HOSTS`（`denied_reason`）が `resolve_public`・`resolve_public_sync` で断る（net・probe・画像・本文の全部がここを通る）。`sources.fetch_rss` は設定に残る古い項目を通信せず `SkippedSource` で止める（設定は消さない）。`sourcemgr.add`・`portability.build_preview` は足せない。② **目録**: 既存の 122 件（サイト検索 87・語の検索 35）を `items` から `excluded` へ移し（削除でなく「取得しない」＋置き換え先か置き換えられない理由）、直接の RSS 5 件を足した（CRYPTO TIMES・Stablecoin Intelligence Japan・Ethereum Foundation・JSTA・Ledger Insights。確かめた日 2026-12-04）。③ **作る道を止めた**: `feedgen.google_news`・`channels.gnews_url`・`sources.gnews_items/fetch_gnews` を削除。チャンネルの検索は HN・Discourse・Reddit だけ（日本語のチャンネルは検索なし）。画面「フィードを作る」のキーワードも外した。④ **`gnews.resolve` は通信しない**（古い形式の URL を解くだけ。署名の取得・batchexecute の POST は削除）。⑤ **取り込み済みの記事は消さない**: `store.present` が `via: "google_news"` を付け、カードに「Google ニュース経由」の印（エキスパートのときだけ）。**GDELT**: 試験の取得 3 回がすべて 429（40 秒空けても）だったので、チャンネル検索の代わりには**入れていない**（既存の `gdelt` connector は既定で切のまま。再試験の条件は評価の文書）。置き換えられなかった語・サイトの一覧は `~/ControlDeck-評価/2026-12-04-Googleニュースを外す.md`。試験 `test_google_news_dropped.py`。**#176 とは別の PR**（catalog.json の `verified` と一部の試験の行が重なる。後からマージする側で衝突を解く）。
 
 **情報源の候補 CSV 433 件の評価と採用（2026-12-04・feat/sources-433。PR 確認待ち）**: 利用者の CSV（パワエレ 170・航空 159・一般 85・発見 13・論文 6）を `backend/tools/verify_candidates.py` で 1 件 1 回だけ確かめた（並列 2・同じホストへ 1 秒以上・robots.txt を守る・Noesis と同じ User-Agent）。結果と表は `~/ControlDeck-評価/2026-12-04-Noesisの情報源433件の検証.md`。**採ったのは目録に 24 件（新しい 19 件＋既存の 5 件へ分野のタグ）**: 新しい分野 `power-electronics`（パワエレ・電力変換）・`aerospace`（航空・航空宇宙）・`power-aero`（交わり。`also` のタグ）。項目に `terms`（`org_release`＝組織の発表・`media_per_site`＝媒体で個別の規約は未読）を持たせ、**未読の媒体は おすすめ（一括で入）に入れない**（既定で切の決まり。試験 `test_source_candidates.py`）。間隔は記事の頻度で 60〜720 分（CSV の A=30 分は使わない。大きい応答 500KB 超は 360 分以上）。新しい 19 件の 1 日の要求数は約 100 回（上限）。**採らなかった理由**: Google ニュースの検索 RSS 87 件は `news.google.com/robots.txt` が `/` を全面的に断る（取らない）・arXiv の API 6 件は `export.arxiv.org` の robots が全面禁止・403 のロボット確認（取得を断られる・すり抜けない）46 サイト・有料／購読制（FlightGlobal・The Air Current）・更新なし・XML 不正。**未決**: 既存の目録に Google ニュースの検索 RSS が 122 件（RSS の 24%）あり、`feedgen`・`channels` も作る。robots を守る決まりと食い違うので、利用者の判断が要る（評価の文書 6 章）。**発見の connector（設計のみ・未実装）**: 評価の文書 7 章。
@@ -301,3 +304,8 @@
 - 落とし穴: リングバッファのログ（`logbuf`）はプロセスと一緒に消える。停止の最中の記録は `logbuf.stop_note`（標準エラーへも出る）を使う。Claude の Bash 経由で起こした子は SIGTERM が塞がれて引き継がれる（試験・再現では `pthread_sigmask` で開ける）。
 - 未対応: 書き手の長い仕事そのものは途中で止められない（協調の中断の印は無い）。その間のバッファ（未保存の取得結果）は 10 秒で諦めた分だけ失い得る（次の取得で取り直す）。単位ファイルの TimeoutStopSec=120 は変えていない（見張りが 20 秒で先に落とす）。
 - 外の事例: uvicorn は `timeout_graceful_shutdown` が無いと、つなぎっぱなしの接続を無期限に待つ。Python 3.12 の `asyncio.run` はデフォルトの executor の終了を最長 300 秒待つ。systemd は TimeoutStopSec 後に SIGKILL。
+
+## つまずきの台帳 段 2（feat/pitfalls・2026-12-05）
+- 設計は `docs/PLAN-board.md`「つまずきの台帳」。コード: `backend/noesis/pitfalls.py`・`board_router.py` の `/board/pitfalls`・`frontend/src/pages/Pitfalls.tsx`。試験: `tests/test_pitfalls.py`・E2E `pitfalls.spec.ts`。
+- 整理の層はメモリ（再起動で最初から畳み直す。stumble の行数に比例・上限 2 万件の指紋）。複製の突き合わせで古い番号の行が入っても、最大の番号が戻ったときは作り直す。
+- 次の手: 似た症状の埋め込みによる結び付け（物差しが要ると示すまで作らない）・整理の層の「知識の札」への昇格（段 4）。

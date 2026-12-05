@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from noesis import board, board_view, link
-from noesis.auth import AuthUser, link_user, require_admin
+from noesis import pitfalls
+from noesis.auth import AuthUser, current_user, link_user, require_admin
 
 router = APIRouter(prefix="/board", tags=["board"])
 
@@ -105,6 +106,19 @@ class GateBody(BaseModel):
 @router.post("/tasks/{uid}/gate")
 async def post_gate(uid: str, body: GateBody, user: AuthUser = Depends(link_user)):
     return await _call(board.gate, await _machine(user), uid, body.passed)
+
+
+@router.get("/pitfalls")
+async def get_pitfalls(fp: str = "", files: str = "", text: str = Query(default="", max_length=1000), limit: int = 5, user: AuthUser = Depends(link_user)):
+    """つまずきの台帳を引く（仕事の前・関門の不合格のとき）。指紋（コンマ区切り）・ファイル・症状の文で。結果は信頼しない資料。"""
+    await _role(user, "read")
+    return await _call(pitfalls.find, [x for x in fp.split(",") if x][:20], [x for x in files.split(",") if x][:30], text, limit)
+
+
+@router.get("/pitfalls/overview")
+async def get_pitfalls_overview(sort: str = "repeats", status: str = "", limit: int = 100, user: AuthUser = Depends(current_user)):
+    """画面用の一覧（再発の多い順・直し方つき）。ログインした人。"""
+    return await _call(pitfalls.overview, sort, status, limit)
 
 
 # ---- 管理者 ----

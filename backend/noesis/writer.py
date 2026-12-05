@@ -553,7 +553,16 @@ class Coordinator:
                     if snap.extractions:
                         from noesis import entities
 
-                        entities.apply_extractions(db, snap.extractions)
+                        # 取り出しの 1 件の不具合で、まとめ書き全体（新着の記事の保存）を止めない（2026-12-05 QNAP: 144 回続けて失敗し、
+                        # 新着がメモリに溜まったまま保存されなかった）。入れ子のトランザクションで囲み、失敗したら取り出しの分だけ戻して記録する
+                        try:
+                            with db.begin_nested():
+                                entities.apply_extractions(db, snap.extractions)
+                        except Exception as exc:  # noqa: BLE001
+                            logger.exception("取り出しの保存に失敗したので、この回の取り出し %d 件を見送ります（記事の保存は続けます）", len(snap.extractions))
+                            info["extract_skipped"] = len(snap.extractions)
+                            info["extract_error"] = f"{type(exc).__name__}: {exc}"[:300]
+                            snap.extractions = {}
                     if snap.bodies:
                         from noesis import bodies
 

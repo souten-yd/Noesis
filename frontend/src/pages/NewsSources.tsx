@@ -56,9 +56,9 @@ function OriginSelect({ s, origins, disabled, onChange }: { s: ManagedSource; or
   );
 }
 
-function Detail({ s, canEdit, def, groupName, origins, onToggle, onInterval, onFixed, onOrigin, onDelete }: {
+function Detail({ s, canEdit, def, groupName, origins, onToggle, onInterval, onFixed, onOrigin, onPin, onDelete }: {
   s: ManagedSource; canEdit: boolean; def: number; groupName: (id: string) => string; origins: Record<string, string>; onToggle: () => void; onInterval: (m: number) => void;
-  onFixed: (fixed: boolean) => void; onOrigin: (origin: string) => void; onDelete: () => void;
+  onFixed: (fixed: boolean) => void; onOrigin: (origin: string) => void; onPin: (pin: string) => void; onDelete: () => void;
 }) {
   const { data } = useManageDetail(s.key);
   const [check, setCheck] = useState<{ busy: boolean; result: CheckResult | null; failed: string }>({ busy: false, result: null, failed: "" });
@@ -88,6 +88,28 @@ function Detail({ s, canEdit, def, groupName, origins, onToggle, onInterval, onF
         いまの間隔 {pollLabel(s)} · 次の取得 {nextLabel(s)} · 基準の 1/2〜8 倍の範囲で、新着の出る頻度に合わせて自動で変えます（失敗・429・503 では延ばし、上限は 24 時間）。
         {s.poll.hit_rate !== null && ` 304（変わりなし）の当たり ${s.poll.hit_rate}%（${s.poll.hits} / ${s.poll.conditional} 回）。`}
       </p>
+      <div className="space-y-1 rounded-lg border border-zinc-200 p-2 dark:border-zinc-700" data-testid="news-detail-prio">
+        <h4 className="font-medium text-zinc-500">なぜこの段か</h4>
+        <p>段「{s.prio.label}」{s.prio.score !== null && ` · 点 ${s.prio.score.toFixed(2)}`} — {s.prio.why || "まだ記録がありません"}</p>
+        {canEdit && (
+          <label className="flex items-center gap-1">優先度の固定
+            <select aria-label={`${s.name} の優先度の固定`} className={sel} value={s.pin || "auto"} data-testid="news-pin" onChange={(e) => onPin(e.target.value)}>
+              <option value="auto">自動（記録から毎日計算）</option><option value="high">常に優先</option><option value="low">常に低く</option>
+            </select>
+          </label>
+        )}
+        {s.prio.factors && (
+          <p className="text-zinc-500" data-testid="news-prio-factors">
+            一次情報 {s.prio.factors.primary} × 詳細 {s.prio.factors.detail} × (1 − 重複 {s.prio.factors.dup}) × 新しさ {s.prio.factors.fresh} × 下流 {s.prio.factors.down}
+            （記事 {s.prio.n} 件・使われた割合 {Math.round(s.prio.factors.use_rate * 100)}%{s.prio.streak > 0 && `・重複が続き間隔を ${s.prio.streak} 段伸ばし中`}・1 回 {s.prio.cap} 件まで）
+          </p>
+        )}
+        {s.prio.hist.length > 0 && (
+          <ul className="text-zinc-500" data-testid="news-prio-hist">
+            {[...s.prio.hist].reverse().map((h) => <li key={h.d + h.to}>{h.d}: {h.from === "trial" ? "試用" : h.from} → {h.to}（{h.why}）</li>)}
+          </ul>
+        )}
+      </div>
       {check.result && <CheckResultView result={check.result} testId="news-detail-check-result" />}
       {check.failed && <p role="alert" className="text-red-600">{check.failed}</p>}
       <div>
@@ -165,6 +187,7 @@ export default function NewsSourcesPage() {
   const doBulk = (action: "enable" | "disable" | "delete" | "interval", keys: string[], interval?: number, message?: string) =>
     bulk.mutate({ action, keys, interval }, { onSuccess: () => { if (message) toast(message, "success"); setPicked(new Set()); if (action === "delete" && open && keys.includes(open)) setOpen(null); }, onError: fail });
   const doOrigin = (keys: string[], origin: string) => bulk.mutate({ action: "origin", keys, origin }, { onError: fail });
+  const doPin = (keys: string[], pin: string) => bulk.mutate({ action: "pin", keys, pin }, { onError: fail });
   const doFixed = (keys: string[], fixed: boolean) => bulk.mutate({ action: fixed ? "fixed" : "auto", keys }, { onError: fail });
   const doAdd = (list: { kind: string; value: string; name?: string; interval?: number }[]) =>
     add.mutate(list, { onSuccess: (r) => toast(r.added ? `${r.added} 件を足しました` : "すでに入っています", "success"), onError: fail });
@@ -242,6 +265,7 @@ export default function NewsSourcesPage() {
                         <span className="rounded bg-zinc-100 px-1.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{data.formats[s.format] ?? s.format}</span>
                         <span className="rounded border border-zinc-300 px-1.5 text-[10px] text-zinc-600 dark:border-zinc-600 dark:text-zinc-300" data-testid="news-src-origin" title={s.origin_set ? "利用者が決めた種類" : "ドメインからの推定"}>{data.origins[s.origin] ?? s.origin}</span>
                         <span className={`text-[11px] font-medium ${STATE_STYLE[st]}`} data-testid="news-src-state">{STATE_LABEL[st]}</span>
+                        <span className="rounded bg-sky-50 px-1.5 text-[10px] text-sky-800 dark:bg-sky-950 dark:text-sky-200" data-testid="news-src-tier" title={s.prio.why}>優先度 {s.prio.label}{s.prio.pinned && "（固定）"} · {s.prio.why}</span>
                       </div>
                       <p className="break-all text-[11px] text-zinc-500">{s.domain}{s.groups.length > 0 && ` · ${s.groups.slice(0, 2).map(groupName).join(" / ")}`}</p>
                       <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-4 lg:grid-cols-6">
@@ -266,7 +290,7 @@ export default function NewsSourcesPage() {
                   {c && <CheckResultView result={c} testId="news-src-check-result" />}
                   {open === s.key && (
                     <Detail s={s} canEdit={canEdit} def={data.default_interval} groupName={groupName} origins={data.origins}
-                      onFixed={(f) => doFixed([s.key], f)} onOrigin={(o) => doOrigin([s.key], o)}
+                      onFixed={(f) => doFixed([s.key], f)} onOrigin={(o) => doOrigin([s.key], o)} onPin={(p) => doPin([s.key], p)}
                       onToggle={() => doBulk(s.enabled ? "disable" : "enable", [s.key])} onInterval={(m) => doBulk("interval", [s.key], m)} onDelete={() => doBulk("delete", [s.key], undefined, "削除しました")} />
                   )}
                 </li>

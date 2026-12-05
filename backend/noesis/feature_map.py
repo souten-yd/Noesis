@@ -95,7 +95,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("translate.py", "translate_flow.py", "translate_router.py")] + [_F + "api/translate.ts", _N + "TranslateCard.tsx"]),
     # ---------------------------------------------------------------- 整える
     _f("collect", "収集と取得先の管理", "manage", "取得先（RSS・GitHub・Reddit ほか）・connector・礼儀・Sitemap・本文と画像の取得・収集の漏斗・取得の履歴", api=["/news/sources", "/connectors", "/documents"],
-       code=[_B + n for n in ("sources.py", "sourcemgr.py", "feedgen.py", "service.py", "polling.py", "politeness.py", "net.py", "probe.py", "sitemap_discover.py",
+       code=[_B + n for n in ("sources.py", "sourcemgr.py", "feedgen.py", "service.py", "polling.py", "priority.py", "politeness.py", "net.py", "probe.py", "sitemap_discover.py",
                               "gnews.py", "images.py", "bodies.py", "fetchlog.py", "funnel.py", "connectors.py", "connectors_router.py", "connector_terms.py",
                               "conn_impl.py", "arxiv.py", "conn_v08.py")]
              + [_F + "pages/NewsSources.tsx", _F + "api/connectors.ts"]
@@ -115,7 +115,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("backup.py", "backup_router.py")]),
     # ---------------------------------------------------------------- つなぐ
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board"],
-       code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py")] + [_F + "api/link.ts", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
+       code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],
        code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py", "replication_files.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
     _f("qnap-machine", "QNAP の機械（QnapAssistant）の操作・負荷・同期", "link", "QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）・ベンチマーク", api=["/qnap"],

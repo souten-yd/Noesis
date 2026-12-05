@@ -20,6 +20,7 @@ import NewsSourcesPage from "./pages/NewsSources";
 import SettingsPage from "./pages/Settings";
 import SettingsItemPage from "./pages/SettingsItem";
 import DiagnosticsPage from "./pages/Diagnostics";
+import PitfallsPage from "./pages/Pitfalls";
 
 /** /things/:id は /entities/:id の別名（画面の名前を Things にしたので、そう打っても開く）。 */
 function ThingRedirect() {
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="/things/:id" element={<ThingRedirect />} />
         <Route path="/sources" element={<NewsSourcesPage />} />
         <Route path="/diagnostics" element={<DiagnosticsPage />} />
+        <Route path="/pitfalls" element={<PitfallsPage />} />
         <Route path="/parts" element={<PartsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/:item" element={<SettingsItemPage />} />
