@@ -10,6 +10,7 @@
 > 2026-12-01: 既定の待ち受けのポートを 8787 → **8788** にそろえた（config.DEFAULT_PORT・QPKG の qpkg.cfg・起動台本・画面の案内・docs）。推論 PC の常駐が 8788 のため。LAN の発見の UDP 8788 とは TCP/UDP で別なのでぶつからない。QPKG の更新時は package_routines が、qpkg.conf の Web_Port・Service_Port がちょうど 8787 のときだけ 8788 に直す（QDK が上書きしない場合の保険。QNAP 実機では未確認）。試験用の 18787 は変えない。
 
 > 2026-12-04: **分散の掲示板 段 1**（feat/board-stage1）。板の表・API・取得（claim・取得の番号）・期限の回収・突き合わせを Noesis に入れた。設計の入口は `docs/PLAN-board.md`。ControlDeck 側の送り箱と MCP は ControlDeck の feat/board-stage1。
+> 2026-12-05: **掲示板 段 2（つまずきの台帳）**（feat/pitfalls）。`pitfalls.py`（stumble を指紋で畳む整理の層・別の表なし）・`GET /board/pitfalls`・`/pitfalls` 画面・試験 `test_pitfalls.py`。入口は `docs/PLAN-board.md`「つまずきの台帳」。送る側は ControlDeck の feat/board-stage2-pitfalls。
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
@@ -300,3 +301,8 @@
 - 落とし穴: リングバッファのログ（`logbuf`）はプロセスと一緒に消える。停止の最中の記録は `logbuf.stop_note`（標準エラーへも出る）を使う。Claude の Bash 経由で起こした子は SIGTERM が塞がれて引き継がれる（試験・再現では `pthread_sigmask` で開ける）。
 - 未対応: 書き手の長い仕事そのものは途中で止められない（協調の中断の印は無い）。その間のバッファ（未保存の取得結果）は 10 秒で諦めた分だけ失い得る（次の取得で取り直す）。単位ファイルの TimeoutStopSec=120 は変えていない（見張りが 20 秒で先に落とす）。
 - 外の事例: uvicorn は `timeout_graceful_shutdown` が無いと、つなぎっぱなしの接続を無期限に待つ。Python 3.12 の `asyncio.run` はデフォルトの executor の終了を最長 300 秒待つ。systemd は TimeoutStopSec 後に SIGKILL。
+
+## つまずきの台帳 段 2（feat/pitfalls・2026-12-05）
+- 設計は `docs/PLAN-board.md`「つまずきの台帳」。コード: `backend/noesis/pitfalls.py`・`board_router.py` の `/board/pitfalls`・`frontend/src/pages/Pitfalls.tsx`。試験: `tests/test_pitfalls.py`・E2E `pitfalls.spec.ts`。
+- 整理の層はメモリ（再起動で最初から畳み直す。stumble の行数に比例・上限 2 万件の指紋）。複製の突き合わせで古い番号の行が入っても、最大の番号が戻ったときは作り直す。
+- 次の手: 似た症状の埋め込みによる結び付け（物差しが要ると示すまで作らない）・整理の層の「知識の札」への昇格（段 4）。
