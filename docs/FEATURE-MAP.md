@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 26 件、画面: 17 本、API: 248 本、ファイル: 259 件、資料: 16 件、ルートマップのルート: 34 本
+- 機能: 26 件、画面: 18 本、API: 254 本、ファイル: 262 件、資料: 16 件、ルートマップのルート: 35 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -35,7 +35,7 @@
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 29 | 31 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 8 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 12 | 4 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 10 | 12 | 10 | 9 | 0 | 1 |
+| 診断（`diagnostics`） | `/diagnostics` | 10 | 12 | 11 | 9 | 0 | 2 |
 | 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
 | データの移行（`migration`） | - | 7 | 5 | 2 | 1 | 0 | 3 |
 | 世代のバックアップ（`backup`） | - | 5 | 2 | 1 | 0 | 0 | 2 |
@@ -44,7 +44,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | `/pitfalls` | 21 | 12 | 6 | 1 | 0 | 7 |
+| ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 27 | 15 | 7 | 2 | 0 | 8 |
 | Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 12 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
@@ -206,9 +206,9 @@
 - 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
 - API（10 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/config-blocked`（2）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/rest`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）、`/diagnostics/write-status`（1）
 - ファイル（12 件）: `backend/noesis/`（8）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 10 件）: `test_auth.py`、`test_backup.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_retention.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
+- 試験（backend 11 件）: `test_auth.py`、`test_backup.py`、`test_board_view.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_retention.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
 - E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
-- ルートマップ（1 本）: `ui-api-admin`
+- ルートマップ（2 本）: `ui-api-admin`、`board-view`
 
 ### 更新（`update`）
 
@@ -243,12 +243,12 @@
 
 つなぐ。つなぐ番号・連携トークン・仕事の列・LAN の発見
 
-- 画面: `/pitfalls`（`frontend/src/pages/Pitfalls.tsx`）
-- API（21 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/pitfalls`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
-- ファイル（12 件）: `backend/noesis/`（8）、`frontend/src/api/`（2）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 6 件）: `test_board.py`、`test_discovery.py`、`test_link.py`、`test_pitfalls.py`、`test_timeutil.py`、`test_translate.py`
-- E2E（1 件）: `pitfalls.spec.ts`
-- ルートマップ（7 本）: `link-pair`、`link-read`、`link-write`、`link-board`、`link-secret`、`lan-discovery`、`peer-serve`
+- 画面: `/board`（`frontend/src/pages/Board.tsx`）、`/pitfalls`（`frontend/src/pages/Pitfalls.tsx`）
+- API（27 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/pitfalls`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/board/view`（6）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
+- ファイル（15 件）: `backend/noesis/`（9）、`frontend/src/api/`（3）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（2）
+- 試験（backend 7 件）: `test_board.py`、`test_board_view.py`、`test_discovery.py`、`test_link.py`、`test_pitfalls.py`、`test_timeutil.py`、`test_translate.py`
+- E2E（2 件）: `board.spec.ts`、`pitfalls.spec.ts`
+- ルートマップ（8 本）: `link-pair`、`link-read`、`link-write`、`link-board`、`board-view`、`link-secret`、`lan-discovery`、`peer-serve`
 
 ### Noesis 同士のデータリンクと負荷の記録（`peer-link`）
 
