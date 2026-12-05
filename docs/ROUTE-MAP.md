@@ -9,18 +9,18 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 501 件: 合格 501・既知の不合格 0・新しい不合格 0
+- 検査 505 件: 合格 505・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 247 | 0 | 0 |
+| `api_auth` | 249 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
 | `guard` | 92 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 127 | 0 | 0 |
+| `owner_exists` | 129 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -94,7 +94,7 @@ flowchart LR
 | `link-pair` | つないだ ControlDeck | Noesis の API（FastAPI） | api | つなぐ番号の受け付け（POST /link/pair。認証なし） | `rate_limit` `approval` | `backend/noesis/link_router.py`<br>`backend/noesis/link.py` | 番号は 6 桁・10 分・1 回だけ・メモリだけ。同じ番号の間違い 5 回で無効・同じ IP は 10 分に 8 回で 429。管理者が画面で番号を出したときだけ受ける |
 | `link-read` | つないだ ControlDeck | ニュース・分析（記事の DB） | api | 変更の配り（/changes）・検索・調査の読み取り（トークンの範囲だけ。既定は公開） | `read_token` `auth` | `backend/noesis/link_router.py`<br>`backend/noesis/retrieval_router.py`<br>`backend/noesis/changes.py` | 金庫は vault スコープのトークンだけ |
 | `link-write` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ） | `link_token` `vault` | `backend/noesis/link_router.py`<br>`backend/noesis/knowledge_router.py`<br>`backend/noesis/knowledge/intake.py` | 管理の API には入れない。知識への書き込みは intake の入口 |
-| `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象） |
+| `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/pitfalls.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）。段 2 のつまずきの台帳は stumble の書き込み（生の記録）を指紋で畳んだ整理の層（別の表なし・メモリ・新しい行だけ足す。GET /board/pitfalls は指紋・ファイル・症状で引く・結果は信頼しない資料） |
 | `board-view` | 利用者（ブラウザ・iPhone） | Noesis の API（FastAPI） | api | 掲示板の画面（管理者）: スレッド・仕事・機械・板の健康を読む／人が質問に答える・仕事を閉じる・期限を延ばす。人の答えが要る質問と期限切れ・隔離は診断の要対応（既存の通知）へ | `admin` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board_view.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/diagnostics.py` | 管理者の session だけ（機械の鍵では入れない）。人の答えも秘密らしい値は断る。操作は正本だけ（写しは 409）。機械の最後に見た時刻・断った数はメモリだけ（QNAP の読み書き最小）。通知は新しい経路を作らず診断の要対応に乗せる |
 | `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/noesis/link.py`<br>`backend/noesis/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
 
@@ -117,7 +117,7 @@ flowchart LR
 
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
-| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/noesis/sources.py`<br>`backend/noesis/arxiv.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/conn_impl.py`<br>`backend/noesis/conn_v08.py`<br>`backend/noesis/net.py`<br>`backend/noesis/polling.py`<br>`backend/noesis/politeness.py`<br>`backend/noesis/sitemap_discover.py`<br>`backend/noesis/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
+| `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/noesis/sources.py`<br>`backend/noesis/arxiv.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/conn_impl.py`<br>`backend/noesis/conn_v08.py`<br>`backend/noesis/net.py`<br>`backend/noesis/polling.py`<br>`backend/noesis/priority.py`<br>`backend/noesis/politeness.py`<br>`backend/noesis/sitemap_discover.py`<br>`backend/noesis/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
 | `fetch-bodies` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 記事の本文の取得（1 分・1 日の上限。robots を守る） | `ssrf_guard` `robots` `budget` | `backend/noesis/bodies.py` | リダイレクト先のホストの robots も見る |
 | `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image（取り込み済みの Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。news.google.com へは接続しない） | `ssrf_guard` `budget` | `backend/noesis/images.py`<br>`backend/noesis/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
 | `fetch-probe` | 公開インターネット（RSS・Web・API） | Noesis の API（FastAPI） | egress | 利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回 | `ssrf_guard` `robots` `approval` `admin` | `backend/noesis/probe.py`<br>`backend/noesis/router.py` | ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる |
