@@ -26,6 +26,7 @@ def _clean(isolated_data):
     atlas._stage_cache.update(at=0.0, map={})  # noqa: SLF001
     conn_ndl._inflight.clear()  # noqa: SLF001
     conn_ndl._page_last.clear()  # noqa: SLF001
+    atlas_priority._created_at.clear()  # noqa: SLF001  （仕事の作り手は 60 秒に 1 回。試験ごとに戻す）
     yield
     pool.close_all()
 
@@ -312,12 +313,22 @@ def claim(c, kinds=None, limit=10):
     return c.post("/api/v1/jobs/claim", json={"kinds": kinds, "limit": limit} if kinds else {"limit": limit}).json()["jobs"]
 
 
+def post_triage(c, pid, verdict="include", **kw):
+    return c.post(f"{A}/books/{pid}/triage", json={"verdict": verdict, "reason": "原理を述べる", "summary": "変圧器の原理", "kinds": ["principle"], "fields": ["electrical"], "model": "m", "version": "t1", **kw})
+
+
 def test_atlas_jobs_by_stage_depth_and_default_claim(client):
-    """P1 の本に atlas.p2 が作られる（対象 doc:books:<ident>）。kinds を指定しない claim には出ない。設定の深さ（P1＝p2 だけ）より先は、pin した本だけ。結果を返すと done。"""
+    """P1 の本には、まず atlas.triage が出る（P0 には出ない）。判定が「取り込む」になって初めて atlas.p2 が出る（対象 doc:books:<ident>）。kinds を指定しない claim には出ない。結果を返すと done。"""
     read_book("301", "542")
     book("302", "542")      # P0 には作らない
     c = cd(client)
-    assert claim(c) == []      # 既定の claim（kinds 無し）に atlas は出ない
+    assert claim(c) == [] and claim(c, ["atlas.p2"]) == []      # 既定の claim に atlas は出ない・判定が無い本に p2 は出ない
+    jobs = claim(c, ["atlas.triage"])
+    assert len(jobs) == 1 and jobs[0]["kind"] == "atlas.triage" and jobs[0]["input"]["target"] == "doc:books:ndl:301"
+    inp = jobs[0]["input"]
+    assert 0 < len(inp["opening"]) <= 6000 and inp["post"].endswith("/atlas/books/301/triage") and inp["toc"] and inp["ndc"] == "542"
+    assert post_triage(c, "301").json()["verdict"] == "include"
+    atlas_priority._created_at.clear()  # noqa: SLF001  （作り手の 60 秒の間引きを戻す）
     jobs = claim(c, ["atlas.p2"])
     assert len(jobs) == 1 and jobs[0]["kind"] == "atlas.p2" and jobs[0]["ref_id"] == 0
     inp = jobs[0]["input"]
@@ -328,6 +339,7 @@ def test_atlas_jobs_by_stage_depth_and_default_claim(client):
     assert c.post("/api/v1/jobs/claim", json={"kinds": ["atlas.p9"]}).status_code == 422
     with news_db.session() as db:
         assert atlas_priority.create_jobs(db, "atlas.p2", throttle=0) == 0      # 同じ入力の版の仕事は 1 つだけ
+        assert atlas_priority.create_jobs(db, "atlas.triage", throttle=0) == 0      # 判定の済んだ本に triage は出ない
         db.commit()
 
 
@@ -438,3 +450,176 @@ def test_catalog_fields_filter_and_quota_in_shard_list(client, monkeypatch):
     q = rows["books"]["quota"]
     assert q["limits_mb"]["db_mb"] > 0 and q["db_bytes"] > 0 and q["db_full"] is False and rows["books"]["state"] == "index_only" and rows["books"]["vault"] is False
     assert q["limits_mb"]["artifacts_mb"] == 30 * 1024      # image_cache_gb（既定 30）が正
+
+
+# ---- 選別（P1.5）----
+
+def test_triage_verdicts_gate_p2_and_text_status(client):
+    """判定の書き戻し: include→ok・hold→hold・exclude→excluded（meta.triage に保存）。p2 以降は include の本だけ。冪等。P0 の本・知らない値・知らない分野は断る。"""
+    for pid in ("411", "412", "413"):
+        read_book(pid, "542")
+    book("414", "542")
+    c = cd(client)
+    r = post_triage(c, "411", "exclude").json()
+    assert r["verdict"] == "exclude" and r["basis"] == "llm" and r["updated"] is True
+    m = meta_of("ndl:411")
+    assert m["text_status"] == "excluded" and m["stage"] == "P1" and m["triage"]["summary"] == "変圧器の原理" and m["triage"]["kinds"] == ["principle"] and m["triage"]["model"] == "m" and m["triage"]["fields"] == ["electrical"]
+    assert books_docs()["ndl:411"]["n_chunks"] == 2      # 本文・チャンクはそのまま（作り直さない）
+    assert post_triage(c, "411", "exclude").json()["updated"] is False      # 冪等
+    assert post_triage(c, "412", "hold").status_code == 200 and meta_of("ndl:412")["text_status"] == "hold"
+    assert post_triage(c, "413", "include").status_code == 200 and meta_of("ndl:413")["text_status"] == "ok"
+    with news_db.session() as db:
+        assert atlas_priority.create_jobs(db, "atlas.p2", throttle=0) == 1      # include の 413 だけ
+        db.commit()
+    assert [j["input"]["pid"] for j in claim(c, ["atlas.p2"])] == ["413"]
+    assert post_triage(c, "414").status_code == 409      # 本文の無い本
+    assert post_triage(c, "413", "maybe").status_code == 422 and post_triage(c, "413", fields=["nope"]).status_code == 422 and post_triage(c, "999").status_code == 404
+    assert {b["pid"]: b["triage"]["verdict"] for b in c.get(f"{A}/books?stage=P1").json()["items"]} == {"411": "exclude", "412": "hold", "413": "include"}
+
+
+def test_include_override_and_pin_bring_held_books_back(client):
+    """「取り込む」への上書き（人の判断）は LLM の判定で上書きされない。pin は hold・exclude を越えて流れに戻す。P0 の本は 409。"""
+    read_book("421", "542")
+    read_book("422", "542")
+    c = cd(client)
+    post_triage(c, "421", "exclude")
+    post_triage(c, "422", "hold")
+    r = c.post(f"{A}/books/421/include").json()
+    assert r["verdict"] == "include" and r["changed"] is True and meta_of("ndl:421")["triage"]["basis"] == "manual" and meta_of("ndl:421")["text_status"] == "ok"
+    again = post_triage(c, "421", "exclude").json()
+    assert again["ignored"] is True and again["verdict"] == "include" and meta_of("ndl:421")["triage"]["verdict"] == "include"      # 人の判断は残る
+    assert c.post(f"{A}/books/421/include").json()["changed"] is False
+    p = c.post(f"{A}/books/422/priority", json={"target": "P5"}).json()
+    assert p["pinned"] is True and meta_of("ndl:422")["triage"] == {**meta_of("ndl:422")["triage"], "verdict": "include", "basis": "pin"} and meta_of("ndl:422")["text_status"] == "ok"
+    book("423", "542")
+    assert c.post(f"{A}/books/423/include").status_code == 409 and c.post(f"{A}/books/999/include").status_code == 404
+
+
+def test_bibliographic_rules_hold_books_before_llm(client):
+    """書誌の規則（種類の表）: 題に写真帖・沿革・名簿・記念を含む・分類が 5xx.9 の事業誌は、P1 の書き込みのとき basis=rule・hold になる。当たらない本は未判定のまま。"""
+    read_book("431", "542", title="電気会社沿革史")
+    read_book("432", "540.9", title="電気事業の歩み")
+    read_book("433", "542", title="電気機械の理論")
+    m = meta_of("ndl:431")
+    assert m["triage"]["verdict"] == "hold" and m["triage"]["basis"] == "rule" and m["triage"]["kinds"] == ["history"] and m["text_status"] == "hold"
+    assert meta_of("ndl:432")["triage"]["kinds"] == ["business_history"] and "triage" not in meta_of("ndl:433") and meta_of("ndl:433")["text_status"] == "ok"
+    for title, kind in (("工場写真帖", "album"), ("会員名簿", "roster"), ("創立記念誌", "commemoration"), ("變壓器の沿革", "history")):
+        assert atlas.triage_rule({"ndc": "542"}, title)["kind"] == kind
+    assert atlas.triage_rule({"ndc": "542"}, "変圧器") is None and atlas.triage_rule({"ndc": "540"}, "電気") is None
+    c = cd(client)
+    assert post_triage(c, "431", "include").json()["verdict"] == "include"      # 規則の hold は LLM・人が上書きできる
+    assert [j["input"]["pid"] for j in claim(c, ["atlas.triage"])] == ["433"]      # 規則で hold の本に triage は出ない（433 は未判定）
+
+
+def test_status_and_progress_count_triage(client):
+    read_book("441", "542")
+    read_book("442", "542")
+    read_book("443", "542")
+    read_book("444", "542", title="工場写真帖")
+    c = cd(client)
+    post_triage(c, "441", "include")
+    post_triage(c, "442", "exclude")
+    assert c.get(f"{A}/status").json()["triage"] == {"include": 1, "hold": 1, "exclude": 1, "undecided": 1}
+    atlas._stage_cache.update(at=0.0, map={})  # noqa: SLF001
+    assert {r["id"]: r for r in connectors.describe_all()}["ndl_text"]["progress"]["triage"] == {"include": 1, "hold": 1, "exclude": 1, "undecided": 1}
+
+
+# ---- 鍵の範囲（金庫の本から来た根拠）----
+
+def vault_client(client) -> TestClient:
+    c = TestClient(client.app)
+    c.headers.update({"Authorization": "Bearer " + auth.create_token(1, "cdv", scope="link", sens="public,confidential,vault")["token"]})
+    return c
+
+
+def seed_concepts(client):
+    """公開の本だけに結ばれた概念「変圧器」と、金庫の本から来た根拠も 1 件ある概念「機密の手法」（物も confidential）を作る。"""
+    ident = read_book("501", "542")
+    c = cd(client)
+    c.post(f"{A}/mentions", json={"version": "v", "mentions": [mention(ident, "第一章 變壓器の原理")]})
+    from noesis.db import Entity, KnowledgeMention
+    from noesis.extract import normalize_key
+
+    with news_db.session() as db:
+        pub = db.query(Entity).filter_by(name="変圧器").one()
+        sec = Entity(key=normalize_key("機密の手法"), name="機密の手法", type="concept", sensitivity="confidential", ai_use="local_only")
+        db.add(sec)
+        db.flush()
+        # 公開の概念に、金庫の本から来た根拠が足された（同じ本の別のチャンク扱いで 1 件・confidential）
+        db.add(KnowledgeMention(shard="books", doc_ident=ident, chunk_ord=1, entity_id=pub.id, role="mention", quote="秘", sensitivity="confidential", ai_use="local_only", created="x"))
+        db.add(KnowledgeMention(shard="books", doc_ident=ident, chunk_ord=0, entity_id=sec.id, role="mention", quote="秘", sensitivity="confidential", ai_use="local_only", created="x"))
+        db.commit()
+        return pub.id, sec.id
+
+
+def test_atlas_reads_are_scoped_by_token_and_hide_vault_evidence(client):
+    """範囲の外（金庫）の文書から来た根拠は、概念の札・分野の概念・本の概念・提案・分野の木・概念の本のどこにも、件数にも入れない。金庫の概念は存在も出さない（404）。
+    include_vault=true は、vault を許した連携の鍵だけ（無ければ 403）。許した鍵が明示すれば見える。"""
+    pub, sec = seed_concepts(client)
+    c, v = cd(client), vault_client(client)
+    card = c.get(f"{A}/concepts/{pub}").json()
+    assert card["books"] == 1 and len(card["mentions"]) == 1 and all(m["quote"] != "秘" for m in card["mentions"]) and c.get(f"{A}/concepts/{sec}").status_code == 404
+    assert [x["name"] for x in c.get(f"{A}/fields/electrical/concepts").json()["concepts"]] == ["変圧器"]
+    assert [x["name"] for x in c.get(f"{A}/books/501/concepts").json()["concepts"]] == ["変圧器"] and c.get(f"{A}/books/501/concepts").json()["concepts"][0]["mentions"] == 1
+    assert [x["name"] for x in c.get(f"{A}/suggest?q=機密").json()["concepts"]] == [] and c.get(f"{A}/concepts/{sec}/books").status_code == 404
+    assert {n["code"]: n for n in c.get(f"{A}/taxonomy").json()["nodes"]}["electrical"]["concepts"] == 1
+    # 許していない鍵が include_vault を求めると 403・許した鍵でも明示しなければ公開だけ
+    assert c.get(f"{A}/concepts/{pub}?include_vault=true").status_code == 403
+    assert len(v.get(f"{A}/concepts/{pub}").json()["mentions"]) == 1
+    full = v.get(f"{A}/concepts/{pub}?include_vault=true").json()
+    assert len(full["mentions"]) == 2 and any(m["quote"] == "秘" and m["sensitivity"] if "sensitivity" in m else m["quote"] == "秘" for m in full["mentions"])
+    assert v.get(f"{A}/concepts/{sec}?include_vault=true").json()["name"] == "機密の手法"
+    assert sorted(x["name"] for x in v.get(f"{A}/fields/electrical/concepts?include_vault=true").json()["concepts"]) == ["変圧器", "機密の手法"]
+    assert [x["name"] for x in v.get(f"{A}/suggest?q=機密&include_vault=true").json()["concepts"]] == ["機密の手法"]
+    assert {n["code"]: n for n in v.get(f"{A}/taxonomy?include_vault=true").json()["nodes"]}["electrical"]["concepts"] == 2
+
+
+def test_mentions_inherit_document_policy_and_keep_quote_modern(client, monkeypatch):
+    """書き戻しのとき、元の文書の方針（sensitivity・ai_use）を mentions へ引き継ぐ（概念を新しく作れば、その物も同じ区分）。公開の文書に出た物は公開に戻る。quote_modern は任意で、照合は quote と原文で行う。"""
+    ident = read_book("511", "542")
+    c = cd(client)
+    row = mention(ident, "第一章 變壓器の原理", quote_modern="第一章 変圧器の原理")
+    assert c.post(f"{A}/mentions", json={"version": "v", "mentions": [row]}).json()["created"] == 1
+    # 現代語の引用が原文に無くても、quote が原文にあれば受ける（照合は quote）
+    assert c.post(f"{A}/mentions", json={"version": "v", "mentions": [{**row, "quote_modern": "全然違う現代語", "concept": "変圧器の原理"}]}).json()["created"] == 1
+    assert c.post(f"{A}/mentions", json={"version": "v", "mentions": [{**row, "quote": "現代語だけの文", "concept": "別"}]}).json()["rejected"]
+    from sqlalchemy import select
+
+    from noesis.db import Entity, KnowledgeMention
+
+    with news_db.session() as db:
+        rows = db.scalars(select(KnowledgeMention).order_by(KnowledgeMention.id)).all()
+        assert [r.quote_modern for r in rows] == ["第一章 変圧器の原理", "全然違う現代語"] and {(r.sensitivity, r.ai_use) for r in rows} == {("public", "allowed")}
+    with monkeypatch.context() as m:
+        m.setattr(atlas, "_doc_policies", lambda shard, idents: {i: ("confidential", "local_only") for i in idents})
+        assert c.post(f"{A}/mentions", json={"version": "v", "mentions": [{**row, "chunk_ord": 1, "quote": "鐵心のある場合", "role": "mention", "concept": "金庫から来た概念"}, {**row, "chunk_ord": 1, "quote": "鐵心のある場合", "role": "mention", "concept": "変圧器"}]}).json()["created"] == 2
+        with news_db.session() as db:
+            sec = db.scalar(select(Entity).where(Entity.name == "金庫から来た概念"))
+            assert (sec.sensitivity, sec.ai_use) == ("confidential", "local_only")
+            assert db.scalar(select(Entity.sensitivity).where(Entity.name == "変圧器")) == "public"      # 公開の物は公開のまま（根拠だけ confidential）
+            assert {r.sensitivity for r in db.scalars(select(KnowledgeMention).where(KnowledgeMention.id > 2))} == {"confidential"}
+    card = c.get(f"{A}/concepts/{db_id('変圧器')}").json()
+    assert card["books"] == 1 and len(card["mentions"]) == 1 and card["mentions"][0]["quote_modern"] == "第一章 変圧器の原理"      # 金庫の根拠（チャンク 1）は数えない
+
+
+def db_id(name: str) -> int:
+    from sqlalchemy import select
+
+    from noesis.db import Entity
+
+    with news_db.session() as db:
+        return db.scalar(select(Entity.id).where(Entity.name == name))
+
+
+def test_mentions_table_is_sensitivity_scoped_for_replication(isolated_data):
+    """knowledge_mentions は区分つきの表として同期する（許されない写しへ金庫の根拠を渡さない）。古い DB にも列が足される。"""
+    from noesis import replication
+
+    assert "knowledge_mentions" in replication.SENS_TABLES
+    with news_db.engine().begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN sensitivity")
+        conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN quote_modern")
+    news_db.forget_engines()
+    with news_db.engine().connect() as conn:
+        cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(knowledge_mentions)")}
+    assert {"sensitivity", "ai_use", "quote_modern"} <= cols

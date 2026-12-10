@@ -27,3 +27,10 @@
 - **分野は 2 段**: 12 分野 → 小分野 80（`taxonomy.parent_id`。コードは `親.小分野`）。books・分野の概念・taxonomy が小分野を受ける。
 - **設定**（`ndl_text`）: `fields[]`（小分野も可）・`depth`（P1・P3・P4）・`field_weights`・`daily_books`・`delay_sec`（3 秒以上）・`image_cache_gb`（原本の置き場の上限の正）・`contact_registered`（NDL へ継続利用の連絡〔利用者登録〕を済ませた。**既定は偽**・利用者ごとの connectors.json に入る）。`ndl_catalog` にも `fields[]`。**偽のうちは全文の取得が累計 1,000 冊で自動で止まる**（状態 need_contact・理由 contact_not_registered。800 冊からは知らせだけ）。真なら止めない。礼儀（直列・3 秒・1 日の予算・429/5xx の待ち）は常に同じ。connector の一覧の応答に `progress`（段の冊数と残りの見込みの日数）。
 - **正規化**: `ja_normalize.normalize()`（NFKC・`data/kyuji_shinji.json` の新旧字体の表・CJK の間の空白の除去）を、FTS の索引・問い合わせ・ページの原文の `text_norm` が通る。JSON は見本の小さな表で、後で ControlDeck と同じ表に差し替える。FTS の版を bi2 に上げた（開くとき 1 回だけ索引を作り直す）。
+
+## 選別（P1.5）・鍵の範囲（計画 §11・2026-12-11）
+- **選別**: jobs の種類 `atlas.triage`（P1 で判定の無い本にだけ出る。入力に書誌・目次・冒頭 6,000 字）。結果は `POST /atlas/books/{pid}/triage`（verdict = include・hold・exclude・reason・summary・kinds・fields・model・version）で `meta.triage` に保存し、`text_status` を ok・hold・excluded にする（本文・チャンクはそのまま）。**`atlas.p2` は判定が include の本（と pin した本）にだけ出る**（p3 以降は P2 以上＝通った本）。
+- **規則の前段**: `atlas.TRIAGE_RULES`（種類の表: 写真帖・沿革・名簿・記念・5xx.9 の事業誌）に当たる本は、P1 の書き込みのとき `basis="rule"`・hold にする（LLM の判定を省くのは include と決まる明らかなものだけ。いまは規則で include にはしない）。
+- **上書き**: `POST /atlas/books/{pid}/include`（取り込むに変える。basis=manual）。`priority` の pin は hold・exclude を越えて include に戻す（basis=pin）。manual・pin の判定は LLM の書き戻しで上書きしない。選別・上書きは P1 の本だけ（埋め込みのある本は 409）。
+- **鍵の範囲**: `knowledge_mentions` に `sensitivity`・`ai_use`（書き戻しのとき元の文書から引き継ぐ。新しく作る概念の物も同じ区分）・`quote_modern`（任意）。読み出しの API（体系・分野の概念・概念の札・概念の本・本の概念・提案）は、既定は公開だけ。金庫の文書から来た根拠は件数にも入れず、金庫の物は 404。`include_vault=true` は vault を許した連携の鍵だけ（無ければ 403）。`knowledge_mentions` は同期の区分つきの表に入れた。
+- `/atlas/status`・`progress` に `triage`（include・hold・exclude・undecided）。

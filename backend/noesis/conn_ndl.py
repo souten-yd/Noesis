@@ -584,6 +584,13 @@ def write_text(pid: str, zip_name: str, zip_bytes: bytes, parsed: Parsed, priori
     meta = json.loads(row["meta"] or "{}")
     body, chunks, truncated = build_chunks(pid, parsed)
     meta = text_meta(meta, parsed, zip_name, truncated=truncated, now=_now(), priority=priority)
+    if "triage" not in meta:      # 書誌の規則（種類の表）で先に「保留」へ寄せる（取り込む／捨てるは LLM か人が決める）
+        from noesis import atlas
+
+        rule = atlas.triage_rule(meta, row["title"])
+        if rule:
+            meta["triage"] = atlas.triage_meta("hold", "rule", rule["reason"], kinds=[rule["kind"]])
+            meta["text_status"] = "hold"
     abstract = (row["abstract"].split("\n目次:")[0] + ("\n目次: " + " / ".join(t["title"] for t in parsed.toc[:60]) if parsed.toc else ""))[:3000]
     rec = {"ident": ident, "kind": "book", "title": row["title"], "url": row["url"], "source": row["source"], "published_at": row["published_at"], "version": TEXT_VER, "abstract": abstract, "meta": meta}
     ndl_store.save(pid, zip_name, zip_bytes)

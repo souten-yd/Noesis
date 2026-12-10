@@ -22,13 +22,14 @@ from noesis.db import Job, KnowledgeDemand, KnowledgeMention
 from noesis.knowledge import pool
 
 SHARD = atlas.SHARD
-ATLAS_KINDS = ("atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")
-INPUT_V = {"atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
+ATLAS_KINDS = ("atlas.triage", "atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")
+INPUT_V = {"atlas.triage": "triage1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
 # どの段の本に、どの仕事を作るか（meta.stage が条件。段を進めるのは、その段の結果を書き戻した PC＝文書の meta.stage を更新する）
-FROM_STAGE = {"atlas.p2": ("P1",), "atlas.p3": ("P2",), "atlas.p4": ("P3",), "atlas.p5": ("P3", "P4")}
+FROM_STAGE = {"atlas.triage": ("P1",), "atlas.p2": ("P1",), "atlas.p3": ("P2",), "atlas.p4": ("P3",), "atlas.p5": ("P3", "P4")}
 # 設定 depth（どこまで読み込むか）が許す仕事。P1＝本文まで・P3＝知識まで・P4＝深く
-DEPTH_KINDS = {"P1": ("atlas.p2",), "P3": ("atlas.p2", "atlas.p3"), "P4": ATLAS_KINDS}
+DEPTH_KINDS = {"P1": ("atlas.triage", "atlas.p2"), "P3": ("atlas.triage", "atlas.p2", "atlas.p3"), "P4": ATLAS_KINDS}
 DEMAND_BYPASS = 3.0
+OPENING_CHARS = 6000
 P4_MIN_GETA = 0.01      # 〓 がこの率以上の本から数式・図の読み直し（P4）へ
 SCAN_MAX = 20000
 DEFAULT_WEIGHTS = {"field": 1.0, "demand": 1.0, "links": 0.1, "quality": 0.5}
@@ -67,11 +68,15 @@ def _scan(stages: tuple[str, ...], *, fulltext_only: bool = True, text_unset: bo
 
 
 def ranked(stages: tuple[str, ...], *, text_unset: bool = False, ndc_prefixes: list[str] | None = None, min_geta: float = 0.0, need_links: bool = False,
-           fields: list[str] | None = None) -> list[dict]:
+           fields: list[str] | None = None, triage: str | None = None) -> list[dict]:
     """段が stages の本を、優先度の高い順に。{id, ident, pid, score, meta}。"""
     rows = _scan(stages, text_unset=text_unset)
     if ndc_prefixes:
         rows = [r for r in rows if any(c.startswith(p) for c in (r["meta"].get("ndc", ""), r["meta"].get("ndc9", "")) for p in ndc_prefixes)]
+    if triage == "undecided":      # 選別の判定が無い本（triage が先）
+        rows = [r for r in rows if not r["meta"].get("triage")]
+    elif triage == "include":      # 選別が「取り込む」の本（pin は判定を越える）
+        rows = [r for r in rows if (r["meta"].get("triage") or {}).get("verdict") == "include"]
     if fields:      # 取り込む分野の選び（小分野も可）
         want = set(fields)
         rows = [r for r in rows if want & set(atlas.fields_of([r["meta"].get("ndc", ""), r["meta"].get("ndc9", "")], subs=True))]
@@ -132,7 +137,11 @@ def create_jobs(db: Session, kind: str, limit: int = 100, *, throttle: float = 6
     from noesis import connectors
 
     s = connectors.conf("ndl_text")["settings"]
-    rows = ranked(FROM_STAGE[kind], min_geta=P4_MIN_GETA if kind == "atlas.p4" else 0.0, need_links=kind == "atlas.p5", fields=list(s.get("fields") or []))
+    # triage は判定の無い P1 の本だけ。p2 は判定が「取り込む」の P1 の本だけ（p3 以降は P2 以上＝すでに通った本）。pin した本は判定を越える
+    rows = ranked(FROM_STAGE[kind], min_geta=P4_MIN_GETA if kind == "atlas.p4" else 0.0, need_links=kind == "atlas.p5", fields=list(s.get("fields") or []),
+                  triage="undecided" if kind == "atlas.triage" else None)
+    if kind == "atlas.p2":
+        rows = [r for r in rows if (r["meta"].get("triage") or {}).get("verdict") == "include" or r["pinned"]]
     depth_ok = DEPTH_KINDS.get(s.get("depth", "P3"), ATLAS_KINDS)
     v = INPUT_V[kind]
     made = 0
@@ -156,6 +165,14 @@ def payload(job: Job) -> dict:
     if r is None:
         return {"missing": True}
     meta = json.loads(r["meta"] or "{}")
-    return {"target": job.target, "shard": shard, "ident": ident, "doc_id": r["id"], "title": r["title"], "pid": meta.get("pid", ""), "stage": meta.get("stage", "P0"),
+    extra = {}
+    if job.kind == "atlas.triage":      # 書誌・目次・冒頭（上限 6,000 字）だけ渡す。全文は渡さない
+        with pool.acquire(shard, pool.PUBLIC, body=True) as (_idx, body):
+            from noesis.knowledge import shardstore
+
+            text = (shardstore.read_body(body, r["id"]).get("text") or "")
+        extra = {"opening": text[:OPENING_CHARS], "authors": meta.get("authors", []), "ndc": meta.get("ndc", ""), "ndc9": meta.get("ndc9", ""), "ndlsh": meta.get("ndlsh", []), "year": meta.get("year"),
+                 "post": f"/api/v1/atlas/books/{meta.get('pid', '')}/triage"}
+    return {**extra, "target": job.target, "shard": shard, "ident": ident, "doc_id": r["id"], "title": r["title"], "pid": meta.get("pid", ""), "stage": meta.get("stage", "P0"),
             "text_format": meta.get("text_format", ""), "ocr": meta.get("ocr", {}), "toc": meta.get("toc", []), "n_chunks": r["n_chunks"], "store_fulltext": bool(r["store_fulltext"]),
             "read": f"/api/v1/knowledge/documents/{shard}/{r['id']}?body=true", "page": f"/api/v1/knowledge/books/{meta.get('pid', '')}/page/{{koma}}", "attribution": meta.get("attribution", "")}

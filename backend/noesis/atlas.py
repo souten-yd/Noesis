@@ -136,6 +136,11 @@ SUB_CODES = tuple(f"{p}.{k}" for p, k, *_ in SUBS)
 ALL_FIELD_CODES = FIELD_CODES + SUB_CODES
 
 
+def sens_of(vault: bool) -> tuple[str, ...]:
+    """呼び手の鍵の範囲で見てよい区分。既定は公開だけ。金庫（confidential）の文書から来た根拠は、範囲の外には件数にも入れない。"""
+    return ("public", "confidential") if vault else ("public",)
+
+
 class AtlasError(Exception):
     def __init__(self, message: str, status: int = 422) -> None:
         super().__init__(message)
@@ -224,7 +229,7 @@ def stage_map(*, fresh: bool = False) -> dict[str, tuple[str, str]]:
     return out
 
 
-def tree(db: Session, scheme: str = "field") -> dict:
+def tree(db: Session, scheme: str = "field", *, vault: bool = False) -> dict:
     """分類の木。field は分野（12）の下に小分野（80）を `children` で持ち、各行に books（書誌のある本）・readable（本文を読める本・P1 以上）・concepts（結ばれた概念の数）。
     それ以外の scheme は記号ごとの件数の上位（ラベルは持たない）。"""
     if scheme not in SCHEMES:
@@ -232,6 +237,7 @@ def tree(db: Session, scheme: str = "field") -> dict:
     if scheme == "field":
         ensure_fields(db)
         smap = stage_map()
+        sens = sens_of(vault)
         books_n: dict[str, int] = {}
         read_n: dict[str, int] = {}
         for code, ident in db.execute(select(DocClass.code, DocClass.doc_ident).where(DocClass.shard == SHARD, DocClass.scheme == "field")):
@@ -241,7 +247,7 @@ def tree(db: Session, scheme: str = "field") -> dict:
         concept_n: dict[str, int] = {}
         for code, n in db.execute(select(DocClass.code, func.count(func.distinct(KnowledgeMention.entity_id)))
                                   .join(KnowledgeMention, and_(KnowledgeMention.shard == DocClass.shard, KnowledgeMention.doc_ident == DocClass.doc_ident))
-                                  .where(DocClass.shard == SHARD, DocClass.scheme == "field", KnowledgeMention.review_status != "rejected").group_by(DocClass.code)):
+                                  .where(DocClass.shard == SHARD, DocClass.scheme == "field", KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens)).group_by(DocClass.code)):
             concept_n[code] = int(n)
         rows = db.scalars(select(Taxonomy).where(Taxonomy.scheme == "field").order_by(Taxonomy.id)).all()
         by_id: dict[int, dict] = {}
@@ -259,10 +265,11 @@ def tree(db: Session, scheme: str = "field") -> dict:
 
 # ---- 概念 ----
 
-def field_concepts(db: Session, code: str, limit: int = 50, *, cursor: str = "", sub: str = "") -> dict:
+def field_concepts(db: Session, code: str, limit: int = 50, *, cursor: str = "", sub: str = "", vault: bool = False) -> dict:
     """分野の概念（結ばれた本の数の順）。概念は entities の type=concept。mentions の本のうち、その分野（sub があれば小分野）の本だけを数える。cursor は読み飛ばす件数。
     行は name・aliases・basis（取り出しの出どころ）・review_status（確かめた関係がひとつでもあれば confirmed、無ければ pending）・books。"""
     code = sub or code
+    sens = sens_of(vault)
     if code not in ALL_FIELD_CODES:
         raise AtlasError("その分野はありません", 404)
     try:
@@ -273,7 +280,7 @@ def field_concepts(db: Session, code: str, limit: int = 50, *, cursor: str = "",
     base = (select(Entity.id, Entity.name, func.count(func.distinct(KnowledgeMention.doc_ident)).label("books"))
             .join(KnowledgeMention, KnowledgeMention.entity_id == Entity.id)
             .join(DocClass, and_(DocClass.shard == KnowledgeMention.shard, DocClass.doc_ident == KnowledgeMention.doc_ident, DocClass.scheme == "field", DocClass.code == code))
-            .where(Entity.type == "concept", KnowledgeMention.review_status != "rejected")
+            .where(Entity.type == "concept", Entity.sensitivity.in_(sens), KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
             .group_by(Entity.id).order_by(func.count(func.distinct(KnowledgeMention.doc_ident)).desc(), Entity.id))
     rows = db.execute(base.offset(skip).limit(limit + 1)).all()
     more = len(rows) > limit
@@ -285,19 +292,20 @@ def field_concepts(db: Session, code: str, limit: int = 50, *, cursor: str = "",
     if ids:
         for eid, a in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(EntityAlias.entity_id.in_(ids))):
             aliases.setdefault(eid, []).append(a)
-        for eid, b, n in db.execute(select(KnowledgeMention.entity_id, KnowledgeMention.basis, func.count()).where(KnowledgeMention.entity_id.in_(ids)).group_by(KnowledgeMention.entity_id, KnowledgeMention.basis)
+        for eid, b, n in db.execute(select(KnowledgeMention.entity_id, KnowledgeMention.basis, func.count()).where(KnowledgeMention.entity_id.in_(ids), KnowledgeMention.sensitivity.in_(sens)).group_by(KnowledgeMention.entity_id, KnowledgeMention.basis)
                                     .order_by(func.count())):
             basis[eid] = b      # 件数の少ない順に上書き → 最後（最も多い）が残る
-        for eid, n in db.execute(select(KnowledgeMention.entity_id, func.count()).where(KnowledgeMention.entity_id.in_(ids), KnowledgeMention.review_status == "confirmed").group_by(KnowledgeMention.entity_id)):
+        for eid, n in db.execute(select(KnowledgeMention.entity_id, func.count()).where(KnowledgeMention.entity_id.in_(ids), KnowledgeMention.review_status == "confirmed", KnowledgeMention.sensitivity.in_(sens)).group_by(KnowledgeMention.entity_id)):
             review[eid] = "confirmed"
     return {"field": code, "concepts": [{"id": i, "name": n, "aliases": aliases.get(i, [])[:5], "basis": basis.get(i, ""), "review_status": review.get(i, "pending"), "books": int(b)} for i, n, b in rows],
             "next_cursor": str(skip + limit) if more else ""}
 
 
-def concept_card(db: Session, entity_id: int, *, mentions: int = 20) -> dict:
+def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool = False) -> dict:
     """概念の札: 名前・別名・上位と下位（part_of）・関連・根拠の本と断片（原文の引用）。"""
+    sens = sens_of(vault)
     ent = db.get(Entity, int(entity_id))
-    if ent is None or ent.type != "concept":
+    if ent is None or ent.type != "concept" or ent.sensitivity not in sens:
         raise AtlasError("その概念はありません", 404)
     aliases = [a for (a,) in db.execute(select(EntityAlias.alias).where(EntityAlias.entity_id == ent.id)).all()]
 
@@ -312,21 +320,23 @@ def concept_card(db: Session, entity_id: int, *, mentions: int = 20) -> dict:
     def name_of(i: int) -> str:
         if i not in names:
             e = db.get(Entity, i)
-            names[i] = e.name if e else ""
+            names[i] = e.name if e and e.sensitivity in sens else ""      # 範囲の外の概念は、名前も出さない
         return names[i]
 
-    parents = [{"id": r.object_id, "name": name_of(r.object_id), "status": r.status, "confidence": r.confidence} for r in rels(and_(Relationship.subject_id == ent.id, Relationship.type == "part_of"))]
-    children = [{"id": r.subject_id, "name": name_of(r.subject_id), "status": r.status, "confidence": r.confidence} for r in rels(and_(Relationship.object_id == ent.id, Relationship.type == "part_of"))]
+    parents = [{"id": r.object_id, "name": name_of(r.object_id), "status": r.status, "confidence": r.confidence} for r in rels(and_(Relationship.subject_id == ent.id, Relationship.type == "part_of")) if name_of(r.object_id)]
+    children = [{"id": r.subject_id, "name": name_of(r.subject_id), "status": r.status, "confidence": r.confidence} for r in rels(and_(Relationship.object_id == ent.id, Relationship.type == "part_of")) if name_of(r.subject_id)]
     other = []
     for r in rels(and_(((Relationship.subject_id == ent.id) | (Relationship.object_id == ent.id)), Relationship.type != "part_of")):
         oid = r.object_id if r.subject_id == ent.id else r.subject_id
+        if not name_of(oid):
+            continue
         other.append({"id": oid, "name": name_of(oid), "type": r.type, "status": r.status, "confidence": r.confidence})
-    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected")
+    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
                     .order_by(KnowledgeMention.confidence.desc(), KnowledgeMention.id).limit(max(1, min(int(mentions), 100)))).all()
-    books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected")) or 0)
-    extras = _concept_extras(db, ent)
+    books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0)
+    extras = _concept_extras(db, ent, sens)
     return {"id": ent.id, "name": ent.name, "type": ent.type, "aliases": aliases, "parents": parents, "children": children, "related": other, "books": books, **extras,
-            "mentions": [{"shard": m.shard, "doc_ident": m.doc_ident, "pid": m.doc_ident.split(":", 1)[-1], "chunk_ord": m.chunk_ord, "role": m.role, "quote": m.quote, "basis": m.basis,
+            "mentions": [{"shard": m.shard, "doc_ident": m.doc_ident, "pid": m.doc_ident.split(":", 1)[-1], "chunk_ord": m.chunk_ord, "role": m.role, "quote": m.quote, "quote_modern": m.quote_modern, "basis": m.basis,
                           "confidence": m.confidence, "review_status": m.review_status} for m in ms]}
 
 
@@ -353,7 +363,18 @@ def _chunk_texts(shard: str, wanted: dict[str, set[int]]) -> dict[tuple[str, int
     return out
 
 
-def _concept(db: Session, name: str) -> Entity | None:
+def _doc_policies(shard: str, idents: list[str]) -> dict[str, tuple[str, str]]:
+    """文書の方針 {ident: (sensitivity, ai_use)}（mentions へ引き継ぐ）。"""
+    out: dict[str, tuple[str, str]] = {}
+    with pool.acquire(shard, pool.PUBLIC) as (idx, _b):
+        for ident in idents:
+            r = idx.execute("SELECT sensitivity, ai_use FROM docs WHERE ident = ?", (ident,)).fetchone()
+            if r is not None:
+                out[ident] = (r["sensitivity"], r["ai_use"])
+    return out
+
+
+def _concept(db: Session, name: str, sens: str = "public", ai_use: str = "allowed") -> Entity | None:
     key = normalize_key(name)
     if not key:
         return None
@@ -364,7 +385,7 @@ def _concept(db: Session, name: str) -> Entity | None:
         ent = entity_merge.resolve_key(db, key)
     if ent is None:
         now = news_db.utcnow()
-        ent = Entity(key=key, name=name.strip()[:200], type="concept", first_seen=now, last_seen=now)
+        ent = Entity(key=key, name=name.strip()[:200], type="concept", first_seen=now, last_seen=now, sensitivity=sens, ai_use=ai_use)
         db.add(ent)
         db.flush()
     elif ent.name != name.strip()[:200] and not db.scalar(select(EntityAlias.id).where(EntityAlias.entity_id == ent.id, EntityAlias.alias == name.strip()[:200])):
@@ -380,6 +401,7 @@ def put_mentions(rows: list[dict], *, shard: str = SHARD) -> dict:
     for r in rows:
         wanted.setdefault(str(r.get("doc_ident") or ""), set()).add(int(r.get("chunk_ord") or 0))
     texts = _chunk_texts(shard, wanted)
+    policies = _doc_policies(shard, list(wanted))
     ok_rows, rejected = [], []
     for i, r in enumerate(rows):
         ident, o = str(r.get("doc_ident") or ""), int(r.get("chunk_ord") or 0)
@@ -397,13 +419,16 @@ def put_mentions(rows: list[dict], *, shard: str = SHARD) -> dict:
         n_new = n_upd = 0
         with news_db.session() as db:
             for r in ok_rows:
-                ent = db.get(Entity, int(r["entity_id"])) if r.get("entity_id") else _concept(db, str(r["concept"]))
+                sens, ai_use = policies.get(str(r["doc_ident"]), ("public", "allowed"))      # 元の文書の方針を引き継ぐ
+                ent = db.get(Entity, int(r["entity_id"])) if r.get("entity_id") else _concept(db, str(r["concept"]), sens, ai_use)
+                if ent is not None and sens == "public" and ent.sensitivity != "public":
+                    ent.sensitivity, ent.ai_use = "public", "allowed"      # 公開の文書に出た物は公開（kg の決まり）
                 if ent is None:
                     rejected.append({"index": rows.index(r), "reason": "概念を作れません（名前が空）"})
                     continue
                 key = dict(shard=shard, doc_ident=str(r["doc_ident"]), chunk_ord=int(r.get("chunk_ord") or 0), entity_id=ent.id, role=r.get("role") or "mention")
                 row = db.scalar(select(KnowledgeMention).where(*[getattr(KnowledgeMention, k) == v for k, v in key.items()]))
-                vals = dict(quote=str(r.get("quote") or "")[:600], basis=str(r.get("basis") or "extracted")[:16], confidence=float(r.get("confidence") or 0.0),
+                vals = dict(quote=str(r.get("quote") or "")[:600], quote_modern=str(r.get("quote_modern") or "")[:600], sensitivity=sens, ai_use=ai_use, basis=str(r.get("basis") or "extracted")[:16], confidence=float(r.get("confidence") or 0.0),
                             version=str(r.get("version") or "")[:16])
                 if row is None:
                     db.add(KnowledgeMention(**key, **vals, review_status=r.get("review_status") or "pending", created=_now()))
@@ -484,7 +509,7 @@ def _book(d: dict, fields: list[str] | None = None) -> dict:
     return {"id": d["id"], "ident": d["ident"], "pid": m.get("pid") or d["ident"].split(":", 1)[-1], "title": d["title"], "volume": m.get("volume", ""), "authors": m.get("authors", []),
             "year": m.get("year"), "ndc": m.get("ndc", ""), "rights": m.get("rights", ""), "stage": m.get("stage", "P0"), "text_format": m.get("text_format", ""),
             "text_status": m.get("text_status") or ("queued" if d["store_fulltext"] else "rights_biblio_only"), "error": m.get("error") or {}, "koma_count": m.get("koma_count", 0),
-            "priority": m.get("priority", 0.0), "ocr": m.get("ocr", {}), "store_fulltext": d["store_fulltext"], "url": d["url"],
+            "priority": m.get("priority", 0.0), "triage": {k: (m.get("triage") or {}).get(k) for k in ("verdict", "basis", "reason", "kinds")} if m.get("triage") else None, "ocr": m.get("ocr", {}), "store_fulltext": d["store_fulltext"], "url": d["url"],
             "fields": fields if fields is not None else fields_of([m.get("ndc", ""), m.get("ndc9", "")], subs=True)}
 
 
@@ -607,9 +632,9 @@ def _decade(year) -> int | None:
     return int(year) // 10 * 10 if isinstance(year, int) else None
 
 
-def _concept_extras(db: Session, ent: Entity) -> dict:
+def _concept_extras(db: Session, ent: Entity, sens: tuple[str, ...]) -> dict:
     """概念の札の続き: 別表記の根拠（basis）・分野・定義（原文の引用つき）・扱う本の順位とその理由・年代の分布。"""
-    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected")).all()
+    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))).all()
     per_doc: dict[str, list[KnowledgeMention]] = {}
     for m in ms:
         per_doc.setdefault(m.doc_ident, []).append(m)
@@ -627,7 +652,7 @@ def _concept_extras(db: Session, ent: Entity) -> dict:
     definitions = []
     for m in defs_src:
         loc, d = locs.get((m.doc_ident, m.chunk_ord), {}), docs.get(m.doc_ident, {})
-        definitions.append({"quote": m.quote, "role": m.role, "pid": m.doc_ident.split(":", 1)[-1], "koma": loc.get("koma"), "lines": loc.get("lines", [])[:20], "heading": loc.get("heading", ""),
+        definitions.append({"quote": m.quote, "quote_modern": m.quote_modern, "role": m.role, "pid": m.doc_ident.split(":", 1)[-1], "koma": loc.get("koma"), "lines": loc.get("lines", [])[:20], "heading": loc.get("heading", ""),
                             "title": d.get("title", ""), "year": (d.get("meta") or {}).get("year"), "review_status": m.review_status})
     order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3, "P4": 4, "P5": 5}
     books_ = []
@@ -644,17 +669,18 @@ def _concept_extras(db: Session, ent: Entity) -> dict:
     return {"basis": basis, "fields": fields, "definitions": definitions, "book_list": books_, "timeline": [{"decade": k, "books": v} for k, v in sorted(timeline.items())]}
 
 
-def concept_books(db: Session, entity_id: int, *, decade: int | None = None, cursor: str = "", limit: int = 50) -> dict:
+def concept_books(db: Session, entity_id: int, *, decade: int | None = None, cursor: str = "", limit: int = 50, vault: bool = False) -> dict:
     """概念を扱う本（記述の多い順）。decade（年代。1930 など）で絞れる。cursor は読み飛ばす件数。"""
+    sens = sens_of(vault)
     ent = db.get(Entity, int(entity_id))
-    if ent is None or ent.type != "concept":
+    if ent is None or ent.type != "concept" or ent.sensitivity not in sens:
         raise AtlasError("その概念はありません", 404)
     try:
         skip = int(cursor or 0)
     except ValueError:
         raise AtlasError("cursor が正しくありません") from None
     limit = max(1, min(int(limit), 200))
-    rows = db.execute(select(KnowledgeMention.doc_ident, func.count(), func.sum(KnowledgeMention.role == "defines")).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected")
+    rows = db.execute(select(KnowledgeMention.doc_ident, func.count(), func.sum(KnowledgeMention.role == "defines")).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
                       .group_by(KnowledgeMention.doc_ident)).all()
     docs = docs_by_ident([r[0] for r in rows])
     items = []
@@ -668,36 +694,38 @@ def concept_books(db: Session, entity_id: int, *, decade: int | None = None, cur
     return {"concept": ent.id, "items": items[skip:skip + limit], "next_cursor": str(skip + limit) if len(items) > skip + limit else "", "total": len(items)}
 
 
-def book_concepts(db: Session, pid: str) -> dict:
+def book_concepts(db: Session, pid: str, *, vault: bool = False) -> dict:
     """この本の概念（記述の数の順）。"""
     ident = f"ndl:{pid}"
+    sens = sens_of(vault)
     q = (select(Entity.id, Entity.name, func.count().label("n"), func.max(KnowledgeMention.confidence), func.min(KnowledgeMention.review_status))
          .join(KnowledgeMention, KnowledgeMention.entity_id == Entity.id)
-         .where(KnowledgeMention.shard == SHARD, KnowledgeMention.doc_ident == ident, KnowledgeMention.review_status != "rejected", Entity.type == "concept")
+         .where(KnowledgeMention.shard == SHARD, KnowledgeMention.doc_ident == ident, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens), Entity.type == "concept", Entity.sensitivity.in_(sens))
          .group_by(Entity.id).order_by(func.count().desc(), Entity.id).limit(200))
     return {"pid": pid, "concepts": [{"id": i, "name": n, "mentions": int(c), "confidence": float(cf or 0), "review_status": rs} for i, n, c, cf, rs in db.execute(q).all()]}
 
 
-def suggest(db: Session, q: str, limit: int = 8) -> dict:
+def suggest(db: Session, q: str, limit: int = 8, *, vault: bool = False) -> dict:
     """名前でたどる窓: 概念（名前・別表記・扱う本の数）と本（題・年・段）。問いは新旧字体・空白を寄せて前方・部分一致で探す。"""
     from noesis import ja_normalize
     from noesis.knowledge import access
 
     q = " ".join(str(q or "").split())[:100]
+    sens = sens_of(vault)
     limit = max(1, min(int(limit), 20))
     if not q:
         return {"concepts": [], "books": []}
     nk = normalize_key(ja_normalize.normalize(q))
     concepts: list[dict] = []
     if nk:
-        ids = [i for (i,) in db.execute(select(Entity.id).where(Entity.type == "concept", Entity.key.like(f"{nk}%")).limit(limit))]
-        ids += [i for (i,) in db.execute(select(Entity.id).where(Entity.type == "concept", Entity.key.like(f"%{nk}%"), Entity.id.not_in(ids or [0])).limit(limit))]
+        ids = [i for (i,) in db.execute(select(Entity.id).where(Entity.type == "concept", Entity.sensitivity.in_(sens), Entity.key.like(f"{nk}%")).limit(limit))]
+        ids += [i for (i,) in db.execute(select(Entity.id).where(Entity.type == "concept", Entity.sensitivity.in_(sens), Entity.key.like(f"%{nk}%"), Entity.id.not_in(ids or [0])).limit(limit))]
         alias_ids = [i for (i,) in db.execute(select(EntityAlias.entity_id).where(EntityAlias.alias.like(f"%{q}%")).limit(limit))]
         for eid in list(dict.fromkeys(ids + [a for a in alias_ids if a not in ids]))[:limit]:
             e = db.get(Entity, eid)
-            if e is None or e.type != "concept":
+            if e is None or e.type != "concept" or e.sensitivity not in sens:
                 continue
-            n = db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == eid, KnowledgeMention.review_status != "rejected")) or 0
+            n = db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == eid, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0
             concepts.append({"id": eid, "name": e.name, "aliases": [a for (a,) in db.execute(select(EntityAlias.alias).where(EntityAlias.entity_id == eid).limit(5))], "books": int(n)})
     hits = access.search(pool.PUBLIC, q, shards=[SHARD], limit=limit)["hits"] if (pool.PUBLIC and _books_exist()) else []
     books_ = []
@@ -728,6 +756,10 @@ def priority_set(db: Session, pid: str, target: str = "P5") -> dict:
     if ident not in docs_by_ident([ident]):
         raise AtlasError("その本はありません", 404)
     record_demand([ident], "pin")
+    d = docs_by_ident([ident])[ident]
+    tv = (d["meta"].get("triage") or {}).get("verdict")
+    if (d["meta"].get("stage") or "P0") == "P1" and tv in ("hold", "exclude"):
+        include_book(pid, "pin")      # pin は hold・exclude を越えて流れに戻す
     return {"pid": pid, "target": target, "pinned": True, **queue_position(ident)}
 
 
@@ -735,6 +767,10 @@ def priority_unset(db: Session, pid: str) -> dict:
     ident = f"ndl:{pid}"
     record_demand([ident], "unpin")
     return {"pid": pid, "pinned": False, **queue_position(ident)}
+
+
+def _triage_of(ident: str) -> str:
+    return ((docs_by_ident([ident]).get(ident) or {}).get("meta") or {}).get("triage", {}).get("verdict", "")
 
 
 def queue_position(ident: str) -> dict:
@@ -748,7 +784,7 @@ def queue_position(ident: str) -> dict:
         rows = atlas_priority.ranked(("P0",), text_unset=True)
     else:
         nxt = {"P1": ("P1",), "P2": ("P2",), "P3": ("P3",), "P4": ("P4",), "P5": ()}.get(stage, ())
-        rows = atlas_priority.ranked(nxt) if nxt else []
+        rows = atlas_priority.ranked(nxt, triage="undecided" if stage == "P1" and not _triage_of(ident) else "include" if stage == "P1" else None) if nxt else []
     for n, r in enumerate(rows, 1):
         if r["ident"] == ident:
             return {"position": n, "of": len(rows), "state": "queued"}
@@ -804,7 +840,7 @@ def status(db: Session) -> dict:
     elif c["enabled"] and st_.get("more"):
         state, reason = "running", ""
     return {"state": state, "reason": reason, "enabled": c["enabled"], "stages": stages, "fields": fields, "queue": {"p1_queued": queued, "p2": stages["P1"], "p3": stages["P2"], "p4": stages["P3"], "p5": stages["P4"]},
-            "failed": failed, "no_fulltext": no_full, "catalog_only": biblio,
+            "triage": triage_counts(), "failed": failed, "no_fulltext": no_full, "catalog_only": biblio,
             "today": {"books": u["items"], "limit_books": daily, "mb": round(u["bytes"] / 1048576, 2), "limit_mb": c["daily_mb"], "requests": u["requests"]},
             "fetched_total": total, "contact": {"registered": bool(s.get("contact_registered")), "limit": conn_ndl.CONTACT_LIMIT, "fetched": total,
                                                 "notice": not s.get("contact_registered") and total >= conn_ndl.CONTACT_NOTICE}, "artifacts": ndl_store.usage(), "quota": quota.status(SHARD),
@@ -823,7 +859,7 @@ def progress_summary() -> dict:
         queued += st == "P0" and ts in ("queued", "")
     c = connectors.conf("ndl_text")
     per_day = max(1, min(c["daily_items"], c["settings"].get("daily_books", c["daily_items"])))
-    return {"stages": stages, "queued": queued, "eta_days": -(-queued // per_day) if queued else 0}
+    return {"stages": stages, "triage": triage_counts(), "queued": queued, "eta_days": -(-queued // per_day) if queued else 0}
 
 
 # ---- ページの原文 ----
@@ -855,3 +891,129 @@ def page_text(db: Session, pid: str, koma: int) -> dict:
     return {"pid": pid, "koma": k.n, "format": meta.get("text_format", ""), "width": k.w, "height": k.h, "chapter": chapter, "section": section, "geta_ratio": round(geta / total, 4) if total else 0.0,
             "lines": [{"type": ln.type, "x": ln.x, "y": ln.y, "w": ln.w, "h": ln.h, "conf": ln.conf, "text": ln.text, "text_norm": ja_normalize.normalize(ln.text), "order": ln.order} for ln in k.lines],
             "attribution": meta.get("attribution", ""), "ndl_url": f"https://dl.ndl.go.jp/pid/{pid}/1/{k.n}"}
+
+
+# ---- 選別（P1.5 triage。計画 §11.2）----
+# 本文が手に入った直後・重い段（P2 以降）の前に、学術・技術の知識を含む本かを判断する。判定は include（取り込む）・hold（保留。人が決める）・exclude（取り込まない）。
+# 書誌の規則（安い前段）は Noesis が持ち、規則に当たる本は basis="rule"・hold にする（取り込む／捨てるは LLM か人が決める）。LLM の判定は PC が POST /atlas/books/{pid}/triage で書き戻す。
+TRIAGE_VERDICTS = ("include", "hold", "exclude")
+TRIAGE_KINDS = ("principle", "method", "data", "design", "experiment", "history", "law", "原理", "方法", "データ", "設計", "実験", "歴史", "法規")
+TEXT_STATUS_OF = {"include": "ok", "hold": "hold", "exclude": "excluded"}
+TRIAGE_MANUAL = ("manual", "pin")      # 人の判断（取り込むへの上書き・pin）。あとから LLM の判定で上書きしない
+# 規則は「種類の表」。語を 1 つずつ足し継がず、型（アルバム・沿革・名簿・記念・事業誌）ごとに持つ。title_words は題に含む語、ndc_regex は分類の形。
+TRIAGE_RULES: tuple[dict, ...] = (
+    {"kind": "album", "reason": "写真帖・図録の型（題）", "title_words": ("写真帖", "写真集", "画報", "図録")},
+    {"kind": "history", "reason": "沿革・社史の型（題）", "title_words": ("沿革", "社史", "年史", "小史")},
+    {"kind": "roster", "reason": "名簿・会員録の型（題）", "title_words": ("名簿", "会員録", "人名録")},
+    {"kind": "commemoration", "reason": "記念誌の型（題）", "title_words": ("記念", "紀念")},
+    {"kind": "business_history", "reason": "事業誌・技術史の分類（5xx.9）", "ndc_regex": r"^5\d\d\.9"},
+)
+
+
+def triage_rule(meta: dict, title: str) -> dict | None:
+    """書誌の規則で決まる前段（題・分類）。当たれば {kind, reason}。"""
+    from noesis import ja_normalize
+
+    t = ja_normalize.normalize(title or meta.get("title", ""))
+    ndcs = [str(meta.get("ndc") or ""), str(meta.get("ndc9") or "")]
+    for r in TRIAGE_RULES:
+        if any(w in t for w in r.get("title_words", ())) or ("ndc_regex" in r and any(re.match(r["ndc_regex"], c) for c in ndcs)):
+            return {"kind": r["kind"], "reason": r["reason"]}
+    return None
+
+
+def triage_meta(verdict: str, basis: str, reason: str, *, summary: str = "", kinds=(), fields=(), model: str = "", version: str = "") -> dict:
+    return {"verdict": verdict, "basis": basis, "reason": reason[:300], "summary": summary[:1500], "kinds": list(kinds)[:10], "fields": list(fields)[:10], "model": model[:80], "version": version[:16], "at": _now()}
+
+
+def update_meta(ident: str, mutate) -> dict:
+    """P1 の本の meta だけを書き換える（本文・チャンクはそのまま渡し直す。埋め込みのある本は 409）。mutate(meta) が False を返したら何も書かない。書き手のスレッドで。"""
+    from noesis import conn_ndl
+    from noesis.knowledge import intake
+
+    with pool.acquire(SHARD, pool.PUBLIC, body=True) as (idx, body):
+        row = idx.execute("SELECT * FROM docs WHERE ident = ?", (ident,)).fetchone()
+        if row is None:
+            raise AtlasError("その本はありません", 404)
+        if idx.execute("SELECT 1 FROM vecs WHERE doc_id = ? LIMIT 1", (row["id"],)).fetchone():
+            raise AtlasError("埋め込みのある本の選別は変えられません（段が先へ進んでいます）", 409)
+        data = shardstore.read_body(body, row["id"])
+    meta = json.loads(row["meta"] or "{}")
+    if mutate(meta) is False:
+        return {"updated": False}
+    rec = {"ident": ident, "kind": "book", "title": row["title"], "url": row["url"], "source": row["source"], "published_at": row["published_at"], "version": row["version"],
+           "abstract": row["abstract"], "meta": meta}
+    chunks = [{"text": c["text"], "locator": c["locator"]} for c in data["chunks"]]
+    intake.intake(SHARD, pool.PUBLIC, rec, policy=conn_ndl.policy_for(meta.get("rights", "")), via="session", body=data["text"], chunks=chunks)
+    return {"updated": True}
+
+
+def _p1_book(pid: str) -> dict:
+    d = docs_by_ident([f"ndl:{pid}"]).get(f"ndl:{pid}")
+    if d is None:
+        raise AtlasError("その本はありません", 404)
+    if (d["meta"].get("stage") or "P0") == "P0":
+        raise AtlasError("本文がまだありません（選別は本文を取ったあとの P1 の本だけです）", 409)
+    return d
+
+
+def triage_set(pid: str, body: dict) -> dict:
+    """選別の結果を書き戻す（PC。冪等）。人の判断（取り込むへの上書き・pin）が付いた本は、LLM の判定で上書きしない（ignored）。"""
+    from noesis import writer
+
+    verdict = body.get("verdict")
+    if verdict not in TRIAGE_VERDICTS:
+        raise AtlasError("verdict は include・hold・exclude のどれかです")
+    kinds = [str(k)[:20] for k in (body.get("kinds") or [])][:10]
+    fields = [str(f) for f in (body.get("fields") or [])][:10]
+    if any(f not in ALL_FIELD_CODES for f in fields):
+        raise AtlasError("知らない分野があります")
+    d = _p1_book(pid)
+    if (d["meta"].get("stage") or "P1") != "P1":
+        raise AtlasError("選別は P1 の本だけです（段が先へ進んでいます）", 409)
+    new = triage_meta(verdict, "llm", str(body.get("reason") or ""), summary=str(body.get("summary") or ""), kinds=kinds, fields=fields, model=str(body.get("model") or ""), version=str(body.get("version") or ""))
+
+    def mutate(meta: dict):
+        cur = meta.get("triage") or {}
+        if cur.get("basis") in TRIAGE_MANUAL:
+            return False
+        if {k: v for k, v in cur.items() if k != "at"} == {k: v for k, v in new.items() if k != "at"}:
+            return False
+        meta["triage"] = new
+        meta["text_status"] = TEXT_STATUS_OF[verdict]
+
+    res = writer.run("atlas.triage", lambda: update_meta(f"ndl:{pid}", mutate))
+    cur = (_p1_book(pid)["meta"].get("triage") or {})
+    return {"pid": pid, "verdict": cur.get("verdict"), "basis": cur.get("basis"), "ignored": (cur.get("basis") in TRIAGE_MANUAL), "updated": res["updated"]}
+
+
+def include_book(pid: str, basis: str = "manual") -> dict:
+    """判定を「取り込む」に上書きする（人の判断。hold・exclude の本を流れに戻す）。すでに先の段にある本は何もしない。"""
+    from noesis import writer
+
+    d = _p1_book(pid)
+    if (d["meta"].get("stage") or "P1") != "P1":
+        return {"pid": pid, "verdict": "include", "changed": False}
+
+    def mutate(meta: dict):
+        cur = meta.get("triage") or {}
+        if cur.get("verdict") == "include" and cur.get("basis") in TRIAGE_MANUAL:
+            return False
+        meta["triage"] = triage_meta("include", basis, "人が取り込むに変えた" if basis == "manual" else "この本を深く読む（pin）で流れに戻した", summary=cur.get("summary", ""),
+                                     kinds=cur.get("kinds", []), fields=cur.get("fields", []))
+        meta["text_status"] = "ok"
+
+    res = writer.run("atlas.triage", lambda: update_meta(f"ndl:{pid}", mutate))
+    return {"pid": pid, "verdict": "include", "changed": res["updated"], **queue_position(f"ndl:{pid}")}
+
+
+def triage_counts(*, fresh: bool = False) -> dict:
+    """選別の件数（P1 以上の本）: include・hold・exclude・undecided（未判定）。"""
+    out = {"include": 0, "hold": 0, "exclude": 0, "undecided": 0}
+    if not _books_exist():
+        return out
+    with pool.acquire(SHARD, pool.PUBLIC) as (idx, _b):
+        for v, n in idx.execute("SELECT json_extract(meta, '$.triage.verdict'), COUNT(*) FROM docs WHERE kind = 'book' AND json_extract(meta, '$.stage') <> 'P0' "
+                                "AND json_extract(meta, '$.stage') IS NOT NULL GROUP BY 1"):
+            out[v if v in TRIAGE_VERDICTS else "undecided"] += int(n)
+    return out

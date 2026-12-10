@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 278 本、ファイル: 275 件、資料: 17 件、ルートマップのルート: 39 本
+- 機能: 28 件、画面: 19 本、API: 280 本、ファイル: 275 件、資料: 17 件、ルートマップのルート: 39 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -26,7 +26,7 @@
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 8 | 8 | 16 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 6 | 1 | 1 | 3 |
-| 技術の体系（Knowledge Atlas）（`atlas`） | - | 16 | 8 | 3 | 0 | 1 | 3 |
+| 技術の体系（Knowledge Atlas）（`atlas`） | - | 18 | 8 | 3 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 3 | 0 | 0 | 2 |
 
 ## 整える
@@ -166,7 +166,7 @@
 
 調べる。国会図書館の図書（分野 books）の書誌・全文・体系の表（分野・分類・概念との結び・需要）・優先度・仕事 atlas.p2〜p5・原本の置き場
 
-- API（16 本）: `/atlas/books`（4）、`/atlas/classes`（1）、`/atlas/concepts`（2）、`/atlas/fields`（1）、`/atlas/mentions`（1）、`/atlas/progress`（1）、`/atlas/status`（1）、`/atlas/suggest`（1）、`/atlas/taxonomy`（1）、`/knowledge/books`（2）、`/knowledge/demand`（1）
+- API（18 本）: `/atlas/books`（6）、`/atlas/classes`（1）、`/atlas/concepts`（2）、`/atlas/fields`（1）、`/atlas/mentions`（1）、`/atlas/progress`（1）、`/atlas/status`（1）、`/atlas/suggest`（1）、`/atlas/taxonomy`（1）、`/knowledge/books`（2）、`/knowledge/demand`（1）
 - ファイル（8 件）: `backend/noesis/`（6）、`backend/noesis/data/`（1）、`backend/noesis/knowledge/`（1）
 - 試験（backend 3 件）: `test_atlas.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`
 - 資料: `docs/ATLAS.md`

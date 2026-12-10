@@ -35,8 +35,8 @@ from noesis.db import Artifact, Embedding, Event, EventArticle, Job, NewsItem
 logger = logging.getLogger("noesis.jobs")
 
 KINDS = ("embed", "event_merge", "summarize_hq", "extract_retry", "image", "translate_hq")
-ATLAS_KINDS = ("atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")      # Knowledge Atlas（atlas_priority.py）。対象は doc:<分野>:<識別子>（jobs.target）。kinds を指定しない claim には出さない
-INPUT_V = {"embed": "e1", "event_merge": "m1", "summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
+ATLAS_KINDS = ("atlas.triage", "atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")      # Knowledge Atlas（atlas_priority.py）。対象は doc:<分野>:<識別子>（jobs.target）。kinds を指定しない claim には出さない
+INPUT_V = {"embed": "e1", "event_merge": "m1", "summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1", "atlas.triage": "triage1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
 LEASE_DEFAULT, LEASE_MIN, LEASE_MAX = 300, 30, 3600
 CLAIM_MAX = 50
 MAX_TRIES = 3

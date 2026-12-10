@@ -921,6 +921,9 @@ class KnowledgeMention(Base):
     entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(16), default="mention")
     quote: Mapped[str] = mapped_column(String(600), default="")
+    quote_modern: Mapped[str] = mapped_column(String(600), default="", server_default="")      # 現代語の層の同じ範囲（任意。照合は quote と原文で行う）
+    sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public")      # 元の文書の方針（書き戻しのとき入れる）。atlas の読み出しは鍵の範囲で絞る
+    ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
     basis: Mapped[str] = mapped_column(String(16), default="extracted")
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
     review_status: Mapped[str] = mapped_column(String(10), default="pending")
@@ -1137,7 +1140,9 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("entity_cards", "definition", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "state", "VARCHAR(12) NOT NULL DEFAULT ''"),
                                         ("entity_merges", "basis", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "questions", "TEXT NOT NULL DEFAULT '[]'"), ("entity_cards", "opposing", "TEXT NOT NULL DEFAULT '[]'"),
                                         ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"), ("evidences", "verdict", "VARCHAR(8) NOT NULL DEFAULT ''"),
-                                        ("claims", "cond", "TEXT NOT NULL DEFAULT ''"), ("jobs", "target", "VARCHAR(200) NOT NULL DEFAULT ''")]
+                                        ("claims", "cond", "TEXT NOT NULL DEFAULT ''"), ("jobs", "target", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                                        ("knowledge_mentions", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"), ("knowledge_mentions", "ai_use", "VARCHAR(12) NOT NULL DEFAULT 'allowed'"),
+                                        ("knowledge_mentions", "quote_modern", "VARCHAR(600) NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）

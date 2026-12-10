@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from noesis import atlas, conn_ndl, ndl_store
 from noesis.auth import AuthUser, link_user
 from noesis.db import get_news_db
+from noesis.knowledge import access
 from noesis.knowledge.registry import ShardError
 
 router = APIRouter(tags=["atlas"])
@@ -25,6 +26,14 @@ def _err(exc: Exception):
     raise HTTPException(status_code=status, detail=getattr(exc, "message", str(exc))) from None
 
 
+def _vault(user: AuthUser, include_vault: bool) -> bool:
+    """読み出しの範囲。既定は公開だけ。金庫の文書から来た根拠も含めるのは、include_vault=true を明示し、かつ連携の鍵に vault が許されているときだけ（無ければ 403）。"""
+    try:
+        return access.scope_of(user, include_vault).vault
+    except ShardError as exc:
+        _err(exc)
+
+
 async def _run(fn, *args, **kwargs):
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
@@ -33,18 +42,18 @@ async def _run(fn, *args, **kwargs):
 
 
 @router.get("/atlas/taxonomy")
-async def taxonomy(scheme: str = "field", user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(atlas.tree, db, scheme)
+async def taxonomy(scheme: str = "field", include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.tree(db, scheme, vault=_vault(user, include_vault)))
 
 
 @router.get("/atlas/fields/{code}/concepts")
-async def field_concepts(code: str, limit: int = 50, cursor: str = "", sub: str = "", user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.field_concepts(db, code, limit, cursor=cursor, sub=sub))
+async def field_concepts(code: str, limit: int = 50, cursor: str = "", sub: str = "", include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.field_concepts(db, code, limit, cursor=cursor, sub=sub, vault=_vault(user, include_vault)))
 
 
 @router.get("/atlas/concepts/{concept_id}")
-async def concept(concept_id: int, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(atlas.concept_card, db, concept_id)
+async def concept(concept_id: int, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.concept_card(db, concept_id, vault=_vault(user, include_vault)))
 
 
 @router.get("/atlas/books")
@@ -63,20 +72,21 @@ async def status(user: AuthUser = Depends(link_user), db: Session = Depends(get_
 
 
 @router.get("/atlas/suggest")
-async def suggest(q: str = "", limit: int = 8, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(atlas.suggest, db, q, limit)
+async def suggest(q: str = "", limit: int = 8, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.suggest(db, q, limit, vault=_vault(user, include_vault)))
 
 
 @router.get("/atlas/concepts/{concept_id}/books")
-async def concept_books(concept_id: int, decade: int | None = None, cursor: str = "", limit: int = 50, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.concept_books(db, concept_id, decade=decade, cursor=cursor, limit=limit))
+async def concept_books(concept_id: int, decade: int | None = None, cursor: str = "", limit: int = 50, include_vault: bool = False, user: AuthUser = Depends(link_user),
+                        db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.concept_books(db, concept_id, decade=decade, cursor=cursor, limit=limit, vault=_vault(user, include_vault)))
 
 
 @router.get("/atlas/books/{pid}/concepts")
-async def book_concepts(pid: str, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+async def book_concepts(pid: str, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
     if not pid.isdigit():
         raise HTTPException(status_code=422, detail="PID は数字だけです")
-    return await _run(atlas.book_concepts, db, pid)
+    return await _run(lambda: atlas.book_concepts(db, pid, vault=_vault(user, include_vault)))
 
 
 class PriorityBody(BaseModel):
@@ -149,6 +159,7 @@ class MentionRow(BaseModel):
     concept: str = Field(default="", max_length=200)      # entity_id の代わりに名前（無ければ type=concept の物を作る）
     role: str = Field(default="mention", max_length=16)
     quote: str = Field(default="", max_length=600)
+    quote_modern: str = Field(default="", max_length=600)      # 現代語の層の同じ範囲（任意。照合は quote と原文で行う）
     basis: str = Field(default="extracted", max_length=16)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     review_status: str = Field(default="pending", max_length=10)
@@ -170,6 +181,32 @@ async def mentions(body: MentionsBody, user: AuthUser = Depends(link_user)):
             raise HTTPException(status_code=422, detail="role か review_status が正しくありません")
         rows.append({**m.model_dump(), "version": body.version})
     return await _run(atlas.put_mentions, rows, shard=body.shard)
+
+
+class TriageBody(BaseModel):
+    verdict: str = Field(max_length=8)
+    reason: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=1500)
+    kinds: list[str] = Field(default_factory=list, max_length=10)
+    fields: list[str] = Field(default_factory=list, max_length=10)
+    model: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=16)
+
+
+@router.post("/atlas/books/{pid}/triage")
+async def triage(pid: str, body: TriageBody, user: AuthUser = Depends(link_user)):
+    """選別（P1.5）の結果を書き戻す（verdict = include・hold・exclude）。meta.triage に保存し、text_status を ok・hold・excluded にする。冪等。人の判断（include・pin）は上書きしない。"""
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.triage_set, pid, body.model_dump())
+
+
+@router.post("/atlas/books/{pid}/include")
+async def include(pid: str, user: AuthUser = Depends(link_user)):
+    """判定を「取り込む」に上書きする（hold・exclude の本を流れに戻す）。"""
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.include_book, pid)
 
 
 class ClassRow(BaseModel):
