@@ -65,6 +65,19 @@ class Spec:
     resume_minutes: int = 10       # ctx.more（まだ続きがある）で終わったとき、次を走らせるまでの間（分。interval を待たない）
 
 
+def _focus_fields() -> list[str]:
+    """ndl_text の既定の分野＝重点の 9 つ（小分野）とその親。ほかの分野の本は P0（書誌）にとどまり、利用者が足したときだけ P1 へ進む。"""
+    from noesis import atlas
+
+    return list(atlas.FOCUS_PARENTS) + list(atlas.FOCUS_CODES)
+
+
+def _focus_weights() -> dict:
+    from noesis import atlas
+
+    return {c: atlas.FOCUS_WEIGHT for c in atlas.FOCUS_CODES}      # ほかは 1.0（指定の無い分野の既定）
+
+
 SPECS: dict[str, Spec] = {s.id: s for s in [
     Spec("feed", "feed", "RSS・一覧・Steam・フォーラムなど", "既存の取得（RSS/Atom・一覧の巡回・Steam・Discourse・Codeberg・検索の RSS）。取得先ごとの間隔は取得先の管理で。", adapted=True, daily_items=20000, daily_mb=500),
     Spec("github", "feed", "GitHub の Release", "監視のリポジトリの Release の差分（既存の取得を載せ替え）。", adapted=True, daily_items=2000, daily_mb=200, has_key=True),
@@ -121,7 +134,7 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
          settings={"month": "202602", "ndc_prefixes": ["4", "5"], "fields": [], "rights": ["保護期間満了", "許諾", "裁定"], "access": ["インターネット公開"], "rows_per_run": 20000, "max_file": 404}),
     Spec("ndl_text", "historical", "国会図書館の全文（次世代デジタルライブラリー）", "優先度の高い図書から、layouttext（無ければ fulltext）を 1 冊ずつ取り、生の ZIP を原本の置き場に保存し、コマごとの本文・目次・OCR の質を分野 books の文書へ。直列・3 秒以上あけ・1 日 300 冊まで。",
          interval=60, daily_items=300, daily_mb=1024, run="ndl_text", min_gap=3.0, ua=f"Noesis-fetcher/{__version__}", timeout=300, resume_minutes=1,
-         settings={"books_per_run": 20, "ndc_prefixes": [], "fields": [], "depth": "P3", "daily_books": 300, "delay_sec": 3, "image_cache_gb": 30, "contact_registered": False, "weights": {"field": 1.0, "demand": 1.0, "links": 0.1, "quality": 0.5}, "field_weights": {}, "backoff_seconds": 60, "zip_max_mb": 60}),
+         settings={"books_per_run": 20, "ndc_prefixes": [], "fields": _focus_fields(), "depth": "P3", "daily_books": 300, "delay_sec": 3, "image_cache_gb": 30, "contact_registered": False, "weights": {"field": 1.0, "demand": 1.0, "links": 0.1, "quality": 0.5}, "field_weights": _focus_weights(), "backoff_seconds": 60, "zip_max_mb": 60}),
     Spec("osv", "feed", "OSV（脆弱性）", "監視するパッケージ（エコシステム:名前）の脆弱性を advisory の文書に。",
          interval=720, daily_items=200, daily_mb=10, run="osv", min_gap=1.0, settings={"packages": ["PyPI:transformers"], "per_package": 20}),
 ]}

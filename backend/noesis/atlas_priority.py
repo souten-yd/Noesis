@@ -43,7 +43,7 @@ def weights() -> tuple[dict, dict]:
 
 
 def score_book(meta: dict, *, demand: float, pinned: bool, links: int, w: dict, field_weights: dict) -> float:
-    fields = atlas.fields_of([meta.get("ndc", ""), meta.get("ndc9", "")])
+    fields = atlas.fields_of([meta.get("ndc", ""), meta.get("ndc9", "")], subs=True)
     fw = max((float(field_weights.get(f, 1.0)) for f in fields), default=0.0)
     ocr = meta.get("ocr") or {}
     conf = ocr.get("conf_mean")
@@ -78,8 +78,7 @@ def ranked(stages: tuple[str, ...], *, text_unset: bool = False, ndc_prefixes: l
     elif triage == "include":      # 選別が「取り込む」の本（pin は判定を越える）
         rows = [r for r in rows if (r["meta"].get("triage") or {}).get("verdict") == "include"]
     if fields:      # 取り込む分野の選び（小分野も可）
-        want = set(fields)
-        rows = [r for r in rows if want & set(atlas.fields_of([r["meta"].get("ndc", ""), r["meta"].get("ndc9", "")], subs=True))]
+        rows = [r for r in rows if atlas.matches_fields([r["meta"].get("ndc", ""), r["meta"].get("ndc9", "")], fields)]
     if min_geta:
         rows = [r for r in rows if float((r["meta"].get("ocr") or {}).get("geta_ratio") or 0.0) >= min_geta]
     if not rows:

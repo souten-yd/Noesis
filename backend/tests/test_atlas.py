@@ -1,5 +1,5 @@
 """目的: Knowledge Atlas の Noesis 側（体系の表・API・優先度・仕事 atlas.p2〜p5・読む順に依らない原文の API・設定）を、NDL へ出ずに確かめる。
-  ①連携の鍵（ControlDeck）だけが読み書きできる ②分野 12 → 小分野 80 の木（件数つき）③この本を深く読む（pin）＝列の位置・取り消し④概念との結び: 引用がチャンクの原文に無ければ断る・冪等・概念の札・本の一覧
+  ①連携の鍵（ControlDeck）だけが読み書きできる ②分野 12 → 小分野 84 の木（件数つき）③この本を深く読む（pin）＝列の位置・取り消し④概念との結び: 引用がチャンクの原文に無ければ断る・冪等・概念の札・本の一覧
   ⑤状態（取り込みの帯）⑥ページの原文・画像の ?w=・cached_only・202 ⑦仕事 atlas.*: 段の条件・設定の深さ・既定の claim には出さない ⑧古い DB への移行・repl_log
   ⑨設定（深さ・分野・待ち）の検査と 1 件ごとの待ち。
 根拠: 計画 docs/PLAN-knowledge-atlas.md §3.3・§4・§10、司令塔の追加の指示（2026-12-11: 読む順・状態・pin・原文・小分野・正規化）、AGENTS.md（連携の鍵・パスは resolve・秘密を出さない）。外へ通信しない。
@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -75,22 +76,23 @@ def test_only_link_token_can_use_atlas_api(client):
 # ---- ② 体系 ----
 
 def test_taxonomy_is_two_level_with_counts(client):
-    """分野 12・小分野 80（parent_id）。小分野の記号の範囲は親の範囲の中。件数は books（書誌）・readable（本文を読める）。名前と説明は自分たちの言葉（NDC の表の文言を写さない）。"""
+    """分野 12・小分野 84（parent_id）。小分野の記号の範囲は親の範囲の中。件数は books（書誌）・readable（本文を読める）。名前と説明は自分たちの言葉（NDC の表の文言を写さない）。"""
     book("1", "541.2")
     read_book("2", "542")
     book("3", "420", rights="許諾")
     t = cd(client).get(f"{A}/taxonomy?scheme=field").json()
     top = {n["code"]: n for n in t["nodes"]}
-    assert len(top) == 12 and sum(len(n["children"]) for n in top.values()) == 80
+    assert len(top) == 12 and sum(len(n["children"]) for n in top.values()) == 84
     el = top["electrical"]
     assert el["books"] == 2 and el["readable"] == 1 and {c["parent_id"] for c in el["children"]} == {el["id"]}
     sub = {c["code"]: c for c in el["children"]}
-    assert sub["electrical.circuits_measurement"]["books"] == 1 and sub["electrical.electric_machines"]["readable"] == 1 and top["physics"]["books"] == 1
+    assert sub["electrical.circuits_measurement"]["books"] == 1 and sub["electrical.electric_machines"]["readable"] == 1 and top["physics"]["books"] == 2      # 420 と、541（電磁気＝親をまたぐ重点の小分野）
     for f in atlas.FIELDS:
         assert f["label"] and f["desc"] and "日本十進分類" not in f["desc"]
     for p, k, label, desc, prefixes in atlas.SUBS:
         parent = next(f for f in atlas.FIELDS if f["code"] == p)
-        assert label and desc and all(any(x.startswith(q) for q in parent["ndc"]) for x in prefixes), (p, k)
+        focus_cross = f"{p}.{k}" in atlas.FOCUS_CODES      # 重点の小分野は、親をまたぐ記号（541・533・423.8・501.34）を持ってよい
+        assert label and desc and (focus_cross or all(any(re.sub(r"[^0-9]", "", x).startswith(q) for q in parent["ndc"]) for x in prefixes)), (p, k)
     assert cd(client).get(f"{A}/taxonomy?scheme=bad").status_code == 422
     n = cd(client).get(f"{A}/taxonomy?scheme=ndc").json()["nodes"]
     assert {x["code"] for x in n} >= {"541.2", "542"} and all(x["label"] == "" for x in n)      # 記号だけ（ラベルを持たない）
@@ -398,7 +400,7 @@ def test_taxonomy_changes_reach_repl_log(isolated_data):
         n = con.execute("SELECT COUNT(*) FROM repl_log WHERE tbl = 'taxonomy'").fetchone()[0]
     finally:
         con.close()
-    assert n == 92
+    assert n == 96      # 分野 12 + 小分野 84
 
 
 # ---- ⑨ 設定 ----
@@ -623,3 +625,50 @@ def test_mentions_table_is_sensitivity_scoped_for_replication(isolated_data):
     with news_db.engine().connect() as conn:
         cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(knowledge_mentions)")}
     assert {"sensitivity", "ai_use", "quote_modern"} <= cols
+
+
+# ---- 重点の分野（計画 §15）----
+
+def test_focus_fields_are_in_the_tree_with_default_weights_and_fields(client):
+    """重点の 9 つ（ソフトウェア・数学・電気電子・電磁気・熱・流体・空力・力学・構造）が小分野にあり、記号の範囲は §15 の表どおり。記号は 2 つの小分野・親にまたがってよい（小分野ごとに前方一致を独立に見る作り）。
+    既定: field_weights は重点が 3.0（ほかは 1.0 の既定）・fields は重点とその親。"""
+    t = {n["code"]: n for n in cd(client).get(f"{A}/taxonomy").json()["nodes"]}
+    codes = {c["code"]: c for n in t.values() for c in n["children"]}
+    assert set(atlas.FOCUS_CODES) <= set(codes) and len(atlas.FOCUS_FIELDS) == 9
+    want = {"software": ["548", "007"], "math": ["41"], "electrical_electronics": ["54"], "electromagnetism": ["427", "541"], "thermal": ["426", "533"], "fluid": ["423.8", "534"],
+            "aerodynamics": ["538"], "mechanics": ["423", "501.3", "531"], "structure": ["501.34", "511", "524"]}
+    for key, code in atlas.FOCUS_FIELDS.items():
+        assert codes[code]["parent_id"] == t[code.split(".")[0]]["id"]
+        sub = next(s for s in atlas.SUBS if f"{s[0]}.{s[1]}" == code)
+        assert sorted(sub[4]) == sorted(want[key]), key
+    assert atlas.fields_of(["541.2"], subs=True) == ["electrical", "physics", "physics.electromagnetism", "electrical.circuits_measurement", "electrical.electrical_electronics"]
+    assert "mechanical.fluid" in atlas.fields_of(["423.8"], subs=True) and "mechanical.fluid" not in atlas.fields_of(["423.5"], subs=True) and "civil_arch.structure" in atlas.fields_of(["501.34"], subs=True)
+    s = connectors.load()["connectors"]["ndl_text"]["settings"]
+    assert s["field_weights"] == {c: 3.0 for c in atlas.FOCUS_CODES} and set(s["fields"]) == set(atlas.FOCUS_CODES) | set(atlas.FOCUS_PARENTS)
+    assert connectors.load()["connectors"]["ndl_catalog"]["settings"]["fields"] == []      # 書誌（P0）は重点の外も取る
+
+
+def test_matches_fields_parent_binds_selected_subfields():
+    """親と、その小分野の一部を一緒に選んだら、選んだ小分野だけを見る（親は束ねる名前）。親だけなら親ごと。小分野を足せば、重点の外も入る。"""
+    sel = ["electrical", "electrical.information_engineering"]
+    assert atlas.matches_fields(["548"], sel) and atlas.matches_fields(["007.64"], sel)
+    assert not atlas.matches_fields(["543"], sel)      # 親 electrical を選んでいても、発電（小分野を選んでいない）は入らない
+    assert atlas.matches_fields(["543"], ["electrical"]) and atlas.matches_fields(["543"], []) and not atlas.matches_fields(["490"], sel)
+
+
+def test_default_settings_only_pick_focus_books_and_rank_them_first(client):
+    """既定の設定で、重点の外の本（49 医学）は P1 の候補に出ない（P0 の書誌のまま）。重点の本が先。利用者が分野を足せば、重点の外も候補に入るが、重点より後。"""
+    book("701", "538", title="空力の本")       # 空力（重点）
+    book("702", "493", title="内科の本")       # 医学（重点の外）
+    book("703", "540", title="電気の本")       # 電気電子（重点）
+    book("704", "543", title="発電の本")       # 電気だが重点の小分野には当たる（54 全般＝電気電子）
+    book("705", "751", title="美術の本")       # 4・5 類の外（書誌にも入らないが、入ったとして）
+    s = connectors.load()["connectors"]["ndl_text"]["settings"]
+    picks = atlas_priority.pick_for_text(10, s)
+    assert {p["pid"] for p in picks} == {"701", "703", "704"} and "702" not in {p["pid"] for p in picks}
+    ws = {c: 3.0 for c in atlas.FOCUS_CODES}
+    assert all(p["score"] >= 3.0 for p in picks) and ws == s["field_weights"]
+    wide = {**s, "fields": s["fields"] + ["medicine"]}
+    ranked = atlas_priority.pick_for_text(10, wide)
+    assert [p["pid"] for p in ranked][-1] == "702" and {p["pid"] for p in ranked} == {"701", "702", "703", "704"}      # 医学は足したが、重点（3.0）より後（1.0）
+    assert ranked[-1]["score"] == pytest.approx(1.0) and all(p["score"] >= 3.0 for p in ranked[:-1])

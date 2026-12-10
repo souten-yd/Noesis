@@ -109,7 +109,7 @@ def validate(cid: str, k: str, v: object, default: object):
         for name, w in v.items():
             if k == "weights" and name not in keys:
                 raise ConnectorError(f"重みの名前は {'・'.join(keys)} です")
-            if k == "field_weights" and not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", str(name)):
+            if k == "field_weights" and not re.fullmatch(r"[a-z][a-z0-9_.]{1,60}", str(name)):
                 raise ConnectorError("分野の符号の形が違います")
             if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= float(w) <= 1000:
                 raise ConnectorError("重みは 0〜1000 の数です")
@@ -152,8 +152,7 @@ def is_target(row: dict, settings: dict) -> bool:
     if settings.get("fields"):      # 取り込む分野の選び（小分野も可）。選びが空なら NDC の前方一致だけ
         from noesis import atlas
 
-        got = set(atlas.fields_of(codes, subs=True))
-        return any(f in got for f in settings["fields"])
+        return atlas.matches_fields(codes, settings["fields"])
     return True
 
 

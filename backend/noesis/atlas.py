@@ -60,8 +60,8 @@ SUBS: tuple[tuple[str, str, str, str, list[str]], ...] = (
     ("physics", "basics", "物理の基礎・総論", "物理学全般・理論・実験法の本。", ["420", "421", "422"]),
     ("physics", "mechanics", "力学", "運動・力・剛体・流れの本。", ["423"]),
     ("physics", "waves", "音・光", "音波・振動・光学の本。", ["424", "425"]),
-    ("physics", "thermal", "熱・統計", "温度・熱の移動・熱力学の本。", ["426"]),
-    ("physics", "electromagnetism", "電気・磁気", "電場・磁場・電磁波の本。", ["427"]),
+    ("physics", "thermal", "熱", "温度・熱の移動・熱力学・熱機関の本（重点）。", ["426", "533"]),
+    ("physics", "electromagnetism", "電磁気", "電場・磁場・電磁波・電気回路の理論の本（重点）。", ["427", "541"]),
     ("physics", "modern", "原子・量子・素粒子", "原子の構造・量子・放射線の本。", ["428", "429"]),
     ("chemistry", "theory", "理論・物理化学", "反応の速さ・平衡・熱化学の本。", ["430", "431"]),
     ("chemistry", "lab", "化学の実験・方法", "器具・操作・実験手順の本。", ["432"]),
@@ -100,10 +100,10 @@ SUBS: tuple[tuple[str, str, str, str, list[str]], ...] = (
     ("mechanical", "design_materials", "機械の総論・力学・材料・設計", "機械全般・強さ・材料・設計の本。", ["530", "531"]),
     ("mechanical", "machining", "機械工作", "削る・曲げる・組み立てる技術の本。", ["532"]),
     ("mechanical", "thermal_engines", "熱機関", "蒸気・内燃・ボイラーなど熱で動かす機械の本。", ["533"]),
-    ("mechanical", "fluid", "流体機械", "ポンプ・水車・送風など流れの機械の本。", ["534"]),
+    ("mechanical", "fluid", "流体", "流れの力学とポンプ・水車・送風など流れの機械の本（重点）。", ["423.8", "534"]),
     ("mechanical", "precision", "精密機器・光学機器", "時計・計器・光学の機器の本。", ["535"]),
     ("mechanical", "vehicles", "車両・自動車", "鉄道車両・自動車の本。", ["536", "537"]),
-    ("mechanical", "aerospace", "航空・宇宙", "飛行機・ロケットの本。", ["538"]),
+    ("mechanical", "aerospace", "空力（航空・宇宙）", "翼まわりの流れ・飛行機・ロケットの本（重点）。", ["538"]),
     ("mechanical", "nuclear", "原子力", "原子炉・核燃料・放射線防護の本。", ["539"]),
     ("electrical", "circuits_measurement", "電気回路・測定・材料", "回路の理論・電気計測・電気材料の本。", ["540", "541"]),
     ("electrical", "electric_machines", "電気機器", "発電機・電動機・変圧器の本。", ["542"]),
@@ -111,7 +111,7 @@ SUBS: tuple[tuple[str, str, str, str, list[str]], ...] = (
     ("electrical", "power_transmission", "送電・変電・配電", "電気を送り届ける設備の本。", ["544"]),
     ("electrical", "electric_applications", "電気の応用・電気鉄道", "電熱・照明・電気鉄道などの本。", ["545", "546"]),
     ("electrical", "communications", "通信", "電信電話・無線・放送の本。", ["547"]),
-    ("electrical", "information_engineering", "情報工学・計算機", "計算機・情報処理の本。", ["548", "007"]),
+    ("electrical", "information_engineering", "ソフトウェア・計算機", "プログラム・計算機・情報処理の本（重点）。", ["548", "007"]),
     ("electrical", "electronics", "電子工学", "真空管・半導体・電子回路の本。", ["549"]),
     ("marine", "ship_theory", "船の理論・構造・設計", "浮かぶ・走る理屈と船体の本。", ["551", "552", "553", "555"]),
     ("marine", "marine_engines", "船の機関", "船を動かす機関の本。", ["554"]),
@@ -130,9 +130,20 @@ SUBS: tuple[tuple[str, str, str, str, list[str]], ...] = (
     ("manufacturing", "food_industry", "食品工業", "食品を大量に作る技術の本。", ["588"]),
     ("manufacturing", "misc_manufacturing", "その他の製造", "事務機器・雑工業などの本。", ["580", "582", "589"]),
     ("manufacturing", "clothing_crafts", "衣服・手芸・美容", "仕立て・手芸・身づくろいの本。", ["593", "594", "595"]),
+    ("math", "mathematics", "数学（全般）", "数学の全体。代数・解析・幾何・確率をまとめて探すときの入口（重点）。", ["41"]),
+    ("electrical", "electrical_electronics", "電気・電子（全般）", "電力・回路・機器・電子の工学をまとめて探すときの入口（重点）。", ["54"]),
+    ("mechanical", "mechanics", "力学（機械力学・材料力学を含む）", "力と運動・振動・材料の強さの本（重点）。", ["423", "501.3", "531"]),
+    ("civil_arch", "structure", "構造", "骨組み・橋・建物の強さと変形を扱う構造の本（重点）。", ["501.34", "511", "524"]),
     ("manufacturing", "home_living", "家庭・料理・住まい", "暮らし・料理・住まい・育児の本。", ["590", "591", "592", "596", "597", "598", "599"]),
 )
 SUB_CODES = tuple(f"{p}.{k}" for p, k, *_ in SUBS)
+# 重点の分野（計画 §15。工学系を厚くする）。小分野の 9 つ。NDC の記号は 1 つが複数の小分野・親にまたがってよい（fields_of が小分野ごとに前方一致を独立に見るため。
+# 例: 541 は「電磁気」と「電気・電子」、423 は「力学」と物理の「力学」）。親をまたぐ小分野（電磁気 541・熱 533・流体 423.8・構造 501.34）は、本の親の分野にも両方入る。
+FOCUS_FIELDS = {"software": "electrical.information_engineering", "math": "math.mathematics", "electrical_electronics": "electrical.electrical_electronics", "electromagnetism": "physics.electromagnetism",
+                "thermal": "physics.thermal", "fluid": "mechanical.fluid", "aerodynamics": "mechanical.aerospace", "mechanics": "mechanical.mechanics", "structure": "civil_arch.structure"}
+FOCUS_CODES = tuple(FOCUS_FIELDS.values())
+FOCUS_PARENTS = tuple(dict.fromkeys(c.split(".")[0] for c in FOCUS_CODES))
+FOCUS_WEIGHT = 3.0
 ALL_FIELD_CODES = FIELD_CODES + SUB_CODES
 
 
@@ -159,8 +170,22 @@ def fields_of(codes: list[str], *, subs: bool = False) -> list[str]:
     cleaned = [re.sub(r"[^0-9]", "", c) for c in codes if c]
     out = [f["code"] for f in FIELDS if any(c.startswith(p) for c in cleaned for p in f["ndc"])]
     if subs:
-        out += [f"{par}.{key}" for par, key, _l, _d, prefixes in SUBS if par in out and any(c.startswith(p) for c in cleaned for p in prefixes)]
+        hit = [(par, f"{par}.{key}") for par, key, _l, _d, prefixes in SUBS if any(c.startswith(re.sub(r"[^0-9]", "", p)) for c in cleaned for p in prefixes)]
+        for par, _c in hit:      # 親をまたぐ小分野（重点の 4 つ）の親も付く（重複なし）
+            if par not in out:
+                out.append(par)
+        out += [c for _p, c in hit]
     return out
+
+
+def matches_fields(codes: list[str], selected: list[str]) -> bool:
+    """本（NDC の記号）が、選んだ分野（親・小分野）に当たるか。親と、その小分野の一部を一緒に選んだときは、選んだ小分野だけを見る（親は束ねる名前。親ごと入れたいときは小分野を選ばない）。
+    選びが空なら全部に当たる。"""
+    if not selected:
+        return True
+    sel = set(selected)
+    eff = {c for c in sel if "." in c or not any(s.startswith(c + ".") for s in sel)}
+    return bool(eff & set(fields_of(codes, subs=True)))
 
 
 def ensure_fields(db: Session) -> int:
