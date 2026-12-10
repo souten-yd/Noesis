@@ -40,7 +40,8 @@ ATTRIBUTION = "出典: 国立国会図書館デジタルコレクション（編
 CATALOG_VER, TEXT_VER = "c1", "t1"
 RIGHTS_VALUES = ("保護期間満了", "許諾", "裁定")
 PD = "保護期間満了"
-CONTACT_LIMIT = 1000      # NDL への継続利用の連絡（利用者が出す）が済むまで、全文の取得の累計をここで止める（contact_ack）
+CONTACT_LIMIT = 1000      # 設定 contact_registered（NDL へ継続利用の連絡を済ませた）が偽のあいだ、全文の取得の累計がここに達したら自動で止める
+CONTACT_NOTICE = 800      # ここからは知らせだけ（状態に出す）
 ZIP_MAX_MEMBERS, ZIP_MAX_TOTAL, ZIP_MAX_MEMBER = 20000, 400 * 1024 * 1024, 40 * 1024 * 1024
 BATCH = 500
 CHUNK_TEXT = 8000
@@ -90,7 +91,7 @@ def validate(cid: str, k: str, v: object, default: object):
         return _int(v, "1 件ごとの待ち（秒）", 3, 120)
     if k == "image_cache_gb":
         return _int(v, "原本・画像の置き場の上限（GB）", 1, 2000)
-    if k == "contact_ack":
+    if k == "contact_registered":
         return bool(v)
     if k == "max_file":
         return _int(v, "ファイル番号の上限", 1, 999)
@@ -772,8 +773,8 @@ async def ndl_text(ctx: Ctx) -> Result:
     if cur.get("halt_day"):
         ctx.save_cursor(halt_day=None, fail_streak=0)
     total = int(cur.get("total_fetched", 0))
-    if not s.get("contact_ack") and total >= CONTACT_LIMIT:
-        res.note = f"{CONTACT_LIMIT} 冊で止めています。続けるには、国立国会図書館への継続利用の連絡を出して、設定の「連絡を出しました」を入れてください"
+    if not s.get("contact_registered") and total >= CONTACT_LIMIT:
+        res.note = f"{CONTACT_LIMIT} 冊で止めています（NDL へ継続利用の連絡〔利用者登録〕が済んでいません。済ませたら設定の「連絡を済ませた」を入れてください）"
         return res
     ok, why = await asyncio.to_thread(quota.has_room, SHARD)
     if not ok:
@@ -787,9 +788,6 @@ async def ndl_text(ctx: Ctx) -> Result:
     streak = int(cur.get("fail_streak", 0))
     for pick in picks:
         if left - res.done <= 0:
-            break
-        if not s.get("contact_ack") and total >= CONTACT_LIMIT:
-            ctx.notes.append(f"{CONTACT_LIMIT} 冊に達したため止めます（連絡が要ります）")
             break
         try:
             outcome, name, body, parsed, reason, code = await fetch_book(ctx, pick["pid"])
@@ -814,6 +812,9 @@ async def ndl_text(ctx: Ctx) -> Result:
             ctx.notes.append(f"{pick['pid']}: {reason}")
         res.done += 1      # 取れなかった本も 1 冊に数える（1 日の冊数の上限は通信の回数の上限でもある）
         ctx.save_cursor(fail_streak=0, backoff_until=None, total_fetched=total)
+        if not s.get("contact_registered") and total >= CONTACT_LIMIT:
+            ctx.notes.append(f"{CONTACT_LIMIT} 冊に達したため止めます（連絡が済んでいません）")
+            break
     else:
         if len(picks) >= min(s["books_per_run"], left):
             ctx.more = True

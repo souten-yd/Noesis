@@ -758,7 +758,7 @@ def queue_position(ident: str) -> dict:
 # ---- 状態（取り込みの帯・Noesis のカード） ----
 
 def status(db: Session) -> dict:
-    """取り込みの状態: 段ごとの冊数（全体と分野ごと）・今日の取得・状態（running・done_today・backoff・need_contact・failed・idle）・列の長さ・失敗の数。"""
+    """取り込みの状態: 段ごとの冊数（全体と分野ごと）・今日の取得・状態（running・done_today・backoff・failed・idle）・列の長さ・失敗の数。"""
     import time as _t
 
     from noesis import connectors, conn_ndl, ndl_store
@@ -791,8 +791,8 @@ def status(db: Session) -> dict:
     last = st_.get("last") or {}
     if cur.get("halt_day") == connectors.today():
         state, reason = "backoff", "http_429_5xx"
-    elif not s.get("contact_ack") and total >= conn_ndl.CONTACT_LIMIT:
-        state, reason = "need_contact", "contact_limit"
+    elif not s.get("contact_registered") and total >= conn_ndl.CONTACT_LIMIT:
+        state, reason = "need_contact", "contact_not_registered"
     elif st_.get("budget_stop") or u["items"] >= daily:
         state, reason = "done_today", "daily_limit"
     elif quota.status(SHARD).get("db_full") or quota.status(SHARD).get("artifacts_full"):
@@ -806,7 +806,8 @@ def status(db: Session) -> dict:
     return {"state": state, "reason": reason, "enabled": c["enabled"], "stages": stages, "fields": fields, "queue": {"p1_queued": queued, "p2": stages["P1"], "p3": stages["P2"], "p4": stages["P3"], "p5": stages["P4"]},
             "failed": failed, "no_fulltext": no_full, "catalog_only": biblio,
             "today": {"books": u["items"], "limit_books": daily, "mb": round(u["bytes"] / 1048576, 2), "limit_mb": c["daily_mb"], "requests": u["requests"]},
-            "contact": {"ack": bool(s.get("contact_ack")), "limit": conn_ndl.CONTACT_LIMIT, "fetched": total}, "artifacts": ndl_store.usage(), "quota": quota.status(SHARD),
+            "fetched_total": total, "contact": {"registered": bool(s.get("contact_registered")), "limit": conn_ndl.CONTACT_LIMIT, "fetched": total,
+                                                "notice": not s.get("contact_registered") and total >= conn_ndl.CONTACT_NOTICE}, "artifacts": ndl_store.usage(), "quota": quota.status(SHARD),
             "last": {"at": last.get("at", ""), "count": last.get("count", 0), "note": last.get("note", ""), "error": last.get("error", "")}}
 
 

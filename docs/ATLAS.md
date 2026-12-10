@@ -16,7 +16,7 @@
 
 ## 運用の注意
 - 試験はネットへ出ない（fixtures と模擬）。NDL へ実際に出すのは動作確認の最小限だけ。
-- 継続利用の連絡（NDL の案内）は利用者が出す（1,000 冊を超える前）。
+- 継続利用の連絡（NDL の案内）は利用者が出し、設定 contact_registered を入れる。
 - 原本の置き場は取り直せるキャッシュ。上限を超えると LRU（ページの画像が先・ZIP は後）で消える。
 - 分野 `books` の DB が上限に達すると、両 connector は取らずに止まり、理由を connector の最後の結果に出す。
 
@@ -25,5 +25,5 @@
 - **本の meta**: `text_status`（queued・fetching・ok・no_fulltext・rights_biblio_only・failed。none は使わない）・`error`（{code, reason, at, tries}）・`koma_count`・`priority`（P1 の取得時の点。列の位置は API が live で計算）。fetching は書き込まない（取得中は connector の state）。
 - **API**: `GET /atlas/status`・`/atlas/suggest`・`/atlas/concepts/{id}/books`・`/atlas/books/{pid}/concepts`、`POST`/`DELETE /atlas/books/{pid}/priority`、`GET /knowledge/books/{pid}/page/{koma}/text`、ページの画像に `?w=`（64〜2400。幅ごとに別の物）・`?cached_only=1`（無ければ 204）・取得中 202（Retry-After）。エキスパート用（jobs・quality・rebuild・review）は波 3。
 - **分野は 2 段**: 12 分野 → 小分野 80（`taxonomy.parent_id`。コードは `親.小分野`）。books・分野の概念・taxonomy が小分野を受ける。
-- **設定**（`ndl_text`）: `fields[]`（小分野も可）・`depth`（P1・P3・P4）・`field_weights`・`daily_books`・`delay_sec`（3 秒以上）・`image_cache_gb`（原本の置き場の上限の正）・`contact_ack`。`ndl_catalog` にも `fields[]`。**contact_ack が偽のうち、全文の取得は累計 1,000 冊で止まる**（NDL への継続利用の連絡の関門。状態は need_contact）。connector の一覧の応答に `progress`（段の冊数と残りの見込みの日数）。
+- **設定**（`ndl_text`）: `fields[]`（小分野も可）・`depth`（P1・P3・P4）・`field_weights`・`daily_books`・`delay_sec`（3 秒以上）・`image_cache_gb`（原本の置き場の上限の正）・`contact_registered`（NDL へ継続利用の連絡〔利用者登録〕を済ませた。**既定は偽**・利用者ごとの connectors.json に入る）。`ndl_catalog` にも `fields[]`。**偽のうちは全文の取得が累計 1,000 冊で自動で止まる**（状態 need_contact・理由 contact_not_registered。800 冊からは知らせだけ）。真なら止めない。礼儀（直列・3 秒・1 日の予算・429/5xx の待ち）は常に同じ。connector の一覧の応答に `progress`（段の冊数と残りの見込みの日数）。
 - **正規化**: `ja_normalize.normalize()`（NFKC・`data/kyuji_shinji.json` の新旧字体の表・CJK の間の空白の除去）を、FTS の索引・問い合わせ・ページの原文の `text_norm` が通る。JSON は見本の小さな表で、後で ControlDeck と同じ表に差し替える。FTS の版を bi2 に上げた（開くとき 1 回だけ索引を作り直す）。

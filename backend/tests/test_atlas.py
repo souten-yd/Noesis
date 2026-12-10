@@ -1,8 +1,8 @@
-"""目的: Knowledge Atlas の Noesis 側（体系の表・API・優先度・仕事 atlas.p2〜p5・読む順に依らない原文の API・1,000 冊の関門・設定）を、NDL へ出ずに確かめる。
+"""目的: Knowledge Atlas の Noesis 側（体系の表・API・優先度・仕事 atlas.p2〜p5・読む順に依らない原文の API・設定）を、NDL へ出ずに確かめる。
   ①連携の鍵（ControlDeck）だけが読み書きできる ②分野 12 → 小分野 80 の木（件数つき）③この本を深く読む（pin）＝列の位置・取り消し④概念との結び: 引用がチャンクの原文に無ければ断る・冪等・概念の札・本の一覧
-  ⑤状態（取り込みの帯）・1,000 冊の関門（contact_ack）⑥ページの原文・画像の ?w=・cached_only・202 ⑦仕事 atlas.*: 段の条件・設定の深さ・既定の claim には出さない ⑧古い DB への移行・repl_log
+  ⑤状態（取り込みの帯）⑥ページの原文・画像の ?w=・cached_only・202 ⑦仕事 atlas.*: 段の条件・設定の深さ・既定の claim には出さない ⑧古い DB への移行・repl_log
   ⑨設定（深さ・分野・待ち）の検査と 1 件ごとの待ち。
-根拠: 計画 docs/PLAN-knowledge-atlas.md §3.3・§4・§10、司令塔の追加の指示（2026-12-11: 読む順・状態・pin・原文・小分野・contact_ack・正規化）、AGENTS.md（連携の鍵・パスは resolve・秘密を出さない）。外へ通信しない。
+根拠: 計画 docs/PLAN-knowledge-atlas.md §3.3・§4・§10、司令塔の追加の指示（2026-12-11: 読む順・状態・pin・原文・小分野・正規化）、AGENTS.md（連携の鍵・パスは resolve・秘密を出さない）。外へ通信しない。
 """
 from __future__ import annotations
 
@@ -205,39 +205,61 @@ def test_concept_card_lists_fields_books_timeline_and_suggest(client):
     assert tree["electrical"]["concepts"] == 1
 
 
-# ---- ⑤ 状態・1,000 冊の関門 ----
+# ---- ⑤ 状態・連絡の関門 ----
 
-def test_status_and_contact_gate(client, monkeypatch):
-    """状態の応答（段・列・今日・連絡）。contact_ack が偽のあいだは累計 1,000 冊で止まり（state=need_contact）、真にすれば続く。"""
+def test_status_and_progress(client, monkeypatch):
+    """状態の応答（段・列・今日・累計・連絡）と、connector の一覧の progress。"""
     book("71", "542")
     read_book("72", "542")
     c = cd(client)
     st = c.get(f"{A}/status").json()
     assert st["stages"]["P0"] == 1 and st["stages"]["P1"] == 1 and st["queue"]["p1_queued"] == 1 and st["queue"]["p2"] == 1 and st["state"] == "idle"
-    assert st["today"]["limit_books"] == 300 and st["contact"] == {"ack": False, "limit": 1000, "fetched": 0} and st["fields"]["electrical"]["P1"] == 1
+    assert st["today"]["limit_books"] == 300 and st["fetched_total"] == 0 and st["fields"]["electrical"]["P1"] == 1
+    assert st["contact"] == {"registered": False, "limit": 1000, "fetched": 0, "notice": False}
     calls: list = []
     monkeypatch.setattr(connectors, "_http", fake_ndl({"https://lab.ndl.go.jp/": (200, {}, F.layout_zip("71"))}, calls))
     enable("ndl_text")
-    connectors.set_cursor("ndl_text", total_fetched=1000)
-    res = run(connectors.run_one("ndl_text"))
-    assert res["ran"] and calls == [] and "連絡" in res["note"]
-    assert c.get(f"{A}/status").json()["state"] == "need_contact"
-    cfg = connectors.load()
-    cfg["connectors"]["ndl_text"]["settings"]["contact_ack"] = True
-    connectors.save(cfg)
     run(connectors.run_one("ndl_text"))
-    assert len(calls) == 1 and meta_of("ndl:71")["stage"] == "P1" and connectors.cursor_of("ndl_text")["total_fetched"] == 1001
-    cfg["connectors"]["ndl_text"]["settings"]["contact_ack"] = False
-    connectors.save(cfg)
-    connectors.set_cursor("ndl_text", total_fetched=999)
-    book("73", "542")
-    book("74", "542")
-    res = run(connectors.run_one("ndl_text"))
-    assert len(calls) == 2, res      # 999 → 1,000 冊目を取ったところで止まる（2 冊目は取らない）
-    assert connectors.cursor_of("ndl_text")["total_fetched"] == 1000
+    assert len(calls) == 1 and meta_of("ndl:71")["stage"] == "P1"
     atlas._stage_cache.update(at=0.0, map={})  # noqa: SLF001  （段の冊数は 20 秒だけ覚える）
     prog = {r["id"]: r for r in connectors.describe_all()}["ndl_text"]["progress"]
-    assert prog["stages"]["P1"] == 3 and prog["queued"] >= 1 and prog["eta_days"] >= 1
+    assert prog["stages"]["P1"] == 2 and prog["queued"] == 0 and prog["eta_days"] == 0
+
+
+def _gate_setup(monkeypatch, registered: bool):
+    calls: list = []
+    for pid in ("71", "72", "73"):
+        book(pid, "542")
+    monkeypatch.setattr(connectors, "_http", fake_ndl({"https://lab.ndl.go.jp/": (200, {}, F.layout_zip("71"))}, calls))
+    enable("ndl_text")
+    cfg = connectors.load()
+    cfg["connectors"]["ndl_text"]["settings"]["contact_registered"] = registered
+    connectors.save(cfg)
+    return calls
+
+
+def test_contact_gate_stops_at_1000_books_when_not_registered(client, monkeypatch):
+    """contact_registered が偽（既定）のとき、累計が 1,000 冊に達した時点で自動で止まり（状態 need_contact・理由つき）、800 冊からは知らせだけ。冊数は cursor の累計を模擬で積む。"""
+    assert connectors.load()["connectors"]["ndl_text"]["settings"]["contact_registered"] is False      # コードの既定は偽
+    calls = _gate_setup(monkeypatch, False)
+    connectors.set_cursor("ndl_text", total_fetched=800)
+    assert cd(client).get(f"{A}/status").json()["contact"]["notice"] is True and cd(client).get(f"{A}/status").json()["state"] != "need_contact"
+    connectors.set_cursor("ndl_text", total_fetched=999)
+    res = run(connectors.run_one("ndl_text"))
+    assert len(calls) == 1 and connectors.cursor_of("ndl_text")["total_fetched"] == 1000      # 1,000 冊目を取ったところで止まる（2 冊目は取らない）
+    st = cd(client).get(f"{A}/status").json()
+    assert st["state"] == "need_contact" and st["reason"] == "contact_not_registered" and st["contact"] == {"registered": False, "limit": 1000, "fetched": 1000, "notice": True}
+    res = run(connectors.run_one("ndl_text"))
+    assert len(calls) == 1 and "連絡" in res["note"]      # 以後は取りに行かない
+
+
+def test_contact_gate_does_not_stop_when_registered(client, monkeypatch):
+    """contact_registered が真なら、1,000 冊を超えても止めない（礼儀の予算だけが止める）。"""
+    calls = _gate_setup(monkeypatch, True)
+    connectors.set_cursor("ndl_text", total_fetched=1000)
+    run(connectors.run_one("ndl_text"))
+    assert len(calls) == 3 and connectors.cursor_of("ndl_text")["total_fetched"] == 1003
+    assert cd(client).get(f"{A}/status").json()["state"] != "need_contact"
 
 
 def test_status_backoff_and_done_today(client):
@@ -373,11 +395,11 @@ def test_settings_validation_and_delay_sec(monkeypatch):
     """深さ・分野・待ちの検査。delay_sec は min_gap（3 秒）より狭められず、広げられる。"""
     cfg = connectors.load()
     s = cfg["connectors"]["ndl_text"]["settings"]
-    assert {"fields", "depth", "field_weights", "daily_books", "delay_sec", "image_cache_gb", "contact_ack"} <= set(s)
+    assert {"fields", "depth", "field_weights", "daily_books", "delay_sec", "image_cache_gb", "contact_registered"} <= set(s)
     for bad in ({"depth": "P2"}, {"fields": ["nope"]}, {"delay_sec": 1}, {"daily_books": 0}, {"image_cache_gb": 0}, {"weights": {"x": 1}}, {"field_weights": {"Bad Code": 1}}):
         with pytest.raises(connectors.ConnectorError):
             connectors.normalize_settings("ndl_text", bad)
-    ok = connectors.normalize_settings("ndl_text", {"depth": "P4", "fields": ["electrical", "physics.mechanics"], "delay_sec": 10, "contact_ack": True, "weights": {"demand": 2}})
+    ok = connectors.normalize_settings("ndl_text", {"depth": "P4", "fields": ["electrical", "physics.mechanics"], "delay_sec": 10, "weights": {"demand": 2}})
     assert ok["weights"] == {"field": 1.0, "demand": 2.0, "links": 0.1, "quality": 0.5} and ok["fields"] == ["electrical", "physics.mechanics"]
     with pytest.raises(connectors.ConnectorError):
         connectors.normalize_settings("ndl_catalog", {"fields": ["x.y"]})

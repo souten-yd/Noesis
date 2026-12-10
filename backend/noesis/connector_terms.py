@@ -121,13 +121,13 @@ TERMS: dict[str, dict] = {
         "storage": "書誌（永続的識別子・題・巻次・著者・出版者・出版日・容量・NDC・NDC9・NDLC・件名・公開範囲・権利区分）と分類だけ保存。許諾・裁定の資料も書誌だけ（本文は持たない）",
         "redistribution": "conditional", "rate": "一括ファイル（dataset_YYYYMM_t_internet_NN.zip）を月 1 回・直列・3 秒以上あけて取る。API ではないので NDL への負荷は小さい",
         "tos_url": "https://www.ndl.go.jp/jp/dlib/standards/opendataset/index.html", "checked_at": "2026-12-11",
-        "notes": "出典「国立国会図書館」を表示する。継続して取る場合は、申請の要否にかかわらず利用の連絡を求められる（https://ndlsearch.ndl.go.jp/help/api）。連絡は利用者が出す（連絡先が要るため。1,000 冊を超える前に）。分類表（NDC）の文言は写さず、記号だけを持つ。", "ai_use": "allowed"},
+        "notes": "出典「国立国会図書館」を表示する。継続して取る場合は、申請の要否にかかわらず利用の連絡を求められる（https://ndlsearch.ndl.go.jp/help/api）。連絡は利用者が出す（設定 contact_registered）。分類表（NDC）の文言は写さず、記号だけを持つ。", "ai_use": "allowed"},
     "ndl_text": {
         "status": "partial", "license": "保護期間満了の資料の本文（OCR）は PDM。AI・RAG への利用の公式の言及は無い。許諾・裁定の資料は取らない（書誌だけ）。個人・非営利は申請不要",
         "storage": "layouttext・fulltext の ZIP を原本としてそのまま保存（原本の置き場・容量の上限と LRU）。本文・目次・OCR の質は分野 books の文書へ。ページの画像は IIIF から 1 枚ずつ（必要になったときだけ）",
         "redistribution": "conditional", "rate": "頻度の数値は非公表。多重アクセスは避ける。直列・1 件ごとに 3 秒以上・1 日 300 冊まで。429・5xx は指数で待ち、3 回続いたらその日は止める",
         "tos_url": "https://lab.ndl.go.jp/service/tsugidigi/apiinfo/", "checked_at": "2026-12-11",
-        "notes": "User-Agent は汎用名 Noesis-fetcher/<版>（連絡先は入れない）。fulltext/layouttext が 403（This PID is not allowed）の本は「全文なし」と記録して再試行しない。出典と「編集・加工した」旨を資料の詳細に出す。継続利用の連絡は利用者が出す。", "ai_use": "allowed"},
+        "notes": "User-Agent は汎用名 Noesis-fetcher/<版>（連絡先は入れない）。fulltext/layouttext が 403（This PID is not allowed）の本は「全文なし」と記録して再試行しない。出典と「編集・加工した」旨を資料の詳細に出す。継続利用の連絡は利用者が出す（設定 contact_registered）。", "ai_use": "allowed"},
 }
 
 for _id, _t in TERMS.items():
