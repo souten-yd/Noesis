@@ -251,7 +251,8 @@ def test_link_token_cannot_call_any_management_api(client, cd):
                       ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}"),
                       ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("GET", "/api/v1/board/pitfalls"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
                       ("POST", "/api/v1/board/tasks/{uid}/transition"), ("POST", "/api/v1/board/tasks/{uid}/gate"),
-                      ("GET", "/api/v1/skills/ledger/state"), ("PUT", "/api/v1/skills/ledger/state"), ("POST", "/api/v1/skills/ledger/migrate"), ("GET", "/api/v1/skills/ledger/export"), ("POST", "/api/v1/skills/ledger/evaluate")}      # 掲示板（機械の鍵＝link。権限は board_machines の roles で絞る）      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
+                      ("GET", "/api/v1/skills/ledger/state"), ("PUT", "/api/v1/skills/ledger/state"), ("POST", "/api/v1/skills/ledger/migrate"), ("GET", "/api/v1/skills/ledger/export"), ("POST", "/api/v1/skills/ledger/evaluate"),
+                      ("POST", "/api/v1/knowledge/demand"), ("POST", "/api/v1/atlas/mentions"), ("POST", "/api/v1/atlas/classes"), ("POST", "/api/v1/atlas/books/{pid}/priority"), ("DELETE", "/api/v1/atlas/books/{pid}/priority")}      # Knowledge Atlas（link_user の書き込み。test_atlas が権限を確かめる）      # 掲示板（機械の鍵＝link。権限は board_machines の roles で絞る）      # 知識の書き込み（N2）。入口 intake が分野・スコープ・policy を検査する
     checked = 0
     for route in api_routes(client.app):
         calls = _calls(route.dependant)
