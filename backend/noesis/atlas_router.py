@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from noesis import atlas, conn_ndl, ndl_store
+from noesis import atlas, atlas_claims, conn_ndl, ndl_store
 from noesis.auth import AuthUser, link_user
 from noesis.db import get_news_db
 from noesis.knowledge import access
@@ -52,8 +52,9 @@ async def field_concepts(code: str, limit: int = 50, cursor: str = "", sub: str 
 
 
 @router.get("/atlas/concepts/{concept_id}")
-async def concept(concept_id: int, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.concept_card(db, concept_id, vault=_vault(user, include_vault)))
+async def concept(concept_id: int, include_vault: bool = False, include_hidden: int = 0, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    """概念の札。項目（claims）は状態 → as_of の新しい順 → 根拠の数。status=wrong は既定で返さず、include_hidden=1 のときだけ理由つきで返す。"""
+    return await _run(lambda: atlas.concept_card(db, concept_id, vault=_vault(user, include_vault), include_hidden=bool(include_hidden)))
 
 
 @router.get("/atlas/books")
@@ -207,6 +208,64 @@ async def include(pid: str, user: AuthUser = Depends(link_user)):
     if not pid.isdigit():
         raise HTTPException(status_code=422, detail="PID は数字だけです")
     return await _run(atlas.include_book, pid)
+
+
+class EvidenceRow(BaseModel):
+    kind: str = Field(max_length=12)
+    stance: str = Field(default="support", max_length=10)
+    ref: str = Field(default="", max_length=200)
+    quote: str = Field(default="", max_length=300)
+    quote_modern: str = Field(default="", max_length=300)
+
+
+class ClaimRow(BaseModel):
+    doc_ident: str = Field(max_length=300)
+    chunk_ord: int = Field(default=0, ge=0)
+    entity_id: int | None = None
+    concept: str = Field(default="", max_length=200)
+    kind: str = Field(default="other", max_length=16)
+    text: str = Field(min_length=1, max_length=2000)
+    value: str = Field(default="", max_length=120)
+    quote: str = Field(min_length=1, max_length=300)      # 本の原文の引用（チャンクにそのまま無ければ断る）
+    quote_modern: str = Field(default="", max_length=300)
+    as_of: int | None = Field(default=None, ge=0, le=3000)
+    valid_from: str = Field(default="", max_length=10)
+    valid_to: str = Field(default="", max_length=10)
+    rank: str = Field(default="normal", max_length=12)
+    model: str = Field(default="", max_length=200)
+    evidences: list[EvidenceRow] = Field(default_factory=list, max_length=20)
+
+
+class ClaimsBody(BaseModel):
+    version: str = Field(min_length=1, max_length=16)
+    claims: list[ClaimRow] = Field(min_length=1, max_length=200)
+
+
+@router.post("/atlas/claims")
+async def claims(body: ClaimsBody, user: AuthUser = Depends(link_user)):
+    """知識の項目と根拠の書き戻し（冪等・版つき）。quote が原文に無い行は理由つきで断る。新しい項目は status=unverified。"""
+    for c in body.claims:
+        if c.rank not in atlas_claims.RANKS or any(e.kind not in atlas_claims.EVIDENCE_KINDS or e.stance not in atlas_claims.STANCES for e in c.evidences):
+            raise HTTPException(status_code=422, detail="rank・根拠の kind・stance が正しくありません")
+    return await _run(atlas_claims.put_claims, [c.model_dump() for c in body.claims], body.version)
+
+
+class StatusBody(BaseModel):
+    status: str = Field(max_length=12)
+    reason: str = Field(max_length=24)      # 符号: legacy_unit・superseded_standard・ocr_suspect・contradicted・wiki_mismatch・rule・human
+    decided_by: str = Field(max_length=8)      # rule・verify・human
+    note: str = Field(default="", max_length=300)
+    rank: str = Field(default="", max_length=12)
+    valid_to: str = Field(default="", max_length=10)
+    superseded_by: str = Field(default="", max_length=120)
+    model: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=16)
+
+
+@router.post("/atlas/claims/{claim_id}/status")
+async def claim_status(claim_id: int, body: StatusBody, user: AuthUser = Depends(link_user)):
+    """項目の状態を変える（理由と、決めたのが rule・verify・human のどれかは必須）。変更の履歴は消さずに残る。"""
+    return await _run(lambda: atlas_claims.set_status(claim_id, **body.model_dump()))
 
 
 class ClassRow(BaseModel):

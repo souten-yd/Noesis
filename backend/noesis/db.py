@@ -250,6 +250,19 @@ class Claim(Base):
     document_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public")
     ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
+    # 知識の項目の状態と鮮度（計画 §12。Atlas の本の項目。ニュースの主張は既定のまま）: status＝confirmed・unverified・outdated・disputed・wrong（wrong だけ既定で隠す）
+    # rank＝preferred・normal・deprecated（Wikidata と同じ意味）。as_of＝本の刊行年。reason＝理由の符号。checks＝確かめの記録と状態の変更の履歴（JSON の配列。消さずに足す）
+    status: Mapped[str] = mapped_column(String(12), default="unverified", server_default="unverified")
+    rank: Mapped[str] = mapped_column(String(12), default="normal", server_default="normal")
+    as_of: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    valid_from: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    valid_to: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    superseded_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    reason: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    evidence_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    independent_book_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    checks: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
 
 
 class Measurement(Base):
@@ -432,6 +445,11 @@ class Evidence(Base):
     confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     # 根拠の段階（extract.quote_tier）: exact（原文の引用に一致）・paraphrase（言い換え）・none（無し）。古い行は ""（grounded で読み替える）
     tier: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    # Atlas の根拠の形（計画 §12.1）: kind＝quote・other_book・wiki・standard、stance＝support・contradict、ref＝出どころ（他の本の識別子・規格番号・URL）、quote_modern＝現代語の層の同じ範囲
+    kind: Mapped[str] = mapped_column(String(12), default="quote", server_default="quote")
+    stance: Mapped[str] = mapped_column(String(10), default="support", server_default="support")
+    ref: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    quote_modern: Mapped[str] = mapped_column(String(300), default="", server_default="")
     # 全文での一括の判定（analysis.py の③）: yes・partial・no。"" は判定していない（①だけ・判定の失敗・判定を切にした取り出し）。確かさへの効かせ方は rel_quality.verdict_conf
     verdict: Mapped[str] = mapped_column(String(8), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1142,7 +1160,14 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"), ("evidences", "verdict", "VARCHAR(8) NOT NULL DEFAULT ''"),
                                         ("claims", "cond", "TEXT NOT NULL DEFAULT ''"), ("jobs", "target", "VARCHAR(200) NOT NULL DEFAULT ''"),
                                         ("knowledge_mentions", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"), ("knowledge_mentions", "ai_use", "VARCHAR(12) NOT NULL DEFAULT 'allowed'"),
-                                        ("knowledge_mentions", "quote_modern", "VARCHAR(600) NOT NULL DEFAULT ''")]
+                                        ("knowledge_mentions", "quote_modern", "VARCHAR(600) NOT NULL DEFAULT ''"),
+                                        ("claims", "status", "VARCHAR(12) NOT NULL DEFAULT 'unverified'"), ("claims", "rank", "VARCHAR(12) NOT NULL DEFAULT 'normal'"), ("claims", "as_of", "INTEGER"),
+                                        ("claims", "valid_from", "VARCHAR(10) NOT NULL DEFAULT ''"), ("claims", "valid_to", "VARCHAR(10) NOT NULL DEFAULT ''"),
+                                        ("claims", "superseded_by", "VARCHAR(120) NOT NULL DEFAULT ''"), ("claims", "reason", "VARCHAR(24) NOT NULL DEFAULT ''"),
+                                        ("claims", "confidence", "FLOAT NOT NULL DEFAULT 0"), ("claims", "evidence_count", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("claims", "independent_book_count", "INTEGER NOT NULL DEFAULT 0"), ("claims", "checks", "TEXT NOT NULL DEFAULT '[]'"),
+                                        ("evidences", "kind", "VARCHAR(12) NOT NULL DEFAULT 'quote'"), ("evidences", "stance", "VARCHAR(10) NOT NULL DEFAULT 'support'"),
+                                        ("evidences", "ref", "VARCHAR(200) NOT NULL DEFAULT ''"), ("evidences", "quote_modern", "VARCHAR(300) NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）

@@ -34,3 +34,10 @@
 - **上書き**: `POST /atlas/books/{pid}/include`（取り込むに変える。basis=manual）。`priority` の pin は hold・exclude を越えて include に戻す（basis=pin）。manual・pin の判定は LLM の書き戻しで上書きしない。選別・上書きは P1 の本だけ（埋め込みのある本は 409）。
 - **鍵の範囲**: `knowledge_mentions` に `sensitivity`・`ai_use`（書き戻しのとき元の文書から引き継ぐ。新しく作る概念の物も同じ区分）・`quote_modern`（任意）。読み出しの API（体系・分野の概念・概念の札・概念の本・本の概念・提案）は、既定は公開だけ。金庫の文書から来た根拠は件数にも入れず、金庫の物は 404。`include_vault=true` は vault を許した連携の鍵だけ（無ければ 403）。`knowledge_mentions` は同期の区分つきの表に入れた。
 - `/atlas/status`・`progress` に `triage`（include・hold・exclude・undecided）。
+
+## 知識の項目の状態と根拠（計画 §12）— 新しい表は作らず claims・evidences を広げた
+- **claims** に status（confirmed・unverified・outdated・disputed・wrong）・rank・as_of・valid_from・valid_to・superseded_by・reason・confidence・evidence_count・independent_book_count・checks を足した（古い DB へは起動時に足し、既存の行は unverified・normal）。区分（sensitivity・ai_use）は元から持つ列を使い、元の文書から引き継ぐ。
+- **evidences** に kind（quote・other_book・wiki・standard）・stance（support・contradict）・ref・quote_modern。tier は A（引用の照合）の結果として従来どおり。
+- `POST /atlas/claims`（冪等・版つき。quote が原文に無い行は断る。新しい項目は unverified。本は news DB の documents に ident `ndl:<PID>` で 1 行作って結ぶ）。`POST /atlas/claims/{id}/status`（reason の符号と decided_by＝rule・verify・human は必須。履歴は checks に消さずに足す。human の判断は規則・検証で上書きしない）。
+- 確かさ（confidence）は規則で合成（引用の一致 0.5・独立の本ごとに +0.15〔最大 +0.3〕・反対の根拠ごとに −0.25・〓 の率で減点）。独立の本は、同じ著者・出版社を 1 つに数える。
+- 概念の札は `claims`（状態 → as_of の新しい順 → 根拠の数）・`hidden_claims`（隠した件数）を返す。**wrong は既定で返さず**、`include_hidden=1` のときだけ理由・決めた者つきで返す。定義は項目（kind=definition）から出し、無いあいだは mentions の引用。区分は鍵の範囲で絞る。

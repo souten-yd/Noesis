@@ -135,7 +135,7 @@ ROUTES: tuple[Route, ...] = (
           _o("skills_router.py", "skills.py", "board_guard.py"), "link",
           "台帳へ書くのは skills の権限のある機械だけ（管理者が与える）。秘密らしい値は断る。ダウンロードしたスキルの同じ版の中身は変えられない。スキルの本文・検査の箱・配り・外への通信の許可リストの強制は ControlDeck の手元に残る"),
     Route("link-atlas", "controldeck", "knowledge", "api", "Knowledge Atlas（図書の体系）の読み書き: 分野の木・概念の札・本の一覧・ページの画像（置き場 → 無ければ IIIF から 1 枚）・引かれた文書（需要）・概念との結びと分類の書き戻し。仕事 atlas.p2〜p5 は /jobs/claim・/jobs/complete", ("link_token", "budget", "no_secrets"),
-          _o("atlas_router.py", "atlas.py", "atlas_priority.py"), "link",
+          _o("atlas_router.py", "atlas.py", "atlas_priority.py", "atlas_claims.py"), "link",
           "連携の鍵（scope=link）だけ。session・読み取りのトークンは 403。結びの引用 quote はチャンクの原文にあるものだけ受ける。書き戻しは冪等・版つき。優先度の重みは connector ndl_text の設定。ページの画像は connector の礼儀（入・切・予算・直列・間隔）を通る"),
     Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）", ("link_token", "no_secrets"),
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),

@@ -301,7 +301,7 @@ def field_concepts(db: Session, code: str, limit: int = 50, *, cursor: str = "",
             "next_cursor": str(skip + limit) if more else ""}
 
 
-def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool = False) -> dict:
+def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool = False, include_hidden: bool = False) -> dict:
     """概念の札: 名前・別名・上位と下位（part_of）・関連・根拠の本と断片（原文の引用）。"""
     sens = sens_of(vault)
     ent = db.get(Entity, int(entity_id))
@@ -335,6 +335,14 @@ def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool
                     .order_by(KnowledgeMention.confidence.desc(), KnowledgeMention.id).limit(max(1, min(int(mentions), 100)))).all()
     books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0)
     extras = _concept_extras(db, ent, sens)
+    from noesis import atlas_claims
+
+    cl = atlas_claims.claims_of(db, ent.id, sens, include_hidden=include_hidden)
+    extras["claims"], extras["hidden_claims"] = cl["claims"], cl["hidden_count"]      # 項目（状態 → 新しさ → 根拠の数。wrong は include_hidden のときだけ）
+    defs = [c for c in cl["claims"] if c["kind"] == "definition"]
+    if defs:      # 定義は項目から（状態の順・wrong は既定で隠す）。項目が無いあいだは mentions の引用（従来）
+        extras["definitions"] = [{"text": c["text"], "status": c["status"], "as_of": c["as_of"], "quote": next((e["quote"] for e in c["evidences"] if e["kind"] == "quote"), ""),
+                                  "quote_modern": next((e["quote_modern"] for e in c["evidences"] if e["kind"] == "quote"), ""), "claim_id": c["id"], "book": c["book"]} for c in defs]
     return {"id": ent.id, "name": ent.name, "type": ent.type, "aliases": aliases, "parents": parents, "children": children, "related": other, "books": books, **extras,
             "mentions": [{"shard": m.shard, "doc_ident": m.doc_ident, "pid": m.doc_ident.split(":", 1)[-1], "chunk_ord": m.chunk_ord, "role": m.role, "quote": m.quote, "quote_modern": m.quote_modern, "basis": m.basis,
                           "confidence": m.confidence, "review_status": m.review_status} for m in ms]}
