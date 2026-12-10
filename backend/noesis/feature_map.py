@@ -91,6 +91,9 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("retrieval.py", "retrieval_router.py", "searchindex.py", "rcache.py", "docstore.py", "artifacts.py", "changes.py", "ztext.py")]),
     _f("knowledge-shards", "知識の分野", "think", "知識（ニュース以外の資料）の分野ごとの DB・金庫・入口 intake・スコープつき API", api=["/knowledge"],
        code=[_B + "knowledge/**", _B + "knowledge_router.py", _F + "api/knowledge.ts"], docs=["KNOWLEDGE.md"]),
+    _f("atlas", "技術の体系（Knowledge Atlas）", "think", "国会図書館の図書（分野 books）の書誌・全文・体系の表（分野・分類・概念との結び・需要）・優先度・仕事 atlas.p2〜p5・原本の置き場",
+       api=["/atlas", "/knowledge/books", "/knowledge/demand"],
+       code=[_B + n for n in ("atlas.py", "atlas_priority.py", "atlas_router.py", "conn_ndl.py", "ndl_store.py", "ja_normalize.py", "knowledge/quota.py")] + [_B + "data/kyuji_shinji.json"], docs=["ATLAS.md"]),
     _f("translate", "翻訳", "think", "軽い翻訳（QuickMT）・訳の検査・キャッシュ", api=["/translate"],
        code=[_B + n for n in ("translate.py", "translate_flow.py", "translate_router.py")] + [_F + "api/translate.ts", _N + "TranslateCard.tsx"]),
     # ---------------------------------------------------------------- 整える

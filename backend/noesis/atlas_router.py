@@ -1,0 +1,192 @@
+"""Knowledge Atlas の API（/api/v1。計画 §10 の契約）。**つないだ ControlDeck の連携の鍵（scope=link）だけ**が読み書きできる（link_user。session・読み取りのトークンは 403）。
+
+読む: GET /atlas/taxonomy・/atlas/fields/{code}/concepts・/atlas/concepts/{id}・/atlas/books・/atlas/progress、GET /knowledge/books/{pid}/page/{koma}（原本の置き場 → 無ければ IIIF から 1 枚）。
+書く（冪等）: POST /knowledge/demand（引かれた文書）・/atlas/mentions・/atlas/classes（PC が P3・P5 の結果を書き戻す）。
+本文・チャンク・埋め込みの書き込みは既存の POST /knowledge/documents（intake の 1 つの入口）。仕事は既存の POST /jobs/claim・/jobs/complete（種類 atlas.p2〜p5）。
+"""
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from noesis import atlas, conn_ndl, ndl_store
+from noesis.auth import AuthUser, link_user
+from noesis.db import get_news_db
+from noesis.knowledge.registry import ShardError
+
+router = APIRouter(tags=["atlas"])
+
+
+def _err(exc: Exception):
+    status = getattr(exc, "status", 422)
+    raise HTTPException(status_code=status, detail=getattr(exc, "message", str(exc))) from None
+
+
+async def _run(fn, *args, **kwargs):
+    try:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    except (atlas.AtlasError, ShardError, ndl_store.StoreError) as exc:
+        _err(exc)
+
+
+@router.get("/atlas/taxonomy")
+async def taxonomy(scheme: str = "field", user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(atlas.tree, db, scheme)
+
+
+@router.get("/atlas/fields/{code}/concepts")
+async def field_concepts(code: str, limit: int = 50, cursor: str = "", sub: str = "", user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.field_concepts(db, code, limit, cursor=cursor, sub=sub))
+
+
+@router.get("/atlas/concepts/{concept_id}")
+async def concept(concept_id: int, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(atlas.concept_card, db, concept_id)
+
+
+@router.get("/atlas/books")
+async def books(field: str = "", sub: str = "", q: str = "", stage: str = "", cursor: str = "", limit: int = 50, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.books(db, field=sub or field, q=q, stage=stage, cursor=cursor, limit=limit))
+
+
+@router.get("/atlas/progress")
+async def progress(user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(atlas.progress, db)
+
+
+@router.get("/atlas/status")
+async def status(user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(atlas.status, db)
+
+
+@router.get("/atlas/suggest")
+async def suggest(q: str = "", limit: int = 8, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(atlas.suggest, db, q, limit)
+
+
+@router.get("/atlas/concepts/{concept_id}/books")
+async def concept_books(concept_id: int, decade: int | None = None, cursor: str = "", limit: int = 50, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    return await _run(lambda: atlas.concept_books(db, concept_id, decade=decade, cursor=cursor, limit=limit))
+
+
+@router.get("/atlas/books/{pid}/concepts")
+async def book_concepts(pid: str, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.book_concepts, db, pid)
+
+
+class PriorityBody(BaseModel):
+    target: str = Field(default="P5", max_length=2)
+
+
+@router.post("/atlas/books/{pid}/priority")
+async def priority_set(pid: str, body: PriorityBody | None = None, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    """「この本を深く読む」（最優先の列へ）。応答に列の位置。"""
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.priority_set, db, pid, (body or PriorityBody()).target)
+
+
+@router.delete("/atlas/books/{pid}/priority")
+async def priority_unset(pid: str, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.priority_unset, db, pid)
+
+
+@router.get("/knowledge/books/{pid}/page/{koma}/text")
+async def page_text(pid: str, koma: int, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
+    """ページの原文（行の type・bbox・conf・text・text_norm、ページの寸法、章・節）。"""
+    try:
+        ndl_store.pid_dir(pid)
+        ndl_store.page_name(koma)
+    except ndl_store.StoreError as exc:
+        _err(exc)
+    return await _run(atlas.page_text, db, pid, koma)
+
+
+@router.get("/knowledge/books/{pid}/page/{koma}")
+async def page(pid: str, koma: int, w: int | None = None, cached_only: int = 0, user: AuthUser = Depends(link_user)):
+    """ページの画像（JPEG）。w は幅（64〜2400。既定 1200）。cached_only=1 は置き場だけを見て、無ければ 204。取りに行っているあいだは 202（Retry-After）。
+    置き場に無ければ IIIF から 1 枚取って溜める（connector ndl_text の礼儀・予算の下）。"""
+    try:
+        ndl_store.pid_dir(pid)
+        ndl_store.page_name(koma, w)
+    except ndl_store.StoreError as exc:
+        _err(exc)
+    try:
+        data = await conn_ndl.fetch_page(pid, koma, w, cached_only=bool(cached_only))
+    except conn_ndl.PageBusy:
+        return Response(status_code=202, headers={"Retry-After": "2"})
+    except conn_ndl.PageError as exc:
+        _err(exc)
+    if data is None:
+        return Response(status_code=204)
+    return Response(content=data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"})
+
+
+class DemandBody(BaseModel):
+    idents: list[str] = Field(min_length=1, max_length=200)
+    source: str = Field(default="search", max_length=12)
+    shard: str = Field(default="books", max_length=31)
+
+
+@router.post("/knowledge/demand")
+async def demand(body: DemandBody, user: AuthUser = Depends(link_user)):
+    if body.shard != atlas.SHARD:
+        raise HTTPException(status_code=422, detail="需要を数える分野は books だけです")
+    return await _run(atlas.record_demand, body.idents, body.source, shard=body.shard)
+
+
+class MentionRow(BaseModel):
+    doc_ident: str = Field(max_length=300)
+    chunk_ord: int = Field(default=0, ge=0)
+    entity_id: int | None = None
+    concept: str = Field(default="", max_length=200)      # entity_id の代わりに名前（無ければ type=concept の物を作る）
+    role: str = Field(default="mention", max_length=16)
+    quote: str = Field(default="", max_length=600)
+    basis: str = Field(default="extracted", max_length=16)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    review_status: str = Field(default="pending", max_length=10)
+
+
+class MentionsBody(BaseModel):
+    shard: str = Field(default="books", max_length=31)
+    version: str = Field(min_length=1, max_length=16)
+    mentions: list[MentionRow] = Field(min_length=1, max_length=500)
+
+
+@router.post("/atlas/mentions")
+async def mentions(body: MentionsBody, user: AuthUser = Depends(link_user)):
+    if body.shard != atlas.SHARD:
+        raise HTTPException(status_code=422, detail="結ぶ分野は books だけです")
+    rows = []
+    for m in body.mentions:
+        if m.role not in atlas.ROLES or m.review_status not in atlas.REVIEW:
+            raise HTTPException(status_code=422, detail="role か review_status が正しくありません")
+        rows.append({**m.model_dump(), "version": body.version})
+    return await _run(atlas.put_mentions, rows, shard=body.shard)
+
+
+class ClassRow(BaseModel):
+    doc_ident: str = Field(max_length=300)
+    scheme: str = Field(max_length=12)
+    code: str = Field(min_length=1, max_length=80)
+    basis: str = Field(default="inferred", max_length=12)
+
+
+class ClassesBody(BaseModel):
+    version: str = Field(min_length=1, max_length=16)
+    classes: list[ClassRow] = Field(min_length=1, max_length=500)
+
+
+@router.post("/atlas/classes")
+async def classes(body: ClassesBody, user: AuthUser = Depends(link_user)):
+    for c in body.classes:
+        if c.scheme not in atlas.SCHEMES or c.basis not in atlas.BASES:
+            raise HTTPException(status_code=422, detail="scheme か basis が正しくありません")
+    return await _run(atlas.put_classes_api, [c.model_dump() for c in body.classes])

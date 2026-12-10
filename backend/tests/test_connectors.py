@@ -81,7 +81,7 @@ def test_every_connector_has_terms_and_new_ones_default_off():
     """利用条件の記録が全 connector にあり（確かめた日・公式の URL）、新しい connector は既定で切、既存の載せ替えは入。"""
     for cid, spec in connectors.SPECS.items():
         t = TERMS[cid]
-        assert t["checked_at"] == "2026-11-25" and t["tos_url"].startswith("https://") and t["status"] in ("confirmed", "partial", "per_site", "unconfirmed")
+        assert t["checked_at"] in ("2026-11-25", "2026-12-11") and t["tos_url"].startswith("https://") and t["status"] in ("confirmed", "partial", "per_site", "unconfirmed")
         assert connectors.conf(cid)["enabled"] is (spec.adapted or spec.default_on)      # default_on は利用者が入れると決めた arxiv_api だけ
     assert [c for c, sp in connectors.SPECS.items() if sp.default_on] == ["arxiv_api"] and TERMS["arxiv_api"]["status"] == "confirmed"
     assert TERMS["hn_search"]["status"] == "unconfirmed" and connectors.needs_ack("hn_search")

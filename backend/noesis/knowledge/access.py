@@ -73,6 +73,10 @@ def list_shards(scope: pool.Scope, *, detail: bool = False) -> list[dict]:
             row.update(docs=0, body_chars=0, latest_seq=0)
         if detail:
             row.update(index_bytes=_file_size(sh.id, shardstore.INDEX_FILE), body_bytes=_file_size(sh.id, shardstore.BODY_FILE), index_open=sh.id in opened_i, body_open=sh.id in opened_b)
+            from noesis.knowledge import quota
+
+            if registry.limits(sh.id):
+                row["quota"] = {**quota.status(sh.id), "recorded": registry.usage(sh.id)}      # 容量の上限と大きさ（上限を持つ分野だけ）
         out.append(row)
     return out
 

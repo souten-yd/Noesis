@@ -13,17 +13,16 @@ import hashlib
 import json
 import re
 import sqlite3
-import unicodedata
 
 import numpy as np
 
 from noesis import timeutil
-from noesis import searchindex
+from noesis import ja_normalize, searchindex
 
 # 日本語の全文検索は bigram（CJK の連なりを Python で 2 文字ずつに切り、空白で区切って unicode61 に入れる）。実測（ニュースの写し 13,302 件・2026-11-30）で trigram より
 # 2 字の語が引ける（Recall@10 0.00→0.99）・索引が約 3 分の 1・p50 約 1 ms。英数字の語はそのまま語（porter の語幹）として入る。
 TOKENIZE = "porter unicode61 remove_diacritics 2"
-FTS_VERSION = "bi1"
+FTS_VERSION = "bi2"      # bi2: 新旧字体・字の間の空白の寄せ（ja_normalize）を入れた。古い索引は開くとき 1 回だけ作り直す
 CHUNK_SPAN = 1 << 24        # チャンクの索引の rowid = doc_id * CHUNK_SPAN + ord（中身を持たない表なので、消すときに rowid が要る）
 _CJK = "぀-ヿ㐀-鿿ｦ-ﾟ々ー"
 _RUN = re.compile(f"[{_CJK}]+")
@@ -72,7 +71,8 @@ def connect(path, schema: str) -> sqlite3.Connection:
 
 
 def norm(text: str) -> str:
-    return unicodedata.normalize("NFKC", text or "").lower()
+    """索引・問い合わせの寄せ（NFKC・小文字・新旧字体・字の間の空白。ja_normalize の 1 つの関数）。"""
+    return ja_normalize.normalize(text, fold_case=True)
 
 
 def bigrams(text: str) -> str:
@@ -299,8 +299,8 @@ def _split(q: str) -> tuple[list[str], list[str]]:
     """問いを語に分ける（NFKC・小文字・空白で区切る・重複なし・最大 TERMS_MAX）。(索引で引く語, 1 字の語)。
     索引で引く語は bigram の並び（CJK は 2 文字ずつの句・英数字は語）に直した文字列。1 字の語・記号だけの語は索引で引かない（本文・題・要旨に含まれるかを後で見る）。"""
     seen: list[str] = []
-    for t in norm(q).split():
-        if t not in seen:
+    for t in (norm(x) for x in q.split()):      # 語に分けてから寄せる（寄せは CJK の間の空白を除くので、先に norm すると語がつながる）
+        if t and t not in seen:
             seen.append(t)
     keyed, short = [], []
     for t in seen[:TERMS_MAX]:

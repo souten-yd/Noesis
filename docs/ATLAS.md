@@ -1,0 +1,29 @@
+# Knowledge Atlas（図書の体系）— Noesis 側（波 1）
+
+計画の正本は ControlDeck 側の `docs/PLAN-knowledge-atlas.md`（§1.3・§3.3・§4・§10）。ここには Noesis が持つ部分の実装と使い方だけを書く。
+
+## 何があるか
+- **分野 `books`**（knowledge shard。公開・index_only が既定）。容量の上限 `limits`（db_mb・artifacts_mb）と最後に測った大きさ `usage` を `shards.json` に持つ（`knowledge/quota.py`・`GET /knowledge/shards?detail=true` の quota）。
+- **connector `ndl_catalog`（P0・月 1 回）**: NDL オープンデータセットの書誌 TSV（`dataset_YYYYMM_t_internet_NN.zip`）から、対象の NDC（既定 4・5 類）・権利区分・公開範囲の図書を、`ndl:<PID>` の「書誌だけ」の文書で入れる。保護期間満了は全文を持てる（store_fulltext）、許諾・裁定は書誌だけ。取り込み済み（P1 以上）の文書は書誌で上書きしない。
+  ファイル名は設定の月（例 202602）と NN を 01 から 404 まで進める。取り終えたら次の月の 01 を 1 回だけ探す（Range の GET）。
+- **connector `ndl_text`（P1・毎晩）**: 優先度（`atlas_priority`）の高い本から、`layouttext/{PID}`（無ければ `fulltext/{PID}`）を取り、生の ZIP を `data_dir/artifacts/ndl/<PID>/` へ保存、コマごとの本文・目次・OCR の質（CONF の平均・〓 の率）を文書へ入れて stage を P1 にする。403 は「全文なし」と記録して再試行しない。
+  礼儀: 直列・3 秒以上・1 日 300 冊（`daily_items`）。429/5xx は指数で待ち（次の実行へ回す）、3 回続いたらその日は止める。User-Agent は `Noesis-fetcher/<版>`（連絡先なし）。
+- **汎用の続き（cursor）**: `connectors.Ctx.cursor()`・`save_cursor(**kv)`・`more`・`wait_s`。位置は `state[cid]["cursor"]` に持ち、`more` のとき `resume_minutes`（と待ち）のあとに続きを走らせる（interval を待たない）。既存の connector の自前の持ち方（arxiv_api の last_* など）には触れない。
+- **体系の表**（news DB・repl_log の対象）: `taxonomy`（分野 12・NDC の記号の範囲で定義）・`doc_classes`・`knowledge_mentions`。計画の 3 表に、需要の置き場として `knowledge_demand` を足した。`jobs.target` 列（atlas の仕事の対象）も足した（古い DB へは起動時に足す）。
+- **仕事 `atlas.p2`〜`atlas.p5`**: 対象は `doc:books:<ident>`。段の条件（P1→p2・P2→p3・P3→p4〔〓 の率が高い本〕・P3/P4→p5〔概念に結ばれた本〕）に合う本へ、優先度の高い順に claim のときに作る。kinds を指定しない claim には出さない。段を進めるのは結果を書き戻した PC（文書の meta.stage を POST /knowledge/documents で更新）。
+- **API（連携の鍵だけ）**: 上の `atlas_router.py` の docstring を参照。
+- **優先度** `score = w.field × 分野の重み + w.demand × 需要 + w.links × つながり + w.quality × 質`。重みは `ndl_text` の設定（`weights`・`field_weights`）。pin は需要に 1000 を足す。
+
+## 運用の注意
+- 試験はネットへ出ない（fixtures と模擬）。NDL へ実際に出すのは動作確認の最小限だけ。
+- 継続利用の連絡（NDL の案内）は利用者が出す（1,000 冊を超える前）。
+- 原本の置き場は取り直せるキャッシュ。上限を超えると LRU（ページの画像が先・ZIP は後）で消える。
+- 分野 `books` の DB が上限に達すると、両 connector は取らずに止まり、理由を connector の最後の結果に出す。
+
+## 追加（司令塔の指示 2026-12-11）
+- **読む順**: layouttext の ORDER は信じない（実データのコマ 20 で ORDER 0 が下の式・ORDER 5 が上の行だった）。`conn_ndl.reading_order(lines, W, H)` の 1 つで決める: 見開き（W > H）は中心の X で左右に分け、縦書き（行の高さ > 幅×2 が過半）は右のページから X の大きい順、横書きは左のページから Y → X の順。本文・目次・チャンク・ページの原文の API は全部これを通る。ORDER は行の `order`（チャンクの locator.orders・原文の API）に残すだけ。
+- **本の meta**: `text_status`（queued・fetching・ok・no_fulltext・rights_biblio_only・failed。none は使わない）・`error`（{code, reason, at, tries}）・`koma_count`・`priority`（P1 の取得時の点。列の位置は API が live で計算）。fetching は書き込まない（取得中は connector の state）。
+- **API**: `GET /atlas/status`・`/atlas/suggest`・`/atlas/concepts/{id}/books`・`/atlas/books/{pid}/concepts`、`POST`/`DELETE /atlas/books/{pid}/priority`、`GET /knowledge/books/{pid}/page/{koma}/text`、ページの画像に `?w=`（64〜2400。幅ごとに別の物）・`?cached_only=1`（無ければ 204）・取得中 202（Retry-After）。エキスパート用（jobs・quality・rebuild・review）は波 3。
+- **分野は 2 段**: 12 分野 → 小分野 80（`taxonomy.parent_id`。コードは `親.小分野`）。books・分野の概念・taxonomy が小分野を受ける。
+- **設定**（`ndl_text`）: `fields[]`（小分野も可）・`depth`（P1・P3・P4）・`field_weights`・`daily_books`・`delay_sec`（3 秒以上）・`image_cache_gb`（原本の置き場の上限の正）・`contact_ack`。`ndl_catalog` にも `fields[]`。**contact_ack が偽のうち、全文の取得は累計 1,000 冊で止まる**（NDL への継続利用の連絡の関門。状態は need_contact）。connector の一覧の応答に `progress`（段の冊数と残りの見込みの日数）。
+- **正規化**: `ja_normalize.normalize()`（NFKC・`data/kyuji_shinji.json` の新旧字体の表・CJK の間の空白の除去）を、FTS の索引・問い合わせ・ページの原文の `text_norm` が通る。JSON は見本の小さな表で、後で ControlDeck と同じ表に差し替える。FTS の版を bi2 に上げた（開くとき 1 回だけ索引を作り直す）。
