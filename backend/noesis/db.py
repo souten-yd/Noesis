@@ -250,6 +250,19 @@ class Claim(Base):
     document_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public")
     ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
+    # 知識の項目の状態と鮮度（計画 §12。Atlas の本の項目。ニュースの主張は既定のまま）: status＝confirmed・unverified・outdated・disputed・wrong（wrong だけ既定で隠す）
+    # rank＝preferred・normal・deprecated（Wikidata と同じ意味）。as_of＝本の刊行年。reason＝理由の符号。checks＝確かめの記録と状態の変更の履歴（JSON の配列。消さずに足す）
+    status: Mapped[str] = mapped_column(String(12), default="unverified", server_default="unverified")
+    rank: Mapped[str] = mapped_column(String(12), default="normal", server_default="normal")
+    as_of: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    valid_from: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    valid_to: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    superseded_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    reason: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    evidence_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    independent_book_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    checks: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
 
 
 class Measurement(Base):
@@ -432,6 +445,11 @@ class Evidence(Base):
     confidence: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     # 根拠の段階（extract.quote_tier）: exact（原文の引用に一致）・paraphrase（言い換え）・none（無し）。古い行は ""（grounded で読み替える）
     tier: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    # Atlas の根拠の形（計画 §12.1）: kind＝quote・other_book・wiki・standard、stance＝support・contradict、ref＝出どころ（他の本の識別子・規格番号・URL）、quote_modern＝現代語の層の同じ範囲
+    kind: Mapped[str] = mapped_column(String(12), default="quote", server_default="quote")
+    stance: Mapped[str] = mapped_column(String(10), default="support", server_default="support")
+    ref: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    quote_modern: Mapped[str] = mapped_column(String(300), default="", server_default="")
     # 全文での一括の判定（analysis.py の③）: yes・partial・no。"" は判定していない（①だけ・判定の失敗・判定を切にした取り出し）。確かさへの効かせ方は rel_quality.verdict_conf
     verdict: Mapped[str] = mapped_column(String(8), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -872,8 +890,81 @@ class Job(Base):
     model: Mapped[str] = mapped_column(String(200), default="")
     result: Mapped[str] = mapped_column(Text, default="")
     error: Mapped[str] = mapped_column(String(300), default="")
+    target: Mapped[str] = mapped_column(String(200), default="", server_default="")      # 対象が記事・イベントでない仕事（atlas.p2〜p5 の doc:<分野>:<識別子>）
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Taxonomy(Base):
+    """分類の木（計画 §3.3）。scheme=field は自分たちで書く分野（NDC の記号の範囲 meta.ndc で定義。名前と説明は自分たちの文）。ndc・ndlc などの記号の行はラベルを持たない
+    （NDC の表の文言は写さない）。同じ（scheme, code）は 1 行。同期する（repl_log）。"""
+
+    __tablename__ = "taxonomy"
+    __table_args__ = (UniqueConstraint("scheme", "code", name="uq_taxonomy"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scheme: Mapped[str] = mapped_column(String(12), index=True)
+    code: Mapped[str] = mapped_column(String(80))
+    label: Mapped[str] = mapped_column(String(120), default="")
+    parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    meta: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class DocClass(Base):
+    """文書 ⇄ 分類（計画 §3.3）。shard・doc_ident は知識の分野の文書（ident ndl:<PID>）。basis は catalog（書誌の記号）か inferred（推定）。"""
+
+    __tablename__ = "doc_classes"
+
+    shard: Mapped[str] = mapped_column(String(32), primary_key=True)
+    doc_ident: Mapped[str] = mapped_column(String(300), primary_key=True)
+    scheme: Mapped[str] = mapped_column(String(12), primary_key=True)
+    code: Mapped[str] = mapped_column(String(80), primary_key=True)
+    basis: Mapped[str] = mapped_column(String(12), default="catalog")
+
+
+Index("ix_doc_classes_code", DocClass.scheme, DocClass.code)
+
+
+class KnowledgeMention(Base):
+    """文書の断片 ⇄ 概念（計画 §3.3）。quote は原文の一字一句（essence と同じ照合）。review_status は pending（未確認）・confirmed・rejected。
+    同じ（shard, doc_ident, chunk_ord, entity_id, role）は 1 行（PC の書き戻しは冪等）。"""
+
+    __tablename__ = "knowledge_mentions"
+    __table_args__ = (UniqueConstraint("shard", "doc_ident", "chunk_ord", "entity_id", "role", name="uq_knowledge_mention"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shard: Mapped[str] = mapped_column(String(32))
+    doc_ident: Mapped[str] = mapped_column(String(300))
+    chunk_ord: Mapped[int] = mapped_column(Integer, default=0)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(16), default="mention")
+    quote: Mapped[str] = mapped_column(String(600), default="")
+    quote_modern: Mapped[str] = mapped_column(String(600), default="", server_default="")      # 現代語の層の同じ範囲（任意。照合は quote と原文で行う）
+    sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public")      # 元の文書の方針（書き戻しのとき入れる）。atlas の読み出しは鍵の範囲で絞る
+    ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
+    basis: Mapped[str] = mapped_column(String(16), default="extracted")
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    review_status: Mapped[str] = mapped_column(String(10), default="pending")
+    version: Mapped[str] = mapped_column(String(16), default="")
+    created: Mapped[str] = mapped_column(String(20), default="")
+
+
+Index("ix_knowledge_mentions_doc", KnowledgeMention.shard, KnowledgeMention.doc_ident)
+
+
+class KnowledgeDemand(Base):
+    """引かれた文書の数（優先度の「需要」。計画 §4.1）。score は減衰つきの和（記録のたびに、前の score を半減期で減らして n を足す）。
+    pinned は利用者の「この本を深く読む」（最高の優先度）。計画 §3.3 の 3 表に足した 4 つ目（需要の置き場が計画に無かったため）。"""
+
+    __tablename__ = "knowledge_demand"
+
+    shard: Mapped[str] = mapped_column(String(32), primary_key=True)
+    doc_ident: Mapped[str] = mapped_column(String(300), primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    last_source: Mapped[str] = mapped_column(String(24), default="")
+    at: Mapped[str] = mapped_column(String(20), default="")
 
 
 class BoardPost(Base):
@@ -1067,7 +1158,16 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("entity_cards", "definition", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "state", "VARCHAR(12) NOT NULL DEFAULT ''"),
                                         ("entity_merges", "basis", "TEXT NOT NULL DEFAULT ''"), ("entity_cards", "questions", "TEXT NOT NULL DEFAULT '[]'"), ("entity_cards", "opposing", "TEXT NOT NULL DEFAULT '[]'"),
                                         ("claims", "stated_at", "DATETIME"), ("evidences", "tier", "VARCHAR(10) NOT NULL DEFAULT ''"), ("evidences", "verdict", "VARCHAR(8) NOT NULL DEFAULT ''"),
-                                        ("claims", "cond", "TEXT NOT NULL DEFAULT ''")]
+                                        ("claims", "cond", "TEXT NOT NULL DEFAULT ''"), ("jobs", "target", "VARCHAR(200) NOT NULL DEFAULT ''"),
+                                        ("knowledge_mentions", "sensitivity", "VARCHAR(12) NOT NULL DEFAULT 'public'"), ("knowledge_mentions", "ai_use", "VARCHAR(12) NOT NULL DEFAULT 'allowed'"),
+                                        ("knowledge_mentions", "quote_modern", "VARCHAR(600) NOT NULL DEFAULT ''"),
+                                        ("claims", "status", "VARCHAR(12) NOT NULL DEFAULT 'unverified'"), ("claims", "rank", "VARCHAR(12) NOT NULL DEFAULT 'normal'"), ("claims", "as_of", "INTEGER"),
+                                        ("claims", "valid_from", "VARCHAR(10) NOT NULL DEFAULT ''"), ("claims", "valid_to", "VARCHAR(10) NOT NULL DEFAULT ''"),
+                                        ("claims", "superseded_by", "VARCHAR(120) NOT NULL DEFAULT ''"), ("claims", "reason", "VARCHAR(24) NOT NULL DEFAULT ''"),
+                                        ("claims", "confidence", "FLOAT NOT NULL DEFAULT 0"), ("claims", "evidence_count", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("claims", "independent_book_count", "INTEGER NOT NULL DEFAULT 0"), ("claims", "checks", "TEXT NOT NULL DEFAULT '[]'"),
+                                        ("evidences", "kind", "VARCHAR(12) NOT NULL DEFAULT 'quote'"), ("evidences", "stance", "VARCHAR(10) NOT NULL DEFAULT 'support'"),
+                                        ("evidences", "ref", "VARCHAR(200) NOT NULL DEFAULT ''"), ("evidences", "quote_modern", "VARCHAR(300) NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）

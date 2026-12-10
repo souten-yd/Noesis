@@ -51,6 +51,8 @@ BUILTIN = (
     Shard("patents_public", "特許（公報）", state="index_only", builtin=True),
     Shard("software", "ソフトウェア", state="index_only", builtin=True),
     Shard("law", "法令", state="index_only", builtin=True),
+    # 国立国会図書館の図書（書誌 → 全文）。公開（PDM の保護期間満了だけ全文。許諾・裁定は書誌だけ）・index_only が既定。容量の上限と大きさの記録は limits・usage（下）
+    Shard("books", "図書（国会図書館）", state="index_only", builtin=True),
     Shard("economy", "経済", state="index_only", builtin=True),
     Shard("standards", "規格", vault=True, needs_policy=True, builtin=True),
     # 米国政府の公開規格（FAA・DoD 配布区分 A。著作権の対象でなく AI 利用も可と ControlDeck が判定したもの）だけの公開の分野。購入した規格は入れない（standards＝金庫）。
@@ -164,6 +166,53 @@ def add(shard_id: str, label: str, *, vault: bool = False, needs_policy: bool = 
         (conf.setdefault("shards", {}))[shard_id] = {"label": str(label or shard_id)[:40], "vault": vault, "needs_policy": bool(needs_policy), "state": "index_only"}
         _write(conf)
     return get(shard_id)
+
+
+# 分野ごとの容量の上限（DB の大きさ・原本の置き場の大きさ）と、最後に測った大きさの記録。上限が無い分野は測らない。値は MB。
+LIMIT_DEFAULTS = {"books": {"db_mb": 40960, "artifacts_mb": 30720}}
+
+
+def limits(shard_id: str) -> dict:
+    """分野の容量の上限（設定があれば設定、なければ既定。上限を持たない分野は空）。"""
+    base = dict(LIMIT_DEFAULTS.get(shard_id, {}))
+    raw = ((_read().get("shards") or {}).get(shard_id) or {}).get("limits")
+    if isinstance(raw, dict):
+        for k in base:
+            try:
+                base[k] = max(1, int(raw[k]))
+            except (KeyError, TypeError, ValueError):
+                pass
+    return base
+
+
+def set_limits(shard_id: str, **kv) -> dict:
+    get(shard_id)
+    with _lock:
+        conf = _read()
+        entry = (conf.setdefault("shards", {})).setdefault(shard_id, {})
+        cur = entry.setdefault("limits", {})
+        for k, v in kv.items():
+            if k in LIMIT_DEFAULTS.get(shard_id, {}) and v is not None:
+                cur[k] = max(1, int(v))
+        _write(conf)
+    return limits(shard_id)
+
+
+def usage(shard_id: str) -> dict:
+    """最後に測った大きさの記録（quota.measure が書く）。"""
+    raw = ((_read().get("shards") or {}).get(shard_id) or {}).get("usage")
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def record_usage(shard_id: str, value: dict) -> None:
+    """大きさの記録を書く（中身が同じなら writer.write_file が書き直さない）。"""
+    with _lock:
+        conf = _read()
+        entry = (conf.setdefault("shards", {})).setdefault(shard_id, {})
+        if entry.get("usage") == value:
+            return
+        entry["usage"] = value
+        _write(conf)
 
 
 def set_options(**kv) -> dict:

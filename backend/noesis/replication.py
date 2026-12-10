@@ -42,7 +42,7 @@ EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_a
 _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}
-SENS_TABLES = ("entities", "claims", "measurements", "documents")
+SENS_TABLES = ("entities", "claims", "measurements", "documents", "knowledge_mentions")      # knowledge_mentions: 金庫の本から来た根拠（Atlas）は、許されない写しへ渡さない
 CONFIGS = ("sources", "connectors", "channels", "prefs", "settings", "users", "muted", "station")
 _CONFIG_FILES = {"sources": "sources.json", "connectors": "connectors.json", "channels": "channels.json", "prefs": "prefs.json", "settings": "settings.json",
                  "muted": "muted.json", "station": "station.json"}      # muted＝利用者が外した語・station＝今日の局の設定（4.8 の表）

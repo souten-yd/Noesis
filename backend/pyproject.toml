@@ -47,7 +47,7 @@ build-backend = "setuptools.build_meta"
 include = ["noesis*"]
 
 [tool.setuptools.package-data]
-noesis = ["catalog.json"]
+noesis = ["catalog.json", "data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -5,22 +5,22 @@
 `./hub.sh route-verify` は、地図がコードの実際（実在・守りの裏付け・地図の外の出口・LLM の入口・subprocess・認証の無い API）と合っているかを確かめる。
 秘密（鍵の値）は書かない。「どこに保存されるか」だけを書く。
 
-- ルート: 36 本（作成中 0 本）、ノード: 19 個
+- ルート: 39 本（作成中 0 本）、ノード: 19 個
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 519 件: 合格 519・既知の不合格 0・新しい不合格 0
+- 検査 556 件: 合格 556・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 257 | 0 | 0 |
+| `api_auth` | 277 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
-| `guard` | 95 | 0 | 0 |
+| `guard` | 103 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 132 | 0 | 0 |
+| `owner_exists` | 141 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -72,7 +72,7 @@ flowchart LR
 | `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ | `read_token` `budget` | `backend/noesis/retrieval_router.py`<br>`backend/noesis/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし |
 
-### ControlDeck とのつなぎ（7 本）
+### ControlDeck とのつなぎ（8 本）
 
 ```mermaid
 flowchart LR
@@ -80,6 +80,7 @@ flowchart LR
   backend["Noesis の API（FastAPI）"]
   news["ニュース・分析（記事の DB）"]
   user["利用者（ブラウザ・iPhone）"]
+  knowledge["知識の分野（公開・金庫）"]
   secret_store["鍵の保存（暗号化・0600）"]
   controldeck -->|"link-pair (api)"| backend
   controldeck -->|"link-read (api)"| news
@@ -87,6 +88,7 @@ flowchart LR
   controldeck -->|"link-board (api)"| backend
   user -->|"board-view (api)"| backend
   controldeck -->|"link-skills (api)"| backend
+  controldeck -->|"link-atlas (api)"| knowledge
   controldeck -->|"link-secret (file)"| secret_store
 ```
 
@@ -98,18 +100,21 @@ flowchart LR
 | `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/pitfalls.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）。段 2 のつまずきの台帳は stumble の書き込み（生の記録）を指紋で畳んだ整理の層（別の表なし・メモリ・新しい行だけ足す。GET /board/pitfalls は指紋・ファイル・症状で引く・結果は信頼しない資料） |
 | `board-view` | 利用者（ブラウザ・iPhone） | Noesis の API（FastAPI） | api | 掲示板の画面（管理者）: スレッド・仕事・機械・板の健康を読む／人が質問に答える・仕事を閉じる・期限を延ばす。人の答えが要る質問と期限切れ・隔離は診断の要対応（既存の通知）へ | `admin` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board_view.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/diagnostics.py` | 管理者の session だけ（機械の鍵では入れない）。人の答えも秘密らしい値は断る。操作は正本だけ（写しは 409）。機械の最後に見た時刻・断った数はメモリだけ（QNAP の読み書き最小）。通知は新しい経路を作らず診断の要対応に乗せる |
 | `link-skills` | つないだ ControlDeck | Noesis の API（FastAPI） | api | スキルの台帳（段 3）: 版・出どころ・検査の結果・許可・評価の記録を Noesis に置く（変えた分だけの書き込み・rev の比較）。使った記録は板の skill_use を使う（新しい道を作らない）。書くのは正本だけ | `link_token` `no_secrets` `approval` | `backend/noesis/skills_router.py`<br>`backend/noesis/skills.py`<br>`backend/noesis/board_guard.py` | 台帳へ書くのは skills の権限のある機械だけ（管理者が与える）。秘密らしい値は断る。ダウンロードしたスキルの同じ版の中身は変えられない。スキルの本文・検査の箱・配り・外への通信の許可リストの強制は ControlDeck の手元に残る |
+| `link-atlas` | つないだ ControlDeck | 知識の分野（公開・金庫） | api | Knowledge Atlas（図書の体系）の読み書き: 分野の木・概念の札・本の一覧・ページの画像（置き場 → 無ければ IIIF から 1 枚）・引かれた文書（需要）・概念との結びと分類の書き戻し。仕事 atlas.p2〜p5 は /jobs/claim・/jobs/complete | `link_token` `budget` `no_secrets` | `backend/noesis/atlas_router.py`<br>`backend/noesis/atlas.py`<br>`backend/noesis/atlas_priority.py`<br>`backend/noesis/atlas_claims.py` | 連携の鍵（scope=link）だけ。session・読み取りのトークンは 403。結びの引用 quote はチャンクの原文にあるものだけ受ける。書き戻しは冪等・版つき。優先度の重みは connector ndl_text の設定。ページの画像は connector の礼儀（入・切・予算・直列・間隔）を通る |
 | `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/noesis/link.py`<br>`backend/noesis/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
 
-### 収集（外から取る）（6 本）
+### 収集（外から取る）（7 本）
 
 ```mermaid
 flowchart LR
   web["公開インターネット（RSS・Web・API）"]
   news["ニュース・分析（記事の DB）"]
+  knowledge["知識の分野（公開・金庫）"]
   backend["Noesis の API（FastAPI）"]
   wikidata["Wikidata"]
   data_files["データの置き場（SQLite・設定・バックアップ）"]
   web -->|"fetch-feeds (egress)"| news
+  web -->|"fetch-ndl (egress)"| knowledge
   web -->|"fetch-bodies (egress)"| news
   web -->|"fetch-images (egress)"| news
   web -->|"fetch-probe (egress)"| backend
@@ -120,6 +125,7 @@ flowchart LR
 | id | from | to | channel | 流れるもの | guards | owner | 備考 |
 |---|---|---|---|---|---|---|---|
 | `fetch-feeds` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API） | `ssrf_guard` `robots` `budget` | `backend/noesis/sources.py`<br>`backend/noesis/arxiv.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/conn_impl.py`<br>`backend/noesis/conn_v08.py`<br>`backend/noesis/net.py`<br>`backend/noesis/polling.py`<br>`backend/noesis/priority.py`<br>`backend/noesis/politeness.py`<br>`backend/noesis/sitemap_discover.py`<br>`backend/noesis/service.py` | 取得は net.get の 1 か所（egress.guarded_client）。https・大きさと時間の上限・リダイレクトは各段を検査。取得先ごとに礼儀（間隔・Crawl-delay・ETag）。有料のソースは入れない |
+| `fetch-ndl` | 公開インターネット（RSS・Web・API） | 知識の分野（公開・金庫） | egress | 国立国会図書館の図書の取得（書誌の一括ファイル dl.ndl.go.jp/static/files/dataset・全文 lab.ndl.go.jp/dl/api/book/layouttext・fulltext・ページの画像 dl.ndl.go.jp/api/iiif） | `ssrf_guard` `budget` `path_check` | `backend/noesis/conn_ndl.py`<br>`backend/noesis/ndl_store.py`<br>`backend/noesis/connectors.py`<br>`backend/noesis/net.py` | 通信は connectors.Ctx.get（net.get → egress）だけ。直列・3 秒以上あけ・1 日 300 冊・429/5xx は指数で待ち 3 回続いたらその日は止める。専用の User-Agent は Noesis-fetcher/<版>（連絡先なし）。ZIP・XML は信じない（DTD・実体宣言を断る・展開の大きさと件数の上限）。403（This PID is not allowed）は「全文なし」と記録して再試行しない |
 | `fetch-bodies` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 記事の本文の取得（1 分・1 日の上限。robots を守る） | `ssrf_guard` `robots` `budget` | `backend/noesis/bodies.py` | リダイレクト先のホストの robots も見る |
 | `fetch-images` | 公開インターネット（RSS・Web・API） | ニュース・分析（記事の DB） | egress | 画像の無い記事の og:image（取り込み済みの Google ニュース経由の記事は、通信なしで解ける古い形式の URL だけ元の記事へ。news.google.com へは接続しない） | `ssrf_guard` `budget` | `backend/noesis/images.py`<br>`backend/noesis/gnews.py` | 新しく入った記事だけ・1 回の件数と時間に上限 |
 | `fetch-probe` | 公開インターネット（RSS・Web・API） | Noesis の API（FastAPI） | egress | 利用者が押したときの、任意のサイトの通信確認・RSS の発見・一覧の巡回 | `ssrf_guard` `robots` `approval` `admin` | `backend/noesis/probe.py`<br>`backend/noesis/router.py` | ログインが要る・ロボット確認のサイトはすり抜けず理由を言って止まる |
@@ -166,7 +172,7 @@ flowchart LR
 | `update-install` | Noesis の API（FastAPI） | QPKG のインストーラー（ホストの sh） | subprocess | QPKG のインストーラーを新しいセッションの子として流す（入れる・前の版へ戻す） | `admin` `signature` `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/updater.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/autoupdate.py` | subprocess を使うのは proc.py だけ。起こせる命令は許した 1 つ（台本は固定・入力は引数）。取得物の置き場の外は使わない・お休み中は入れない。自動更新（暇なときだけ・同じ版は 1 回・失敗は戻して保留）も同じ道を通る |
 | `update-auto-linux` | GitHub（Release・API） | Noesis の API（FastAPI） | subprocess | Linux（git の checkout）の自動更新: git fetch --tags → タグへ detach → pip（オフライン）→ npm run build → 切り離した見張りで再起動・health の確認・失敗なら戻す | `path_check` `approval` | `backend/noesis/proc.py`<br>`backend/noesis/autoupdate.py` | 命令は proc.run_allowed の決まった形だけ（git・pip・npm・systemd-run。shell=True なし）。外への取得は git fetch（origin）だけ。手元に変更・作業ブランチ・未 push があれば何もしない |
 
-### 保存・移行・秘密（6 本）
+### 保存・移行・秘密（7 本）
 
 ```mermaid
 flowchart LR
@@ -177,6 +183,7 @@ flowchart LR
   knowledge["知識の分野（公開・金庫）"]
   backend -->|"store-writer (file)"| data_files
   backend -->|"store-secrets (file)"| secret_store
+  backend -->|"store-ndl-artifacts (file)"| data_files
   frontend -->|"store-knowledge (file)"| knowledge
   frontend -->|"store-migration (file)"| data_files
   backend -->|"store-backup (file)"| data_files
@@ -187,6 +194,7 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | `store-writer` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手） | `path_check` | `backend/noesis/writer.py`<br>`backend/noesis/db.py`<br>`backend/noesis/config.py`<br>`backend/noesis/filecache.py` | データの置き場は NOESIS_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py） |
 | `store-secrets` | Noesis の API（FastAPI） | 鍵の保存（暗号化・0600） | file | 鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し | `no_secrets` | `backend/noesis/secretbox.py` | AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ |
+| `store-ndl-artifacts` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 国立国会図書館の原本の置き場（data_dir/artifacts/ndl/<PID>/ の layout.zip・fulltext.zip・ページの画像） | `path_check` `budget` | `backend/noesis/ndl_store.py` | PID は数字だけ・名前は決まった形だけ・resolve して置き場の中を確かめる。大きさに上限（分野 books の artifacts_mb）を持ち、LRU（画像が先・ZIP は後）で消す。書き込みは writer.write_file。ZIP の展開はメモリの上 |
 | `store-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | file | 知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB） | `vault` `path_check` | `backend/noesis/knowledge/intake.py`<br>`backend/noesis/knowledge/shardstore.py`<br>`backend/noesis/knowledge/pool.py`<br>`backend/noesis/knowledge/registry.py` | 金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ） |
 | `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/noesis/migration.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
 | `store-backup` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 世代のバックアップ（data_dir の DB を backup API で写し、別のディスクの tar.gz へ。戻す試験・戻す予約） | `admin` `path_check` `no_secrets` | `backend/noesis/backup.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/migration.py` | 置き場はデータの置き場の外だけ（resolve で検査）。保守の巡回の 1 日 1 回・休止中は動かない。鍵を含む世代は 0600・フォルダ 0700。診断は状態ファイルだけ読む |
