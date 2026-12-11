@@ -65,7 +65,9 @@ def test_put_claims_is_idempotent_and_requires_verbatim_quote(client):
     rows = [claim_row(ident), claim_row(ident, text="嘘", quote="原文に無い文"), {**claim_row(ident), "concept": ""}, {**claim_row("ndl:404")}]
     r = post(c, rows).json()
     assert r["created"] == 1 and [x["index"] for x in r["rejected"]] == [1, 2, 3] and "原文" in r["rejected"][0]["reason"]
-    assert post(c, [claim_row(ident)]).json() == {"created": 0, "updated": 1, "rejected": []}
+    assert [x["index"] for x in r["ids"]] == [0] and r["ids"][0]["id"] > 0      # 受けた行の項目の id（PC が状態を付けるのに使う）
+    again = post(c, [claim_row(ident)]).json()
+    assert again == {"created": 0, "updated": 1, "rejected": [], "ids": [{"index": 0, "id": r["ids"][0]["id"]}]}
     with news_db.session() as db:
         cl = db.scalar(select(Claim))
         ev = db.scalars(select(Evidence).where(Evidence.claim_id == cl.id)).all()
