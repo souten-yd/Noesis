@@ -504,11 +504,43 @@ def build_chunks(pid: str, parsed: Parsed) -> tuple[str, list[dict], bool]:
     return "\n\n".join(parts), chunks, truncated
 
 
+META_HEADROOM = 2000      # meta の上限（intake.META_MAX）のうち、後の段（選別・P2・P3 の印）のために空けておく字数
+
+
+def fit_toc(meta: dict, toc: list[dict], limit: int) -> tuple[list[dict], bool]:
+    """目次を meta の大きさの上限に収める（目次の長い本で intake が「meta が大きすぎます」で落ちないように）。
+    全部が入らなければ章（level 2）までに絞り、それでも入らなければ先頭から入るだけ。(目次, 削ったか)。"""
+    def size(items: list[dict]) -> int:
+        return len(json.dumps({**meta, "toc": items}, ensure_ascii=False))
+
+    if size(toc) <= limit:
+        return toc, False
+    items = [t for t in toc if t.get("level", 3) <= 2] or toc
+    if size(items) > limit:
+        lo, hi = 0, len(items)      # 入る最大の件数を二分で
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if size(items[:mid]) <= limit:
+                lo = mid
+            else:
+                hi = mid - 1
+        items = items[:lo]
+    return items, True
+
+
 def text_meta(old: dict, parsed: Parsed, source_zip: str, *, truncated: bool, now: str, priority: float = 0.0) -> dict:
-    """P1 の meta（P0 の meta に重ねる）。"""
+    """P1 の meta（P0 の meta に重ねる）。目次は meta の上限に収める（全部の見出しは本文の各コマの heading に残る）。"""
+    from noesis.knowledge import intake
+
     meta = dict(old)
-    meta.update(stage="P1", text_format=parsed.fmt, ocr={"conf_mean": parsed.ocr["conf_mean"], "geta_ratio": parsed.ocr["geta_ratio"]}, toc=parsed.toc, text_ver=TEXT_VER,
+    meta.update(stage="P1", text_format=parsed.fmt, ocr={"conf_mean": parsed.ocr["conf_mean"], "geta_ratio": parsed.ocr["geta_ratio"]}, toc=[], text_ver=TEXT_VER,
                 text_status="ok", error={}, priority=round(priority, 3), text_source=source_zip, text_fetched_at=now, koma_count=len(parsed.komas), text_chars=parsed.ocr["chars"], text_truncated=truncated)
+    toc, trimmed = fit_toc(meta, parsed.toc, intake.META_MAX - META_HEADROOM)
+    meta["toc"] = toc
+    if trimmed:
+        meta["toc_total"] = len(parsed.toc)
+    else:
+        meta.pop("toc_total", None)
     return meta
 
 
@@ -811,8 +843,13 @@ async def ndl_text(ctx: Ctx) -> Result:
             break
         streak = 0
         if outcome == "ok":
-            await asyncio.to_thread(writer.run, "knowledge.ndl_text", lambda: write_text(pick["pid"], name, body, parsed, pick["score"]))
-            total += 1
+            try:
+                await asyncio.to_thread(writer.run, "knowledge.ndl_text", lambda: write_text(pick["pid"], name, body, parsed, pick["score"]))
+                total += 1
+            except Exception as exc:  # noqa: BLE001 - 1 冊が書けなくても、列の先頭で止まらず次の本へ（その本は「失敗」と記録して再試行しない）
+                reason = f"書き込めません: {exc}"[:200]
+                await asyncio.to_thread(writer.run, "knowledge.ndl_text", lambda: mark_unavailable(pick["pid"], "failed", reason, 0))
+                ctx.notes.append(f"{pick['pid']}: {reason}")
         else:
             await asyncio.to_thread(writer.run, "knowledge.ndl_text", lambda: mark_unavailable(pick["pid"], outcome, reason, code))
             ctx.notes.append(f"{pick['pid']}: {reason}")

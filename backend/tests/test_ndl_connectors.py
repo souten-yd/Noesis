@@ -331,3 +331,45 @@ def test_page_image_rejects_non_jpeg_and_missing(client, monkeypatch):
     assert cd.get("/api/v1/knowledge/books/1/page/3").status_code == 404
     assert cd.get("/api/v1/knowledge/books/2/page/3").status_code == 502
     assert ndl_store.read("2", "page_000003.jpg") is None
+
+
+def test_text_meta_fits_a_long_toc_within_the_meta_limit():
+    """目次の長い本（本番の QNAP で 2026-12-11 に「meta が大きすぎます」で書けなかった）。meta は上限から後の段の分を空けて収め、
+    章（level 2 以上）を先に残し、元の件数を toc_total に記録する。短い目次はそのまま（toc_total を付けない）。"""
+    from noesis.knowledge import intake
+
+    toc = [{"title": f"第{i}章 電氣機械の理論と設計とその應用について詳しく述べる", "koma": i, "level": 2} for i in range(1, 40)]
+    toc += [{"title": f"{i}. 變壓器の鐵心と卷線の損失の計算の例とその解き方", "koma": 40 + i, "level": 3} for i in range(1, 461)]
+    komas = [conn_ndl.Koma(n=1, lines=[])]
+    parsed = conn_ndl.Parsed("layouttext/1", komas, {"conf_mean": 0.8, "geta_ratio": 0.01, "chars": 100}, toc)
+    m = conn_ndl.text_meta({"pid": "1", "title": "t"}, parsed, "layout.zip", truncated=False, now="2026-12-12T00:00:00Z")
+    assert len(json.dumps(m, ensure_ascii=False)) <= intake.META_MAX - conn_ndl.META_HEADROOM
+    assert m["toc_total"] == 499 and m["toc"] and all(t["level"] <= 2 for t in m["toc"]) and m["toc"][0]["title"].startswith("第1章")
+    short = conn_ndl.text_meta({"pid": "1"}, conn_ndl.Parsed("layouttext/1", komas, {"conf_mean": 0.8, "geta_ratio": 0.0, "chars": 1}, toc[:3]), "z", truncated=False, now="x")
+    assert short["toc"] == toc[:3] and "toc_total" not in short
+
+
+def test_text_write_failure_marks_the_book_failed_and_moves_on(monkeypatch):
+    """1 冊が書けなくても列の先頭で止まらない。その本は「失敗」と記録して再試行せず、同じ回で次の本へ進む。"""
+    from noesis import atlas
+
+    seed(monkeypatch, head=False, extra=[F.tsv_line(F.PID, "電気機械変圧器及非同期機", "542"), F.tsv_line("7777", "別の電気の本", "540")])
+    atlas.record_demand(["ndl:7777"], "pin")
+    calls: list = []
+    monkeypatch.setattr(connectors, "_http", fake_ndl({conn_ndl.LAYOUT_URL.format(pid="7777"): (200, {}, F.layout_zip("7777")), conn_ndl.LAYOUT_URL.format(pid=F.PID): (200, {}, F.layout_zip())}, calls))
+    real = conn_ndl.write_text
+
+    def flaky(pid, *a, **k):
+        if pid == "7777":
+            raise RuntimeError("meta が大きすぎます")
+        return real(pid, *a, **k)
+    monkeypatch.setattr(conn_ndl, "write_text", flaky)
+    enable("ndl_text")
+    res = run(connectors.run_one("ndl_text"))
+    assert res["ran"]
+    m = meta_of("ndl:7777")
+    assert m["stage"] == "P0" and m["text_status"] == "failed" and "meta が大きすぎます" in m["error"]["reason"]
+    assert meta_of(f"ndl:{F.PID}")["stage"] == "P1"      # 同じ回で次の本へ
+    n = len(calls)
+    run(connectors.run_one("ndl_text"))
+    assert not [c for c in calls[n:] if "7777" in c["url"]]      # 失敗した本は再試行しない
