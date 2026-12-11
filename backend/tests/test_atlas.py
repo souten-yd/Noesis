@@ -119,6 +119,18 @@ def test_books_listing_filters_pages_and_shows_status(client):
     assert c.get(f"{A}/books?field=nope").status_code == 404 and c.get(f"{A}/books?stage=P9").status_code == 422
 
 
+def test_book_one_returns_biblio_toc_triage_and_queue(client):
+    """本 1 冊の口: 一覧の形に、目次・出典・列の位置を足す。無い本は 404、PID が数字でなければ 422。"""
+    read_book("200", "542")
+    book("201", "542")
+    c = cd(client)
+    one = c.get(f"{A}/books/200").json()
+    assert one["pid"] == "200" and one["text_status"] == "ok" and isinstance(one["toc"], list)
+    assert "国立国会図書館" in one["attribution"] and "position" in one["queue"]
+    assert c.get(f"{A}/books/201").json()["queue"]["state"] in ("queued", "none")
+    assert c.get(f"{A}/books/999").status_code == 404 and c.get(f"{A}/books/abc").status_code == 422
+
+
 # ---- ③ この本を深く読む ----
 
 def test_priority_pin_gives_queue_position_and_can_be_cancelled(client):

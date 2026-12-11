@@ -124,6 +124,7 @@ def put_claims(rows: list[dict], version: str) -> dict:
 
     def do() -> dict:
         created = updated = 0
+        ids: list[dict] = []
         with news_db.session() as db:
             for i, r in ok_rows:
                 ident = r["doc_ident"]
@@ -164,9 +165,10 @@ def put_claims(rows: list[dict], version: str) -> dict:
                         have.quote_modern = e["quote_modern"][:300]
                 db.flush()
                 _recount(db, c, d)
+                ids.append({"index": i, "id": c.id})
             db.commit()
-        return {"created": created, "updated": updated}
-    res = writer.run("atlas.claims", do, user=False) if ok_rows else {"created": 0, "updated": 0}
+        return {"created": created, "updated": updated, "ids": ids}
+    res = writer.run("atlas.claims", do, user=False) if ok_rows else {"created": 0, "updated": 0, "ids": []}
     return {**res, "rejected": rejected}
 
 
