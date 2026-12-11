@@ -29,6 +29,7 @@ from pathlib import Path
 from noesis.config import data_dir
 
 logger = logging.getLogger("noesis.writer")
+STUCK_SECONDS = 120.0      # 呼び出した側がこれだけ待っても返らなければ、書き手の今の仕事とスタックを記録に 1 回出す（2026-12-11 の QNAP の詰まりは原因を残せなかった）
 
 PREP_DONE = 100
 TOPICS_MAX = 12
@@ -145,6 +146,7 @@ class Coordinator:
         self.failures = 0
         self.last_error = ""
         self.stopped = False
+        self._stuck_reported: tuple[str, float] | None = None
         self.current: tuple[str, float] | None = None      # 書き手が今やっている仕事の名前と始めた時刻（停止が間に合わないとき、理由を記録に出す）
 
     # ---- スレッド ----
@@ -168,7 +170,27 @@ class Coordinator:
         self._ensure()
         fut: Future = Future()
         self._q.put((name, fn, user, fut))
-        return fut.result()
+        try:
+            return fut.result(timeout=STUCK_SECONDS)
+        except FuturesTimeout:
+            self._report_stuck(name)
+            return fut.result()
+
+    def _report_stuck(self, waiting: str) -> None:
+        """書き手が長く返らないときの手がかり: 今の仕事・経過・列の長さ・書き手の糸のスタック。同じ仕事では 1 回だけ。"""
+        import sys
+        import traceback
+
+        cur = self.current
+        key = (cur[0], cur[1]) if cur else None
+        if key is not None and key == self._stuck_reported:
+            return
+        self._stuck_reported = key
+        th = self._thread
+        frame = sys._current_frames().get(th.ident) if th is not None and th.ident else None  # noqa: SLF001
+        stack = "".join(traceback.format_stack(frame)[-12:]) if frame is not None else "（書き手の糸がありません）"
+        logger.warning("書き手が %d 秒以上返りません: 待っている仕事 %s・今の仕事 %s（%s 秒）・列 %d 件\n%s", int(STUCK_SECONDS), waiting,
+                       cur[0] if cur else "なし", int(time.monotonic() - cur[1]) if cur else 0, self._q.qsize(), stack)
 
     def _exec(self, name: str, fn: Callable, user: bool):
         from noesis import rest
@@ -501,7 +523,11 @@ class Coordinator:
         return {"unsaved": unsaved, "last_flush_at": self.last_flush_at.strftime("%Y-%m-%dT%H:%M:%SZ") if self.last_flush_at else None,
                 "last_flush_reason": last.get("reason", ""), "last_flush_write_bytes": int(last.get("write_bytes", 0)), "next_flush_at": nxt,
                 "interval_minutes": cfg["flush_seconds"] // 60, "limits": {"items": cfg["max_items"], "mb": cfg["max_bytes"] // (1024 * 1024)},
-                "failures": self.failures}
+                "failures": self.failures, "current": self._current_info(), "queued": self._q.qsize()}
+
+    def _current_info(self) -> dict | None:
+        cur = self.current
+        return {"name": cur[0], "seconds": int(time.monotonic() - cur[1])} if cur else None
 
     def unsaved_total(self) -> int:
         with self.lock:

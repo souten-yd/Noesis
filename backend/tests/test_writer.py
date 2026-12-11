@@ -458,3 +458,33 @@ def test_sigterm_stops_within_deadline_even_when_writer_is_busy(tmp_path):
     db_file = data / "news" / "news.sqlite3"
     if db_file.exists():
         assert sqlite3.connect(db_file).execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_stuck_writer_logs_current_job_and_stack_once(monkeypatch, caplog):
+    """書き手が長く返らないとき（2026-12-11 の QNAP では原因を残せなかった）、待つ側が今の仕事の名前・経過・書き手のスタックを記録に 1 回だけ出し、
+    状態にも今の仕事と列の長さが見える。仕事が終われば結果はそのまま返る。"""
+    import logging
+    import threading
+
+    monkeypatch.setattr(writer, "STUCK_SECONDS", 0.2)
+    gate = threading.Event()
+
+    def slow_job():
+        gate.wait(5)
+        return 7
+
+    results: list = []
+    t = threading.Thread(target=lambda: results.append(writer.run("knowledge.slow_for_test", slow_job)))
+    with caplog.at_level(logging.WARNING, logger="noesis.writer"):
+        t.start()
+        assert wait_for(lambda: (writer.get().status()["current"] or {}).get("name") == "knowledge.slow_for_test")
+        t2 = threading.Thread(target=lambda: results.append(writer.run("news.other", lambda: 8)))
+        t2.start()
+        assert wait_for(lambda: sum("書き手が" in r.getMessage() for r in caplog.records) >= 1, 3)
+        time.sleep(0.5)
+        gate.set()
+        t.join(5)
+        t2.join(5)
+    msgs = [r.getMessage() for r in caplog.records if "書き手が" in r.getMessage()]
+    assert len(msgs) == 1 and "knowledge.slow_for_test" in msgs[0] and "slow_job" in msgs[0]      # 同じ仕事では 1 回だけ・スタックに関数名
+    assert sorted(results) == [7, 8] and writer.get().status()["current"] is None
