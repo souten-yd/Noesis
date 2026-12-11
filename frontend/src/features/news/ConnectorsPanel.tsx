@@ -19,6 +19,14 @@ const SETTING_LABEL: Record<string, string> = {
   laws: "法令（法令 ID か法令番号）", max_revisions: "取り込む版の数", sec_codes: "証券コード（空なら上場会社すべて）", chains: "チェーン", protocols: "プロトコル（slug）", stablecoins_top: "ステーブルコインの上位",
   rwa_top: "RWA の上位", coins: "銘柄の id", vs: "通貨", queries: "検索語", from_interests: "チャンネルの語・ウォッチ（公開の物）からも問いを作る", max_queries: "関心から作る問いの数（1〜10）", timespan: "期間（例 1d）", max_records: "1 問いの件数", packages: "パッケージ", per_package: "1 パッケージの件数", sites: "サイト（名前 | サイトのトップか sitemap の URL を 1 行ずつ。トップなら sitemap を自動で探します）", max_urls: "1 サイトの URL の数", pages: "ページ（名前 | URL を 1 行ずつ）",
 };
+/** connector ごとの名前（同じ名前の設定が connector で意味の違うもの・その connector だけの設定）。無ければ SETTING_LABEL を使う。 */
+const NDL_LABEL: Record<string, string> = {
+  month: "書誌の月（YYYYMM）", ndc_prefixes: "対象の NDC（記号の先頭）", fields: "対象の分野", rights: "権利の区分", access: "公開の範囲", rows_per_run: "1 回に読む行の数", max_file: "ファイル番号の上限",
+  books_per_run: "1 回の冊数", depth: "どこまで読み込むか（P1 本文・P3 知識・P4 深く）", daily_books: "1 日の冊数", delay_sec: "1 件ごとの待ち（秒）", image_cache_gb: "原本・画像の置き場の上限（GB）",
+  contact_registered: "継続利用の連絡を済ませた（切のままだと全文は 1,000 冊で止まります）", weights: "優先度の重み", field_weights: "分野ごとの重み", backoff_seconds: "429・5xx の最初の待ち（秒）", zip_max_mb: "ZIP の大きさの上限（MB）",
+};
+const CONNECTOR_LABEL: Record<string, Record<string, string>> = { ndl_catalog: NDL_LABEL, ndl_text: NDL_LABEL };
+const settingLabel = (cid: string, k: string) => CONNECTOR_LABEL[cid]?.[k] ?? SETTING_LABEL[k] ?? k;
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a * 100) / b)) : 100);
 
@@ -166,7 +174,7 @@ function ConnectorCard({ c }: { c: Connector }) {
           {Object.keys(c.settings).length > 0 && (
             <div className="space-y-2" data-testid="connector-settings">
               {Object.entries(c.settings).map(([k, v]) => (
-                <label key={k} className="flex flex-col gap-0.5 text-[11px]">{SETTING_LABEL[k] ?? k}
+                <label key={k} className="flex flex-col gap-0.5 text-[11px]">{settingLabel(c.id, k)}
                   {typeof v === "boolean"
                     ? <input type="checkbox" className="h-5 w-5" checked={(draft[k] ?? String(v)) === "true"} onChange={(e) => setDraft({ ...draft, [k]: String(e.target.checked) })} />
                     : k === "sites" || k === "pages"
