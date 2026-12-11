@@ -83,6 +83,13 @@ async def concept_books(concept_id: int, decade: int | None = None, cursor: str 
     return await _run(lambda: atlas.concept_books(db, concept_id, decade=decade, cursor=cursor, limit=limit, vault=_vault(user, include_vault)))
 
 
+@router.get("/atlas/books/{pid}")
+async def book_one(pid: str, user: AuthUser = Depends(link_user)):
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    return await _run(atlas.book_one, pid)
+
+
 @router.get("/atlas/books/{pid}/concepts")
 async def book_concepts(pid: str, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
     if not pid.isdigit():

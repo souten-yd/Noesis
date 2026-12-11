@@ -802,6 +802,20 @@ def priority_unset(db: Session, pid: str) -> dict:
     return {"pid": pid, "pinned": False, **queue_position(ident)}
 
 
+def book_one(pid: str) -> dict:
+    """本 1 冊の詳細（画面の本の詳細・中継の口）。一覧の形（_book）に、書誌の残り・目次・選別の全部・列の位置を足す。"""
+    ident = f"ndl:{pid}"
+    d = docs_by_ident([ident]).get(ident)
+    if not d:
+        raise AtlasError("その本はありません", 404)
+    m = d.get("meta") or {}
+    out = _book(d)
+    out.update({k: m.get(k, "" if k not in ("ndlsh", "toc") else []) for k in ("publisher", "ndc9", "ndlc", "ndlsh", "series", "extent", "isbn", "attribution", "toc")})
+    out["triage"] = m.get("triage") or None
+    out["queue"] = queue_position(ident)
+    return out
+
+
 def _triage_of(ident: str) -> str:
     return ((docs_by_ident([ident]).get(ident) or {}).get("meta") or {}).get("triage", {}).get("verdict", "")
 
