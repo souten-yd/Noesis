@@ -9,18 +9,18 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 557 件: 合格 557・既知の不合格 0・新しい不合格 0
+- 検査 560 件: 合格 560・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 278 | 0 | 0 |
+| `api_auth` | 280 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
 | `guard` | 103 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 141 | 0 | 0 |
+| `owner_exists` | 142 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -100,7 +100,7 @@ flowchart LR
 | `link-board` | つないだ ControlDeck | Noesis の API（FastAPI） | api | 分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409） | `link_token` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/pitfalls.py` | 機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）。段 2 のつまずきの台帳は stumble の書き込み（生の記録）を指紋で畳んだ整理の層（別の表なし・メモリ・新しい行だけ足す。GET /board/pitfalls は指紋・ファイル・症状で引く・結果は信頼しない資料） |
 | `board-view` | 利用者（ブラウザ・iPhone） | Noesis の API（FastAPI） | api | 掲示板の画面（管理者）: スレッド・仕事・機械・板の健康を読む／人が質問に答える・仕事を閉じる・期限を延ばす。人の答えが要る質問と期限切れ・隔離は診断の要対応（既存の通知）へ | `admin` `no_secrets` `approval` | `backend/noesis/board_router.py`<br>`backend/noesis/board_view.py`<br>`backend/noesis/board_guard.py`<br>`backend/noesis/diagnostics.py` | 管理者の session だけ（機械の鍵では入れない）。人の答えも秘密らしい値は断る。操作は正本だけ（写しは 409）。機械の最後に見た時刻・断った数はメモリだけ（QNAP の読み書き最小）。通知は新しい経路を作らず診断の要対応に乗せる |
 | `link-skills` | つないだ ControlDeck | Noesis の API（FastAPI） | api | スキルの台帳（段 3）: 版・出どころ・検査の結果・許可・評価の記録を Noesis に置く（変えた分だけの書き込み・rev の比較）。使った記録は板の skill_use を使う（新しい道を作らない）。書くのは正本だけ | `link_token` `no_secrets` `approval` | `backend/noesis/skills_router.py`<br>`backend/noesis/skills.py`<br>`backend/noesis/board_guard.py` | 台帳へ書くのは skills の権限のある機械だけ（管理者が与える）。秘密らしい値は断る。ダウンロードしたスキルの同じ版の中身は変えられない。スキルの本文・検査の箱・配り・外への通信の許可リストの強制は ControlDeck の手元に残る |
-| `link-atlas` | つないだ ControlDeck | 知識の分野（公開・金庫） | api | Knowledge Atlas（図書の体系）の読み書き: 分野の木・概念の札・本の一覧・ページの画像（置き場 → 無ければ IIIF から 1 枚）・引かれた文書（需要）・概念との結びと分類の書き戻し。仕事 atlas.p2〜p5 は /jobs/claim・/jobs/complete | `link_token` `budget` `no_secrets` | `backend/noesis/atlas_router.py`<br>`backend/noesis/atlas.py`<br>`backend/noesis/atlas_priority.py`<br>`backend/noesis/atlas_claims.py` | 連携の鍵（scope=link）だけ。session・読み取りのトークンは 403。結びの引用 quote はチャンクの原文にあるものだけ受ける。書き戻しは冪等・版つき。優先度の重みは connector ndl_text の設定。ページの画像は connector の礼儀（入・切・予算・直列・間隔）を通る |
+| `link-atlas` | つないだ ControlDeck | 知識の分野（公開・金庫） | api | Knowledge Atlas（図書の体系）の読み書き: 分野の木・概念の札・本の一覧・ページの画像（置き場 → 無ければ IIIF から 1 枚）・引かれた文書（需要）・概念との結びと分類の書き戻し。仕事 atlas.p2〜p5 は /jobs/claim・/jobs/complete | `link_token` `budget` `no_secrets` | `backend/noesis/atlas_router.py`<br>`backend/noesis/atlas.py`<br>`backend/noesis/atlas_priority.py`<br>`backend/noesis/atlas_claims.py`<br>`backend/noesis/concept_dict.py` | 連携の鍵（scope=link）だけ。session・読み取りのトークンは 403。結びの引用 quote はチャンクの原文にあるものだけ受ける。書き戻しは冪等・版つき。概念の辞書（2026-12-11・計画 §14）: POST /atlas/concepts/bulk〔500 件まで・冪等・QID→題→名寄せの順で結ぶ・新しい概念は公開・AI 可・既存の機密は緩めない・CC BY-SA 4.0 の行だけ〕と GET /atlas/concepts/lookup〔旧字体の寄せ・公開の概念だけ〕。書き込みは writer を通す。優先度の重みは connector ndl_text の設定。ページの画像は connector の礼儀（入・切・予算・直列・間隔）を通る |
 | `link-secret` | つないだ ControlDeck | 鍵の保存（暗号化・0600） | file | ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる） | `link_token` `no_secrets` | `backend/noesis/link.py`<br>`backend/noesis/secretbox.py` | 受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない |
 
 ### 収集（外から取る）（7 本）

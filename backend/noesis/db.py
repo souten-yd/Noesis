@@ -491,6 +491,23 @@ Index("ix_rel_subj_deg", Relationship.subject_id, Relationship.sensitivity, Rela
 Index("ix_rel_obj_deg", Relationship.object_id, Relationship.sensitivity, Relationship.last_at)
 
 
+class ConceptDict(Base):
+    """概念の辞書の 1 行（Wikipedia のダンプから作る。計画 §14）。entities（type=concept）に 1 対 1。QID・英語版の題・冒頭の定義・出典の URL・as_of・ライセンス・分野の候補を持つ。
+    定義と URL は CC BY-SA 4.0（出典つき・手元での利用）。別名は entity_aliases に入れる。"""
+
+    __tablename__ = "concept_dict"
+
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True)
+    qid: Mapped[str] = mapped_column(String(20), default="", index=True)
+    en_title: Mapped[str] = mapped_column(String(255), default="")
+    definition: Mapped[str] = mapped_column(Text, default="")
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    page_id: Mapped[int] = mapped_column(Integer, default=0)
+    as_of: Mapped[str] = mapped_column(String(8), default="")
+    license: Mapped[str] = mapped_column(String(24), default="")
+    fields: Mapped[str] = mapped_column(Text, default="[]")      # 分野の候補（atlas の分野・小分野の符号の JSON の配列）
+
+
 class EntityNote(Base):
     """利用者のメモ（物ごと）。AI の部分（entity_cards）とは別の表に持ち、再分析・カードの作り直しでは触れない。保存は即時。"""
 
