@@ -360,6 +360,9 @@ def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool
                     .order_by(KnowledgeMention.confidence.desc(), KnowledgeMention.id).limit(max(1, min(int(mentions), 100)))).all()
     books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0)
     extras = _concept_extras(db, ent, sens)
+    from noesis import concept_dict
+
+    extras["wiki"] = concept_dict.of_entity(db, ent.id)      # 概念の辞書（Wikipedia・CC BY-SA 4.0）。無ければ None
     from noesis import atlas_claims
 
     cl = atlas_claims.claims_of(db, ent.id, sens, include_hidden=include_hidden)

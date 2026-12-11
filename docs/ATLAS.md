@@ -46,3 +46,9 @@
 - 小分野に重点の 9 つ（`atlas.FOCUS_FIELDS`）: ソフトウェア（007・548）・数学（41）・電気電子（54）・電磁気（427・541）・熱（426・533）・流体（423.8・534）・空力（538）・力学（423・501.3・531。機械力学・材料力学を含む）・構造（501.34・511・524）。小分野は計 84。
 - **1 つの記号が複数の小分野・親にまたがってよい**（`fields_of` が小分野ごとに前方一致を独立に見て、本の分類（doc_classes）に複数の行が付く作りのため。例: 541 は電磁気・電気電子・電気回路、423 は物理の力学と機械の力学）。親をまたぐ重点の小分野（電磁気 541・熱 533・流体 423.8・構造 501.34）に当たる本は、両方の親にも入る。
 - `ndl_text` の既定: `field_weights` は重点の 9 つが 3.0（指定の無い分野は 1.0）、`fields` は重点の 9 つとその親。**親と小分野を一緒に選んだら選んだ小分野だけを見る**（`atlas.matches_fields`）。重点の外の本は P0（書誌）にとどまり、利用者が `fields` に足したときだけ P1 へ進む（重点より後）。書誌（`ndl_catalog`）の `fields` は既定で空（重点の外も書誌は取る）。
+
+## 概念の辞書（計画 §14・Wikipedia のダンプ由来・2026-12-11）
+- 入口は連携の鍵だけの `POST /atlas/concepts/bulk`（500 件まで・冪等）と `GET /atlas/concepts/lookup?name=`。概念は既存の entities（type=concept）・別名は entity_aliases に入れ、新しい表は `concept_dict`（QID・英語版の題・冒頭の定義・出典の URL・as_of・ライセンス・分野の候補。entities と 1 対 1）だけ。
+- 結び方は QID → 正規化した題（entities.key）→ 名寄せの記録の順。既存の物があれば結ぶ（other は concept にする）。同じ題で QID が違う行は結ばず理由つきで飛ばす。新しい概念は公開・AI 可、既存の機密は緩めない。CC BY-SA 4.0 の行だけ受ける。
+- 引きは旧字体を `ja_normalize` で新字体へ寄せて、題の鍵と別名（そのまま・寄せた形）に当てる。概念の札（`/atlas/concepts/{id}`）に `wiki`（出典つき）が付く。公開の概念だけ。
+- 作る側は ControlDeck の `./deck.sh wiki-concepts build|stats|push`（`backend/app/knowledge/wiki_dump.py`）。
