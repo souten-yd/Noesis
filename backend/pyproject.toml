@@ -1,6 +1,6 @@
 [project]
 name = "noesis"
-version = "0.2.20"
+version = "0.2.21"
 description = "Noesis: ニュースを集める・ためる・読む（ControlDeck のニュースの核）"
 requires-python = ">=3.12,<3.13"
 dependencies = [
