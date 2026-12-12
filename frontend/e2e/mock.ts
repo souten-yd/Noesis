@@ -132,6 +132,7 @@ const managed = (i: number, over: Record<string, unknown> = {}) => ({
   key: `rss:${i}`, kind: "rss", format: "rss", name: `見本の取得先 ${i}`, value: `https://feed${i}.example.test/rss`, domain: `feed${i}.example.test`, enabled: true, interval: 30, groups: ["ai"],
   last_at: ago(0.2), last_ok_at: ago(0.2), last_ok: true, last_error: "", last_count: 20, last_status: 200, last_skipped: "", week: [100, 100, 90, 100, 100, 100, 100], total: 120,
   fixed: false, origin: "press", origin_set: false, category: "",
+  prio: { tier: "normal", label: "通常", score: 0.5, why: "見本", pinned: "", streak: 0, n: 7, since: "2026-11-20", cap: 0, factors: null, hist: [] },
   poll: { interval: 45, auto: true, backoff: false, fails: 0, next_at: new Date(NOW + 25 * 60_000).toISOString(), hit_rate: 80, conditional: 10, hits: 8, has_etag: true }, ...over,
 });
 
@@ -380,6 +381,8 @@ export const CONNECTORS = [
   CONN("edinet", "EDINET（提出書類の知らせ）", "api", "API", { has_key_option: true, key_required: true, needs_ack: true, settings: { days: 1, sec_codes: [], limit: 100 }, terms: TERMS("unconfirmed", { license: "未確認", rate: "未確認", redistribution: "unknown" }) }),
   CONN("coingecko", "CoinGecko（価格）", "market", "数値（市場）", { has_key_option: true, key_required: true, settings: { coins: ["bitcoin", "ethereum"], vs: ["usd", "jpy"] }, terms: TERMS("partial", { license: "未確認（Demo は無料でレートが限られる）", redistribution: "unknown" }) }),
   CONN("gdelt", "GDELT（語の検索）", "discovery", "発見", { settings: { queries: ["ROCm"], timespan: "1d", max_records: 50, from_interests: false, max_queries: 5 }, terms: TERMS("partial", { license: "出典の明記つきで自由", redistribution: "conditional" }) }),
+  CONN("ndl_catalog", "国立国会図書館（書誌）", "historical", "過去・一覧", { settings: { month: "202602", fields: [], rows_per_run: 20000 }, terms: TERMS("confirmed", { license: "書誌データは CC0" }) }),
+  CONN("ndl_text", "国立国会図書館（全文）", "historical", "過去・一覧", { enabled: true, settings: { depth: "P1", daily_books: 300, delay_sec: 3, contact_registered: false }, terms: TERMS("partial", { license: "保護期間満了の本だけ全文" }) }),
   CONN("hn_search", "HN Algolia の検索（道具）", "api", "API", { scheduled: false, needs_ack: true, terms: TERMS("unconfirmed", { license: "未確認", storage: "未確認", redistribution: "unknown", rate: "未確認" }) }),
 ];
 
@@ -395,6 +398,8 @@ export interface MockState {
   authenticated: boolean; setupNeeded: boolean; setupTokenRequired?: boolean; username: string; keySet: boolean; prefs: NewsPrefs; settings: NewsRuntimeSettings;
   /** 写しの機械の翻訳: replica=true なら POST /translate/articles/1 は 202（正本へ頼む）。arrived=true で正本の訳が届いた（GET が本文を返す） */
   trReplica?: { arrived: boolean };
+  /** 国会図書館のデータの取り除き（開始すると、数回読んだあとに done） */
+  purge?: { started: boolean; polls: number };
   trModel: boolean; hidden: Set<number>; calls: { method: string; path: string; body: unknown }[]; unhandled: string[];
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
@@ -801,6 +806,23 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", /^\/connectors\/[a-z_]+\/key$/)) { const row = state.connectors.find((c) => c.id === path.split("/")[2]); if (row) row.has_key = true; return json(route, { has_key: true }); }
     if (is("DELETE", /^\/connectors\/[a-z_]+\/key$/)) { const row = state.connectors.find((c) => c.id === path.split("/")[2]); if (row) row.has_key = false; return json(route, { has_key: false }); }
     if (is("POST", /^\/connectors\/[a-z_]+\/run$/)) return json(route, { ran: true, reason: "", count: 12, error: "", stopped: false, note: "" });
+    if (is("GET", "/connectors/ndl/purge")) {      // 開始したあと 3 回読むと done になる（進み具合は読むたびに進む）
+      const p = (state.purge ??= { started: false, polls: 0 });
+      if (p.started) p.polls += 1;
+      const total = { jobs: 4, books: 28602, documents: 3, mentions: 120, classes: 28602, demand: 8, store: 900, connectors: 1 };
+      const k = !p.started ? 0 : Math.min(1, p.polls / 3);
+      const phases = Object.fromEntries(Object.entries(total).map(([ph, t]) => [ph, { done: Math.round(t * k), total: t }]));
+      const st = !p.started ? { state: "idle" } : p.polls >= 3 ? { state: "done", finished_at: new Date(NOW).toISOString(), phases } : { state: "running", phase: "books", phases };
+      return json(route, { status: st, marker: p.polls >= 3 ? { id: "abc", at: new Date(NOW).toISOString() } : null, role: "primary" });
+    }
+    if (is("POST", "/connectors/ndl/purge")) {
+      const b = body as { dry_run: boolean; confirm?: string };
+      if (b.dry_run) return json(route, { dry_run: true, source: "ndl", books: { docs: 28602, body_chars: 5_000_000, stages: { P0: 28000, P1: 602 }, vectors: 0 }, books_other: 2, store: { pids: 900, files: 1800, bytes: 3_500_000_000 },
+        jobs: 4, documents: 3, claims: 20, evidences: 20, relationships: 1, mentions: 120, classes: 28602, demand: 8, entities: { touched: 90, delete: 60, keep: 30 }, connectors: ["ndl_catalog", "ndl_text"] });
+      if (b.confirm !== "ndl") return json(route, { detail: "消すには confirm に ndl を入れてください" }, 422);
+      (state.purge ??= { started: false, polls: 0 }).started = true;
+      return json(route, { state: "running" });
+    }
     if (is("GET", "/connectors/sitemap/suggestions")) return json(route, { suggestions: [
       { domain: "a.example.test", url: "https://a.example.test/", sources: 2, has_feed: true, added: false },
       { domain: "b.example.test", url: "https://b.example.test/", sources: 1, has_feed: false, added: false }] });

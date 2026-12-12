@@ -84,7 +84,8 @@ def _ties(ent_id=Entity.id):
     """概念が NDL の外に結ばれている条件の一覧（どれか 1 つでも真なら残す）。"""
     nd = _ndl_docs()
     ndl_ev = exists(select(1).where(Evidence.relationship_id == Relationship.id, Evidence.document_id.in_(nd)))
-    other_ev = exists(select(1).where(Evidence.relationship_id == Relationship.id, Evidence.document_id.not_in(nd)))
+    # 守り: document_id は今は NOT NULL だが、空の根拠が入っても「NDL 以外」に数える（NOT IN は空の値で偽になり、NDL だけと見誤るため）
+    other_ev = exists(select(1).where(Evidence.relationship_id == Relationship.id, or_(Evidence.document_id.is_(None), Evidence.document_id.not_in(nd))))
     return [
         exists(select(1).where(ConceptDict.entity_id == ent_id)),
         exists(select(1).where(ArticleEntity.entity_id == ent_id)),
@@ -131,7 +132,7 @@ def _ndl_rel_ids(db: Session):
 
 
 def _ndl_only_rels(db: Session) -> int:
-    other = select(1).where(Evidence.relationship_id == Relationship.id, Evidence.document_id.not_in(_ndl_docs())).exists()
+    other = select(1).where(Evidence.relationship_id == Relationship.id, or_(Evidence.document_id.is_(None), Evidence.document_id.not_in(_ndl_docs()))).exists()
     return int(db.scalar(select(func.count()).select_from(Relationship).where(Relationship.id.in_(_ndl_rel_ids(db)), not_(other))) or 0)
 
 

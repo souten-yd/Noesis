@@ -223,3 +223,4 @@ def test_relationships_only_when_ndl_is_the_sole_evidence(client):
         assert n(db, Relationship) == 1 and db.scalar(select(Relationship.type)) == "uses"      # NDL だけの関係は消え、もう 1 つは残る
         names = {e.name for e in db.scalars(select(Entity))}
     assert "かんけいa" in names and "かんけいb" not in names      # a は残る関係に結ばれ、b は孤児で消える
+
