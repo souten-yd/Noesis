@@ -250,6 +250,59 @@ def remove_document(idx: sqlite3.Connection, body: sqlite3.Connection | None, do
     return True
 
 
+def prefix_bounds(prefix: str) -> tuple[str, str]:
+    """識別子の前方一致を、索引の効く範囲（lo <= ident < hi）にする。LIKE は大文字小文字を区別せず索引が効かないので使わない。"""
+    return prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
+
+
+def prefix_ids(idx: sqlite3.Connection, prefix: str, limit: int) -> list[int]:
+    """識別子が prefix で始まる文書の id（小さい順・limit 件）。消した後にもう一度呼ぶと続きが返る（途中で止まっても同じ呼び方で再開できる）。"""
+    lo, hi = prefix_bounds(prefix)
+    return [int(r[0]) for r in idx.execute("SELECT id FROM docs WHERE ident >= ? AND ident < ? ORDER BY id LIMIT ?", (lo, hi, int(limit)))]
+
+
+def prefix_counts(idx: sqlite3.Connection, prefix: str) -> dict:
+    """識別子が prefix で始まる文書の数と、段（meta.stage）ごとの数・本文の字数・埋め込みの数（消す前の見積り。読むだけ）。"""
+    lo, hi = prefix_bounds(prefix)
+    r = idx.execute("SELECT COUNT(*) AS n, COALESCE(SUM(body_chars), 0) AS chars FROM docs WHERE ident >= ? AND ident < ?", (lo, hi)).fetchone()
+    stages = {(x[0] or "P0"): x[1] for x in idx.execute("SELECT json_extract(meta, '$.stage'), COUNT(*) FROM docs WHERE ident >= ? AND ident < ? GROUP BY 1", (lo, hi))}
+    vecs = idx.execute("SELECT COUNT(*) FROM vecs WHERE doc_id IN (SELECT id FROM docs WHERE ident >= ? AND ident < ?)", (lo, hi)).fetchone()[0]
+    return {"docs": r["n"], "body_chars": r["chars"], "stages": stages, "vectors": vecs}
+
+
+def remove_many(idx: sqlite3.Connection, body: sqlite3.Connection | None, doc_ids: list[int]) -> int:
+    """文書をまとめて消して墓標を残す（remove_document の複数版。索引・本体それぞれ 1 つの取引）。消した数を返す。無い id は飛ばす。"""
+    ids = [int(i) for i in doc_ids]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    have = [int(r[0]) for r in idx.execute(f"SELECT id FROM docs WHERE id IN ({marks})", ids)]
+    if not have:
+        return 0
+    idx.execute("BEGIN IMMEDIATE")
+    try:
+        at = _now()
+        for doc_id in have:
+            idx.execute("DELETE FROM docs WHERE id = ?", (doc_id,))
+            idx.execute("DELETE FROM docs_bi WHERE rowid = ?", (doc_id,))
+            idx.execute("DELETE FROM vecs WHERE doc_id = ?", (doc_id,))
+            idx.execute("INSERT OR REPLACE INTO change_log (doc_id, op, at) VALUES (?, 'delete', ?)", (doc_id, at))
+        if body is not None:
+            body.execute("BEGIN IMMEDIATE")
+            try:
+                for doc_id in have:
+                    _drop_body(body, doc_id)
+                body.execute("COMMIT")
+            except Exception:
+                body.execute("ROLLBACK")
+                raise
+        idx.execute("COMMIT")
+    except Exception:
+        idx.execute("ROLLBACK")
+        raise
+    return len(have)
+
+
 # ---- 読む ----
 
 def doc_row(r: sqlite3.Row) -> dict:

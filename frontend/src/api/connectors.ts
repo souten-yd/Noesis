@@ -41,3 +41,23 @@ export interface SitemapSuggestion { domain: string; url: string; sources: numbe
 export interface SitemapProbe { host: string; roots: { url: string; kind: string; urls: number; newest: string; news: boolean }[]; notes: string[] }
 export const useSitemapSuggestions = (enabled: boolean) => useQuery({ queryKey: [...KEY, "sitemap-suggestions"], enabled, staleTime: 30_000, queryFn: () => api<{ suggestions: SitemapSuggestion[] }>("/connectors/sitemap/suggestions") });
 export const useSitemapProbe = () => useMutation({ mutationFn: (url: string) => api<SitemapProbe>("/connectors/sitemap/probe", { method: "POST", json: { url } }) });
+
+/** 国会図書館のデータの取り除き（backend/noesis/source_purge.py）。管理者だけ。見積り（dry_run）→ 確認 → 小分けに裏で実行。写しでは 409。 */
+export interface PurgePlan {
+  books: { docs: number; body_chars: number; stages: Record<string, number>; vectors: number }; books_other: number; store: { pids: number; files: number; bytes: number };
+  jobs: number; documents: number; claims: number; evidences: number; relationships: number; mentions: number; classes: number; demand: number; entities: { touched: number; delete: number; keep: number }; connectors: string[];
+}
+export interface PurgeStatus {
+  state: "idle" | "running" | "done" | "failed" | "interrupted"; phase?: string; started_at?: string; finished_at?: string; error?: string; local_only?: boolean;
+  phases?: Record<string, { done: number; total: number }>; result?: { seconds?: number };
+}
+export interface PurgeInfo { status: PurgeStatus; marker: { id: string; at: string } | null; role: string }
+export const usePurgeStatus = (enabled: boolean) => useQuery({ queryKey: [...KEY, "ndl-purge"], enabled, queryFn: () => api<PurgeInfo>("/connectors/ndl/purge"), refetchInterval: (q) => (q.state.data?.status.state === "running" ? 2000 : false) });
+export function usePurgeMutations() {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: KEY });
+  return {
+    estimate: useMutation({ mutationFn: () => api<PurgePlan & { dry_run: true }>("/connectors/ndl/purge", { method: "POST", json: { dry_run: true } }) }),
+    purge: useMutation({ mutationFn: () => api<PurgeStatus>("/connectors/ndl/purge", { method: "POST", json: { dry_run: false, confirm: "ndl" } }), onSuccess: done }),
+  };
+}

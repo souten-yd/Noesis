@@ -81,6 +81,37 @@ async def sitemap_probe(body: SitemapProbeIn, user: User = Depends(require_admin
     return {**found, "notes": ctx.notes, "host_in_url": urlsplit(url).hostname}
 
 
+class PurgeIn(BaseModel):
+    dry_run: bool = True
+    confirm: str = ""      # 消すときは "ndl"（API を直接たたく誤操作の防ぎ。画面は名前の入力で確かめる）
+
+
+@router.get("/ndl/purge")
+async def ndl_purge_status(user: User = Depends(require_admin)):
+    """国会図書館のデータの取り除きの進み具合（管理者だけ）。実行中・完了・失敗・interrupted（途中で止まった。もう一度呼べば続きから）。"""
+    from noesis import replication, source_purge
+
+    def build() -> dict:
+        return {"status": source_purge.status(), "marker": source_purge.marker(), "role": replication.role()}
+
+    return await asyncio.to_thread(build)
+
+
+@router.post("/ndl/purge")
+async def ndl_purge(body: PurgeIn, user: User = Depends(require_admin)):
+    """国会図書館のデータを数える（dry_run=true。何も書かない）か、消す（小分け・冪等・裏で実行。進み具合は GET）。写しでは実行しない（正本で行う。写しへは同期で届く）。"""
+    from noesis import replication, source_purge
+
+    if replication.role() == "replica":
+        raise HTTPException(status_code=409, detail="写しでは実行できません。正本の Noesis で実行してください（写しへは同期で届きます）")
+    if not body.dry_run and body.confirm != "ndl":
+        raise HTTPException(status_code=422, detail="消すには confirm に ndl を入れてください")
+    try:
+        return await asyncio.to_thread(source_purge.purge_ndl, body.dry_run)
+    except source_purge.PurgeError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+
+
 class PromotionIn(BaseModel):
     channel: bool | None = None
     hot: bool | None = None

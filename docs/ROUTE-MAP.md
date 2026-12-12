@@ -9,18 +9,18 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 562 件: 合格 562・既知の不合格 0・新しい不合格 0
+- 検査 565 件: 合格 565・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 282 | 0 | 0 |
+| `api_auth` | 284 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
 | `guard` | 103 | 0 | 0 |
 | `llm_caller_on_map` | 12 | 0 | 0 |
 | `llm_purpose_exists` | 8 | 0 | 0 |
-| `owner_exists` | 142 | 0 | 0 |
+| `owner_exists` | 143 | 0 | 0 |
 | `subprocess_in_proc` | 1 | 0 | 0 |
 
 ## 守りの印（guards）
@@ -194,7 +194,7 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | `store-writer` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手） | `path_check` | `backend/noesis/writer.py`<br>`backend/noesis/db.py`<br>`backend/noesis/config.py`<br>`backend/noesis/filecache.py` | データの置き場は NOESIS_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py） |
 | `store-secrets` | Noesis の API（FastAPI） | 鍵の保存（暗号化・0600） | file | 鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し | `no_secrets` | `backend/noesis/secretbox.py` | AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ |
-| `store-ndl-artifacts` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 国立国会図書館の原本の置き場（data_dir/artifacts/ndl/<PID>/ の layout.zip・fulltext.zip・ページの画像） | `path_check` `budget` | `backend/noesis/ndl_store.py` | PID は数字だけ・名前は決まった形だけ・resolve して置き場の中を確かめる。大きさに上限（分野 books の artifacts_mb）を持ち、LRU（画像が先・ZIP は後）で消す。書き込みは writer.write_file。ZIP の展開はメモリの上 |
+| `store-ndl-artifacts` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 国立国会図書館の原本の置き場（data_dir/artifacts/ndl/<PID>/ の layout.zip・fulltext.zip・ページの画像） | `path_check` `budget` | `backend/noesis/ndl_store.py`<br>`backend/noesis/source_purge.py` | PID は数字だけ・名前は決まった形だけ・resolve して置き場の中を確かめる。大きさに上限（分野 books の artifacts_mb）を持ち、LRU（画像が先・ZIP は後）で消す。書き込みは writer.write_file。ZIP の展開はメモリの上。まとめて消すのは source_purge（POST /connectors/ndl/purge・管理者だけ・小分け・冪等。docs/ATLAS.md） |
 | `store-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | file | 知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB） | `vault` `path_check` | `backend/noesis/knowledge/intake.py`<br>`backend/noesis/knowledge/shardstore.py`<br>`backend/noesis/knowledge/pool.py`<br>`backend/noesis/knowledge/registry.py` | 金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ） |
 | `store-migration` | 画面（frontend / React） | データの置き場（SQLite・設定・バックアップ） | file | データの書き出し・取り込み（全データごと別の機械へ） | `admin` `path_check` `no_secrets` | `backend/noesis/migration.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/portability.py` | 鍵を含めるかは利用者が選ぶ。取り込みは予約して再起動で適用・適用前に戻せる写しを取る |
 | `store-backup` | Noesis の API（FastAPI） | データの置き場（SQLite・設定・バックアップ） | file | 世代のバックアップ（data_dir の DB を backup API で写し、別のディスクの tar.gz へ。戻す試験・戻す予約） | `admin` `path_check` `no_secrets` | `backend/noesis/backup.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/migration.py` | 置き場はデータの置き場の外だけ（resolve で検査）。保守の巡回の 1 日 1 回・休止中は動かない。鍵を含む世代は 0600・フォルダ 0700。診断は状態ファイルだけ読む |

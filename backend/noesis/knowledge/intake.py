@@ -159,3 +159,21 @@ def remove(shard_id: str, scope: pool.Scope, doc_id: int) -> dict:
         if not shardstore.remove_document(idx, bodyc, int(doc_id)):
             raise ShardError("その文書はありません", 404)
     return {"ok": True, "shard": shard_id, "id": int(doc_id)}
+
+
+def remove_prefix(shard_id: str, scope: pool.Scope, prefix: str, limit: int) -> int:
+    """識別子が prefix で始まる文書を、小さい id から limit 件まで消す（墓標を残す）。消した数を返す（0 なら終わり）。大量の取り除き（source_purge）の 1 回分。
+    消した後にもう一度呼ぶと続きから消す＝途中で止まっても同じ呼び方で再開できる（冪等）。金庫は scope が要る・休止は 409。"""
+    if not prefix:
+        raise ShardError("識別子の前方一致が空です")
+    sh = registry.get(shard_id)
+    if sh.vault and not scope.vault:
+        raise ShardError("守る資料の分野の文書を消すには、本人のログインか連携の鍵（vault）が要ります", 403)
+    with pool.acquire(shard_id, scope, body=True) as (idx, bodyc):
+        return shardstore.remove_many(idx, bodyc, shardstore.prefix_ids(idx, prefix, limit))
+
+
+def count_prefix(shard_id: str, scope: pool.Scope, prefix: str) -> dict:
+    """識別子が prefix で始まる文書の数など（読むだけ。remove_prefix の見積り）。"""
+    with pool.acquire(shard_id, scope, body=False) as (idx, _b):
+        return shardstore.prefix_counts(idx, prefix)

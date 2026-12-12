@@ -19,7 +19,7 @@ for (const vp of SIZES) {
         await mockApi(page, state);
         await page.goto("/sources");
         await page.getByTestId("news-tab-connector").click();
-        await expect(page.getByTestId("connector-row")).toHaveCount(12);
+        await expect(page.getByTestId("connector-row")).toHaveCount(14);
         const disc = page.locator('[data-testid="connector-row"][data-id="github_discover"]');
         await expect(disc.getByTestId("connector-budget-stop")).toContainText("1 日の件数の予算");
         await expect(disc.getByTestId("connector-usage-items")).toContainText("300 / 300 件");
