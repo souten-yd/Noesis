@@ -210,8 +210,8 @@ class MentionsBody(BaseModel):
 
 @router.post("/atlas/mentions")
 async def mentions(body: MentionsBody, user: AuthUser = Depends(link_user)):
-    if body.shard != atlas.SHARD:
-        raise HTTPException(status_code=422, detail="結ぶ分野は books だけです")
+    if body.shard not in atlas.MENTION_SHARDS:
+        raise HTTPException(status_code=422, detail="結ぶ分野は " + "・".join(atlas.MENTION_SHARDS) + " のどれかです")
     rows = []
     for m in body.mentions:
         if m.role not in atlas.ROLES or m.review_status not in atlas.REVIEW:

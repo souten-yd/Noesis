@@ -24,6 +24,8 @@ from noesis.extract import normalize_key
 from noesis.knowledge import pool, shardstore
 
 SHARD = "books"
+# 概念への言及（mentions）を結べる分野。books が本体（NDL）。engineering・software は 2026-12-12 に足した（ベンチマーク・参照の実装の索引を概念で引くため。文書の本文はその分野にある）
+MENTION_SHARDS = (SHARD, "engineering", "software")
 SCHEMES = ("ndc", "ndc9", "ndlc", "ndlsh", "field")
 BASES = ("catalog", "inferred")
 ROLES = ("mention", "defines", "uses", "example", "heading")
@@ -358,7 +360,7 @@ def concept_card(db: Session, entity_id: int, *, mentions: int = 20, vault: bool
         other.append({"id": oid, "name": name_of(oid), "type": r.type, "status": r.status, "confidence": r.confidence})
     ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
                     .order_by(KnowledgeMention.confidence.desc(), KnowledgeMention.id).limit(max(1, min(int(mentions), 100)))).all()
-    books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0)
+    books = int(db.scalar(select(func.count(func.distinct(KnowledgeMention.doc_ident))).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.shard == SHARD, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))) or 0)
     extras = _concept_extras(db, ent, sens)
     from noesis import concept_dict
 
@@ -670,7 +672,7 @@ def _decade(year) -> int | None:
 
 def _concept_extras(db: Session, ent: Entity, sens: tuple[str, ...]) -> dict:
     """概念の札の続き: 別表記の根拠（basis）・分野・定義（原文の引用つき）・扱う本の順位とその理由・年代の分布。"""
-    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))).all()
+    ms = db.scalars(select(KnowledgeMention).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.shard == SHARD, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))).all()      # 本の見出し・年代は books の言及だけ（他の分野の言及は mentions に shard つきで出る）
     per_doc: dict[str, list[KnowledgeMention]] = {}
     for m in ms:
         per_doc.setdefault(m.doc_ident, []).append(m)
@@ -716,7 +718,7 @@ def concept_books(db: Session, entity_id: int, *, decade: int | None = None, cur
     except ValueError:
         raise AtlasError("cursor が正しくありません") from None
     limit = max(1, min(int(limit), 200))
-    rows = db.execute(select(KnowledgeMention.doc_ident, func.count(), func.sum(KnowledgeMention.role == "defines")).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
+    rows = db.execute(select(KnowledgeMention.doc_ident, func.count(), func.sum(KnowledgeMention.role == "defines")).where(KnowledgeMention.entity_id == ent.id, KnowledgeMention.shard == SHARD, KnowledgeMention.review_status != "rejected", KnowledgeMention.sensitivity.in_(sens))
                       .group_by(KnowledgeMention.doc_ident)).all()
     docs = docs_by_ident([r[0] for r in rows])
     items = []

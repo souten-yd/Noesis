@@ -54,10 +54,25 @@ def link_client(client, sens: str) -> TestClient:
 
 # ---- 分野の一覧と入り切り ----
 
+def test_engineering_shard_is_public_index_only_and_takes_benchmark_and_code_ref(client):
+    """目的: 分野 engineering（技術）が既定で公開・index_only にあり、種類 benchmark（engineering）・code_ref（software）の文書が入口を通る。種類が不正なら断る。
+    根拠: ControlDeck docs/PLAN-sim-knowledge.md §6 S0 の決定（理論・ベンチマーク・作った結果は engineering、参照の実装の索引は software）。"""
+    sh = registry.load()["engineering"]
+    assert sh.vault is False and sh.state == "index_only" and sh.builtin is True and sh.needs_policy is False
+    pub = pool.Scope(False)
+    r = intake.intake("engineering", pub, {"ident": "simbench:fluid-dfg-cylinder-2d1", "kind": "benchmark", "title": "DFG 円柱 2D-1", "meta": {"status": "verified"}}, body="本文", chunks=[{"text": "本文"}])
+    assert r["created"] is True and r["policy"]["sensitivity"] == "public"
+    r2 = intake.intake("software", pub, {"ident": "simref:vedderb/bldc:motor/mcpwm_foc.c", "kind": "code_ref", "title": "x", "meta": {"copy_class": "read_only"}}, body="本文", chunks=[{"text": "本文"}])
+    assert r2["created"] is True
+    assert intake.intake("engineering", pub, {"ident": "simbench:fluid-dfg-cylinder-2d1", "kind": "benchmark", "title": "DFG 円柱 2D-1", "meta": {"status": "verified"}}, body="本文", chunks=[{"text": "本文"}])["unchanged"] is True
+    with pytest.raises(ShardError):
+        intake.intake("engineering", pub, {"ident": "simbench:x", "kind": "bogus", "title": "x"}, body="b", chunks=[{"text": "b"}])
+
+
 def test_builtin_shards_and_vault_flags_cannot_be_downgraded(client):
     """目的: 既定の分野に守る資料（規格・案件・アイデア）が含まれ、名前で金庫と決まるものは作る側が公開と言っても金庫になる。根拠: fail-closed（2026-11-29 決定）。"""
     shards = registry.load()
-    assert {"general", "papers", "patents_public", "software", "law", "economy", "standards_public"} <= {s.id for s in shards.values() if not s.vault}
+    assert {"general", "papers", "patents_public", "software", "law", "economy", "engineering", "standards_public"} <= {s.id for s in shards.values() if not s.vault}
     assert {s.id for s in shards.values() if s.vault} == {"standards", "patents_vault", "ideas_vault"}
     assert registry.add("my_vault", "私の金庫", vault=False).vault is True
     assert registry.add("biology", "生物").vault is False

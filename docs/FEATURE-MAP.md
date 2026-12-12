@@ -26,7 +26,7 @@
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 8 | 8 | 16 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 7 | 1 | 1 | 3 |
-| 技術の体系（Knowledge Atlas）（`atlas`） | - | 25 | 11 | 5 | 0 | 1 | 3 |
+| 技術の体系（Knowledge Atlas）（`atlas`） | - | 25 | 11 | 4 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 3 | 0 | 0 | 2 |
 
 ## 整える
@@ -168,7 +168,7 @@
 
 - API（25 本）: `/atlas/books`（8）、`/atlas/claims`（3）、`/atlas/classes`（1）、`/atlas/concepts`（4）、`/atlas/fields`（1）、`/atlas/mentions`（1）、`/atlas/progress`（1）、`/atlas/status`（1）、`/atlas/suggest`（1）、`/atlas/taxonomy`（1）、`/knowledge/books`（2）、`/knowledge/demand`（1）
 - ファイル（11 件）: `backend/noesis/`（9）、`backend/noesis/data/`（1）、`backend/noesis/knowledge/`（1）
-- 試験（backend 5 件）: `test_atlas.py`、`test_atlas_claims.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`、`test_source_purge.py`
+- 試験（backend 4 件）: `test_atlas_claims.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`、`test_source_purge.py`
 - 資料: `docs/ATLAS.md`
 - ルートマップ（3 本）: `link-atlas`、`fetch-ndl`、`store-ndl-artifacts`
 

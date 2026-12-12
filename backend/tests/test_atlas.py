@@ -188,6 +188,38 @@ def test_mentions_require_verbatim_quote_and_are_idempotent(client):
     assert c.post(f"{A}/classes", json={"version": "v", "classes": [{"doc_ident": ident, "scheme": "nope", "code": "x"}]}).status_code == 422
 
 
+def test_mentions_link_engineering_and_software_docs_but_not_other_shards(client):
+    """目的: 技術（engineering）のベンチマークと software の参照の実装の索引を、概念（entities）へ /atlas/mentions で結べる。books 以外は概念の札の「本」の数・年代に混ざらず、mentions に shard つきで出る。
+    根拠: ControlDeck docs/PLAN-sim-knowledge.md §6（S2）。第二の脳は 1 つの検索と概念の網で引く（別の置き場を作らない）。"""
+    from sqlalchemy import select
+
+    from noesis.db import Entity, KnowledgeMention
+    from noesis.knowledge import intake
+
+    c = cd(client)
+    pub = pool.Scope(False)
+    intake.intake("engineering", pub, {"ident": "simbench:fluid-x", "kind": "benchmark", "title": "ベンチマーク", "meta": {"status": "verified"}}, body="問題の定義 抗力係数", chunks=[{"text": "問題の定義 抗力係数"}])
+    intake.intake("software", pub, {"ident": "simref:o/r:a.c", "kind": "code_ref", "title": "索引", "meta": {"copy_class": "read_only"}}, body="観測器", chunks=[{"text": "観測器"}])
+    ident = read_book("81", "542")
+    rows = [mention(ident, "第一章 變壓器の原理", name="抗力係数"),
+            {"doc_ident": "simbench:fluid-x", "chunk_ord": 0, "concept": "抗力係数", "role": "mention", "basis": "tag", "confidence": 0.8}]
+    assert c.post(f"{A}/mentions", json={"shard": "books", "version": "t", "mentions": rows[:1]}).json()["created"] == 1
+    r = c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": rows[1:]}).json()
+    assert r["created"] == 1 and r["rejected"] == []
+    r = c.post(f"{A}/mentions", json={"shard": "software", "version": "t", "mentions": [{"doc_ident": "simref:o/r:a.c", "chunk_ord": 0, "concept": "抗力係数", "role": "mention"}]}).json()
+    assert r["created"] == 1
+    again = c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": rows[1:]}).json()
+    assert again["created"] == 0 and again["updated"] == 1      # 冪等
+    assert c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": [{**rows[1], "doc_ident": "simbench:nothing"}]}).json()["rejected"][0]["index"] == 0
+    assert c.post(f"{A}/mentions", json={"shard": "papers", "version": "t", "mentions": rows[1:]}).status_code == 422
+    with news_db.session() as db:
+        eid = db.scalar(select(Entity.id).where(Entity.type == "concept"))      # 3 つの言及が同じ 1 つの概念へ
+        assert db.scalar(select(Entity.id).where(Entity.type == "concept").offset(1)) is None
+        assert {m.shard for m in db.scalars(select(KnowledgeMention))} == {"books", "engineering", "software"}
+    card = c.get(f"{A}/concepts/{eid}").json()
+    assert card["books"] == 1 and {m["shard"] for m in card["mentions"]} == {"books", "engineering", "software"}
+
+
 def test_concept_card_lists_fields_books_timeline_and_suggest(client):
     a = read_book("61", "542", year="1935")
     b = read_book("62", "542", year="1951")

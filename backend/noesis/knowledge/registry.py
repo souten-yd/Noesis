@@ -54,6 +54,9 @@ BUILTIN = (
     # 国立国会図書館の図書（書誌 → 全文）。公開（PDM の保護期間満了だけ全文。許諾・裁定は書誌だけ）・index_only が既定。容量の上限と大きさの記録は limits・usage（下）
     Shard("books", "図書（国会図書館）", state="index_only", builtin=True),
     Shard("economy", "経済", state="index_only", builtin=True),
+    # 技術（2026-12-12 利用者「シミュレーション開発の知識を第二の脳へ」・ControlDeck の docs/PLAN-sim-knowledge.md）。公開・index_only。理論・検証用のベンチマーク（kind=benchmark）・作ったシミュレーションの結果を入れる。
+    # 参照の実装（OSS のコードの索引。kind=code_ref）は既存の software。概念は /atlas/mentions で atlas の概念（entities）へ結ぶ（ControlDeck の simbench push）
+    Shard("engineering", "技術", state="index_only", builtin=True),
     Shard("standards", "規格", vault=True, needs_policy=True, builtin=True),
     # 米国政府の公開規格（FAA・DoD 配布区分 A。著作権の対象でなく AI 利用も可と ControlDeck が判定したもの）だけの公開の分野。購入した規格は入れない（standards＝金庫）。
     # 公開かどうかは Noesis では判定しない: needs_policy で ControlDeck の判定済みの policy を連携の鍵で受けたものだけ入る

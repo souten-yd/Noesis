@@ -33,7 +33,7 @@ from noesis.db import Claim, Document, Entity, Evidence, NewsDocument, NewsItem,
 logger = logging.getLogger("noesis.kg")
 
 _UTC = timezone.utc
-DOC_KINDS = ("news", "paper", "repo", "model", "research", "note", "patent", "standard", "other", "record", "law", "filing", "release", "advisory", "book")      # record〜advisory は v0.8（発言・法令の版・提出書類の知らせ・リリース・脆弱性）。book は国会図書館の図書（分野 books）
+DOC_KINDS = ("news", "paper", "repo", "model", "research", "note", "patent", "standard", "other", "record", "law", "filing", "release", "advisory", "book", "benchmark", "code_ref")      # record〜advisory は v0.8（発言・法令の版・提出書類の知らせ・リリース・脆弱性）。book は国会図書館の図書（分野 books）・benchmark は検証用のベンチマーク（分野 engineering）・code_ref は参照の実装の索引（分野 software。copy_class を meta に持つ）
 SENSITIVITY = ("public", "confidential")
 AI_USE = ("allowed", "local_only", "prohibited")
 REL_TYPES = ("uses", "supports", "replaces", "competes", "part_of", "implements", "cites", "contradicts", "made_by", "develops", "co_occurs", "other")
