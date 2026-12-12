@@ -10,7 +10,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from noesis import atlas, atlas_claims, atlas_priority, auth, db as news_db, writer
 from noesis.db import Claim, Evidence
@@ -259,3 +259,21 @@ def test_book_redo_from_p2_keeps_human_decisions(client):
         assert db.scalar(select(news_db.Job.id).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == f"doc:books:{ident}")) is not None
     again = c.post(f"{A}/books/831/redo").json()
     assert again["stage_changed"] is False and again["job_created"] is False and again["deleted_claims"] == 0      # 冪等（仕事も二重に作らない）
+
+
+def test_book_redo_makes_a_new_p2_job_even_after_the_same_version_finished(client):
+    """目的: 前に同じ版の分割の仕事が済んだ本でも、作り直しは新しい分割の仕事を作る（待っている仕事があれば作らない）。
+    根拠: dedup_key は版ごとなので、済んだ仕事があると enqueue_target は何も作らない。1337771『電気工作物規程』は split1 の P2 が済んでおり、作り直しが空振りする。"""
+    ident = read_book("832", "542")
+    c = cd(client)
+    target = f"doc:books:{ident}"
+    first = c.post(f"{A}/books/832/redo").json()
+    assert first["job_created"] is True
+    with news_db.session() as db:
+        for job in db.scalars(select(news_db.Job).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == target)):
+            job.status = "done"            # 分割が済んだ
+        db.commit()
+    assert c.post(f"{A}/books/832/redo").json()["job_created"] is True                # 済んだ後の作り直しは新しい仕事
+    assert c.post(f"{A}/books/832/redo").json()["job_created"] is False               # 待っている仕事があれば作らない
+    with news_db.session() as db:
+        assert db.scalar(select(func.count()).select_from(news_db.Job).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == target, news_db.Job.status == "queued")) == 1

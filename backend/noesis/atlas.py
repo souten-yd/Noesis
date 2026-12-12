@@ -1044,7 +1044,7 @@ def redo_from_p2(pid: str) -> dict:
     from noesis import writer
     from noesis.atlas_claims import _checks
     from noesis.atlas_priority import INPUT_V, enqueue_target
-    from noesis.db import Claim, Document, Evidence
+    from noesis.db import Claim, Document, Evidence, Job
 
     ident = f"ndl:{pid}"
     d = docs_by_ident([ident]).get(ident)
@@ -1077,7 +1077,12 @@ def redo_from_p2(pid: str) -> dict:
             mq = (KnowledgeMention.shard == SHARD, KnowledgeMention.doc_ident == ident)
             kept_mentions = db.scalar(select(func.count()).select_from(KnowledgeMention).where(*mq, KnowledgeMention.review_status != "pending")) or 0
             del_mentions = db.execute(KnowledgeMention.__table__.delete().where(*mq, KnowledgeMention.review_status == "pending")).rowcount or 0
-            created = enqueue_target(db, "atlas.p2", f"doc:{SHARD}:{ident}", INPUT_V["atlas.p2"])
+            # 作り直しは、前に同じ版の仕事が済んでいても必ず新しい仕事にする（dedup_key は版ごとなので、済んだ仕事があると作られない）。
+            # 待っている・借りられている分割の仕事があれば作らない（二重にしない・冪等）
+            target = f"doc:{SHARD}:{ident}"
+            open_job = db.scalar(select(Job.id).where(Job.kind == "atlas.p2", Job.target == target, Job.status.in_(("queued", "leased"))).limit(1))
+            n = db.scalar(select(func.count()).select_from(Job).where(Job.kind == "atlas.p2", Job.target == target)) or 0
+            created = False if open_job else enqueue_target(db, "atlas.p2", target, f"{INPUT_V['atlas.p2']}.redo{n + 1}")
             db.commit()
         _stage_cache.update(at=0.0, map={})
         return {"pid": pid, "stage": "P1", "stage_changed": stage_changed, "deleted_claims": del_claims, "kept_claims": kept_claims, "deleted_mentions": int(del_mentions), "kept_mentions": int(kept_mentions), "job_created": bool(created)}
