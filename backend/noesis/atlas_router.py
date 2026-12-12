@@ -246,6 +246,20 @@ async def include(pid: str, user: AuthUser = Depends(link_user)):
     return await _run(atlas.include_book, pid)
 
 
+class RedoBody(BaseModel):
+    from_stage: str = Field(default="p2", alias="from", max_length=4)      # いまは "p2"（分割から）だけ
+
+
+@router.post("/atlas/books/{pid}/redo")
+async def redo(pid: str, body: RedoBody | None = None, user: AuthUser = Depends(link_user)):
+    """分割の版が上がった本を P2（分割）から作り直す: 段を P1 へ戻し（選別の判定は残す）、機械が作った項目・言及を消し（人の判断が付いたものは残す）、atlas.p2 の仕事を作る。冪等。"""
+    if not pid.isdigit():
+        raise HTTPException(status_code=422, detail="PID は数字だけです")
+    if body is not None and body.from_stage != "p2":
+        raise HTTPException(status_code=422, detail="from は p2 だけです")
+    return await _run(atlas.redo_from_p2, pid)
+
+
 class EvidenceRow(BaseModel):
     kind: str = Field(max_length=12)
     stance: str = Field(default="support", max_length=10)
@@ -302,6 +316,25 @@ class StatusBody(BaseModel):
 async def claim_status(claim_id: int, body: StatusBody, user: AuthUser = Depends(link_user)):
     """項目の状態を変える（理由と、決めたのが rule・verify・human のどれかは必須）。変更の履歴は消さずに残る。"""
     return await _run(lambda: atlas_claims.set_status(claim_id, **body.model_dump()))
+
+
+class StatusBulkBody(BaseModel):
+    book: str = Field(min_length=1, max_length=300)      # pid か doc_ident（ndl:<pid>）
+    from_status: str = Field(max_length=12)      # 今の状態
+    from_reason: str = Field(default="", max_length=24)      # 今の理由（空＝問わない）
+    status: str = Field(max_length=12)
+    reason: str = Field(max_length=24)
+    decided_by: str = Field(max_length=8)
+    note: str = Field(default="", max_length=300)
+    version: str = Field(default="", max_length=16)
+    dry_run: bool = False
+    limit: int = Field(default=atlas_claims.BULK_MAX, ge=1, le=atlas_claims.BULK_MAX)
+
+
+@router.post("/atlas/claims/status-bulk")
+async def claims_status_bulk(body: StatusBulkBody, user: AuthUser = Depends(link_user)):
+    """1 冊の項目を、今の状態・理由で選んでまとめて状態を変える（誤った印の外し）。1 回の上限 5,000 件（has_more なら続けて呼ぶ）。履歴は 1 件ずつ残り、人の判断は上書きしない（skipped_human）。dry_run は件数だけ。"""
+    return await _run(lambda: atlas_claims.set_status_bulk(**body.model_dump()))
 
 
 class ClassRow(BaseModel):
