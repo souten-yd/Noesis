@@ -412,7 +412,11 @@ def _doc_policies(shard: str, idents: list[str]) -> dict[str, tuple[str, str]]:
     return out
 
 
-def _concept(db: Session, name: str, sens: str = "public", ai_use: str = "allowed") -> Entity | None:
+ALIASES_MAX = 20
+
+
+def _find_concept(db: Session, name: str, *, by_alias: bool = False) -> Entity | None:
+    """名前 → 既存の概念。正規化キー → 寄せた記録（entity_merge.resolve_key）の順。by_alias のときだけ、別名の表（EntityAlias）の完全一致も見る（別名で探す側が使う）。"""
     key = normalize_key(name)
     if not key:
         return None
@@ -421,13 +425,40 @@ def _concept(db: Session, name: str, sens: str = "public", ai_use: str = "allowe
         from noesis import entity_merge
 
         ent = entity_merge.resolve_key(db, key)
+    if ent is None and by_alias:
+        eid = db.scalar(select(EntityAlias.entity_id).join(Entity, Entity.id == EntityAlias.entity_id).where(EntityAlias.alias == name.strip()[:200], Entity.type == "concept").order_by(EntityAlias.id).limit(1))
+        ent = db.get(Entity, eid) if eid else None
+    return ent
+
+
+def _add_aliases(db: Session, ent: Entity, names: list[str]) -> None:
+    known = set(db.scalars(select(EntityAlias.alias).where(EntityAlias.entity_id == ent.id)))
+    for a in names:
+        a = a.strip()[:200]
+        if a and a != ent.name and a not in known:
+            db.add(EntityAlias(entity_id=ent.id, alias=a))
+            known.add(a)
+
+
+def _concept(db: Session, name: str, sens: str = "public", ai_use: str = "allowed", aliases: list[str] | tuple[str, ...] = ()) -> Entity | None:
+    """名前（と別名）から概念を解く。無ければ type=concept で作る。aliases（日英の対訳・言い換え）は、名前で見つからないとき既存の概念を探す手がかりにし、
+    見つかった・作った概念に無い別名を EntityAlias として足す。aliases が空なら従来と同じ（名前だけ）。"""
+    key = normalize_key(name)
+    if not key:
+        return None
+    alias_list = [a.strip()[:200] for a in dict.fromkeys(aliases or ()) if a and a.strip()][:ALIASES_MAX]
+    ent = _find_concept(db, name)
+    if ent is None:
+        for a in alias_list:
+            ent = _find_concept(db, a, by_alias=True)
+            if ent is not None:
+                break
     if ent is None:
         now = news_db.utcnow()
         ent = Entity(key=key, name=name.strip()[:200], type="concept", first_seen=now, last_seen=now, sensitivity=sens, ai_use=ai_use)
         db.add(ent)
         db.flush()
-    elif ent.name != name.strip()[:200] and not db.scalar(select(EntityAlias.id).where(EntityAlias.entity_id == ent.id, EntityAlias.alias == name.strip()[:200])):
-        db.add(EntityAlias(entity_id=ent.id, alias=name.strip()[:200]))
+    _add_aliases(db, ent, [name, *alias_list])
     return ent
 
 
@@ -458,7 +489,9 @@ def put_mentions(rows: list[dict], *, shard: str = SHARD) -> dict:
         with news_db.session() as db:
             for r in ok_rows:
                 sens, ai_use = policies.get(str(r["doc_ident"]), ("public", "allowed"))      # 元の文書の方針を引き継ぐ
-                ent = db.get(Entity, int(r["entity_id"])) if r.get("entity_id") else _concept(db, str(r["concept"]), sens, ai_use)
+                ent = db.get(Entity, int(r["entity_id"])) if r.get("entity_id") else _concept(db, str(r["concept"]), sens, ai_use, r.get("aliases") or ())
+                if ent is not None and r.get("entity_id") and r.get("aliases"):
+                    _add_aliases(db, ent, [str(a) for a in list(dict.fromkeys(r["aliases"]))[:ALIASES_MAX]])      # 辞書の概念へ結んだときも、対訳を別名に足す
                 if ent is not None and sens == "public" and ent.sensitivity != "public":
                     ent.sensitivity, ent.ai_use = "public", "allowed"      # 公開の文書に出た物は公開（kg の決まり）
                 if ent is None:
