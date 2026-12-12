@@ -188,6 +188,72 @@ def test_mentions_require_verbatim_quote_and_are_idempotent(client):
     assert c.post(f"{A}/classes", json={"version": "v", "classes": [{"doc_ident": ident, "scheme": "nope", "code": "x"}]}).status_code == 422
 
 
+def test_mentions_link_engineering_and_software_docs_but_not_other_shards(client):
+    """目的: 技術（engineering）のベンチマークと software の参照の実装の索引を、概念（entities）へ /atlas/mentions で結べる。books 以外は概念の札の「本」の数・年代に混ざらず、mentions に shard つきで出る。
+    根拠: ControlDeck docs/PLAN-sim-knowledge.md §6（S2）。第二の脳は 1 つの検索と概念の網で引く（別の置き場を作らない）。"""
+    from sqlalchemy import select
+
+    from noesis.db import Entity, KnowledgeMention
+    from noesis.knowledge import intake
+
+    c = cd(client)
+    pub = pool.Scope(False)
+    intake.intake("engineering", pub, {"ident": "simbench:fluid-x", "kind": "benchmark", "title": "ベンチマーク", "meta": {"status": "verified"}}, body="問題の定義 抗力係数", chunks=[{"text": "問題の定義 抗力係数"}])
+    intake.intake("software", pub, {"ident": "simref:o/r:a.c", "kind": "code_ref", "title": "索引", "meta": {"copy_class": "read_only"}}, body="観測器", chunks=[{"text": "観測器"}])
+    ident = read_book("81", "542")
+    rows = [mention(ident, "第一章 變壓器の原理", name="抗力係数"),
+            {"doc_ident": "simbench:fluid-x", "chunk_ord": 0, "concept": "抗力係数", "role": "mention", "basis": "tag", "confidence": 0.8}]
+    assert c.post(f"{A}/mentions", json={"shard": "books", "version": "t", "mentions": rows[:1]}).json()["created"] == 1
+    r = c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": rows[1:]}).json()
+    assert r["created"] == 1 and r["rejected"] == []
+    r = c.post(f"{A}/mentions", json={"shard": "software", "version": "t", "mentions": [{"doc_ident": "simref:o/r:a.c", "chunk_ord": 0, "concept": "抗力係数", "role": "mention"}]}).json()
+    assert r["created"] == 1
+    again = c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": rows[1:]}).json()
+    assert again["created"] == 0 and again["updated"] == 1      # 冪等
+    assert c.post(f"{A}/mentions", json={"shard": "engineering", "version": "t", "mentions": [{**rows[1], "doc_ident": "simbench:nothing"}]}).json()["rejected"][0]["index"] == 0
+    assert c.post(f"{A}/mentions", json={"shard": "papers", "version": "t", "mentions": rows[1:]}).status_code == 422
+    with news_db.session() as db:
+        eid = db.scalar(select(Entity.id).where(Entity.type == "concept"))      # 3 つの言及が同じ 1 つの概念へ
+        assert db.scalar(select(Entity.id).where(Entity.type == "concept").offset(1)) is None
+        assert {m.shard for m in db.scalars(select(KnowledgeMention))} == {"books", "engineering", "software"}
+    card = c.get(f"{A}/concepts/{eid}").json()
+    assert card["books"] == 1 and {m["shard"] for m in card["mentions"]} == {"books", "engineering", "software"}
+
+
+def test_mentions_aliases_join_ja_en_names_into_one_concept(client):
+    """目的: 言及の aliases（日英の対訳）で、日本語の名前と英語の名前が 1 つの概念にそろう。名前で見つからなければ別名で既存の概念を探し、無い別名は EntityAlias に足す。
+    aliases の無い従来の言及（books）は動きが変わらない。根拠: 日英が別の概念に割れると第二の脳の網が割れる（PLAN-sim-knowledge §7）。"""
+    from sqlalchemy import select
+
+    from noesis.db import Entity, EntityAlias, KnowledgeMention
+
+    ident = read_book("91", "542")
+    c = cd(client)
+
+    def post(rows):
+        return c.post(f"{A}/mentions", json={"shard": "books", "version": "t", "mentions": rows}).json()
+    assert post([mention(ident, "第一章 變壓器の原理", name="sensorless control")])["created"] == 1      # 英語名が先にあった
+    r = post([{**mention(ident, "第一章 變壓器の原理", name="センサレス制御"), "aliases": ["sensorless control", "センサレス運転"]}])      # 日本語名＋対訳
+    assert r["created"] == 0 and r["updated"] == 1 or r["created"] == 1      # 別名で既存の概念へ寄る（同じ概念なので同じ行）
+    with news_db.session() as db:
+        ents = list(db.scalars(select(Entity).where(Entity.type == "concept")))
+        assert len(ents) == 1 and ents[0].name == "sensorless control"
+        assert {a.alias for a in db.scalars(select(EntityAlias).where(EntityAlias.entity_id == ents[0].id))} == {"センサレス制御", "センサレス運転"}
+        assert len(list(db.scalars(select(KnowledgeMention)))) == 1
+    # 新しい名前は作り、対訳を別名に持つ。再送しても増えない
+    row = {**mention(ident, "第一章 變壓器の原理", name="磁束観測器"), "aliases": ["flux observer"]}
+    assert post([row])["created"] == 1 and post([row])["created"] == 0
+    with news_db.session() as db:
+        assert len(list(db.scalars(select(Entity).where(Entity.type == "concept")))) == 2      # 磁束観測器 は 1 つ（flux observer は別名）
+    # entity_id で結んだときも、対訳を別名へ足す
+    with news_db.session() as db:
+        eid = db.scalar(select(Entity.id).where(Entity.name == "磁束観測器"))
+    assert post([{**mention(ident, "第一章 變壓器の原理", name=""), "entity_id": eid, "role": "example", "aliases": ["磁束オブザーバ"]}])["created"] == 1
+    with news_db.session() as db:
+        assert "磁束オブザーバ" in {a.alias for a in db.scalars(select(EntityAlias).where(EntityAlias.entity_id == eid))}
+    assert c.post(f"{A}/mentions", json={"shard": "books", "version": "t", "mentions": [{**row, "aliases": ["a"] * 21}]}).status_code == 422      # 別名は 20 まで
+
+
 def test_concept_card_lists_fields_books_timeline_and_suggest(client):
     a = read_book("61", "542", year="1935")
     b = read_book("62", "542", year="1951")

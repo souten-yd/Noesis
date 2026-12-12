@@ -194,6 +194,7 @@ class MentionRow(BaseModel):
     chunk_ord: int = Field(default=0, ge=0)
     entity_id: int | None = None
     concept: str = Field(default="", max_length=200)      # entity_id の代わりに名前（無ければ type=concept の物を作る）
+    aliases: list[str] = Field(default_factory=list, max_length=20)      # 名前の対訳・言い換え（日英）。名前で見つからないとき既存の概念を探す手がかりにし、概念の別名（EntityAlias）へ足す
     role: str = Field(default="mention", max_length=16)
     quote: str = Field(default="", max_length=600)
     quote_modern: str = Field(default="", max_length=600)      # 現代語の層の同じ範囲（任意。照合は quote と原文で行う）
@@ -210,8 +211,8 @@ class MentionsBody(BaseModel):
 
 @router.post("/atlas/mentions")
 async def mentions(body: MentionsBody, user: AuthUser = Depends(link_user)):
-    if body.shard != atlas.SHARD:
-        raise HTTPException(status_code=422, detail="結ぶ分野は books だけです")
+    if body.shard not in atlas.MENTION_SHARDS:
+        raise HTTPException(status_code=422, detail="結ぶ分野は " + "・".join(atlas.MENTION_SHARDS) + " のどれかです")
     rows = []
     for m in body.mentions:
         if m.role not in atlas.ROLES or m.review_status not in atlas.REVIEW:
