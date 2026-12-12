@@ -115,8 +115,12 @@ def test_build_calls_llm_once_per_field_and_not_again(client, monkeypatch, keyed
     assert [c["first_at"] for c in cards] == sorted(c["first_at"] for c in cards)
     again = run(station.build())
     assert again["calls"] == 0 and len(srv.calls) == len(rows)
-    nxt = run(station.build(now=datetime.now(timezone.utc) + timedelta(hours=20)))
-    assert nxt["calls"] == 0                      # 翌日・材料が同じ（署名が同じ）
+    now = datetime.now(timezone.utc)
+    step = timedelta(hours=20)
+    while station.week_of(now + step) != station.week_of(now):      # 日曜に流すと 20 時間後が新しい週になり、週ごとの作り直しで呼ばれる（2026-12-13 に落ちた）。同じ週の中の後の時刻で確かめる
+        step -= timedelta(minutes=30)
+    nxt = run(station.build(now=now + step))
+    assert nxt["calls"] == 0                      # 同じ週の後の時刻（ふだんは翌日）・材料が同じ（署名が同じ）
     forced = run(station.rebuild())
     assert forced["started"] and len(srv.calls) == 2 * len(rows)
 
