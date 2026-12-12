@@ -383,6 +383,14 @@ def mint_back_token(name: str) -> str:
     return token["token"]
 
 
+def forget_docs(shard: str, prefix: str) -> int:
+    """対応表（docmap）から、識別子が prefix で始まる行を消す（source_purge。手元の文書を先に消した後、正本の墓標が来ても迷わない）。つないだことが無ければ何もしない。消した数を返す。"""
+    if not (_dir() / "mirror.sqlite3").exists():
+        return 0
+    lo, hi = prefix, prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    return int(_write("docmap_forget", lambda c: c.execute("DELETE FROM docmap WHERE shard = ? AND ident >= ? AND ident < ?", (shard, lo, hi)).rowcount) or 0)
+
+
 def unpair(purge: bool = False) -> dict:
     """つなぎを解く（トークンを消す。相手側のトークンの取り消しは相手の画面で）。手元の DB は、いまの中身のまま独立した Noesis になる（役割 none。取得・分析も戻る）。
     purge なら分野の対応表と取り込んだ負荷の記録も消す。"""
@@ -541,6 +549,8 @@ def sync_once(*, only: str = "") -> dict:
                 steps.append(("news", lambda: _news_step(cl, deadline)))
             for sid in _shard_ids(cl, cfg["peer"]):
                 steps.append((f"shard:{sid}", lambda sid=sid: _sync_shard(cl, sid, deadline)))
+            if replication_active():      # 正本が国会図書館のデータを取り除いたら、手元の分も消す（分野の文書・原本・仕事。source_purge.apply_marker）
+                steps.append(("purge", lambda: _purge_step()))
             if cfg["peer"]["sync_load"]:
                 steps.append(("load", lambda: _sync_load(cl, deadline, cfg["load"])))
             for name, fn in steps:
@@ -592,6 +602,12 @@ def replication_active() -> bool:
     from noesis import replication
 
     return replication.is_replica()
+
+
+def _purge_step() -> dict:
+    from noesis import source_purge
+
+    return source_purge.apply_marker()
 
 
 def _news_step(cl: _Client, deadline: float) -> dict:

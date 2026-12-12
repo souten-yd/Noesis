@@ -54,3 +54,14 @@
 - 結び方は QID → 正規化した題（entities.key）→ 名寄せの記録の順。既存の物があれば結ぶ（other は concept にする）。同じ題で QID が違う行は結ばず理由つきで飛ばす。新しい概念は公開・AI 可、既存の機密は緩めない。CC BY-SA 4.0 の行だけ受ける。
 - 引きは旧字体を `ja_normalize` で新字体へ寄せて、題の鍵と別名（そのまま・寄せた形）に当てる。概念の札（`/atlas/concepts/{id}`）に `wiki`（出典つき）が付く。公開の概念だけ。
 - 作る側は ControlDeck の `./deck.sh wiki-concepts build|stats|push`（`backend/app/knowledge/wiki_dump.py`）。
+
+## 国会図書館のデータの取り除き（2026-12-12・`source_purge.py`）
+利用者の決定: 国会図書館の本は古すぎるので、知識の構築と取得をやめ、データは消してよい。1 件ずつの削除（`DELETE /knowledge/documents/…`）を約 2.9 万冊に繰り返すと QNAP に書き込みが集中するため、**小分け・冪等・書き手経由**のまとめ削除を足した。
+- **口**: `POST /connectors/ndl/purge`（`{dry_run}`。dry_run=true は数えるだけ・false は `confirm:"ndl"` が要り、裏のスレッドで実行して状態を返す）・`GET /connectors/ndl/purge`（進み具合・完了の印・役割）。管理者だけ（連携の鍵は 403）。写しでは 409。
+- **画面**: 取得先の管理 → 国会図書館の 2 枚のカードの詳細「この取得先のデータを消す」。見積り → 名前（国会図書館）の入力 → 消す → 段ごとの進み具合。
+- **消すもの**: 分野 books の `ndl:` の文書（索引・本文・チャンク・埋め込み・墓標）・原本の置き場・news DB の documents（`ndl:`）と claims・evidences・NDL だけを根拠にする relationships・knowledge_mentions・doc_classes・knowledge_demand（pin）・jobs（target `doc:books:ndl:`）・NDL だけに結ばれた概念。connector `ndl_catalog`・`ndl_text` は切にし、設定・state（cursor・使用量・履歴・予算の止め）を既定へ。
+- **残すもの**: books の `ndl:` 以外の文書・taxonomy（分野の定義）・concept_dict の概念・ニュース／NDL 以外の claims・言及・関係・ウォッチ・メモと結ぶ概念（type=concept 以外は消さない）・connector のコード。
+- **概念の判定**: NDL の行を無いものとして数え、なお concept_dict・article_entities・NDL 以外の claims／言及／関係（NDL だけを根拠にする関係は数えない）・watch_items・entity_notes・mention_candidates のどれにも結ばれない type=concept だけ消す。DB の中身だけで決まるので、止まって再開しても dry_run と一致する。
+- **小分け・冪等**: news DB・jobs・原本は 500、分野の文書は 200 ずつ、1 回ごとに `writer.run` を通し、間に 0.2 秒空ける（他の書き込みが入る）。news DB の小分けごとに WAL が大きければ checkpoint。消す対象はいつも「いま残っている物」の問い合わせで選ぶので、止まっても同じ呼び方で続きから消せる。状態は `news/purge-state.json`（実行中のまま止まっていれば interrupted）。
+- **写しへの反映**: news DB の削除は repl_log の墓標、分野 books は change_log の墓標で届く。加えて完了の印（news_meta の `purge:ndl`）が同期で届き、写しは peer の同期の最後（step `purge`）で**手元だけ**（分野の文書・原本・jobs・docmap）を 1 度だけ消す。写しは news DB の表を自分では消さない（遅れていると正本の更新が戻して食い違うため）。写しの手元の削除は正本へ戻らない。
+- **しないこと**: VACUUM・FTS の最適化は自動でしない（消した空きはファイル内に残る）。縮めたいときは止めた状態で別に行う。取り除いた後も、ControlDeck 側から古い atlas の結果が書き戻されれば `ndl:` の文書が再び入りうる（入口では止めていない）。

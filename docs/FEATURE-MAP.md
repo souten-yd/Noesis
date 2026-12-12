@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 287 本、ファイル: 277 件、資料: 17 件、ルートマップのルート: 39 本
+- 機能: 28 件、画面: 19 本、API: 289 本、ファイル: 278 件、資料: 17 件、ルートマップのルート: 39 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -25,15 +25,15 @@
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 32 | 24 | 18 | 9 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 8 | 8 | 16 | 0 | 0 | 2 |
-| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 6 | 1 | 1 | 3 |
-| 技術の体系（Knowledge Atlas）（`atlas`） | - | 25 | 10 | 4 | 0 | 1 | 3 |
+| 知識の分野（`knowledge-shards`） | - | 9 | 9 | 7 | 1 | 1 | 3 |
+| 技術の体系（Knowledge Atlas）（`atlas`） | - | 25 | 11 | 5 | 0 | 1 | 3 |
 | 翻訳（`translate`） | - | 6 | 5 | 3 | 0 | 0 | 2 |
 
 ## 整える
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 25 | 29 | 31 | 4 | 0 | 6 |
+| 収集と取得先の管理（`collect`） | `/sources` | 27 | 29 | 31 | 4 | 0 | 6 |
 | LLM の入口（`llm`） | - | 1 | 6 | 8 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 12 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 10 | 12 | 11 | 9 | 0 | 2 |
@@ -47,7 +47,7 @@
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 27 | 16 | 8 | 2 | 0 | 9 |
 | スキルの台帳（`skills`） | `/skills` | 8 | 4 | 1 | 0 | 0 | 1 |
-| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 13 | 0 | 1 | 4 |
+| Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 14 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -157,7 +157,7 @@
 
 - API（9 本）: `/knowledge/documents`（3）、`/knowledge/manifest`（1）、`/knowledge/options`（1）、`/knowledge/search`（1）、`/knowledge/shards`（3）
 - ファイル（9 件）: `backend/noesis/`（1）、`backend/noesis/knowledge/`（7）、`frontend/src/api/`（1）
-- 試験（backend 6 件）: `test_atlas.py`、`test_knowledge_search.py`、`test_knowledge_shards.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`、`test_route_map.py`
+- 試験（backend 7 件）: `test_atlas.py`、`test_knowledge_search.py`、`test_knowledge_shards.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`、`test_route_map.py`、`test_source_purge.py`
 - E2E（1 件）: `knowledge-shards.spec.ts`
 - 資料: `docs/KNOWLEDGE.md`
 - ルートマップ（3 本）: `ui-api-knowledge`、`link-write`、`store-knowledge`
@@ -167,8 +167,8 @@
 調べる。国会図書館の図書（分野 books）の書誌・全文・体系の表（分野・分類・概念との結び・需要）・優先度・仕事 atlas.p2〜p5・原本の置き場
 
 - API（25 本）: `/atlas/books`（8）、`/atlas/claims`（3）、`/atlas/classes`（1）、`/atlas/concepts`（4）、`/atlas/fields`（1）、`/atlas/mentions`（1）、`/atlas/progress`（1）、`/atlas/status`（1）、`/atlas/suggest`（1）、`/atlas/taxonomy`（1）、`/knowledge/books`（2）、`/knowledge/demand`（1）
-- ファイル（10 件）: `backend/noesis/`（8）、`backend/noesis/data/`（1）、`backend/noesis/knowledge/`（1）
-- 試験（backend 4 件）: `test_atlas.py`、`test_atlas_claims.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`
+- ファイル（11 件）: `backend/noesis/`（9）、`backend/noesis/data/`（1）、`backend/noesis/knowledge/`（1）
+- 試験（backend 5 件）: `test_atlas.py`、`test_atlas_claims.py`、`test_ndl_connectors.py`、`test_ndl_parse.py`、`test_source_purge.py`
 - 資料: `docs/ATLAS.md`
 - ルートマップ（3 本）: `link-atlas`、`fetch-ndl`、`store-ndl-artifacts`
 
@@ -186,7 +186,7 @@
 整える。取得先（RSS・GitHub・Reddit ほか）・connector・礼儀・Sitemap・本文と画像の取得・収集の漏斗・取得の履歴
 
 - 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
-- API（25 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
+- API（27 本）: `/connectors`（1）、`/connectors/hn_search`（1）、`/connectors/ndl`（2）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（29 件）: `backend/noesis/`（21）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
 - 試験（backend 31 件）: `test_analysis.py`、`test_arxiv.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_google_news_dropped.py`、`test_io_minimize.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_retention.py`、`test_search_storage.py`、`test_source_candidates.py`、`test_source_priority.py`、`test_sources_config.py`、`test_writer.py`
 - E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
@@ -278,7 +278,7 @@
 
 - API（39 本）: `/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/sync`（1）、`/replication/applied_ops`（1）、`/replication/banner`（1）、`/replication/changes`（1）、`/replication/configs`（1）、`/replication/demote`（1）、`/replication/diverged`（1）、`/replication/files`（3）、`/replication/hello`（1）、`/replication/info`（1）、`/replication/notice`（1）、`/replication/ops`（1）、`/replication/outbox`（2）、`/replication/prefer`（1）、`/replication/settings`（1）、`/replication/snapshot`（1）、`/replication/state`（1）、`/replication/status`（1）、`/replication/switch`（7）、`/replication/yield`（1）
 - ファイル（20 件）: `backend/noesis/`（15）、`frontend/src/api/`（2）、`frontend/src/features/news/`（3）
-- 試験（backend 13 件）: `test_autoupdate.py`、`test_board.py`、`test_board_story.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
+- 試験（backend 14 件）: `test_autoupdate.py`、`test_board.py`、`test_board_story.py`、`test_config_guard.py`、`test_loadlog.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_source_purge.py`、`test_sync_sources_settings.py`
 - 資料: `docs/REPLICATION.md`
 - ルートマップ（4 本）: `ui-api-admin`、`peer-link`、`peer-serve`、`store-load`
 

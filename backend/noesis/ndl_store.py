@@ -151,3 +151,40 @@ def evict(limit: int, *, keep: Path | None = None) -> dict:
 def usage() -> dict:
     rows = entries()
     return {"files": len(rows), "bytes": sum(s for _p, s, _m in rows), "limit_bytes": max_bytes()}
+
+
+def remove_batch(limit: int) -> dict:
+    """置き場の PID フォルダを limit 個まで丸ごと消す（国会図書館のデータの取り除き source_purge の 1 回分。書き手のスレッドから）。
+    通常のファイルだけを消す（シンボリックリンクは辿らず、置き場の外へは出ない）。消した後にもう一度呼ぶと続きから＝冪等。数は消した PID・ファイル・バイト。"""
+    base = root()
+    out = {"pids": 0, "files": 0, "bytes": 0}
+    if not base.exists():
+        return out
+    for d in sorted(base.iterdir()):
+        if out["pids"] >= limit:
+            break
+        if d.is_symlink() or not d.is_dir() or not PID.match(d.name) or d.resolve().parent != base:
+            continue
+        for f in list(d.iterdir()):
+            if f.is_symlink() or not f.is_file() or not NAME.match(f.name):
+                continue      # 想定外の物は消さない（そのフォルダは残る）
+            try:
+                size = f.stat().st_size
+                f.unlink()
+            except OSError:
+                continue
+            out["files"] += 1
+            out["bytes"] += size
+        try:
+            d.rmdir()
+        except OSError:
+            out["left"] = out.get("left", 0) + 1      # 想定外の物が残るフォルダ。数えない（呼び続けても止まる）
+            continue
+        out["pids"] += 1
+    return out
+
+
+def count_all() -> dict:
+    """置き場の PID フォルダの数・ファイルの数・バイト（消す前の見積り。読むだけ）。"""
+    rows = entries()
+    return {"pids": len({p.parent.name for p, _s, _m in rows}), "files": len(rows), "bytes": sum(s for _p, s, _m in rows)}

@@ -180,7 +180,7 @@ ROUTES: tuple[Route, ...] = (
     Route("store-secrets", "backend", "secret_store", "file", "鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し", ("no_secrets",),
           _o("secretbox.py"), "store", "AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ"),
     Route("store-ndl-artifacts", "backend", "data_files", "file", "国立国会図書館の原本の置き場（data_dir/artifacts/ndl/<PID>/ の layout.zip・fulltext.zip・ページの画像）", ("path_check", "budget"),
-          _o("ndl_store.py"), "store", "PID は数字だけ・名前は決まった形だけ・resolve して置き場の中を確かめる。大きさに上限（分野 books の artifacts_mb）を持ち、LRU（画像が先・ZIP は後）で消す。書き込みは writer.write_file。ZIP の展開はメモリの上"),
+          _o("ndl_store.py", "source_purge.py"), "store", "PID は数字だけ・名前は決まった形だけ・resolve して置き場の中を確かめる。大きさに上限（分野 books の artifacts_mb）を持ち、LRU（画像が先・ZIP は後）で消す。書き込みは writer.write_file。ZIP の展開はメモリの上。まとめて消すのは source_purge（POST /connectors/ndl/purge・管理者だけ・小分け・冪等。docs/ATLAS.md）"),
     Route("store-knowledge", "frontend", "knowledge", "file", "知識の分野の DB への書き込みは intake の入口 1 本（金庫の分野は別の DB）", ("vault", "path_check"),
           _o("knowledge/intake.py", "knowledge/shardstore.py", "knowledge/pool.py", "knowledge/registry.py"), "store", "金庫の DB を開く道は pool.acquire だけ（Scope.vault が要る）。全文検索の索引は bigram の 1 つ（shardstore の docs_bi・chunks_bi。書くのは intake 経由だけ）"),
     Route("store-migration", "frontend", "data_files", "file", "データの書き出し・取り込み（全データごと別の機械へ）", ("admin", "path_check", "no_secrets"),
