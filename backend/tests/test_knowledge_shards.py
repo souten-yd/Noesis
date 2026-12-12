@@ -69,6 +69,19 @@ def test_engineering_shard_is_public_index_only_and_takes_benchmark_and_code_ref
         intake.intake("engineering", pub, {"ident": "simbench:x", "kind": "bogus", "title": "x"}, body="b", chunks=[{"text": "b"}])
 
 
+
+def test_engineering_takes_lecture_as_local_only_and_keeps_it_from_the_llm(client):
+    """目的: 種類 lecture（大学の公開講座の資料）が分野 engineering の入口を通り、ai_use=local_only のまま保たれ、Noesis の LLM への取り出し口（llm_text）は断る。
+    根拠: 2026-12-12 利用者「MIT・TU Delft OCW（CC BY-NC-SA）は家の中だけで使い、クラウドの LLM へ出さない」・2026-12-13「講座は推奨から順に全部入れて」。"""
+    pub = pool.Scope(False)
+    r = intake.intake("engineering", pub, {"ident": "ocw:tudelft/electrical-machines-and-drives/lecture1.pdf", "kind": "lecture", "title": "Electrical machines and drives — lecture1",
+                                           "meta": {"source": "tudelft-ocw", "license": "CC BY-NC-SA 4.0"}}, body="誘導機の等価回路", chunks=[{"text": "誘導機の等価回路"}],
+                      policy={"ai_use": "local_only", "store_fulltext": True, "basis": "非営利の公開講座は家の中だけ"}, via="link")
+    assert r["created"] is True and r["policy"]["sensitivity"] == "public" and r["policy"]["ai_use"] == "local_only"
+    with pytest.raises(guard.VaultRefused):
+        access.llm_text("engineering", r["id"])
+
+
 def test_builtin_shards_and_vault_flags_cannot_be_downgraded(client):
     """目的: 既定の分野に守る資料（規格・案件・アイデア）が含まれ、名前で金庫と決まるものは作る側が公開と言っても金庫になる。根拠: fail-closed（2026-11-29 決定）。"""
     shards = registry.load()
