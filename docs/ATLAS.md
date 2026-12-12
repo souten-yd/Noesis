@@ -39,6 +39,8 @@
 - **claims** に status（confirmed・unverified・outdated・disputed・wrong）・rank・as_of・valid_from・valid_to・superseded_by・reason・confidence・evidence_count・independent_book_count・checks を足した（古い DB へは起動時に足し、既存の行は unverified・normal）。区分（sensitivity・ai_use）は元から持つ列を使い、元の文書から引き継ぐ。
 - **evidences** に kind（quote・other_book・wiki・standard）・stance（support・contradict）・ref・quote_modern。tier は A（引用の照合）の結果として従来どおり。
 - `POST /atlas/claims`（冪等・版つき。quote が原文に無い行は断る。新しい項目は unverified。本は news DB の documents に ident `ndl:<PID>` で 1 行作って結ぶ）。`POST /atlas/claims/{id}/status`（reason の符号と decided_by＝rule・verify・human は必須。履歴は checks に消さずに足す。human の判断は規則・検証で上書きしない）。
+- **運用の口（2026-12-12）**: `POST /atlas/claims/status-bulk`（1 冊の項目を、今の状態 from_status・今の理由 from_reason で選んでまとめて変える。本は pid か ident。claims.document_id → documents.ident の表で結ぶので概念ごとの上限に左右されない。履歴は 1 件ずつ・human は上書きせず skipped_human に数える・dry_run は書かない・1 回 5,000 件まで、超えたら has_more で続けて呼ぶ）。`POST /atlas/books/{pid}/redo`（from=p2。分割の版が上がった本を作り直す: 段を P1 へ・選別 meta.triage と分類・需要・概念・本文は残す／機械の項目とその根拠・pending の言及・古いチャンクの埋め込みは消す／人の判断が付いた項目（状態の履歴に by=human）・確認済み・却下済みの言及は残す／atlas.p2 の仕事を作る。同じ入力の版の仕事が既にあれば作らない）。`jobs.claim` は atlas の仕事を後の段から（p5 > p4 > p3 > p2 > triage、同じ段は id 順）貸す。atlas 以外は id 順のまま。
+  - 落とし穴: redo で残した人の言及は chunk_ord が古い分割の番号のまま（新しい分割で別の箇所を指しうる。quote は原文なので照合し直せる）。分割の版を上げた本は、redo のあと P2 を返すまで埋め込みが無い（検索は語で引ける）。
 - 確かさ（confidence）は規則で合成（引用の一致 0.5・独立の本ごとに +0.15〔最大 +0.3〕・反対の根拠ごとに −0.25・〓 の率で減点）。独立の本は、同じ著者・出版社を 1 つに数える。
 - 概念の札は `claims`（状態 → as_of の新しい順 → 根拠の数）・`hidden_claims`（隠した件数）を返す。**wrong は既定で返さず**、`include_hidden=1` のときだけ理由・決めた者つきで返す。定義は項目（kind=definition）から出し、無いあいだは mentions の引用。区分は鍵の範囲で絞る。
 

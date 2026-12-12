@@ -172,10 +172,7 @@ def put_claims(rows: list[dict], version: str) -> dict:
     return {**res, "rejected": rejected}
 
 
-def set_status(claim_id: int, *, status: str, reason: str, decided_by: str, note: str = "", rank: str = "", valid_to: str = "", superseded_by: str = "", model: str = "", version: str = "") -> dict:
-    """状態を変える。reason（符号）と decided_by（rule・verify・human）は必須。変更の履歴は checks に消さずに足す。人の判断は規則・検証で上書きしない（409）。"""
-    from noesis import writer
-
+def _check_status_args(status: str, reason: str, decided_by: str, rank: str = "") -> None:
     if status not in STATUSES:
         raise atlas.AtlasError("status は " + "・".join(STATUSES) + " のどれかです")
     if reason not in REASONS:
@@ -185,27 +182,92 @@ def set_status(claim_id: int, *, status: str, reason: str, decided_by: str, note
     if rank and rank not in RANKS:
         raise atlas.AtlasError("rank は preferred・normal・deprecated のどれかです")
 
+
+def _change(c: Claim, *, status: str, reason: str, decided_by: str, note: str = "", rank: str = "", valid_to: str = "", superseded_by: str = "", model: str = "", version: str = "") -> bool:
+    """1 件の状態を変える（set_status と一括 set_status_bulk の共通の規則）。変えたら True・同じ変更の繰り返しは False（履歴を増やさない）。人の判断は規則・検証で変えない（409）。"""
+    hist = [e for e in _checks(c) if e.get("method") == "status"]
+    if hist and hist[-1].get("by") == "human" and decided_by != "human" and hist[-1].get("to") != status:
+        raise atlas.AtlasError("人が決めた状態は、規則・検証では変えられません", 409)
+    if hist and hist[-1].get("to") == status and hist[-1].get("by") == decided_by and hist[-1].get("reason") == reason and (not rank or rank == c.rank) and (not valid_to or valid_to[:10] == c.valid_to) and (not superseded_by or superseded_by[:120] == c.superseded_by):
+        return False
+    before = (c.status, c.rank)
+    c.status, c.reason = status, reason
+    c.rank = rank or ("deprecated" if status == "wrong" else c.rank)
+    if valid_to:
+        c.valid_to = valid_to[:10]
+    if superseded_by:
+        c.superseded_by = superseded_by[:120]
+    _push(c, {"method": "status", "from": before[0], "to": status, "rank": c.rank, "by": decided_by, "reason": reason, "note": note[:300], "model": model[:80], "version": version[:16]})
+    return True
+
+
+def set_status(claim_id: int, *, status: str, reason: str, decided_by: str, note: str = "", rank: str = "", valid_to: str = "", superseded_by: str = "", model: str = "", version: str = "") -> dict:
+    """状態を変える。reason（符号）と decided_by（rule・verify・human）は必須。変更の履歴は checks に消さずに足す。人の判断は規則・検証で上書きしない（409）。"""
+    from noesis import writer
+
+    _check_status_args(status, reason, decided_by, rank)
+
     def do() -> dict:
         with news_db.session() as db:
             c = db.get(Claim, int(claim_id))
             if c is None or c.document_id is None or not (db.get(Document, c.document_id) or Document()).ident.startswith("ndl:"):
                 raise atlas.AtlasError("その項目はありません", 404)
-            hist = [e for e in _checks(c) if e.get("method") == "status"]
-            if hist and hist[-1].get("by") == "human" and decided_by != "human" and hist[-1].get("to") != status:
-                raise atlas.AtlasError("人が決めた状態は、規則・検証では変えられません", 409)
-            if hist and hist[-1].get("to") == status and hist[-1].get("by") == decided_by and hist[-1].get("reason") == reason and (not rank or rank == c.rank) and (not valid_to or valid_to[:10] == c.valid_to) and (not superseded_by or superseded_by[:120] == c.superseded_by):
-                return {"id": c.id, "status": c.status, "rank": c.rank, "changed": False}
-            before = (c.status, c.rank)
-            c.status, c.reason = status, reason
-            c.rank = rank or ("deprecated" if status == "wrong" else c.rank)
-            if valid_to:
-                c.valid_to = valid_to[:10]
-            if superseded_by:
-                c.superseded_by = superseded_by[:120]
-            _push(c, {"method": "status", "from": before[0], "to": status, "rank": c.rank, "by": decided_by, "reason": reason, "note": note[:300], "model": model[:80], "version": version[:16]})
+            changed = _change(c, status=status, reason=reason, decided_by=decided_by, note=note, rank=rank, valid_to=valid_to, superseded_by=superseded_by, model=model, version=version)
             db.commit()
-            return {"id": c.id, "status": c.status, "rank": c.rank, "changed": True, "history": len([e for e in _checks(c) if e.get("method") == "status"])}
+            out = {"id": c.id, "status": c.status, "rank": c.rank, "changed": changed}
+            if changed:
+                out["history"] = len([e for e in _checks(c) if e.get("method") == "status"])
+            return out
     return writer.run("atlas.claim_status", do, user=False)
+
+
+BULK_MAX = 5000      # 一括の 1 回の上限（超えた分は remaining に数え、もう一度呼んで続ける）
+
+
+def book_ident(book: str) -> str:
+    """pid（"1234567"）でも ident（"ndl:1234567"）でも受ける。"""
+    b = (book or "").strip()
+    return b if b.startswith("ndl:") else f"ndl:{b}"
+
+
+def set_status_bulk(book: str, *, from_status: str, from_reason: str = "", status: str, reason: str, decided_by: str, note: str = "", version: str = "", dry_run: bool = False, limit: int = BULK_MAX) -> dict:
+    """1 冊の項目を、今の状態（と今の理由）で選んで、まとめて状態を変える。規則は set_status と同じ（_change）: 履歴を 1 件ずつ checks に足す・人の判断は規則・検証で上書きしない（skipped_human）。
+    表で本と結ぶ（claims.document_id → documents.ident = ndl:<pid>）ので、概念ごとの件数の上限（200・50）に左右されない。1 回 limit（上限 BULK_MAX）件まで。dry_run は書かずに件数だけ返す。"""
+    from noesis import writer
+
+    _check_status_args(status, reason, decided_by)
+    if from_status not in STATUSES:
+        raise atlas.AtlasError("from_status は " + "・".join(STATUSES) + " のどれかです")
+    if from_reason and from_reason not in REASONS:
+        raise atlas.AtlasError("from_reason は " + "・".join(REASONS) + " のどれかです")
+    ident = book_ident(book)
+    cap = max(1, min(int(limit), BULK_MAX))
+
+    def do() -> dict:
+        with news_db.session() as db:
+            doc = db.scalar(select(Document).where(Document.ident == ident))
+            q = select(Claim).where(Claim.document_id == (doc.id if doc else -1), Claim.status == from_status)
+            if from_reason:
+                q = q.where(Claim.reason == from_reason)
+            rows = db.scalars(q.order_by(Claim.id).limit(cap + 1)).all()
+            remaining = max(0, len(rows) - cap)      # 上限を超えた分（1 件多く読んで知る。正確な総数は数えない）
+            changed = unchanged = skipped_human = 0
+            for c in rows[:cap]:
+                try:
+                    if _change(c, status=status, reason=reason, decided_by=decided_by, note=note, version=version):
+                        changed += 1
+                    else:
+                        unchanged += 1
+                except atlas.AtlasError as exc:
+                    if exc.status != 409:
+                        raise
+                    skipped_human += 1
+            if dry_run:
+                db.rollback()
+            else:
+                db.commit()
+            return {"book": ident, "matched": min(len(rows), cap), "changed": changed, "unchanged": unchanged, "skipped_human": skipped_human, "has_more": remaining > 0, "dry_run": bool(dry_run)}
+    return writer.run("atlas.claim_status_bulk", do, user=False)
 
 
 def _view(c: Claim, ev: list[Evidence], doc_title: str, *, hidden: bool = False) -> dict:

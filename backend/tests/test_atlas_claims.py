@@ -1,6 +1,7 @@
 """目的: 知識の項目の状態と根拠（計画 §12）。新しい表を作らず claims・evidences を広げた形で、次を確かめる。
   ①古い DB へ列が足され、既存の行は status=unverified・rank=normal ②書き戻しは冪等・版つきで、quote が原文に無ければ断る・状態は unverified から ③状態の変更は理由と決めた者が必須・履歴（checks）は消さない・人の判断は規則・検証で上書きしない
   ④読み出し: wrong は既定で返さず（隠した件数だけ）、include_hidden のときだけ理由つき。並びは 状態 → as_of の新しい順 → 根拠の数 ⑤区分は鍵の範囲で絞る ⑥独立の本の数・規則の確かさ。
+  ⑦運用の口（2026-12-12 の評価）: 仕事は atlas の後の段から貸す・本と理由を指定した項目の一括の状態変更（上限・dry_run・履歴・人の判断を守る）・分割の版が上がった本の P2 からの作り直し（消すもの・残すもの）
 根拠: 計画 docs/PLAN-knowledge-atlas.md §12、司令塔の指示（2026-12-11: 新しい表は作らず claims・evidences を広げる）、AGENTS.md（区分は鍵の範囲・誤りは消さず隠す）。外へ通信しない。
 """
 from __future__ import annotations
@@ -9,11 +10,11 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from noesis import atlas, atlas_claims, auth, db as news_db
+from noesis import atlas, atlas_claims, atlas_priority, auth, db as news_db, writer
 from noesis.db import Claim, Evidence
-from tests.test_atlas import A, _clean, cd, mention, read_book, vault_client  # noqa: F401
+from tests.test_atlas import A, _clean, cd, claim, mention, post_triage, read_book, vault_client  # noqa: F401
 from tests.test_connectors import fresh  # noqa: F401
 
 Q = "第一章 變壓器の原理"
@@ -172,3 +173,107 @@ def test_claims_are_scoped_by_token(client):
     v = vault_client(client)
     assert "定義 A" not in [x["text"][:4] for x in v.get(f"{A}/concepts/{eid}").json()["claims"]]      # 許していても明示しなければ公開だけ
     assert "定義 A" in [x["text"][:4] for x in v.get(f"{A}/concepts/{eid}?include_vault=true").json()["claims"]]
+
+
+# ---- ⑦ 運用の口 ----
+
+def test_claim_lends_later_atlas_stages_first(client):
+    """目的: 選別（triage）は借りるたびにまとめて作られ、id の順に貸すと分割・抽出が回らない。atlas の仕事は p5 > p4 > p3 > p2 > triage の順、同じ段の中は id の順に貸す。
+    根拠: 2026-12-12 の評価（triage がたまって p2・p3 が借りられなかった）。"""
+    ids = [read_book(str(p), "542") for p in (801, 802, 803, 804)]
+    with news_db.session() as db:
+        for kind, ident in (("atlas.triage", ids[0]), ("atlas.p2", ids[1]), ("atlas.p3", ids[2]), ("atlas.p5", ids[3])):      # id は triage が一番古い
+            atlas_priority.enqueue_target(db, kind, f"doc:books:{ident}", atlas_priority.INPUT_V[kind])
+        db.commit()
+    c = cd(client)
+    kinds = ["atlas.triage", "atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5"]
+    got = claim(c, kinds, limit=2)
+    assert [j["kind"] for j in got] == ["atlas.p5", "atlas.p3"]      # 古い triage より後の段が先
+    rest = claim(c, kinds, limit=10)
+    order = [j["kind"] for j in rest]
+    assert order[0] == "atlas.p2" and set(order[1:]) == {"atlas.triage"}      # 残りも後の段から（triage は最後。借りるたびに作られた分も含む）
+    assert [j["id"] for j in rest if j["kind"] == "atlas.triage"] == sorted(j["id"] for j in rest if j["kind"] == "atlas.triage")      # 同じ段の中は id の順
+
+
+def bulk_setup(client):
+    """1 冊に 3 件の項目（outdated・理由 legacy_unit）。3 件目は人が決めた。別の本の 1 件は outdated のまま触られない。"""
+    a, b = read_book("821", "542"), read_book("822", "542")
+    c = cd(client)
+    assert post(c, [claim_row(a, f"定義 {i}") for i in range(3)] + [claim_row(b, "別の本の定義")]).json()["created"] == 4
+    with news_db.session() as db:
+        ids = {x.text: x.id for x in db.scalars(select(Claim))}
+    for t, by in (("定義 0", "rule"), ("定義 1", "rule"), ("定義 2", "human"), ("別の本の定義", "rule")):
+        assert c.post(f"{A}/claims/{ids[t]}/status", json={"status": "outdated", "reason": "legacy_unit", "decided_by": by}).status_code == 200
+    return c, a, ids
+
+
+def test_status_bulk_by_book_and_reason(client):
+    """目的: 誤った印（outdated・legacy_unit）を 1 冊分まとめて外す。本と項目は表（claims.document_id → documents.ident）で結ぶので、概念の項目の上限（50・200 件）に左右されない。
+    履歴を 1 件ずつ残す・人の判断は上書きしない（set_status と同じ規則）・dry_run は書かない・1 回の上限を超えたら has_more。根拠: 2026-12-12 の評価（1 冊の項目を全部たどれず誤った印を外せなかった）。"""
+    c, a, ids = bulk_setup(client)
+    body = {"book": "821", "from_status": "outdated", "from_reason": "legacy_unit", "status": "unverified", "reason": "rule", "decided_by": "rule", "note": "単位の誤判定を戻す", "version": "r1"}
+    dry = c.post(f"{A}/claims/status-bulk", json={**body, "dry_run": True}).json()
+    assert (dry["matched"], dry["changed"], dry["skipped_human"], dry["dry_run"]) == (3, 2, 1, True)
+    with news_db.session() as db:
+        assert {x.status for x in db.scalars(select(Claim))} == {"outdated"} and db.get(Claim, ids["定義 0"]).status == "outdated"      # dry_run は何も変えない
+        assert len([e for e in json.loads(db.get(Claim, ids["定義 0"]).checks) if e["method"] == "status"]) == 1
+    part = c.post(f"{A}/claims/status-bulk", json={**body, "limit": 1}).json()
+    assert part["matched"] == 1 and part["changed"] == 1 and part["has_more"] is True      # 上限を超えた分は続けて呼ぶ
+    r = c.post(f"{A}/claims/status-bulk", json=body).json()
+    assert (r["matched"], r["changed"], r["skipped_human"], r["has_more"]) == (2, 1, 1, False) and r["book"] == a
+    with news_db.session() as db:
+        for t in ("定義 0", "定義 1"):
+            cl = db.get(Claim, ids[t])
+            hist = [e for e in json.loads(cl.checks) if e["method"] == "status"]
+            assert cl.status == "unverified" and [(h["from"], h["to"], h["by"]) for h in hist][-1] == ("outdated", "unverified", "rule") and hist[-1]["note"] == "単位の誤判定を戻す"      # 履歴は 1 件ずつ
+        assert db.get(Claim, ids["定義 2"]).status == "outdated"      # 人の判断は残る
+        assert db.get(Claim, ids["別の本の定義"]).status == "outdated"      # 別の本は触らない
+    assert c.post(f"{A}/claims/status-bulk", json=body).json()["matched"] == 1      # 冪等（もう動かす対象は人の判断の 1 件だけ）
+    assert c.post(f"{A}/claims/status-bulk", json={**body, "book": "ndl:99999"}).json()["matched"] == 0
+    for bad in ({**body, "decided_by": "llm"}, {**body, "from_status": "x"}, {**body, "status": "x"}, {**body, "from_reason": "x"}, {**body, "limit": 5001}):
+        assert c.post(f"{A}/claims/status-bulk", json=bad).status_code == 422, bad
+
+
+def test_book_redo_from_p2_keeps_human_decisions(client):
+    """目的: 分割の版が上がった本を P2 から作り直す。段は P1 へ・選別の判定は残す・機械が作った項目・言及は消し、人の判断が付いたものは残す・atlas.p2 の仕事を作る（同じ入力の版が既にあれば作らない）。
+    根拠: 2026-12-12 の評価。チャンクの番号が変わると古い項目・言及は別の箇所を指すため、機械の出力は作り直しで置き換える。"""
+    ident = read_book("831", "542")
+    c = cd(client)
+    assert post_triage(c, "831").json()["verdict"] == "include"
+    assert post(c, [claim_row(ident, "機械の項目"), claim_row(ident, "人が確かめた項目")]).json()["created"] == 2
+    mm = [mention(ident, Q, "変圧器"), mention(ident, Q, "電圧", review_status="confirmed")]
+    assert c.post(f"{A}/mentions", json={"version": "x", "mentions": mm}).json()["created"] == 2
+    with news_db.session() as db:
+        ids = {x.text: x.id for x in db.scalars(select(Claim))}
+    assert c.post(f"{A}/claims/{ids['人が確かめた項目']}/status", json={"status": "confirmed", "reason": "human", "decided_by": "human"}).status_code == 200
+    writer.run("t", lambda: atlas.update_meta(ident, lambda m: m.update(stage="P2")))      # P2 まで進んだ本
+    atlas._stage_cache.update(at=0.0, map={})  # noqa: SLF001
+    assert c.post(f"{A}/books/abc/redo").status_code == 422 and c.post(f"{A}/books/831/redo", json={"from": "p3"}).status_code == 422 and c.post(f"{A}/books/999/redo").status_code == 404
+    r = c.post(f"{A}/books/831/redo", json={"from": "p2"}).json()
+    assert r["stage"] == "P1" and r["stage_changed"] is True and (r["deleted_claims"], r["kept_claims"]) == (1, 1) and (r["deleted_mentions"], r["kept_mentions"]) == (1, 1) and r["job_created"] is True
+    meta = atlas.docs_by_ident([ident])[ident]["meta"]
+    assert meta["stage"] == "P1" and meta["triage"]["verdict"] == "include"      # 選別の判定は残る
+    with news_db.session() as db:
+        assert [x.text for x in db.scalars(select(Claim))] == ["人が確かめた項目"]
+        assert db.scalar(select(Evidence.id).where(Evidence.claim_id == ids["機械の項目"])) is None and db.scalar(select(Evidence.id).where(Evidence.claim_id == ids["人が確かめた項目"])) is not None
+        assert db.scalar(select(news_db.Job.id).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == f"doc:books:{ident}")) is not None
+    again = c.post(f"{A}/books/831/redo").json()
+    assert again["stage_changed"] is False and again["job_created"] is False and again["deleted_claims"] == 0      # 冪等（仕事も二重に作らない）
+
+
+def test_book_redo_makes_a_new_p2_job_even_after_the_same_version_finished(client):
+    """目的: 前に同じ版の分割の仕事が済んだ本でも、作り直しは新しい分割の仕事を作る（待っている仕事があれば作らない）。
+    根拠: dedup_key は版ごとなので、済んだ仕事があると enqueue_target は何も作らない。1337771『電気工作物規程』は split1 の P2 が済んでおり、作り直しが空振りする。"""
+    ident = read_book("832", "542")
+    c = cd(client)
+    target = f"doc:books:{ident}"
+    first = c.post(f"{A}/books/832/redo").json()
+    assert first["job_created"] is True
+    with news_db.session() as db:
+        for job in db.scalars(select(news_db.Job).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == target)):
+            job.status = "done"            # 分割が済んだ
+        db.commit()
+    assert c.post(f"{A}/books/832/redo").json()["job_created"] is True                # 済んだ後の作り直しは新しい仕事
+    assert c.post(f"{A}/books/832/redo").json()["job_created"] is False               # 待っている仕事があれば作らない
+    with news_db.session() as db:
+        assert db.scalar(select(func.count()).select_from(news_db.Job).where(news_db.Job.kind == "atlas.p2", news_db.Job.target == target, news_db.Job.status == "queued")) == 1

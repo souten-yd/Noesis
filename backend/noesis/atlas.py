@@ -976,8 +976,8 @@ def triage_meta(verdict: str, basis: str, reason: str, *, summary: str = "", kin
     return {"verdict": verdict, "basis": basis, "reason": reason[:300], "summary": summary[:1500], "kinds": list(kinds)[:10], "fields": list(fields)[:10], "model": model[:80], "version": version[:16], "at": _now()}
 
 
-def update_meta(ident: str, mutate) -> dict:
-    """P1 の本の meta だけを書き換える（本文・チャンクはそのまま渡し直す。埋め込みのある本は 409）。mutate(meta) が False を返したら何も書かない。書き手のスレッドで。"""
+def update_meta(ident: str, mutate, *, drop_vecs: bool = False) -> dict:
+    """P1 の本の meta だけを書き換える（本文・チャンクはそのまま渡し直す。埋め込みのある本は 409。drop_vecs＝作り直しのとき、古いチャンクの埋め込みを捨ててよい）。mutate(meta) が False を返したら何も書かない。書き手のスレッドで。"""
     from noesis import conn_ndl
     from noesis.knowledge import intake
 
@@ -985,7 +985,7 @@ def update_meta(ident: str, mutate) -> dict:
         row = idx.execute("SELECT * FROM docs WHERE ident = ?", (ident,)).fetchone()
         if row is None:
             raise AtlasError("その本はありません", 404)
-        if idx.execute("SELECT 1 FROM vecs WHERE doc_id = ? LIMIT 1", (row["id"],)).fetchone():
+        if not drop_vecs and idx.execute("SELECT 1 FROM vecs WHERE doc_id = ? LIMIT 1", (row["id"],)).fetchone():
             raise AtlasError("埋め込みのある本の選別は変えられません（段が先へ進んでいます）", 409)
         data = shardstore.read_body(body, row["id"])
     meta = json.loads(row["meta"] or "{}")
@@ -1035,6 +1035,58 @@ def triage_set(pid: str, body: dict) -> dict:
     res = writer.run("atlas.triage", lambda: update_meta(f"ndl:{pid}", mutate))
     cur = (_p1_book(pid)["meta"].get("triage") or {})
     return {"pid": pid, "verdict": cur.get("verdict"), "basis": cur.get("basis"), "ignored": (cur.get("basis") in TRIAGE_MANUAL), "updated": res["updated"]}
+
+
+def redo_from_p2(pid: str) -> dict:
+    """分割の版が上がった本を、分割（P2）から作り直す。**消すもの**: ①機械が作った項目（claims。人の判断＝状態の履歴に by=human があるものは残す）とその根拠（evidences） ②機械が作った言及（knowledge_mentions。人が確認・却下したものは残す）
+    ③古いチャンクの埋め込み（新しい分割で作り直すので、番号の合わない古い埋め込みを残さない）。**残すもの**: 選別の判定（meta.triage・text_status）・分類（doc_classes）・需要と pin・概念（entities。ほかの本も結んでいる）・本文とチャンク
+    （P2 が POST /knowledge/documents で置き換えるまで読める）。段は P1 へ戻し、atlas.p2 の仕事を作る（同じ入力の版の仕事が既にあれば作らない＝job_created=false）。書き手のスレッドで。冪等（もう P1 でも掃除だけ行う）。"""
+    from noesis import writer
+    from noesis.atlas_claims import _checks
+    from noesis.atlas_priority import INPUT_V, enqueue_target
+    from noesis.db import Claim, Document, Evidence, Job
+
+    ident = f"ndl:{pid}"
+    d = docs_by_ident([ident]).get(ident)
+    if d is None:
+        raise AtlasError("その本はありません", 404)
+    if (d["meta"].get("stage") or "P0") == "P0":
+        raise AtlasError("本文がまだありません（P1 以降の本だけです）", 409)
+
+    def do() -> dict:
+        def to_p1(meta: dict):
+            if meta.get("stage") == "P1":
+                return False
+            meta["stage"] = "P1"
+        stage_changed = update_meta(ident, to_p1, drop_vecs=True)["updated"]
+        with news_db.session() as db:
+            doc = db.scalar(select(Document).where(Document.ident == ident))
+            kept_claims = del_claims = 0
+            if doc is not None:
+                ids = []
+                for c in db.scalars(select(Claim).where(Claim.document_id == doc.id)):
+                    if any(e.get("method") == "status" and e.get("by") == "human" for e in _checks(c)):
+                        kept_claims += 1
+                    else:
+                        ids.append(c.id)
+                for i in range(0, len(ids), 500):
+                    part = ids[i:i + 500]
+                    db.execute(Evidence.__table__.delete().where(Evidence.claim_id.in_(part)))
+                    db.execute(Claim.__table__.delete().where(Claim.id.in_(part)))
+                del_claims = len(ids)
+            mq = (KnowledgeMention.shard == SHARD, KnowledgeMention.doc_ident == ident)
+            kept_mentions = db.scalar(select(func.count()).select_from(KnowledgeMention).where(*mq, KnowledgeMention.review_status != "pending")) or 0
+            del_mentions = db.execute(KnowledgeMention.__table__.delete().where(*mq, KnowledgeMention.review_status == "pending")).rowcount or 0
+            # 作り直しは、前に同じ版の仕事が済んでいても必ず新しい仕事にする（dedup_key は版ごとなので、済んだ仕事があると作られない）。
+            # 待っている・借りられている分割の仕事があれば作らない（二重にしない・冪等）
+            target = f"doc:{SHARD}:{ident}"
+            open_job = db.scalar(select(Job.id).where(Job.kind == "atlas.p2", Job.target == target, Job.status.in_(("queued", "leased"))).limit(1))
+            n = db.scalar(select(func.count()).select_from(Job).where(Job.kind == "atlas.p2", Job.target == target)) or 0
+            created = False if open_job else enqueue_target(db, "atlas.p2", target, f"{INPUT_V['atlas.p2']}.redo{n + 1}")
+            db.commit()
+        _stage_cache.update(at=0.0, map={})
+        return {"pid": pid, "stage": "P1", "stage_changed": stage_changed, "deleted_claims": del_claims, "kept_claims": kept_claims, "deleted_mentions": int(del_mentions), "kept_mentions": int(kept_mentions), "job_created": bool(created)}
+    return writer.run("atlas.book_redo", do, user=False)
 
 
 def include_book(pid: str, basis: str = "manual") -> dict:

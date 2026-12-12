@@ -23,7 +23,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -181,7 +181,9 @@ def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int
                     from noesis import atlas_priority
 
                     atlas_priority.create_jobs(db, kind, CREATE_PER_CLAIM)
-            rows = db.scalars(select(Job).where(Job.status == "queued", Job.kind.in_(kinds)).order_by(Job.id).limit(limit)).all()
+            # atlas の種類は段の後ろから（p5 > p4 > p3 > p2 > triage。選別は借りるたびにまとめて作られ、先に貸すと分割・抽出が回らない）、同じ段の中は id の順。atlas 以外は今まで通り id の順（先）
+            stage_rank = case(*[(Job.kind == k, 1 + i) for i, k in enumerate(reversed(ATLAS_KINDS))], else_=0)
+            rows = db.scalars(select(Job).where(Job.status == "queued", Job.kind.in_(kinds)).order_by(stage_rank, Job.id).limit(limit)).all()
             for job in rows:
                 if job.kind == "translate_hq" and translate_flow.has_hq(db, job.ref_id):      # 切り替えの前に訳が済んでいた（もう一方の機械が訳した）記事は訳し直さない
                     job.status, job.error, job.updated_at = "done", "すでに高品質の訳があります", now
