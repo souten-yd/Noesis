@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
 
 REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 BRANCH = re.compile(r"^[A-Za-z0-9_./-]{1,100}$")
@@ -74,8 +74,3 @@ def generate(body: dict) -> dict:
     if kind == "arxiv":
         return arxiv(body.get("cats", []))
     raise ValueError("種類は github・steam・arxiv のどれかです")
-
-
-def app_of(value: str) -> str:
-    """URL の復号（表示用）。"""
-    return unquote(value)

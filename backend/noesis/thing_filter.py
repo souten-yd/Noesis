@@ -86,10 +86,6 @@ _MEDIA_WORD = re.compile(r"watch|news|blog|online|times|journal|today|magazine|r
                          r"ニュース|ブログ|新聞|放送|通信|ウォッチ|オンライン|マガジン|フォーラム|情報|編集部|速報|テレビ", re.I)
 
 
-def _core(name: str) -> str:
-    return normalize_key(name)
-
-
 def _title_head(title: str) -> str:
     """題から末尾の「 - 出どころ」を除く（出どころの名前が題の最後に付く記事が多い）。"""
     return _TAIL.sub("", unicodedata.normalize("NFKC", str(title or "")), count=1)

@@ -371,13 +371,6 @@ def score_for(key: str) -> float:
     return float(st.get("score") if st.get("score") is not None else 0.3)
 
 
-def pick_canonical(a: dict, b: dict) -> dict:
-    """同じ記事が複数の取得先から来たときの正本: 点の高い取得先の記事（同点なら本文のある・先に出た方）。a・b は {score, body, at}。"""
-    ka = (a.get("score", 0), 1 if a.get("body") else 0, -float(a.get("at", 0)))
-    kb = (b.get("score", 0), 1 if b.get("body") else 0, -float(b.get("at", 0)))
-    return a if ka >= kb else b
-
-
 def order_items(items: list[dict]) -> list[dict]:
     """重複の判定（dedup.annotate）の前に、点の高い取得先の記事を先に並べる（同じ回の中では先に来た記事が代表＝正本になる）。順序は安定。"""
     return sorted(items, key=lambda i: -score_for(i.get("source_key", "")))

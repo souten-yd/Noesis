@@ -17,7 +17,6 @@ import json
 import re
 import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -408,17 +407,9 @@ def series(db: Session, subject: str, metric: str, days: int = 30) -> list[dict]
     return [{"at": r.at.strftime("%Y-%m-%dT%H:%M:%SZ"), "value": r.value, "unit": r.unit, "source": r.source, "cond": r.cond} for r in rows]
 
 
-def latest_before(db: Session, subject: str, metric: str, before: datetime) -> MetricPoint | None:
-    return db.scalar(select(MetricPoint).where(MetricPoint.subject == subject, MetricPoint.metric == metric, MetricPoint.at < _naive(before)).order_by(MetricPoint.at.desc()).limit(1))
-
-
 def doc_dict(d: Document) -> dict:
     from noesis import kg
 
     out = kg.doc_dict(d)
     out.update(tier=d.tier, tier_label=TIER_LABELS.get(d.tier, ""), tier_reason=d.tier_reason, tier_at=kg.iso(d.tier_at), abstract=d.abstract, meta=_loads(d.meta), connector=d.connector)
     return out
-
-
-def host_of(url: str) -> str:
-    return (urlsplit(url).hostname or "").lower()
