@@ -62,6 +62,9 @@ DEFAULTS: dict = {
     # 知識の地図の「重力」（mapgrav.py）。点の大きさ＝重要度の混ぜ方（検索で当たった回数・カードを開いた回数・直近の記事での出現・関係の中心性）と、数える日数
     # limits は全体の地図・まとまりの地図の点・線の数の上限（things.map_limits。天井は MAP_LIMIT_CEIL。既定の決め方は docs/ARCHITECTURE.md「地図の上限」と ./hub.sh map-bench）
     "map": {"window_days": 30, "weights": {"search": 0.25, "card": 0.15, "recent": 0.35, "centrality": 0.25}, "limits": dict(MAP_LIMIT_DEFAULT)},
+    # 測定の記録（measure_job.py・measure_store.py。MEASUREMENT.md）。extract_enabled: 規則の取り出し（LLM なし）を取り込みの後に流す。
+    # read_from: 条件つきの比較・変化と矛盾が読む元。claims（今まで）か measurements（測定の表。取り出しが済んだ記事は measurements を読み、その記事の claims は読まない）
+    "measure": {"extract_enabled": True, "read_from": "claims"},
     # モデルは OpenRouter のモデル名（無料は :free で終わる）。下ごしらえは 20 件ずつ・1 日 daily_limit 回・1 分 minute_limit 回まで（llm.py）
     "llm": {"digest_model": DEFAULT_MODEL, "gist_enabled": False, "gist_model": DEFAULT_MODEL, "digest_focus": "", "prep_enabled": True,
             "prep_model": DEFAULT_MODEL, "prep_max_per_run": 100, "daily_limit": DEFAULT_DAILY_LIMIT, "minute_limit": DEFAULT_MINUTE_LIMIT,
@@ -376,6 +379,11 @@ def normalize(raw: object) -> dict:
     out["peer"] = {"stop_own_fetch": _bool(pr, "stop_own_fetch", True), "interval_minutes": _int(pr.get("interval_minutes", 15), "相手との同期の間隔（分）", 1, 1440),
                    "sync_news": _bool(pr, "sync_news", True), "sync_things": _bool(pr, "sync_things", True), "sync_load": _bool(pr, "sync_load", True), "shards": list(dict.fromkeys(shards)),
                    "sync_all_shards": _bool(pr, "sync_all_shards", True)}
+    ms = _table(raw, "measure")
+    read_from = str(ms.get("read_from", "claims"))
+    if read_from not in ("claims", "measurements"):
+        raise ConfigError("測定の読む元は claims か measurements です")
+    out["measure"] = {"extract_enabled": _bool(ms, "extract_enabled", True), "read_from": read_from}
     llm = _table(raw, "llm")
     out["llm"] = {"digest_model": _model(llm.get("digest_model", DEFAULT_MODEL), "まとめ"), "gist_enabled": _bool(llm, "gist_enabled", False),
                   "gist_model": _model(llm.get("gist_model", DEFAULT_MODEL), "一言要約"), "digest_focus": _focus(llm.get("digest_focus", "")),

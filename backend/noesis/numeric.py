@@ -575,6 +575,9 @@ def _marked(row) -> bool:
 # ---- 実行 ----
 
 def _enabled(cfg: dict) -> bool:
+    """読む元が測定の表（measure.read_from=measurements）に切り替わったら、この LLM の数値パスは止まる（measure_job が規則で取り出す。MEASUREMENT.md §6）。"""
+    if settings.load()["measure"]["read_from"] == "measurements":
+        return False
     return bool(cfg["prep_enabled"] and cfg["extract_enabled"] and cfg.get("numeric_enabled", True)) and not rest.blocks_analysis()
 
 

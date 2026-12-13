@@ -57,6 +57,59 @@ def metric_of(kind: str, text: str, unit: str) -> str:
     return kind
 
 
+# ---- 読む側（bench.compare・kg.history）。measure.read_from=measurements のときだけ使う ----
+
+def read_from() -> str:
+    """claims（今まで）か measurements。設定 measure.read_from。読めなければ claims（安全側）。"""
+    from noesis import settings
+
+    try:
+        return settings.load()["measure"]["read_from"]
+    except Exception:  # noqa: BLE001
+        return "claims"
+
+
+def docs_with_measurements(db: Session, doc_ids: list[int]) -> set[int]:
+    """active な測定がある文書。読む元が測定のとき、この文書の claims は読まない（二重に並べない）。"""
+    out: set[int] = set()
+    ids = sorted({i for i in doc_ids if i})
+    for i in range(0, len(ids), 400):
+        out.update(db.scalars(select(Measurement.doc_id).where(Measurement.doc_id.in_(ids[i:i + 400]), Measurement.status == "active").distinct()))
+    return out
+
+
+def claim_doc_ids(db: Session, claims: list) -> dict[int, int]:
+    """{claim.id: 文書の id}。claims.document_id が無ければ記事の対応（news_documents）から。"""
+    from noesis.db import NewsDocument
+
+    out = {c.id: c.document_id for c in claims if c.document_id}
+    need = {c.id: c.article_id for c in claims if not c.document_id and c.article_id}
+    if need:
+        arts = sorted(set(need.values()))
+        by_art: dict[int, int] = {}
+        for i in range(0, len(arts), 400):
+            by_art.update({a: d for a, d in db.execute(select(NewsDocument.news_item_id, NewsDocument.document_id).where(NewsDocument.news_item_id.in_(arts[i:i + 400])))})
+        out.update({cid: by_art[a] for cid, a in need.items() if a in by_art})
+    return out
+
+
+def entity_measurements(db: Session, entity_id: int, scopes: list[str], limit: int = 300) -> list[dict]:
+    """物の active な測定（新しい順）。{"id", "doc_id", "value", "value_text", "unit", "unit_text", "metric_id", "subject", "at", "cond"（key→値の表記。全部の欄）, 文書の情報}。"""
+    rows = db.execute(select(Measurement, Document.source, Document.published_at, Document.url)
+                      .join(Document, Document.id == Measurement.doc_id)
+                      .where(Measurement.entity_id == entity_id, Measurement.status == "active", Measurement.sensitivity.in_(scopes))
+                      .order_by(Measurement.id.desc()).limit(limit)).all()
+    conds: dict[int, dict[str, str]] = {}
+    ids = [m.id for m, *_ in rows]
+    for i in range(0, len(ids), 400):
+        for mid, key, text in db.execute(select(MeasurementCond.measurement_id, MeasurementCond.key, MeasurementCond.value_text)
+                                         .where(MeasurementCond.measurement_id.in_(ids[i:i + 400]))):
+            conds.setdefault(mid, {})[key] = text
+    return [{"id": m.id, "doc_id": m.doc_id, "value": m.value, "value_text": m.value_text, "unit": m.unit, "unit_text": m.unit_text, "metric_id": m.metric_id,
+             "metric_text": m.metric_text, "subject": m.subject_text, "at": m.stated_at or m.created_at, "cond": conds.get(m.id, {}),
+             "source": src, "published_at": pub, "url": url} for m, src, pub, url in rows]
+
+
 MIN_CONTAINED_KEY = 4          # 部分一致で物を決めるときの、物のキーの最低の長さ（短い名前の誤一致を避ける）
 
 

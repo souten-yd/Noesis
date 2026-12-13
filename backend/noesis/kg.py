@@ -508,13 +508,31 @@ def history(db: Session, entity_id: int, scopes: list[str] | None = None) -> dic
     数値は単位をそろえて比べ（GB と MB・B と M）、±3% の違いは同じ値。測った条件（量子化・機材など）が両方に書かれて違えば「条件違い」で矛盾にしない。
     条件・指標は主張の文と保存した cond から読むときに出す（DB は書き換えない。だから規則を直せば既存の主張もそのまま新しい判定になる）。
     時刻は記事の発表日時（ニュース以外は文書の日時、無ければ主張を作った時刻）。scopes に無い区分の主張は読まない。"""
+    from types import SimpleNamespace
+
+    from noesis import measure_store
+
     scopes = scopes or ["public"]
     rows = db.execute(select(Claim, NewsItem.published_at, NewsItem.title, NewsItem.url, Document.id, Document.title, Document.url, Document.published_at)
                       .outerjoin(NewsItem, NewsItem.id == Claim.article_id).outerjoin(NewsDocument, NewsDocument.news_item_id == Claim.article_id)
                       .outerjoin(Document, Document.id == func.coalesce(Claim.document_id, NewsDocument.document_id))
                       .where(Claim.entity_id == entity_id, Claim.value != "", Claim.sensitivity.in_(scopes)).order_by(Claim.id.desc()).limit(MAX_HISTORY_CLAIMS)).all()
     groups: dict[tuple, list[dict]] = {}
+    skip: set[int] = set()
+    if measure_store.read_from() == "measurements":      # 測定の表を読む（measure.read_from）。取り出しが済んだ文書の claims は読まない（二重に並べない）
+        dmap = measure_store.claim_doc_ids(db, [r[0] for r in rows])
+        done = measure_store.docs_with_measurements(db, list(dmap.values()))
+        skip = {cid for cid, d in dmap.items() if d in done}
+        for m in measure_store.entity_measurements(db, entity_id, scopes, MAX_HISTORY_CLAIMS):
+            shown = f"{m['value_text']}{m['unit_text']}"
+            kind = "price" if m["metric_id"].startswith("price") else "benchmark"
+            text = f"{m['subject']} {m['metric_text']} {shown}".strip()
+            key, info = _group_of(SimpleNamespace(value=shown, text=text, kind=kind, cond=m["cond"]))
+            groups.setdefault(key, []).append({"claim_id": 0, "measurement_id": m["id"], "t": _naive(m["published_at"] or m["at"]), "value": shown, "text": text[:400], "doc_id": m["doc_id"],
+                                               "title": "", "url": m["url"] or "", "ai_extracted": True, "kind": kind, **info})
     for c, n_pub, n_title, n_url, d_id, d_title, d_url, d_pub in rows:
+        if c.id in skip:
+            continue
         when = _naive(n_pub or d_pub or c.created_at)
         key, info = _group_of(c)
         groups.setdefault(key, []).append({"claim_id": c.id, "t": when, "value": c.value, "text": c.text, "doc_id": d_id or -(c.article_id or 0), "title": n_title or d_title or "",
