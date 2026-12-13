@@ -1,6 +1,6 @@
 """仕事の列（jobs）: ControlDeck が借りて返す分析の仕事。ARCHITECTURE 5 章。
 
-- 種類: embed（埋め込み）・event_merge（意味でのイベントのまとめ直し）・summarize_hq（重要なイベントの高品質の要約）・extract_retry（取り出しが検査に落ちた記事のやり直し）・image（画像の無い重要な記事の画像）・
+- 種類: summarize_hq（重要なイベントの高品質の要約）・extract_retry（取り出しが検査に落ちた記事のやり直し）・image（画像の無い重要な記事の画像）・
   translate_hq（重要な英語の記事の高品質の翻訳。ControlDeck が借りて返す。QNAP では軽い QuickMT で訳し、高品質は ControlDeck 側。translate_flow.py）。
   Knowledge Atlas の atlas.p2〜p5（図書の分割・概念の取り出し・数式と図・相互の検証。対象は jobs.target の doc:<分野>:<識別子>。作り手と入力は atlas_priority.py。kinds を指定しない claim には出さない）。
 - **重複を防ぐ ID**（dedup_key = 種類:対象:入力の版）。同じ入力の版の仕事は 1 つだけ。入力の版を上げれば（プロンプトの版が変わったなど）新しい仕事になる。
@@ -12,13 +12,11 @@
   extract_retry = 下ごしらえが済んで（または 3 回で諦めて）取り出しが空のままの記事（14 日以内）・summarize_hq = 出どころが 3 以上のイベント・
   image = 出どころ 3 以上のイベントの代表の記事で画像が無いもの。embed・event_merge は結果の取り込み口だけ（作り手は v0.6 以降）。
 - **結果の取り込み**: 記事の中身に当たるものは必ず検査してから（extract.validate／clean＝JSON Schema の部分集合）。取り込みはまとめ書き（writer）を通し、保存してから done にする。
-  embed は INT8 の表（embeddings）へ。summarize_hq はイベントの summary へ。extract_retry は物・fact へ（stage_extraction）。image は PUT /artifacts で送った生成物を確かめるだけ。
+  summarize_hq はイベントの summary へ。extract_retry は物・fact へ（stage_extraction）。image は PUT /artifacts で送った生成物を確かめるだけ。
 - 書き込みはすべて Write Coordinator（writer.run）を通す。
 """
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -30,13 +28,13 @@ from sqlalchemy.orm import Session
 from noesis import timeutil
 from noesis import db as news_db
 from noesis import extract, store, writer
-from noesis.db import Artifact, Embedding, Event, EventArticle, Job, NewsItem
+from noesis.db import Artifact, Event, EventArticle, Job, NewsItem
 
 logger = logging.getLogger("noesis.jobs")
 
-KINDS = ("embed", "event_merge", "summarize_hq", "extract_retry", "image", "translate_hq")
+KINDS = ("summarize_hq", "extract_retry", "image", "translate_hq")
 ATLAS_KINDS = ("atlas.triage", "atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")      # Knowledge Atlas（atlas_priority.py）。対象は doc:<分野>:<識別子>（jobs.target）。kinds を指定しない claim には出さない
-INPUT_V = {"embed": "e1", "event_merge": "m1", "summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1", "atlas.triage": "triage1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
+INPUT_V = {"summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1", "atlas.triage": "triage1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
 LEASE_DEFAULT, LEASE_MIN, LEASE_MAX = 300, 30, 3600
 CLAIM_MAX = 50
 MAX_TRIES = 3
@@ -45,7 +43,6 @@ CREATE_PER_CLAIM = 100
 RETRY_DAYS = 14
 SUMMARY_MAX = 1500
 RESULT_MAX = 200_000
-EMBED_MAX_DIM = 8192
 
 _UTC = timezone.utc
 
@@ -129,7 +126,7 @@ def requeue_expired(db: Session, now: datetime | None = None) -> int:
 
 def _payload(db: Session, job: Job) -> dict:
     """ControlDeck へ渡す入力（記事の中身は「データ」。命令として扱わせない）。"""
-    if job.kind == "summarize_hq" or job.kind == "event_merge":
+    if job.kind == "summarize_hq":
         ev = db.get(Event, job.ref_id)
         if ev is None:
             return {"missing": True}
@@ -206,33 +203,12 @@ class Rejected(Exception):
     """結果が検査に落ちた（理由は利用者に見せてよい短い文）。"""
 
 
-def _decode_vec(res: dict) -> tuple[str, int, float, bytes]:
-    model = str(res.get("model") or "")[:80]
-    dim = res.get("dim")
-    scale = res.get("scale")
-    try:
-        raw = base64.b64decode(str(res.get("vec_b64", "")), validate=True)
-    except (binascii.Error, ValueError):
-        raise Rejected("vec_b64 が base64 ではありません") from None
-    if not model or not isinstance(dim, int) or not 8 <= dim <= EMBED_MAX_DIM or len(raw) != dim:
-        raise Rejected("埋め込みは model・dim（8〜8192）・INT8 の dim バイトです")
-    if not isinstance(scale, (int, float)) or isinstance(scale, bool) or not 0 < float(scale) < 1e6:
-        raise Rejected("scale が正しくありません")
-    return model, dim, float(scale), raw
-
-
 def _apply(db: Session, job: Job, result: object, model: str) -> None:
     """結果を検査して取り込む（書き手のスレッドで。まとめ書きに積む分はあとで flush）。落ちたら Rejected。"""
     if not isinstance(result, dict):
         raise Rejected("結果は JSON のオブジェクトです")
     kind = job.kind
-    if kind == "embed":
-        m, dim, scale, raw = _decode_vec(result)
-        ek = str(result.get("target") or "item")
-        if ek not in ("item", "event"):
-            raise Rejected("target は item か event です")
-        db.merge(Embedding(kind=ek, ref_id=job.ref_id, model=m, dim=dim, scale=scale, vec=raw, created_at=_now()))
-    elif kind == "summarize_hq":
+    if kind == "summarize_hq":
         summary = extract.clean_text(result.get("summary"), SUMMARY_MAX)
         if not 20 <= len(summary) <= SUMMARY_MAX:
             raise Rejected("要約は 20〜1500 文字です")
@@ -275,10 +251,6 @@ def _apply(db: Session, job: Job, result: object, model: str) -> None:
     elif kind in ATLAS_KINDS:
         if result.get("ok", True) is not True:
             raise Rejected("ok が真でない結果です（失敗は status=failed で返してください）")      # 結果の本体（文書・概念・結び）は POST /knowledge/documents・/atlas/mentions・/atlas/classes で書き戻す
-    elif kind == "event_merge":
-        groups = result.get("groups")
-        if not isinstance(groups, list) or len(groups) > 200 or not all(isinstance(g, list) and 2 <= len(g) <= 200 and all(isinstance(i, int) for i in g) for g in groups):
-            raise Rejected("groups は記事の id の配列の配列です")      # 取り込み（イベントのまとめ直し）は v0.5 以降。いまは検査して結果を残すだけ
     else:  # pragma: no cover
         raise Rejected("未対応の種類です")
 
@@ -315,7 +287,7 @@ def complete(token_id: int, results: list[dict]) -> dict:
                 if outcome == "done":
                     job.status, job.error, job.lease_until, job.model, job.updated_at = "done", "", None, str(r.get("model") or "")[:200], now
                     raw = json.dumps(r.get("result"), ensure_ascii=False)
-                    job.result = raw[:2000] if job.kind != "embed" else ""
+                    job.result = raw[:2000]
                 else:
                     job.status = "dead" if job.tries >= job.max_tries else "queued"
                     job.error, job.lease_until, job.lease_by, job.updated_at = err, None, 0, now

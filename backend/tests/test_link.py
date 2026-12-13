@@ -27,7 +27,7 @@ from sqlalchemy import func, select
 
 from noesis import artifacts, auth, changes, jobs, link, secretbox, sources, writer
 from noesis import db as news_db
-from noesis.db import Artifact, Embedding, Entity, Event, EventArticle, Job, NewsItem
+from noesis.db import Artifact, Entity, Event, EventArticle, Job, NewsItem
 from tests.conftest import CSRF_HEADERS
 from tests.test_writer import items
 
@@ -410,7 +410,7 @@ def test_tombstones_are_trimmed_after_90_days(client, fast):
 
 def test_finished_jobs_are_trimmed_after_30_days(client, fast):
     item = save_items(1)[0]
-    a, b = put_job("embed", item), put_job("extract_retry", item)
+    a, b = put_job("image", item), put_job("extract_retry", item)
 
     def age() -> int:
         with news_db.session() as db:
@@ -499,10 +499,10 @@ def test_image_job_is_not_made_when_the_article_has_an_image(client, cd, fast):
 
 def test_expired_lease_returns_to_the_queue_and_dead_after_max_tries(client, cd, fast):
     """目的: 借りの期限が切れた仕事は列に戻って別の借りで取れる。3 回借りて終わらなければ dead。根拠: ControlDeck が途中で止まっても安全に続く（ARCHITECTURE 5 章）。"""
-    job_id = put_job("embed", save_items(1)[0])
-    first = claim(cd, kinds=["embed"], lease_seconds=60)["jobs"]
+    job_id = put_job("image", save_items(1)[0])
+    first = claim(cd, kinds=["image"], lease_seconds=60)["jobs"]
     assert [j["id"] for j in first] == [job_id] and first[0]["attempt"] == 1
-    assert claim(cd, kinds=["embed"])["jobs"] == []      # まだ借りている
+    assert claim(cd, kinds=["image"])["jobs"] == []      # まだ借りている
 
     def expire() -> None:
         with news_db.session() as db:
@@ -512,10 +512,10 @@ def test_expired_lease_returns_to_the_queue_and_dead_after_max_tries(client, cd,
         writer.run("news.jobs.test", expire)
         with news_db.session() as db:
             assert jobs.summary(db)["expired"] == 1      # 診断には「期限切れ」で出る
-        got = claim(cd, kinds=["embed"])["jobs"]
+        got = claim(cd, kinds=["image"])["jobs"]
         assert [j["attempt"] for j in got] == [attempt]
     writer.run("news.jobs.test", expire)
-    assert claim(cd, kinds=["embed"])["jobs"] == []
+    assert claim(cd, kinds=["image"])["jobs"] == []
     with news_db.session() as db:
         assert db.get(Job, job_id).status == "dead" and jobs.summary(db)["dead"] == 1
     probs = client.get("/api/v1/diagnostics").json()["problems"]
@@ -538,10 +538,10 @@ def test_complete_is_idempotent_and_late_results_are_accepted(client, cd, fast):
         assert db.get(Job, job["id"]).model == "local-llm"
     assert cd.post("/jobs/complete", {"results": [{"job_id": 99999, "result": {}}]}).json()["results"][0]["status"] == "unknown"
     # 別の係が借りている間は、横取りできない
-    put_job("embed", ids[0])
+    put_job("image", ids[0])
     other = FakeControlDeck(client, "別の ControlDeck")
     other.pair(client.post("/api/v1/link/pairing", headers=CSRF_HEADERS).json()["code"])
-    held = claim(cd, kinds=["embed"])["jobs"]
+    held = claim(cd, kinds=["image"])["jobs"]
     if held:
         r = other.post("/jobs/complete", {"results": [{"job_id": held[0]["id"], "result": {}}]}).json()["results"][0]
         assert r["status"] == "lease_conflict"
@@ -573,31 +573,13 @@ def test_results_are_validated_before_being_taken_in(client, cd, fast):
     assert any(c["kind"] == "events" and c["data"]["summary"] == text for c in cd.get("/changes?kinds=events").json()["changes"])      # 同期にも出る
 
 
-def test_embedding_and_event_merge_results_have_intake_only(client, cd, fast):
-    """目的: 埋め込みは INT8 の表へ（dim と長さが合うことを検査）・event_merge は形だけ検査して残す。作り手は無い（v0.6 以降）ので、仕事は試験で直接入れる。"""
-    item = save_items(1)[0]
-    ev, _ = add_event()
-    put_job("embed", item)
-    put_job("event_merge", ev)
-    got = {j["kind"]: j for j in claim(cd, kinds=["embed", "event_merge"])["jobs"]}
-    assert set(got) == {"embed", "event_merge"}
-    vec = bytes(range(16))
-    ok = {"model": "e5-small", "dim": 16, "scale": 0.01, "vec_b64": base64.b64encode(vec).decode()}
-    for bad in ({**ok, "dim": 15}, {**ok, "scale": 0}, {**ok, "vec_b64": "###"}, {"model": "", "dim": 16, "scale": 1, "vec_b64": ok["vec_b64"]}):
-        with pytest.raises(jobs.Rejected):
-            jobs._decode_vec(bad)      # noqa: SLF001
-    for bad in ({**ok, "dim": 15}, {**ok, "scale": 0}):      # 借りるたびに試行が増え 3 回で dead なので、API 経由は 2 回だけ
-        r = cd.post("/jobs/complete", {"results": [{"job_id": got["embed"]["id"], "result": bad}]}).json()["results"][0]
-        assert r["status"] == "rejected"
-        got["embed"] = claim(cd, kinds=["embed"])["jobs"][0]
-    assert cd.post("/jobs/complete", {"results": [{"job_id": got["embed"]["id"], "result": ok}]}).json()["results"][0]["status"] == "done"
+def test_retired_job_kinds_are_refused(client, cd, fast):
+    """目的: 廃止した embed・event_merge は作り手も取り込み口も無い。claim で種類に指定すると断られる（static: KINDS から外した）。"""
+    assert "embed" not in jobs.KINDS and "event_merge" not in jobs.KINDS
     with news_db.session() as db:
-        e = db.get(Embedding, ("item", item, "e5-small"))
-        assert e.vec == vec and e.dim == 16
-    merge = got["event_merge"]["id"]
-    assert cd.post("/jobs/complete", {"results": [{"job_id": merge, "result": {"groups": [[1]]}}]}).json()["results"][0]["status"] == "rejected"
-    merge = claim(cd, kinds=["event_merge"])["jobs"][0]["id"]
-    assert cd.post("/jobs/complete", {"results": [{"job_id": merge, "result": {"groups": [[1, 2]]}}]}).json()["results"][0]["status"] == "done"
+        with pytest.raises(ValueError):
+            jobs.enqueue(db, "embed", 1)
+    assert cd.post("/jobs/claim", {"kinds": ["embed"]}).status_code in (400, 422)
     assert cd.post("/jobs/complete", {"results": [{"job_id": 1, "result": {"x": "y" * 300_000}}]}).status_code == 422      # 結果の大きさの上限
 
 
