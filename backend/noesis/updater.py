@@ -45,7 +45,11 @@ MAX_SMALL = 64 * 1024                  # manifest・署名の大きさの上限
 MAX_LIST = 2 * 1024 * 1024             # Release の一覧の大きさの上限
 MAX_REDIRECTS = 5
 NOTES_MAX = 20000
-CHECK_EVERY = 3600                     # 1 時間に 1 回（ETag で 304 なら軽い。結果はメモリだけで、ディスクへは書かない）
+# 新しい版を確かめる間隔は設定 check_minutes（分）。既定 10・5〜1440（開発中は短く。落ち着いたら 1440=1 日 1 回でもよい）。ループは毎回読み直す。
+# GitHub の認証なし API は 1 時間 60 回まで（IP ごと）。10 分ごと × 2 台（QNAP と PC の写し）= 1 時間 12 回で収まる。ETag の 304 は枠を使わない（使い続ける）。
+# 結果はメモリだけで、ディスクへは書かない。
+DEFAULT_CHECK_MINUTES = 10
+CHECK_RANGE = (5, 1440)
 FIRST_CHECK_DELAY = 120
 PACKAGE = "Noesis"
 INSTALL_OK_CODES = (0, 10)             # QDK の QPKG は成功で 10 を返す
@@ -333,8 +337,16 @@ async def check(*, manual: bool = False) -> dict:
     return status()
 
 
+def check_minutes() -> int:
+    try:
+        value = int(read_settings().get("check_minutes", DEFAULT_CHECK_MINUTES))
+    except (TypeError, ValueError):
+        value = DEFAULT_CHECK_MINUTES
+    return min(CHECK_RANGE[1], max(CHECK_RANGE[0], value))
+
+
 async def loop() -> None:
-    """起動の少しあとと、その後 1 時間に 1 回、自動で確認する（お休みモードの間は通信しない）。"""
+    """起動の少しあとと、その後 check_minutes（既定 10 分）ごとに、自動で確認する（お休みモードの間は通信しない）。"""
     from noesis import rest
 
     await asyncio.sleep(FIRST_CHECK_DELAY)
@@ -344,7 +356,7 @@ async def loop() -> None:
                 await check()
         except Exception:  # noqa: BLE001
             logger.exception("更新の自動確認に失敗しました")
-        await asyncio.sleep(CHECK_EVERY)
+        await asyncio.sleep(check_minutes() * 60)      # 毎回読み直す（設定を変えたら次の回から効く）
 
 
 # ---- 署名と中身の検査 ----

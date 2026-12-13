@@ -507,7 +507,7 @@ def test_api_auto_settings_admin_only(anon_client):
 def test_status_has_auto_and_defaults_on():
     s = updater.status()
     assert s["auto"]["enabled"] is True and s["auto"]["idle_minutes"] == 10 and s["auto"]["held"] is None
-    assert updater.CHECK_EVERY == 3600
+    assert updater.check_minutes() == 10 and autoupdate.quiet_after_minutes() == 60 and autoupdate.window_gap_minutes() == 60
     autoupdate.save_settings(idle=500)
     assert autoupdate.idle_minutes() == 240
     autoupdate.save_settings(enabled_=False)
@@ -659,7 +659,7 @@ def test_window_opens_after_quiet_hours_blocks_fetch_and_jobs_then_installs(monk
 
     calls = qpkg_ready(monkeypatch)
     lock = busy_fetch(monkeypatch)
-    autoupdate.save_settings(quiet_after=1)
+    autoupdate.save_settings(quiet_after=10)
     autoupdate._win["found"]["0.1.1"] = time.time() - 2 * 3600
     flushed = []
     monkeypatch.setattr(autoupdate.writer, "flush", lambda reason="manual": flushed.append(reason))
@@ -681,7 +681,7 @@ def test_window_closes_after_15_minutes_and_only_once_a_day(monkeypatch):
     calls = qpkg_ready(monkeypatch)
     busy_fetch(monkeypatch)
     monkeypatch.setattr(autoupdate.writer, "flush", lambda reason="manual": None)
-    autoupdate.save_settings(quiet_after=1)
+    autoupdate.save_settings(quiet_after=10)
     autoupdate._win["found"]["0.1.1"] = time.time() - 2 * 3600
     run(autoupdate.tick())
     assert autoupdate.window_open()
@@ -689,15 +689,16 @@ def test_window_closes_after_15_minutes_and_only_once_a_day(monkeypatch):
     assert run(autoupdate.tick())["state"] == "waiting"
     assert not autoupdate.window_open() and not rest.in_update_window() and autoupdate._win["last_close"]["reason"]
     run(autoupdate.tick())
-    assert not autoupdate.window_open() and calls == []      # 1 日 1 回: 同じ日にもう一度は開かない
+    assert not autoupdate.window_open() and calls == []      # 版ごとに 1 回: 同じ版では間があいても二度は開かない
     autoupdate._save_state({"window_at": "2020-01-01T00:00:00Z"})
     run(autoupdate.tick())
-    assert autoupdate.window_open()      # 24 時間たてば、また開ける
+    assert not autoupdate.window_open()
+    assert autoupdate.next_window_epoch({"version": "0.1.2", "published_at": "2020-01-01T00:00:00Z"}) < time.time()      # 別の版なら開ける
 
 
 def test_window_not_opened_before_quiet_hours_or_during_rest_or_operation(monkeypatch):
     qpkg_ready(monkeypatch)
-    autoupdate.save_settings(quiet_after=6)
+    autoupdate.save_settings(quiet_after=360)
     autoupdate._win["found"]["0.1.1"] = time.time() - 3600
     autoupdate.touch()
     run(autoupdate.tick())
@@ -722,3 +723,56 @@ def test_stalled_alert_only_after_two_days_and_public_line(monkeypatch):
     assert st["alert"] is False and "10 時間" in st["line"]      # 診断の要対応は alert のときだけ（diagnostics.problems）
     autoupdate._win["found"]["0.1.1"] = time.time() - 50 * 3600
     assert autoupdate.public()["stalled"]["alert"] is True
+
+
+# 目的: 開発中の既定（確認 10 分・窓 60 分）と範囲・旧設定（時間）の読み替え・ループが値を読み直すこと・窓の間隔を守ること。
+def test_interval_settings_defaults_ranges_and_legacy():
+    assert updater.check_minutes() == 10 and autoupdate.quiet_after_minutes() == 60 and autoupdate.window_gap_minutes() == 60
+    autoupdate.save_settings(check_minutes=1, quiet_after=1, window_gap=99999)
+    assert updater.check_minutes() == 5 and autoupdate.quiet_after_minutes() == 10 and autoupdate.window_gap_minutes() == 4320
+    autoupdate.save_settings(check_minutes=99999, quiet_after=99999)
+    assert updater.check_minutes() == 1440 and autoupdate.quiet_after_minutes() == 4320
+    updater.save_settings({"check_minutes": "x"})
+    assert updater.check_minutes() == 10      # 読めない値は既定
+    updater.save_settings({"quiet_after_minutes": 0})
+    assert autoupdate.quiet_after_minutes() == 10      # 0 は範囲の下限へ
+    assert autoupdate.public()["check_minutes"] == 10
+
+
+def test_legacy_quiet_after_hours_is_read_as_minutes(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater, "read_settings", lambda: {"quiet_after_hours": 6})
+    assert autoupdate.quiet_after_minutes() == 360
+    monkeypatch.setattr(updater, "read_settings", lambda: {"quiet_after_hours": 6, "quiet_after_minutes": 30})
+    assert autoupdate.quiet_after_minutes() == 30      # 新しい設定が優先
+
+
+def test_check_loop_rereads_interval_each_round(monkeypatch):
+    sleeps: list[float] = []
+    checks: list[int] = []
+    values = iter([10, 5, 1440])
+
+    async def fake_sleep(sec):
+        sleeps.append(sec)
+        if len(sleeps) > 3:
+            raise asyncio.CancelledError
+
+    async def fake_check(*a, **k):
+        checks.append(1)
+
+    monkeypatch.setattr(updater.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(updater, "check", fake_check)
+    monkeypatch.setattr(updater, "check_minutes", lambda: next(values))
+    monkeypatch.setattr(rest, "active", lambda: False)
+    with pytest.raises(asyncio.CancelledError):
+        run(updater.loop())
+    assert sleeps[1:] == [600, 300, 86400] and len(checks) == 3      # 初回の待ちのあと、毎回読み直した分
+
+
+def test_window_respects_gap_since_previous_window(monkeypatch):
+    qpkg_ready(monkeypatch)
+    autoupdate._win["found"]["0.2.0"] = time.time() - 5 * 3600
+    target = {"version": "0.2.0", "published_at": ""}
+    autoupdate._save_state({"window_at": autoupdate._now_iso(), "window_for": "0.1.9", "window_versions": ["0.1.9"]})
+    assert autoupdate.next_window_epoch(target) >= time.time() + 59 * 60      # 前の窓から 60 分あける
+    autoupdate.save_settings(window_gap=10)
+    assert autoupdate.next_window_epoch(target) <= time.time() + 11 * 60

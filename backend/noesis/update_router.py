@@ -21,7 +21,9 @@ class SettingsBody(BaseModel):
 class AutoBody(BaseModel):
     enabled: bool | None = None
     idle_minutes: int | None = Field(default=None, ge=1, le=240)
-    quiet_after_hours: int | None = Field(default=None, ge=1, le=72)
+    quiet_after_minutes: int | None = Field(default=None, ge=10, le=4320)
+    window_gap_minutes: int | None = Field(default=None, ge=10, le=4320)
+    check_minutes: int | None = Field(default=None, ge=5, le=1440)
 
 
 class VersionBody(BaseModel):
@@ -51,7 +53,8 @@ async def put_settings(body: SettingsBody, user: User = Depends(require_admin)):
 
 @router.put("/auto")
 async def put_auto(body: AutoBody, user: User = Depends(require_admin)):
-    await asyncio.to_thread(autoupdate.save_settings, enabled_=body.enabled, idle=body.idle_minutes, quiet_after=body.quiet_after_hours)
+    await asyncio.to_thread(autoupdate.save_settings, enabled_=body.enabled, idle=body.idle_minutes, quiet_after=body.quiet_after_minutes,
+                      window_gap=body.window_gap_minutes, check_minutes=body.check_minutes)
     return updater.status()
 
 
