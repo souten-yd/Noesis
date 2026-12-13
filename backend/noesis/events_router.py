@@ -27,7 +27,7 @@ def list_events(sort: str = Query("recent", pattern="^(recent|size|first)$"), mi
 
 
 @router.get("/ranking", dependencies=[Depends(_ready)])
-def event_ranking(sort: str = Query("size", pattern="^(size|sources|surge|recent)$"), field: str = Query("", max_length=30), days: int = Query(7, ge=1, le=60),
+def event_ranking(sort: str = Query("size", pattern="^(size|sources|surge|recent|importance)$"), field: str = Query("", max_length=30), days: int = Query(7, ge=1, le=60),
                   limit: int = Query(ranking.LIMIT_DEFAULT, ge=1, le=ranking.LIMIT_MAX), offset: int = Query(0, ge=0, le=100000), db: Session = Depends(get_news_db)):
     """話題のランキング（読むだけ・LLM なし。ranking.py）。sort＝size（記事が多い）・sources（出どころが多い）・surge（直近 24 時間の伸び）・recent（新しい）。field＝ステーションの分野 id。days＝期間。"""
     return ranking.ranking(db, sort=sort, field=field, days=days, limit=limit, offset=offset)

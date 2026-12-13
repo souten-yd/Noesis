@@ -97,3 +97,18 @@ def test_japanese_title_and_api(client):
     assert client.get("/api/v1/events/ranking?sort=bad").status_code == 422
     client.cookies.clear()
     assert client.get("/api/v1/events/ranking").status_code == 401
+
+
+def test_importance_sort_parts_and_weights(client):
+    """目的: 重要度の点（出どころ・記事・一次情報・伸び・新しさ。ホットトピックの 2 項は無いとき 0）が、連投（出どころ 1）を出さず、出どころが多く新しい出来事を先に並べ、
+    点の内訳 parts の和が点になる（理由の 1 行の材料）。重みは WEIGHTS の 1 か所で変わる。根拠: 利用者 2026-12-13「読むべきニュースを抽出」。"""
+    e = seed(client)
+    with news_db.session() as db:
+        r = ranking.ranking(db, sort="importance", days=30, now=NOW)
+        assert titles(r)[0] in (e["wide"], e["hot"]) and e["spam"] not in titles(r) and e["old"] in titles(r)
+        assert titles(r).index(e["old"]) > titles(r).index(e["hot"])
+        row = r["items"][0]
+        assert abs(sum(row["parts"].values()) - row["importance"]) < 0.01 and set(row["parts"]) == set(ranking.WEIGHTS) and "n_24h" in row
+    score, parts = ranking.importance(n_sources=5, n_articles=5, has_primary=True, surge=3, hot_z=8, has_new=True, age_hours=0)
+    low, _ = ranking.importance(n_sources=5, n_articles=5, has_primary=True, surge=3, hot_z=8, has_new=True, age_hours=240, weights={**ranking.WEIGHTS, "fresh": 0.0})
+    assert low < score

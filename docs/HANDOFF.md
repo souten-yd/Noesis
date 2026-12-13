@@ -331,3 +331,4 @@
 - `GET /api/v1/events/ranking`（`backend/noesis/ranking.py`。読むだけ・LLM なし）。sort＝size（記事が多い）・sources（出どころが多い）・surge（直近 24 時間 − その前 24 時間の記事。出どころ数×3 が上限）・recent。field＝ステーションの分野 id（決め方は `station.best_field`＋MIN_SCORE の 1 か所）・days（1〜60）・limit（既定 20・最大 50）・offset。出どころ 1 つのイベントは出さない。
 - 分野の判定はイベント id＋記事数ごとにメモリへ覚える（上限 4 万）・伸びの集計は 60 秒覚える。分野で絞るときは並べ順に 200 件ずつ判定し、必要数で止める（total は null・has_more で続きを知る）。
 - 使い手は ControlDeck の News 画面「話題」。`/events`（list_events）は別の用途（一覧の素の取り出し）で残す。
+- 重要度（sort=importance）: `ranking.WEIGHTS`（出どころ 3.0・記事 0.7・一次情報 1.5・伸び 1.5・ホット 1.5・新しい物 1.5・新しさ 2.0・半減 24 時間）。評価は ControlDeck-評価/2026-12-13-読むべきニュースの抽出/（candidates.json・eval/）。重みは正解のラベルを見て直す。
