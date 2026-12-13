@@ -39,13 +39,13 @@ SURGE_PER_SOURCE = 3
 
 # 重要度の点の重み（調整は**この表だけ**）。点 = Σ 重み × 各項（各項は 0〜約 4 に収める）。評価（ControlDeck-評価/2026-12-13-読むべきニュースの抽出）の結果で直す。
 WEIGHTS = {
-    "sources": 3.0,      # log2(1 + 出どころの数)：多くの媒体が取り上げた（Techmeme と同じ考え方）
+    "sources": 2.0,      # log2(1 + 出どころの数)：多くの媒体が取り上げた（Techmeme と同じ考え方）
     "articles": 0.7,     # log2(1 + 記事の数)：同じ媒体の連投より弱く
     "primary": 1.5,      # 一次情報（公式の発表など）がある
     "surge": 1.5,        # log2(1 + 24 時間の伸び)：直近 24 時間 − その前 24 時間（出どころ数 × SURGE_PER_SOURCE を上限）
     "hot": 1.5,          # ホットトピックの物の z 値（min(z, HOT_Z_CAP) / HOT_Z_CAP）と重なる
     "new": 1.5,          # 新しく出てきた物（過去の基準が無く複数の出どころが取り上げ始めた物）が出てくる
-    "fresh": 2.0,        # 新しさ：0.5 ** (最後の記事からの時間 / FRESH_HALF_HOURS)
+    "fresh": 3.0,        # 新しさ：0.5 ** (最後の記事からの時間 / FRESH_HALF_HOURS)
 }
 HOT_Z_CAP = 8.0
 FRESH_HALF_HOURS = 24.0
