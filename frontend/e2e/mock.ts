@@ -682,7 +682,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       const items = ENTITIES.filter((e) => (!q || e.name.toLowerCase().includes(q)) && (!type || e.type === type) && (!days || e.period_count > 0));
       return json(route, { items, total: items.length, types: ["model", "software", "org", "person", "tech", "product", "game", "policy", "place", "other"] });
     }
-    if (is("GET", /^\/entities\/\d+$/)) return json(route, { ...ENTITY_DETAIL, id: Number(path.split("/")[2]) });
+    if (is("GET", /^\/things\/\d+$/)) return json(route, { ...ENTITY_DETAIL, id: Number(path.split("/")[2]) });
     if (is("GET", /^\/(kg\/entities|things)\/\d+\/card$/)) {
       const id = Number(path.split("/")[path.startsWith("/things") ? 2 : 3]);
       const me = KG_NODES.find((n) => n.id === id) ?? KG_NODES[1];

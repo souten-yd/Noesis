@@ -120,7 +120,7 @@
 - **ゲートウェイ（利用者の追加の要望）**: 行き先は OpenRouter と ControlDeck のゲートウェイ（OpenAI 互換。モデル名は内部で `gateway:<名前>`）。設定 `llm.gateway`（URL・モデル・先にするか・1 回の件数 既定 10・時間切れ 既定 300 秒・1 分の上限 既定 6・飛ばす分 既定 10）と鍵（暗号化）。ゲートウェイには 1 日の上限・割り当てを掛けず、1 分の上限と同時 1 本だけ。接続できない・時間切れ・5xx で順番から外し（冷却）、冷却が明ければまた試す。4xx は「つながらない」とはせず失敗として数える。URL は設定の値だけ（LAN の私的な IP を許す。egress の守りとは別の道で、記事の中の URL からは呼ばない）。診断の束には URL を書き出さない。**設計との違い**: 順番の各行を「行き先＋モデル」の自由な並びにはせず、OpenRouter の並び（prep_model＋fallback_models）の前か後ろにゲートウェイを 1 つ置く形にした（`first`）。
 - **取り出し**: 下ごしらえと同じ 1 回の呼び出し。JSON Schema の部分集合の自前の検査（`extract.validate`。依存を増やさないため jsonschema は使わない）で 1 件ずつ検査し、合わない物・fact だけ捨てる（記事は落とさない）。fact の数字は題と抜粋（送った 400 文字まで）にあるものだけ。漢数字・単位の言い換えは照合できないので捨てる（安全側）。取り出しが無い・形が違う記事は `extract_v=0` のままで、夜に拾う。
 - **保存**: `entities`（key は NFKC・小文字・文字と数字だけ。1 つの key は 1 行。種類は最初のもの、`other` だけ後で具体的な種類へ）・`entity_aliases`・`article_entities`・`claims`（`ai_extracted`・モデル名・`prompt_version`）。`news_items.extract_v` を追加。**設計と違う点**: 種類が違っても key が同じなら同じ物（LLM が Qwen を model と org で揺らしても割れない代わりに、同名の別物は 1 つになる）。`source_article_id` はいまは取り出した記事と同じ（重複の代表へ寄せるのは後の段）。`article_count` は取り出しのたびに数え直すが、古い記事の削除（prune）では数え直さない（次にその物が出たとき直る）。まとめ書きに乗せた（`writer.stage_extraction`。同じ 1 トランザクション）。未保存の取り出しは API に出ない（保存のあとに出る）。
-- **API**: `GET /entities`（q・type・days・sort・limit・offset）・`GET /entities/{id}`（年表 100 件・facts 200 件・一緒に出る物の上位 10）。ニュースの一覧の各記事に `entities`（最大 4 の札）。
+- **API**: `GET /entities`（q・type・days・sort・limit・offset）・`GET /things/{id}`（旧い名前 `GET /entities/{id}` は同じ関数。年表 100 件・facts 200 件・一緒に出る物の上位 10）。ニュースの一覧の各記事に `entities`（最大 4 の札）。
 
 ### 5 の実装と、設計と違った点（v0.3 のNoesis側・2026-11-24）
 `jobs.py`・`changes.py`・`artifacts.py`・`link.py`・`link_router.py`。ControlDeck 側（係）は別の PR。

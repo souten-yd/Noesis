@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from noesis import entities
+from noesis import entities, things_router
 from noesis.kg_router import scopes_for
 from noesis.auth import AuthUser as User
 from noesis import mapgrav
@@ -25,11 +25,5 @@ def list_entities(q: str = Query("", max_length=100), type: str = Query("", max_
     return found
 
 
-@router.get("/{entity_id}")
-def get_entity(entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
-    """物のページ: 記事の年表・facts（ai_extracted は AI の取り出しの印）・一緒に出る物の上位。"""
-    found = entities.detail(db, entity_id, scopes=scopes_for(user, confidential))
-    if found is None:
-        raise HTTPException(status_code=404, detail="その物は見つかりません")
-    mapgrav.note_card(entity_id)
-    return found
+# 旧い名前: GET /entities/{id} は GET /things/{id} と同じ関数（entities.detail）。ControlDeck の noesis_view が呼ぶので残す。画面は /things/{id} を使う
+router.add_api_route("/{entity_id}", things_router.get_thing, methods=["GET"], include_in_schema=False)
