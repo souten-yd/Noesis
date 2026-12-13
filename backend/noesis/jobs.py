@@ -2,7 +2,6 @@
 
 - 種類: summarize_hq（重要なイベントの高品質の要約）・extract_retry（取り出しが検査に落ちた記事のやり直し）・image（画像の無い重要な記事の画像）・
   translate_hq（重要な英語の記事の高品質の翻訳。ControlDeck が借りて返す。QNAP では軽い QuickMT で訳し、高品質は ControlDeck 側。translate_flow.py）。
-  Knowledge Atlas の atlas.p2〜p5（図書の分割・概念の取り出し・数式と図・相互の検証。対象は jobs.target の doc:<分野>:<識別子>。作り手と入力は atlas_priority.py。kinds を指定しない claim には出さない）。
 - **重複を防ぐ ID**（dedup_key = 種類:対象:入力の版）。同じ入力の版の仕事は 1 つだけ。入力の版を上げれば（プロンプトの版が変わったなど）新しい仕事になる。
 - **借り（lease）**: claim で lease_until（既定 5 分・30〜3600 秒）まで借りる。期限が切れた仕事は、次の claim（と診断の読み）で列に戻る（試行が max_tries に達していれば dead）。
   借りたとき tries を +1。ControlDeck が途中で止まっても、列に戻って再開後に続く。
@@ -21,7 +20,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -33,8 +32,7 @@ from noesis.db import Artifact, Event, EventArticle, Job, NewsItem
 logger = logging.getLogger("noesis.jobs")
 
 KINDS = ("summarize_hq", "extract_retry", "image", "translate_hq")
-ATLAS_KINDS = ("atlas.triage", "atlas.p2", "atlas.p3", "atlas.p4", "atlas.p5")      # Knowledge Atlas（atlas_priority.py）。対象は doc:<分野>:<識別子>（jobs.target）。kinds を指定しない claim には出さない
-INPUT_V = {"summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1", "atlas.triage": "triage1", "atlas.p2": "split1", "atlas.p3": "extract1", "atlas.p4": "figure1", "atlas.p5": "link1"}
+INPUT_V = {"summarize_hq": "hq1", "extract_retry": extract.PROMPT_VERSION, "image": "img1", "translate_hq": "thq1"}
 LEASE_DEFAULT, LEASE_MIN, LEASE_MAX = 300, 30, 3600
 CLAIM_MAX = 50
 MAX_TRIES = 3
@@ -133,10 +131,6 @@ def _payload(db: Session, job: Job) -> dict:
         from noesis import events
 
         return {"event": {"id": ev.id, "title": ev.title, "n_articles": ev.n_articles, "n_sources": ev.n_sources}, "articles": events.summary_inputs(db, ev, max_articles=12)}
-    if job.kind in ATLAS_KINDS:
-        from noesis import atlas_priority
-
-        return atlas_priority.payload(job)
     row = db.get(NewsItem, job.ref_id)
     if row is None:
         return {"missing": True}
@@ -155,12 +149,12 @@ def _payload(db: Session, job: Job) -> dict:
 def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int) -> dict:
     """仕事を借りる。{"jobs": [{id, kind, ref_id, input_v, attempt, lease_until, input}], "lease_seconds"}。"""
     kinds = list(kinds or KINDS)
-    if any(k not in KINDS + ATLAS_KINDS for k in kinds):
+    if any(k not in KINDS for k in kinds):
         raise ValueError("仕事の種類が正しくありません")
     from noesis import replication, translate_flow
 
-    if replication.is_passive():      # 写し（書き込みを止めている正本も）は高品質の翻訳・Atlas の仕事を出さない（正本が出す。同じ記事・本を二重に処理しない）
-        kinds = [k for k in kinds if k != "translate_hq" and k not in ATLAS_KINDS]
+    if replication.is_passive():      # 写し（書き込みを止めている正本も）は高品質の翻訳の仕事を出さない（正本が出す。同じ記事・本を二重に処理しない）
+        kinds = [k for k in kinds if k != "translate_hq"]
         if not kinds:
             return {"jobs": [], "lease_seconds": max(LEASE_MIN, min(int(lease_seconds), LEASE_MAX))}
     limit = max(1, min(int(limit), CLAIM_MAX))
@@ -174,13 +168,7 @@ def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int
             for kind in kinds:
                 if kind in _CREATORS:
                     _CREATORS[kind](db)
-                elif kind in ATLAS_KINDS:
-                    from noesis import atlas_priority
-
-                    atlas_priority.create_jobs(db, kind, CREATE_PER_CLAIM)
-            # atlas の種類は段の後ろから（p5 > p4 > p3 > p2 > triage。選別は借りるたびにまとめて作られ、先に貸すと分割・抽出が回らない）、同じ段の中は id の順。atlas 以外は今まで通り id の順（先）
-            stage_rank = case(*[(Job.kind == k, 1 + i) for i, k in enumerate(reversed(ATLAS_KINDS))], else_=0)
-            rows = db.scalars(select(Job).where(Job.status == "queued", Job.kind.in_(kinds)).order_by(stage_rank, Job.id).limit(limit)).all()
+            rows = db.scalars(select(Job).where(Job.status == "queued", Job.kind.in_(kinds)).order_by(Job.id).limit(limit)).all()
             for job in rows:
                 if job.kind == "translate_hq" and translate_flow.has_hq(db, job.ref_id):      # 切り替えの前に訳が済んでいた（もう一方の機械が訳した）記事は訳し直さない
                     job.status, job.error, job.updated_at = "done", "すでに高品質の訳があります", now
@@ -248,10 +236,7 @@ def _apply(db: Session, job: Job, result: object, model: str) -> None:
         art = db.get(Artifact, sha) if len(sha) == 64 else None
         if row is None or art is None or not (row.image_url or "").endswith(f"{sha}.{art.ext}"):
             raise Rejected("先に PUT /artifacts/items/{id}/image で画像を送ってください（sha256 が記事の画像と一致しません）")
-    elif kind in ATLAS_KINDS:
-        if result.get("ok", True) is not True:
-            raise Rejected("ok が真でない結果です（失敗は status=failed で返してください）")      # 結果の本体（文書・概念・結び）は POST /knowledge/documents・/atlas/mentions・/atlas/classes で書き戻す
-    else:  # pragma: no cover
+    else:      # 種類が KINDS に無い（atlas.* の古い仕事が借りられたまま残っていた場合など）。dead まで試行されて終わる
         raise Rejected("未対応の種類です")
 
 

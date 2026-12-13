@@ -928,7 +928,7 @@ class Taxonomy(Base):
 
 
 class DocClass(Base):
-    """文書 ⇄ 分類（計画 §3.3）。shard・doc_ident は知識の分野の文書（ident ndl:<PID>）。basis は catalog（書誌の記号）か inferred（推定）。"""
+    """文書 ⇄ 分類（計画 §3.3）。shard・doc_ident は知識の分野の文書。basis は catalog（書誌の記号）か inferred（推定）。書き手は 2026-12-13 に無くなった（読み取りだけ）。"""
 
     __tablename__ = "doc_classes"
 
@@ -967,21 +967,6 @@ class KnowledgeMention(Base):
 
 
 Index("ix_knowledge_mentions_doc", KnowledgeMention.shard, KnowledgeMention.doc_ident)
-
-
-class KnowledgeDemand(Base):
-    """引かれた文書の数（優先度の「需要」。計画 §4.1）。score は減衰つきの和（記録のたびに、前の score を半減期で減らして n を足す）。
-    pinned は利用者の「この本を深く読む」（最高の優先度）。計画 §3.3 の 3 表に足した 4 つ目（需要の置き場が計画に無かったため）。"""
-
-    __tablename__ = "knowledge_demand"
-
-    shard: Mapped[str] = mapped_column(String(32), primary_key=True)
-    doc_ident: Mapped[str] = mapped_column(String(300), primary_key=True)
-    hits: Mapped[int] = mapped_column(Integer, default=0)
-    score: Mapped[float] = mapped_column(Float, default=0.0)
-    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
-    last_source: Mapped[str] = mapped_column(String(24), default="")
-    at: Mapped[str] = mapped_column(String(20), default="")
 
 
 class BoardPost(Base):

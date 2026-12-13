@@ -38,7 +38,7 @@ KINDS = {"feed": "フィード", "api": "API", "historical": "過去・一覧", 
 RUN_TIMEOUT = 150
 MAX_ITEMS_LIMIT = 100_000
 MAX_MB_LIMIT = 4096
-INTERVAL_MIN, INTERVAL_MAX = 5, 44640      # 5 分〜31 日（月 1 回の取得＝ndl_catalog を含む）
+INTERVAL_MIN, INTERVAL_MAX = 5, 44640      # 5 分〜31 日
 MAX_LIST = 50
 DEFAULT_PROMOTION = {"channel": True, "hot": True, "watch": True, "surge": True, "derivative": True, "surge_stars": 100}
 
@@ -64,18 +64,6 @@ class Spec:
     timeout: float = 0.0           # 1 回の実行の上限（秒）。0 は RUN_TIMEOUT。何日にも分けて進む取得（cursor）は 1 回を短く区切るので、通常は既定のまま
     resume_minutes: int = 10       # ctx.more（まだ続きがある）で終わったとき、次を走らせるまでの間（分。interval を待たない）
 
-
-def _focus_fields() -> list[str]:
-    """ndl_text の既定の分野＝重点の 9 つ（小分野）とその親。ほかの分野の本は P0（書誌）にとどまり、利用者が足したときだけ P1 へ進む。"""
-    from noesis import atlas
-
-    return list(atlas.FOCUS_PARENTS) + list(atlas.FOCUS_CODES)
-
-
-def _focus_weights() -> dict:
-    from noesis import atlas
-
-    return {c: atlas.FOCUS_WEIGHT for c in atlas.FOCUS_CODES}      # ほかは 1.0（指定の無い分野の既定）
 
 
 SPECS: dict[str, Spec] = {s.id: s for s in [
@@ -128,13 +116,6 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
          interval=720, daily_items=100, daily_mb=10, run="pypi", min_gap=1.0, settings={"packages": ["transformers", "vllm"], "per_package": 3}),
     Spec("npm", "feed", "npm のリリース", "監視するパッケージの版（dist-tags）を release の文書に。",
          interval=720, daily_items=100, daily_mb=10, run="npm", min_gap=1.0, settings={"packages": ["vite"]}),
-    # ---- 国立国会図書館の図書（Knowledge Atlas。docs/PLAN-knowledge-atlas.md）。結果は知識の分野 books へ connector 自身が書く（ニュースの文書には入れない） ----
-    Spec("ndl_catalog", "historical", "国会図書館の書誌（図書・オープンデータセット）", "NDL オープンデータセットの書誌 TSV を月 1 回取り、対象の NDC の図書を分野 books へ「書誌だけ」の文書で入れる（保護期間満了は全文を持てる印つき。許諾・裁定は書誌だけ）。",
-         interval=43200, daily_items=100000, daily_mb=500, run="ndl_catalog", min_gap=3.0, ua=f"Noesis-fetcher/{__version__}", resume_minutes=10,
-         settings={"month": "202602", "ndc_prefixes": ["4", "5"], "fields": [], "rights": ["保護期間満了", "許諾", "裁定"], "access": ["インターネット公開"], "rows_per_run": 20000, "max_file": 404}),
-    Spec("ndl_text", "historical", "国会図書館の全文（次世代デジタルライブラリー）", "優先度の高い図書から、layouttext（無ければ fulltext）を 1 冊ずつ取り、生の ZIP を原本の置き場に保存し、コマごとの本文・目次・OCR の質を分野 books の文書へ。直列・3 秒以上あけ・1 日 300 冊まで。",
-         interval=60, daily_items=300, daily_mb=1024, run="ndl_text", min_gap=3.0, ua=f"Noesis-fetcher/{__version__}", timeout=300, resume_minutes=1,
-         settings={"books_per_run": 20, "ndc_prefixes": [], "fields": _focus_fields(), "depth": "P3", "daily_books": 300, "delay_sec": 3, "image_cache_gb": 30, "contact_registered": False, "weights": {"field": 1.0, "demand": 1.0, "links": 0.1, "quality": 0.5}, "field_weights": _focus_weights(), "backoff_seconds": 60, "zip_max_mb": 60}),
     Spec("osv", "feed", "OSV（脆弱性）", "監視するパッケージ（エコシステム:名前）の脆弱性を advisory の文書に。",
          interval=720, daily_items=200, daily_mb=10, run="osv", min_gap=1.0, settings={"packages": ["PyPI:transformers"], "per_package": 20}),
 ]}
@@ -273,11 +254,7 @@ def normalize_settings(cid: str, raw: object) -> dict:
         raise ConnectorError(f"知らない設定です: {sorted(unknown)[0][:30]}")
     out = dict(base)
     for k, v in raw.items():
-        if cid in ("ndl_catalog", "ndl_text"):
-            from noesis import conn_ndl
-
-            out[k] = conn_ndl.validate(cid, k, v, base[k])
-        elif cid in V08_IDS:
+        if cid in V08_IDS:
             out[k] = _validate_v08(cid, k, v)
         elif cid == "github_discover":
             out[k] = (_strs(v, "トピック", _TOPIC, 12) if k == "topics" else _int(v, "直近の日数", 1, 90) if k == "window_days" else _int(v, "最低のスター数", 0, 1_000_000) if k == "min_stars"
@@ -762,13 +739,13 @@ def _trim(result: Result, left_items: int) -> tuple[Result, bool]:
 
 
 def _impl(name: str):
-    from noesis import conn_impl, conn_ndl, conn_v08
+    from noesis import conn_impl, conn_v08
 
-    return getattr(conn_ndl if name in conn_ndl.RUNNERS else conn_v08 if name in conn_v08.RUNNERS else conn_impl, name)
+    return getattr(conn_v08 if name in conn_v08.RUNNERS else conn_impl, name)
 
 
 # ---- 汎用の続き（cursor）----
-# 取得が何日にも分けて進むとき（NDL の書誌・全文など）の位置を state[cid]["cursor"] に持つ。arxiv_api など既存の connector が state に持つ自前の項目（last_*・etag など）とは
+# 取得が何日にも分けて進むときの位置を state[cid]["cursor"] に持つ。arxiv_api など既存の connector が state に持つ自前の項目（last_*・etag など）とは
 # 別の名前（"cursor"）なので、触れない。位置は JSON で書ける値だけ（秘密は入れない）。まとめ書きで保存し、止まっても次の実行が続きから始める。
 
 def cursor_of(cid: str) -> dict:
@@ -786,11 +763,6 @@ def set_cursor(cid: str, **kv) -> dict:
     state(cid)["cursor"] = cur
     _stage_state()
     return dict(cur)
-
-
-def clear_cursor(cid: str) -> None:
-    if state(cid).pop("cursor", None) is not None:
-        _stage_state()
 
 
 async def run_one(cid: str, *, manual: bool = False, **kwargs) -> dict:
@@ -883,14 +855,7 @@ def describe(cid: str) -> dict:
             "enabled": c["enabled"], "interval_minutes": c["interval_minutes"], "daily_items": c["daily_items"], "daily_mb": c["daily_mb"], "settings": c["settings"],
             "has_key_option": spec.has_key, "has_key": has_key(cid), "key_required": spec.key_required, "key_help": KEY_HELP.get(cid), "terms_ack": c["terms_ack"], "needs_ack": needs_ack(cid), "terms": t,
             "usage": {"day": u["day"], "items": u["items"], "mb": round(u["bytes"] / 1024 / 1024, 2), "requests": u["requests"]},
-            "budget_stop": st.get("budget_stop"), "last": st.get("last"), "last_ok_at": st.get("last_ok_at", ""), "cursor": st.get("cursor"), "more": bool(st.get("more")),
-            **({"progress": _ndl_progress()} if cid.startswith("ndl_") else {})}
-
-
-def _ndl_progress() -> dict:
-    from noesis import atlas
-
-    return atlas.progress_summary()
+            "budget_stop": st.get("budget_stop"), "last": st.get("last"), "last_ok_at": st.get("last_ok_at", ""), "cursor": st.get("cursor"), "more": bool(st.get("more"))}
 
 
 def describe_all() -> list[dict]:
