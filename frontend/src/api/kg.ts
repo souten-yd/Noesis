@@ -31,7 +31,7 @@ export const useSeeds = () => useQuery({ queryKey: ["graph", "seeds"], queryFn: 
 export interface CardEvidence { document: { id: number; kind: string; title: string; url: string }; quote: string; start: number | null; end: number | null; page: number | null; quote_hash: string; grounded: boolean }
 export interface CardClaim { id: number; kind: string; text: string; value: string; ai_extracted: boolean; model: string; sensitivity: string; evidences: CardEvidence[] }
 export interface CardRelation extends GraphEdge { direction: "out" | "in" | "both"; other: { id: number; name: string; type: EntityType }; status_label: string }
-export interface HistoryEntry { claim_id: number; t: string; value: string; text: string; title: string; url: string; mark: "first" | "same" | "change" | "contradiction" | "cond_diff"; from?: string; cond?: Record<string, string>; ai_extracted: boolean }
+export interface HistoryEntry { claim_id: number; t: string; value: string; text: string; title: string; url: string; mark: "first" | "same" | "change" | "contradiction" | "cond_diff" | "list"; from?: string; cond?: Record<string, string>; ai_extracted: boolean }
 export type ThingState = "official" | "experimental" | "deprecated" | "unknown";
 /** カードの先頭の帯（things.brief）。確かさは根拠の文書の数だけで決まる（1 件 0.5・2 件 0.75…）。 */
 export interface ThingBrief {

@@ -450,7 +450,7 @@ def _same_value(a: dict, b: dict) -> bool:
 def mark_series(entries: list[dict]) -> list[dict]:
     """同じ物・同じ指標の主張（value を持つもの）を時系列に並べ、印を付ける（元の主張は変えない）。
     mark: first（最初の値）・same（直前の確定した値と同じ）・change（時間を置いて値が変わった。from に前の値）・contradiction（CONTRADICT_DAYS 日以内に別の文書が別の値を述べている）・
-    cond_diff（値は違うが測った条件が違う。矛盾でも変化でもない）。
+    cond_diff（値は違うが測った条件が違う。矛盾でも変化でもない）・list（同じ記事の中の別の値。表・一覧の別の行で、変化でない）。
     entries は {"t": datetime, "value", "doc_id", ...}。数として比べるときは "num"（単位をそろえた数）・"dim"（次元）・"tol"（許す相対差）を付ける（無ければ文字列の比べ方）。
     "cond" があれば、両方に書かれた欄が違うものは cond_diff（片方だけの欄は比べる）。t の昇順に並べて返す。"""
     rows = sorted((dict(e) for e in entries), key=lambda e: (e["t"], e.get("claim_id", 0)))
@@ -475,6 +475,9 @@ def mark_series(entries: list[dict]) -> list[dict]:
             continue
         if cur is None:
             e["mark"] = "first"
+        elif e["doc_id"] == cur["doc_id"] and not _same_value(e, cur):
+            e["mark"] = "list"      # 同じ記事（表・一覧）の中の別の値は、時間を置いた変化でない。cur は進めない
+            continue
         elif bench.cond_conflict(cur.get("cond") or {}, e.get("cond") or {}):
             e["mark"] = "cond_diff"
             continue

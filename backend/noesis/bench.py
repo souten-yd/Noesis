@@ -323,7 +323,7 @@ def _claim_rows(db: Session, ent, scopes: list[str], metric: str) -> list[dict]:
         num, unit = parse_value(c.value, c.text)
         if num is None or not _metric_match(metric, c.kind, c.text, unit):
             continue
-        rows.append({"source": "claim", "claim_id": c.id, "kind": c.kind, "text": c.text[:160], "value": num, "raw": c.value, "unit": unit, "metric": metric_id(c.kind, c.text, unit), "cond": cond_of(c.cond, c.text, kind=c.kind),
+        rows.append({"source": "claim", "claim_id": c.id, "kind": c.kind, "text": c.text[:160], "value": num, "raw": c.value, "unit": mv.canonical_unit(unit) or unit, "metric": metric_id(c.kind, c.text, unit), "cond": cond_of(c.cond, c.text, kind=c.kind),
                      "at": c.stated_at or c.created_at})
     if not rows:
         return rows
