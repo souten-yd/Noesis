@@ -25,8 +25,8 @@ def test_short_keys_are_not_contained_matches():
     assert "entity_id" not in ds[0]
 
 
-def test_non_thing_subjects_company_and_standard_are_not_bound_and_sentence_product_wins():
-    """目的: コードらしい・一般名詞・部品の総称の略語の subject と、会社・規格の種類の物には結ばず、会社にしか当たらないときは同じ文の製品を優先すること。"""
+def test_non_thing_subjects_use_the_sentence_product_but_company_and_standard_subjects_do_not():
+    """目的: 物の名前でない subject（コード・一般名詞・部品の総称の略語）と空の subject だけが、同じ文の製品に結ばれること。subject が会社・規格に当たったときは、近さで別の物に結ばない（評価 2026-12-13: 一覧で別の商品の値が 1 つの物に並んだ）。"""
     ents = [(1, "Pixel 10", "pixel10", "product"), (2, "Google", "google", "org"), (3, "SIP", "sip", "tech"), (4, "VRAM", "vram", "product")]
     for sub in ("--n-gpu-layers 9", "unit_price", "VRAM", "white and yellow", "`x`"):
         assert ms.subject_is_not_a_thing(sub), sub
@@ -35,6 +35,58 @@ def test_non_thing_subjects_company_and_standard_are_not_bound_and_sentence_prod
     ds = [{"subject_text": "Google", "span_start": text.index("999")}, {"subject_text": "SIP", "span_start": text.index("5 秒")},
           {"subject_text": "VRAM", "span_start": text.index("999")}]
     ms.bind_entities(ds, ents, text)
-    assert ds[0]["entity_id"] == 1 and ds[0]["entity_match"] == "sentence"       # 会社 Google でなく同じ文の製品へ
+    assert "entity_id" not in ds[0]                                           # 会社 Google は結ばず、近さでも結ばない（subject があるので）
     assert "entity_id" not in ds[1]                                           # 規格・プロトコル（tech）には結ばない（同じ文に製品も無い）
     assert ds[2]["entity_id"] == 1                                            # 総称の略語は subject では結ばず、同じ文の製品へ
+
+
+def test_named_subject_that_matches_no_thing_is_not_bound_by_proximity():
+    """目的: 一覧の記事で「JoyBuggy 42.24$」のような別の商品の値が、同じ文にたまたま出た記事の物（Epic Game Store）に結ばれないこと。subject が空のときだけ近さで結ぶ。"""
+    ents = [(1, "Epic Game Store", "epicgamestore", "software")]
+    text = "Epic Game Store の安売り: JoyBuggy 42.24$ / Playsum 25.98$"
+    ds = [{"subject_text": "JoyBuggy", "span_start": text.index("42.24")}, {"subject_text": "", "span_start": text.index("42.24")}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0]
+    assert ds[1]["entity_id"] == 1 and ds[1]["entity_match"] == "sentence"
+
+
+def test_derivative_subjects_are_not_contained_matches():
+    """目的: 「MiniMax-H3-Lite」「zai-org/glm-5.3-uncensored」のような派生を本体の物に結ばず、「Llama 3.1 70B」のような大きさつきは結ぶこと。"""
+    ents = [(1, "MiniMax-H3", "minimaxh3", "model"), (2, "GLM-5.3", "glm53", "model"), (3, "Llama 3.1", "llama31", "model")]
+    ds = [{"subject_text": "MiniMax-H3-Lite"}, {"subject_text": "zai-org/glm-5.3-uncensored"}, {"subject_text": "Llama 3.1 70B"}, {"subject_text": "MiniMax-H3 の API"}]
+    ms.bind_entities(ds, ents)
+    assert "entity_id" not in ds[0] and "entity_id" not in ds[1]
+    assert ds[2]["entity_id"] == 3 and ds[3]["entity_id"] == 1
+
+
+def test_table_row_only_binds_the_number_cell_or_the_row_head():
+    """目的: 「炊飯器 | ChatGPT | 10回中9回 | 約23,800円」の価格を、別の列にある ChatGPT に結ばないこと。同じセル・行頭のセルの物は結ぶ。"""
+    ents = [(1, "ChatGPT", "chatgpt", "software"), (2, "Pixel 10", "pixel10", "product")]
+    text = "| 品目 | AI | 回数 | 価格 |\n|---|---|---|---|\n| 炊飯器 | ChatGPT | 10回中9回 | 約23,800円 |\n| Pixel 10 | x | y | 999ドル |\n"
+    ds = [{"subject_text": "", "span_start": text.index("23,800")}, {"subject_text": "", "span_start": text.index("999")}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0]
+    assert ds[1]["entity_id"] == 2
+
+
+def test_mention_inside_a_word_is_not_a_mention():
+    """目的: 「macOS 14+」の mac を物の Mac の言及にしないこと。"""
+    ents = [(1, "Mac", "mac", "product")]
+    text = "It is $15 lifetime Pro on macOS 14+."
+    ds = [{"subject_text": "", "span_start": text.index("15")}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0]
+
+
+def test_venue_after_the_number_and_variant_names_are_not_the_owner():
+    """目的: 「$19.50 (-30%) on Steam」の Steam（売り場）と、「Seedance 2.5 Flash」「S2725DSM-A」のような派生の型番の前半を、数値の持ち主にしないこと。
+    根拠: 切り替えの確認表（2026-12-13）で、売り場・派生への誤結び付けが × の大半だった。型番でも「X10 12GB」のように数字が続くものは持ち主のまま。"""
+    ents = [(1, "Steam", "steam", "software"), (2, "Seedance 2.5", "seedance25", "model"), (3, "S2725DSM", "s2725dsm", "product"), (4, "OPPO Find X10", "oppofindx10", "product")]
+    cases = [("Dune $10.59 ( -23% ) on Steam", "Steam", "10.59", False), ("Seedance 2.5 Flash | 約 ¥74", "Seedance 2.5", "74", False), ("S2725DSM-A が 2万9682円", "S2725DSM", "2", False),
+             ("OPPO Find X10 の 12GB＋256GB モデルが 17万9800円", "OPPO Find X10", "17", True), ("Seedance 2.5 が $0.30", "Seedance 2.5", "0.30", True),
+             ("17万8000円、「OPPO Find X10」が 24万円", "OPPO Find X10", "17", False), ("$24.15 ( -45% ) on Steam $43.91 ( -0% ) on Other", "Steam", "43.91", False)]
+    for text, name, num, bound in cases:
+        s = text.index(name)
+        ds = [{"subject_text": name, "subject_start": s, "subject_end": s + len(name), "span_start": text.index(num), "span_end": text.index(num) + len(num)}]
+        ms.bind_entities(ds, ents, text)
+        assert ("entity_id" in ds[0]) is bound, text

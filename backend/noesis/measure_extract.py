@@ -78,7 +78,7 @@ _INLINE_CODE = re.compile(r"`[^`\n]+`")
 _SETTING_WORDS = re.compile(
     r"再試行|リトライ|間隔|待機|待ち時間|待って|待つ|タイムアウト|しきい値|閾値|おき|猶予|保持|有効期間|期限|"
     r"[秒分時間]ごと|\bretr(?:y|ies)\b|\bintervals?\b|\btime-?outs?\b|\bdebounce\w*|\bthrottle\w*|\bbackoff\b|バックオフ|"
-    r"\bdelays?\b|\bwait(?:s|ing)?\b|\bsleep\b|\bthresholds?\b|\bevery\b|\bttl\b|\bexpir\w*|レート(?:ルール|制限)|\brate[- ]?limit", re.I)
+    r"\bdelays?\b|\bwait(?:s|ing)?\b|\bsleep\b|\bthresholds?\b|\bevery\b|\bttl\b|keep[_-]?alive|\bexpir\w*|レート(?:ルール|制限)|\brate[- ]?limit", re.I)
 # 年代（the 30s・'90s・1990s）。時間の秒ではない。
 _DECADE = re.compile(r"(?:(?<![\w])(?:the|early|mid|late|in)\s+|[\'’]|\bmid-|\bearly-|\blate-)(\d0)s\b|\b((?:19|20)\d0)s\b", re.I)
 # 製品名の直後の版（Speedometer 3.1・Python 3.15）と代入（FOO=1）は、単位の無い数のときだけ測定の値にしない。
@@ -398,9 +398,11 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                     i = s.find(needle, at_pos)
                     if i < 0:
                         break
+                    at_pos = i + len(needle)
+                    if _inside_word(s, i, i + len(needle)):
+                        continue          # macOS の mac のように、別の語の一部は物の名前の言及でない
                     start, end, matched = _source(block, at, i, i + len(needle))
                     subjects.append({"text": matched, "start": start, "end": end, "block_id": bid})
-                    at_pos = i + len(needle)
         else:
             for m in _MODEL_PARAM.finditer(s):
                 before = _BEFORE_NAME.search(s, 0, m.start())
@@ -718,9 +720,23 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     return _default_metric(number["unit"]), ""
 
 
-def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
-    """数値と同じ節・同じ表の行の物の名前を原文から選ぶ（無ければ空）。"""
+def _inside_word(s: str, a: int, b: int) -> bool:
+    """s[a:b] の前後が、ASCII の英数字どうしでつながっているか（別の語の一部）。"""
+    left = a > 0 and s[a - 1].isascii() and s[a - 1].isalnum() and s[a].isascii() and s[a].isalnum()
+    right = b < len(s) and s[b].isascii() and s[b].isalnum() and s[b - 1].isascii() and s[b - 1].isalnum()
+    return left or right
+
+
+def _subject_hit(ctx: dict[str, Any], number: dict[str, Any]) -> dict[str, Any] | None:
+    """数値と同じ節・同じ表の行の物の名前を原文から選ぶ（無ければ空）。
+    表の行では、数値のセルの中か、行頭のセル（行の見出し）の物だけ。別の列のセルの物は、その値の持ち主でない（「炊飯器 | ChatGPT | … | 約23,800円」）。"""
     subjects = ctx["cand"]["subjects"]
+    row = ctx["by_id"].get(number["block_id"])
+    if row and row.get("kind") == "table_row" and row.get("cells"):
+        cell = _cell_at(row, number["start"])
+        pool = [s for s in subjects if s["block_id"] == row["id"] and any(
+            (c is cell or c["col"] == 0) and c["start"] <= s["start"] <= c["end"] for c in row["cells"])]
+        return min(pool, key=lambda s: (abs(s["start"] - number["start"]), s["start"] - s["end"])) if pool else None
     _sent, clause = _span_in(ctx, number["start"], number["end"])
     pool = [s for s in subjects if clause[0] <= s["start"] < clause[1]]
     if not pool:
@@ -733,8 +749,13 @@ def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
             pool = [s for s in subjects if any(c["col"] == 0 and c["start"] <= s["start"] <= c["end"]
                                                for c in block["cells"])]
     if not pool:
-        return ""
-    return min(pool, key=lambda s: abs(s["start"] - number["start"]))["text"]
+        return None
+    return min(pool, key=lambda s: (abs(s["start"] - number["start"]), s["start"] - s["end"]))      # 同じ近さなら長い名前（Claude と Claude Opus 5.5 なら後者）
+
+
+def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
+    hit = _subject_hit(ctx, number)
+    return hit["text"] if hit else ""
 
 
 def _shared_candidates(ctx: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -1041,8 +1062,10 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
             for cond in _price_conditions(ctx, number):
                 if cond["key"] not in {c["key"] for c in conds}:
                     conds.append(cond)
+        subject = _subject_hit(ctx, number)
         draft = {
-            "subject_text": _subject_for(ctx, number),
+            "subject_text": subject["text"] if subject else "",
+            "subject_start": subject["start"] if subject else None, "subject_end": subject["end"] if subject else None,      # 物に結ぶときの前後の確かめ用（保存はしない）
             "metric_id": metric, "metric_text": metric_text,
             "value": number["value"],
             "value_min": number.get("value_min"), "value_max": number.get("value_max"),

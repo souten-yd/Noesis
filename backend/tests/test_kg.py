@@ -558,3 +558,12 @@ def test_relation_between_names_resolved_to_the_same_thing_is_skipped(client):
         kg.apply_article_relations(db, [(aid, rel, ent, ent, "m", "v")], {aid: (doc_id, "", "")}, set())      # 前は ValueError
         db.flush()
         assert db.scalar(select(Relationship).where(Relationship.type == "supports")) is None
+
+
+def test_mark_series_same_article_values_are_not_changes():
+    """目的: 同じ記事（表・一覧）の中の別の値を「変化」にしないこと。変化は別の記事（時間を置いたもの）のときだけ。"""
+    t = datetime(2026, 1, 1)
+    e = lambda v, doc, h=0, c=0: {"t": t + timedelta(hours=h), "value": v, "doc_id": doc, "claim_id": c}
+    rows = kg.mark_series([e("10", 1, 0, 1), e("20", 1, 0, 2), e("30", 1, 0, 3), e("30", 2, 24 * 40, 4)])
+    assert [x["mark"] for x in rows] == ["first", "list", "list", "change"]
+    assert rows[3]["from"] == "10"

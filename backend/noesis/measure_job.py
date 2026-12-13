@@ -2,7 +2,7 @@
 
 取り込みの後（service._after_save）に、取り出し（extract）が済んだ記事の本文から `measure_extract.analyze` を 1 記事 1 回流し、
 測定の表（measurements・measurement_conds・measurement_conflicts）へ**まとめて 1 回の書き込み**で保存する。
-- 対象: extract_v が最新・event でない・代表の記事（dup_of なし）・meas_v が 0（または 1 で本文が取れた）。印は news_items.meas_v（1＝題・抜粋・2＝本文）。
+- 対象: extract_v が最新・event でない・代表の記事（dup_of なし）・meas_v が 0（または 11 で本文が取れた・版 1 の 1・2＝結び付けのやり直し）。印は news_items.meas_v（11＝題・抜粋・12＝本文。版 1 は 1・2）。
 - 取り直し: 本文の hash（doc_hash）が前と違うときだけ（save_drafts が supersede する）。同じ hash の再保存は何も足さない（冪等）。
 - CPU: 1 記事 約 12 ms（この PC。QNAP は MEASUREMENT.md に実測）。1 回の実行は MAX_PER_RUN 記事まで。LLM の枠・用途の割り当ては使わない。
 - 設定 measure.extract_enabled（既定 入）。読む側の切り替え（measure.read_from）とは別。取り出しは加算だけなので、claims の答えは変わらない。
@@ -27,7 +27,8 @@ logger = logging.getLogger("noesis.measure")
 BATCH = 50                      # 1 回の書き込み（1 トランザクション）にまとめる記事の数
 MAX_PER_RUN = 300               # 1 回の実行で見る記事の上限（約 4 秒の CPU・この PC）
 SCAN_MAX = 600
-DONE_EXCERPT, DONE_BODY = 1, 2
+DONE_EXCERPT, DONE_BODY = 11, 12          # 結び付けの版 2（2026-12-13: subject に合わない物へ結ばない）。版 1 の印は 1・2 で、もう一度流して結び付けを直す（指紋が違う行は superseded になる）
+LEGACY_DONE = (1, 2)
 EXTRACTOR = "rule:c3"
 
 
@@ -58,7 +59,7 @@ def article_text(title: str, summary: str, body: str) -> str:
 
 def _marked(row) -> bool:
     v = row.meas_v or 0
-    return v >= DONE_BODY or (v == DONE_EXCERPT and not row.body_state)
+    return v >= DONE_BODY or (v == DONE_EXCERPT and not row.body_state)      # 版 1 の印（1・2）は済みでない＝結び付けをやり直す
 
 
 def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | None = None) -> list[dict]:
@@ -66,7 +67,7 @@ def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | Non
     from noesis import store
 
     q = select(NewsItem).where(NewsItem.extract_v >= extract.EXTRACT_VERSION, NewsItem.kind != "event", NewsItem.dup_of.is_(None),
-                               (NewsItem.meas_v == 0) | ((NewsItem.meas_v == DONE_EXCERPT) & (NewsItem.body_state == 1)))
+                               (NewsItem.meas_v == 0) | NewsItem.meas_v.in_(LEGACY_DONE) | ((NewsItem.meas_v == DONE_EXCERPT) & (NewsItem.body_state == 1)))
     if newer_than is not None:
         q = q.where(NewsItem.published_at >= newer_than)
     with news_db.session() as db:

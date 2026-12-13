@@ -106,9 +106,16 @@ def entity_measurements(db: Session, entity_id: int, scopes: list[str], limit: i
         for mid, key, text in db.execute(select(MeasurementCond.measurement_id, MeasurementCond.key, MeasurementCond.value_text)
                                          .where(MeasurementCond.measurement_id.in_(ids[i:i + 400]))):
             conds.setdefault(mid, {})[key] = text
-    return [{"id": m.id, "doc_id": m.doc_id, "value": m.value, "value_text": m.value_text, "unit": m.unit, "unit_text": m.unit_text, "metric_id": m.metric_id,
-             "metric_text": m.metric_text, "subject": m.subject_text, "at": m.stated_at or m.created_at, "cond": conds.get(m.id, {}),
-             "source": src, "published_at": pub, "url": url} for m, src, pub, url in rows]
+    out, seen = [], set()
+    for m, src, pub, url in rows:      # 新しい順。表の繰り返し（同じ記事・指標・値・単位・条件）は 1 つにまとめる（保存はそのまま）
+        key = (m.doc_id, m.metric_id, m.value, m.unit, m.value_min, m.value_max, tuple(sorted(conds.get(m.id, {}).items())))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"id": m.id, "doc_id": m.doc_id, "value": m.value, "value_text": m.value_text, "unit": m.unit, "unit_text": m.unit_text, "metric_id": m.metric_id,
+                    "metric_text": m.metric_text, "subject": m.subject_text, "at": m.stated_at or m.created_at, "cond": conds.get(m.id, {}),
+                    "source": src, "published_at": pub, "url": url})
+    return out
 
 
 MIN_CONTAINED_KEY = 4          # 部分一致で物を決めるときの、物のキーの最低の長さ（短い名前の誤一致を避ける）
@@ -156,33 +163,101 @@ def _sentence(text: str, at: int) -> tuple[int, str]:
     return a + 1, text[a + 1:b]
 
 
+def _mention_ok(name: str, subject: str) -> bool:
+    """subject の中に物の名前（別名）が、別の語の一部でなく・ハイフンや斜線でつながる派生（-Lite・-uncensored・org/model）でなく現れるか。
+    「MiniMax-H3-Lite」を MiniMax-H3 に、「zai-org/glm-5.3-uncensored」を GLM-5.3 に結ばない（派生は別の物）。大きさ（70B）・空白区切りの語は許す。"""
+    n, t = name.casefold().strip(), subject.casefold()
+    if not n:
+        return False
+    at = t.find(n)
+    while at >= 0:
+        before = t[at - 1] if at else ""
+        after = t[at + len(n)] if at + len(n) < len(t) else ""
+        nxt = t[at + len(n) + 1] if at + len(n) + 1 < len(t) else ""
+        if not (before.isalnum() or before == "-" or before == "_" or before == "/") and not after.isalnum() and not (after in ("-", "_", "/") and nxt.isalnum()):
+            return True
+        at = t.find(n, at + 1)
+    return False
+
+
+def _mentions(text: str, lo: int, hi: int, products: list[tuple[int, str]], cell: tuple[int, int] | None, head: tuple[int, int] | None, at: int) -> dict[int, int]:
+    """text[lo:hi] に出る製品の物 → 数値（at）からの近さ（文字数）。表の行（cell・head が与えられたとき）は、数値のセルと行頭のセルの中の言及だけ。"""
+    low = text[lo:hi].casefold()
+    near: dict[int, int] = {}
+    for i, n in products:
+        nl = n.casefold()
+        best = None
+        for m in re.finditer(re.escape(nl), low):
+            q = lo + m.start()
+            if cell is not None and not ((cell[0] <= q <= cell[1]) or (head is not None and head[0] <= q <= head[1])):
+                continue
+            if (q > lo and low[m.start() - 1].isalnum() and nl[0].isalnum() and nl[0].isascii()) or (m.end() < len(low) and low[m.end()].isalnum() and nl[-1].isalnum() and nl[-1].isascii()):
+                continue                  # 別の語の一部（macOS の mac）は言及でない
+            d = min(abs(q - at), abs(q + len(nl) - at))
+            best = d if best is None else min(best, d)
+        if best is not None:
+            near[i] = best
+    return near
+
+
+_VENUE_BEFORE = re.compile(r"(?:\bon|\bat|\bfrom|\bvia|@)\s*$", re.I)
+_VARIANT_AFTER = re.compile(r"(?:[-_/][A-Za-z0-9]|[ \t]+[A-Z][A-Za-z0-9]*\b)")
+
+
+def _in_table(blocks: list[dict], d: dict) -> bool:
+    return any(b.get("id") == d.get("block_id") and b.get("kind") == "table_row" for b in blocks)
+
+
+def _not_the_owner(text: str, d: dict, in_table: bool = False) -> bool:
+    """subject の言及が、その数値の持ち主でない形か。
+    ①「on / at / from / via」に導かれる名前は売り場・機材・出どころ（「$19.50 (-30%) on Steam」の Steam。前の値の売り場を次の値の持ち主にしない）。
+    ②表の行でないとき、言及が数値の**後ろ**にあるものは持ち主にしない（「17万9800円、…「OPPO Find X10 Pro Max」が22万4800円」の前の値を後ろの機種へ結ばない。値の持ち主は値の前に出る）。
+    ③言及の直後に型番・版がつながる名前（「Seedance 2.5 Flash」「OPPO Find X10 Pro Max」「S2725DSM-A」の前半）は派生の別の物。"""
+    a, b = d.get("subject_start"), d.get("subject_end")
+    if a is None or b is None or b > len(text):
+        return False
+    if _VENUE_BEFORE.search(text[max(0, a - 12):a]):
+        return True
+    if a >= (d.get("span_end") or 0) and not in_table:
+        return True
+    return bool(_VARIANT_AFTER.match(text[b:b + 24]))
+
+
 def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> dict:
     """測定を同じ記事の物（entities）に結び付けて draft["entity_id"] を入れる（無ければ入れない＝測定だけ持つ）。推測しない。
-    ①subject が物の名前の形でないとき（コード・一般名詞・部品の総称の略語。subject_is_not_a_thing）は subject では結ばない。
-    ②subject のキーが完全に同じ物。無ければ、subject のキーに含まれる物のうち一番長いもの（4 文字以上）。同じ長さで別の物が並べば結ばない。
-    ③当たった物が製品の種類（PRODUCT_TYPES）でなければ（会社・規格・言語・人・場所…）、そこには結ばない。会社にだけ当たったときは BIND_ORG が真のときだけ会社に結ぶ。
-    ④①〜③で製品に結べなかったとき、text（記事の本文）が渡されていれば、測定と同じ文に出る製品の物が**ちょうど 1 つ**のときだけそれに結ぶ（会社より製品を優先）。
+    **subject が物の名前の形のとき（subject_is_not_a_thing でないとき）は、subject だけで決める**。当たらなければ結ばない（近さで別の物に結ばない。
+    記事の一覧・表で、別の商品の値が記事の 1 つの物に並ぶ誤りの元だった。評価 2026-12-13）。
+      ①subject のキーが完全に同じ物。無ければ、subject のキーに含まれる物のうち一番長いもの（4 文字以上。_mention_ok を満たすもの。派生の -Lite・org/model は結ばない）。同じ長さで別の物が並べば結ばない。
+      ②当たった物が製品の種類（PRODUCT_TYPES）でなければ（会社・規格・言語・人・場所…）結ばない（BIND_ORG が真のときだけ会社）。
+    **subject が空・物の名前の形でない（コード・一般名詞・部品の総称の略語）ときだけ**、text（記事の本文）が渡されていれば、測定と同じ文に出る製品の物がちょうど 1 つ（近さ 90 文字以内）のときそれに結ぶ。
+    表の行では、数値のセルと行頭のセルの中の言及だけを見る（別の列の物は、その値の持ち主でない。「炊飯器 | ChatGPT | … | 約23,800円」）。別の語の一部（macOS の mac）は言及でない。
     draft["entity_match"] に exact / contained / sentence / org を残す（評価の表用）。戻し値は数え。"""
+    from noesis import measure_blocks as mb
+
     ents = _norm_entities(entities)
     by_key: dict[str, set[int]] = {}
-    for eid, _n, key, _t in ents:
+    names_of: dict[str, list[str]] = {}
+    for eid, n, key, _t in ents:
         if key:
             by_key.setdefault(key, set()).add(eid)
+            names_of.setdefault(key, []).append(n)
     type_of = {e[0]: e[3] for e in ents}
     stat = {"exact": 0, "contained": 0, "sentence": 0, "org": 0, "none": 0, "ambiguous": 0, "blocked": 0}
     products = [(i, n) for i, n, _k, t in ents if t in PRODUCT_TYPES and len(normalize_key(n)) >= 3]
+    blocks = mb.parse_blocks(text) if text and any(d.get("span_start") is not None or d.get("subject_start") is not None for d in drafts) else []
     for d in drafts:
         d.pop("entity_id", None)
         sub = d.get("subject_text", "")
         sk = normalize_key(sub)
         chosen, how, org = None, "", None
-        if sk and not subject_is_not_a_thing(sub):
+        named = bool(sk) and not subject_is_not_a_thing(sub)
+        if named:
             hit = by_key.get(sk)
             how = "exact"
             if hit is None:
                 how = "contained"
-                best = max((len(k) for k in by_key if len(k) >= MIN_CONTAINED_KEY and k in sk), default=0)
-                hit = {e for k, ids in by_key.items() if len(k) == best and best and k in sk for e in ids}
+                best = max((len(k) for k, ns in names_of.items() if len(k) >= MIN_CONTAINED_KEY and k in sk and any(_mention_ok(n, sub) for n in ns)), default=0)
+                hit = {e for k, ids in by_key.items() if len(k) == best and best and k in sk and any(_mention_ok(n, sub) for n in names_of[k]) for e in ids}
             if len(hit or ()) > 1:
                 stat["ambiguous"] += 1
             elif hit:
@@ -193,27 +268,35 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
                     org = eid
                 else:
                     stat["blocked"] += 1
+            else:
+                stat["none"] += 1            # 物の名前の形だが、記事の物に当たらない（一覧の別の商品など）。近さでは結ばない
+                continue
         elif sk:
             stat["blocked"] += 1
-        if text and d.get("span_start") is not None:
-            # 同じ文に出る製品の物のうち、数値に一番近い 1 つ（同じ距離で別の物が並べば決めない）。subject で決めた物がそれと違えば近いほうを採る
-            # （「2TB の Google One プランが $9.99、iCloud Plus も…」のように、subject の物の数値とは限らない）。
-            off, sent = _sentence(text, d["span_start"])
-            at = d["span_start"] - off
-            low = sent.casefold()
-            near: dict[int, int] = {}
-            for i, n in products:
-                nl = n.casefold()
-                pos = [m.start() for m in re.finditer(re.escape(nl), low)]
-                if pos:
-                    near[i] = min(min(abs(q - at), abs(q + len(nl) - at)) for q in pos)
+        if named and text and (chosen is not None or org is not None) and _not_the_owner(text, d, _in_table(blocks, d)):
+            chosen = org = None            # 数値の持ち主でない（売り場・派生の別の型番）。結ばない
+            stat["blocked"] += 1
+        if not named and text and d.get("span_start") is not None:
+            # subject が空・物の名前でないときだけ: 同じ文（表の行は数値のセルと行頭のセル）に出る製品のうち、数値に一番近い 1 つ（同じ距離で別の物が並べば決めない）
+            at = d["span_start"]
+            off, sent = _sentence(text, at)
+            lo, hi = off, off + len(sent)
+            cell = head = None
+            block = next((b for b in blocks if b.get("id") == d.get("block_id")), None) or next((b for b in blocks if b["start"] <= at < b["end"]), None)
+            if block is not None:
+                lo, hi = max(lo, block["start"]), min(hi, block["end"])
+                if block.get("kind") == "table_row" and block.get("cells"):
+                    lo, hi = block["start"], block["end"]
+                    cell = next(((c["start"], c["end"]) for c in block["cells"] if c["start"] <= at <= c["end"]), None)
+                    head = next(((c["start"], c["end"]) for c in block["cells"] if c["col"] == 0), None)
+                    if cell is None:
+                        lo = hi = at
+            near = _mentions(text, lo, hi, products, cell, head, at) if hi > lo else {}
             if near:
-                best = min(near.values())
-                tops = [i for i, dist in near.items() if dist == best]
-                if len(tops) == 1 and best <= SENTENCE_MAX_DISTANCE:
-                    chosen, how = (chosen, how) if chosen == tops[0] else (tops[0], "sentence")
-                else:
-                    chosen = None
+                top = min(near.values())
+                tops = [i for i, dist in near.items() if dist == top]
+                if len(tops) == 1 and top <= SENTENCE_MAX_DISTANCE:
+                    chosen, how = tops[0], "sentence"
         if chosen is None and org is not None and BIND_ORG:
             chosen, how = org, "org"
         if chosen is None:

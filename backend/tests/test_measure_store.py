@@ -578,3 +578,22 @@ def test_saved_unit_is_canonical(client):
         db.commit()
     with news_db.session() as db:
         assert {r.unit for r in db.scalars(select(Measurement)).all()} == {"USD"}
+
+
+def test_entity_measurements_merges_table_repeats(client):
+    """目的: 同じ記事・物・指標・値・単位・条件の測定（表の繰り返し）を、読む側で 1 つにまとめること。値や条件が違えば別。保存は消さない。
+    根拠: 切り替えの比較（2026-12-13）で、物に結んだ測定の約 14% が表の繰り返しの重複だった。"""
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    text = "速度は 60 tok/s だった。\n速度は 60 tok/s だった。\n速度は 61 tok/s だった。\n"
+    drafts = _drafts(text)
+    assert len(drafts) == 3
+    with news_db.session() as db:
+        ent = db.scalar(select(news_db.Entity.id).where(news_db.Entity.name == "Foo"))
+        for d in drafts:
+            d["entity_id"] = ent
+        measure_store.save_drafts(db, doc_id=doc_id, doc_hash="h1", drafts=drafts)
+        db.commit()
+        assert db.scalar(select(func.count(Measurement.id))) == 3
+        got = measure_store.entity_measurements(db, ent, ["public"])
+        assert sorted(m["value"] for m in got) == [60.0, 61.0]
