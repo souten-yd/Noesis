@@ -144,6 +144,8 @@ export interface NewsRuntimeSettings {
   body: { enabled: boolean; per_day: number; per_minute: number; analysis_wait_hours: number };
   /** 知識の地図（点・線の上限は limits。天井はサーバーの settings.MAP_LIMIT_CEIL）。 */
   map?: { window_days: number; weights: Record<string, number>; limits: MapLimits };
+  /** 測定値（backend/noesis/settings.py の measure。機械ごとの設定で、同期では写らない）。 */
+  measure?: { extract_enabled: boolean; read_compare: "claims" | "measurements"; read_entity: "claims" | "measurements" };
   translate: TranslateSettings;
   llm: { digest_model: string; gist_enabled: boolean; gist_model: string; digest_focus: string; prep_enabled: boolean; prep_model: string; prep_max_per_run: number; daily_limit: number; minute_limit: number;
     extract_enabled: boolean; fallback_models: string[]; quota: Record<string, number>; night_from: number; backfill_enabled: boolean; gateway: GatewaySettings; analysis: AnalysisSettings };

@@ -7,6 +7,8 @@ import { GatewayCard } from "./GatewayCard";
 import { AnalysisCard } from "./AnalysisCard";
 
 const label = "block text-xs text-zinc-500";
+type ReadFrom = "claims" | "measurements";
+const READ_LABEL: Record<ReadFrom, string> = { claims: "今まで（claims）", measurements: "測定の表" };
 /** まとめ書きの間隔の選択肢（settings.FLUSH_CHOICES と同じ） */
 const FLUSH_CHOICES = [{ v: 5, t: "5 分" }, { v: 15, t: "15 分" }, { v: 30, t: "30 分" }, { v: 60, t: "1 時間（既定）" }, { v: 180, t: "3 時間" }, { v: 360, t: "6 時間" }, { v: 720, t: "12 時間" }, { v: 1440, t: "24 時間" }];
 const withCurrent = (list: number[], cur: number) => (list.includes(cur) ? list : [...list, cur].sort((a, b) => a - b));
@@ -219,6 +221,25 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
             ))}
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">数が多いほど、読み込み・描画・操作が重くなります。目安は <code>./hub.sh map-bench</code> の実測（docs/ARCHITECTURE.md「地図の上限」）。点が 4,000 を超えると、動かしている間は線と名前を省きます。</p>
+        </ExpertBlock>
+        {saveButton}
+      </Card>}
+
+      {on("news-measure") && draft.measure && <Card id="news-measure" title="測定値" hint="本文の中の数値（性能・価格・日付つきの値）を、規則で取り出して測定の表にためます。この機械の設定です（PC の写しと QNAP は別々に設定します。同期では写りません）。">
+        <p className="text-xs text-zinc-500" data-testid="measure-now">いまの設定: 取り出し {draft.measure.extract_enabled ? "入" : "切"}・条件つきの比較は {READ_LABEL[draft.measure.read_compare]}・物のカードは {READ_LABEL[draft.measure.read_entity]} を読む</p>
+        <ExpertBlock testId="measure-expert">
+          <Toggle label="数値の取り出し（規則）" hint="取り込みの後に、LLM を使わない規則で数値を取り出します。" value={draft.measure.extract_enabled} disabled={dis}
+            onChange={(on) => set({ measure: { ...draft.measure!, extract_enabled: on } })} />
+          {([["read_compare", "条件つきの比較の読む元", "条件つきの比較（/metrics/compare）が読む元です。"], ["read_entity", "物のカード・変化と矛盾の読む元", "物のカードと、変化・矛盾の検出が読む元です。"]] as const).map(([k, name, hint]) => (
+            <label key={k} className={label}>{name}
+              <select aria-label={name} data-testid={`measure-${k}`} value={draft.measure![k]} disabled={dis}
+                onChange={(e) => set({ measure: { ...draft.measure!, [k]: e.target.value as ReadFrom } })} className={`${field} mt-1 w-full`}>
+                <option value="claims">今まで（取り出した主張 claims）</option>
+                <option value="measurements">測定の表（measurements）</option>
+              </select>
+              <span className="mt-1 block text-[11px] text-zinc-500">{hint}</span></label>
+          ))}
+          <p className="text-xs leading-relaxed text-zinc-500" data-testid="measure-note">測定の表は条件が多く付きます。物への結び付けを誤ることがまれにあります。いつでも「今まで」へ戻せます（戻しても測定の表は消えません）。</p>
         </ExpertBlock>
         {saveButton}
       </Card>}

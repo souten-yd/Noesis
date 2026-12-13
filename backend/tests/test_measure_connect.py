@@ -95,3 +95,15 @@ def test_legacy_marks_are_picked_again_to_fix_binding(client):
             db.get(NewsItem, aid).meas_v = mark
             db.commit()
         assert (aid in [a["id"] for a in measure_job.pick(10)]) is expect, mark
+
+
+def test_measure_settings_save_roundtrip_and_reject_invalid(client):
+    # 目的: 設定の画面から送る 3 つの値（extract_enabled・read_compare・read_entity）が保存の往復で保たれ、不正な読む元は 422 で拒否され設定は変わらない
+    cfg = settings.load()
+    body = {**cfg, "measure": {"extract_enabled": False, "read_compare": "measurements", "read_entity": "measurements"}}
+    r = client.put("/api/v1/news/settings", json=body)
+    assert r.status_code == 200
+    assert client.get("/api/v1/news/settings").json()["settings"]["measure"] == {"extract_enabled": False, "read_compare": "measurements", "read_entity": "measurements"}
+    bad = client.put("/api/v1/news/settings", json={**cfg, "measure": {"extract_enabled": True, "read_compare": "bogus", "read_entity": "claims"}})
+    assert bad.status_code == 422
+    assert settings.load()["measure"]["read_compare"] == "measurements"

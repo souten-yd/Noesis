@@ -65,6 +65,7 @@ export const ITEMS: SettingItem[] = [
   // エキスパート: ためる
   { id: "archive", title: "アーカイブ", group: "store", expert: true, render: () => <ArchiveCard /> },
   { id: "shards", title: "知識の分野", group: "store", expert: true, render: () => <KnowledgeCard /> },
+  { id: "measure", title: "測定値", hint: "数値の取り出し・比較と物のカードの読む元", group: "store", expert: true, render: runtime("news-measure") },
   { id: "migration", title: "データの移行", group: "store", expert: true, render: () => <MigrationCard /> },
   { id: "listen", title: "待ち受け", group: "store", expert: true, render: () => <HubCard /> },
   // エキスパート: 調べる

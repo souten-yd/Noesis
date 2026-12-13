@@ -98,6 +98,24 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     expect(put.map.limits).toMatchObject({ nodes: 20000, edges: 30000 });
   });
 
+  test("測定値: 普段は今の設定だけ・切り替えはエキスパートのときだけ、保存できる", async ({ page }) => {
+    // 目的: 測定値の取り出しの入切と 2 つの読む元（claims／measurements）を、設定の画面（エキスパート）から切り替えられる。MEASUREMENT.md 6.3
+    const state = newState();
+    await mockApi(page, state);
+    await openSetting(page, "measure");      // 道を直接開けば、エキスパートが切でも「いまの設定」は見える
+    await expect(page.getByTestId("measure-now")).toContainText("取り出し 入");
+    await expect(page.getByTestId("measure-read_compare")).toHaveCount(0);
+    await expertOn(page);
+    await openSetting(page, "measure");
+    await page.getByTestId("measure-read_compare").selectOption("measurements");
+    await page.getByRole("checkbox", { name: /数値の取り出し（規則）/ }).click();
+    await page.locator("#news-measure").locator("xpath=..").getByRole("button", { name: "保存" }).click();
+    await expect(page.getByText("保存しました").first()).toBeVisible();
+    const put = state.calls.find((c) => c.method === "PUT" && c.path === "/news/settings")!.body as { measure: Record<string, unknown> };
+    expect(put.measure).toEqual({ extract_enabled: false, read_compare: "measurements", read_entity: "claims" });
+    await expect(page.getByTestId("measure-now")).toContainText("条件つきの比較は 測定の表");
+  });
+
   test("表示のデザインを選ぶと保存され、ニュースの画面が変わる", async ({ page }) => {
     const state = newState();
     state.prefs.ui.expert = true;      // 古いデザインの選び方はエキスパートの中（段 2）
