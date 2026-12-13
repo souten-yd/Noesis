@@ -15,6 +15,7 @@ const MARK: Record<HistoryEntry["mark"], [string, string]> = {
   first: ["最初", "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"], same: ["同じ", "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"],
   change: ["変化", "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200"], contradiction: ["矛盾", "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200"],
   cond_diff: ["条件違い", "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200"],
+  list: ["同じ記事の別の値", "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"],   // 同じ記事の中の別の値（変化にしない。kg.mark_series・2026-12-13）
 };
 const KIND: Record<string, string> = { release: "公開・版", benchmark: "性能", price: "価格", date: "日付", claim: "主張", other: "その他" };
 
