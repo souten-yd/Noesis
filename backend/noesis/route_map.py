@@ -109,7 +109,7 @@ ROUTES: tuple[Route, ...] = (
           _o("auth_router.py", "auth.py"), "ui", "パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る"),
     Route("ui-api-news", "frontend", "news", "api", "ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作", ("auth", "same_origin"),
           _o("router.py", "analytics_router.py", "events_router.py", "station_router.py", "entities_router.py", "things_router.py", "kg_router.py", "watch_router.py", "translate_router.py"), "ui",
-          "設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user）。物 1 件は GET /things/{id}（旧い名前 GET /entities/{id} は同じ関数で、ControlDeck の noesis_view が呼ぶので残す）・カードは GET /things/{id}/card だけ"),
+          "設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user）。物 1 件は GET /things/{id}（旧い名前 GET /entities/{id} は同じ関数で、ControlDeck の noesis_view が呼ぶので残す）・カードは GET /things/{id}/card だけ。話題のランキング GET /events/ranking は読むだけ（LLM なし）。表示・開いた記録 POST /events/seen は link_user（つないだ ControlDeck の鍵だけ）で news_actions に view/open をまとめ書き（1 回 100 件まで・好みの計算には view を入れない）"),
     Route("ui-api-knowledge", "frontend", "knowledge", "api", "知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ）", ("auth", "same_origin", "vault"),
           _o("knowledge_router.py", "knowledge/intake.py", "knowledge/access.py"), "ui",
           "書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る"),

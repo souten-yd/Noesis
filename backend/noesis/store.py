@@ -580,6 +580,46 @@ def set_action_now(user_id: int, item_id: int, action: str, on: bool = True) -> 
     return writer.run("news.action", do)
 
 
+SEEN_ACTIONS = ("view", "open")
+SEEN_MAX = 100
+
+
+def record_seen(user_id: int, rows: list[dict]) -> dict:
+    """話題の画面で「表示した（view）・開いた（open）」を news_actions へ**まとめて**書く（1 回の書き込み・個人の端末の中の値だけ）。
+    rows は {"event_id": 出来事, "action"} か {"article_id": 記事, "action"}。出来事は代表の記事（rep_id）へ付ける。view は好みの計算（profile）・ダイジェストの「読まれた回数」には入れない
+    （何を見せたかの記録＝負例の材料。同じ（利用者・記事・種類）は時刻だけ更新）。見つからない記事は数えて返す。"""
+    clean = [r for r in rows[:SEEN_MAX] if isinstance(r, dict) and r.get("action") in SEEN_ACTIONS]
+
+    def do():
+        from noesis.db import Event
+
+        with news_db.session() as db:
+            ev_ids = {int(r["event_id"]) for r in clean if r.get("event_id")}
+            rep = {e.id: e.rep_id for e in db.scalars(select(Event).where(Event.id.in_(ev_ids)))} if ev_ids else {}
+            want: dict[tuple[int, str], None] = {}
+            for r in clean:
+                item_id = rep.get(int(r["event_id"])) if r.get("event_id") else (int(r["article_id"]) if r.get("article_id") else None)
+                if item_id:
+                    want[(item_id, r["action"])] = None
+            ids = {i for i, _ in want}
+            have = {i for (i,) in db.execute(select(NewsItem.id).where(NewsItem.id.in_(ids)))} if ids else set()
+            now = datetime.now(_UTC)
+            rows_db = {(a.item_id, a.action): a for a in db.scalars(select(NewsAction).where(NewsAction.user_id == user_id, NewsAction.item_id.in_(have or {0})))}
+            n = 0
+            for (item_id, action) in want:
+                if item_id not in have:
+                    continue
+                if (item_id, action) in rows_db:
+                    rows_db[(item_id, action)].at = now
+                else:
+                    db.add(NewsAction(user_id=user_id, item_id=item_id, action=action, at=now))
+                n += 1
+            db.commit()
+            return {"recorded": n, "skipped": len(clean) - n}
+
+    return writer.run("news.seen", do)
+
+
 # ---- アーカイブ・話題の動き ----
 
 class _DayOf:
