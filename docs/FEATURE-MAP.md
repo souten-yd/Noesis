@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 274 件、資料: 17 件、ルートマップのルート: 37 本
+- 機能: 28 件、画面: 19 本、API: 272 本、ファイル: 274 件、資料: 17 件、ルートマップのルート: 37 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 8・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -45,7 +45,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 27 | 16 | 8 | 2 | 0 | 9 |
+| ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 29 | 16 | 8 | 2 | 0 | 9 |
 | スキルの台帳（`skills`） | `/skills` | 8 | 4 | 1 | 0 | 0 | 1 |
 | Noesis 同士のデータリンクと負荷の記録（`peer-link`） | - | 39 | 20 | 14 | 0 | 1 | 4 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
@@ -255,7 +255,7 @@
 つなぐ。つなぐ番号・連携トークン・仕事の列・LAN の発見
 
 - 画面: `/board`（`frontend/src/pages/Board.tsx`）、`/pitfalls`（`frontend/src/pages/Pitfalls.tsx`）
-- API（27 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/pitfalls`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/board/view`（6）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）
+- API（29 本）: `/board/claim`（1）、`/board/machines`（2）、`/board/pitfalls`（2）、`/board/posts`（2）、`/board/quarantine`（2）、`/board/tasks`（4）、`/board/view`（6）、`/jobs/claim`（1）、`/jobs/complete`（1）、`/link`（1）、`/link/ask-target`（1）、`/link/pair`（1）、`/link/pairing`（2）、`/link/peers`（1）、`/link/secret`（1）、`/link/ui-url`（1）
 - ファイル（16 件）: `backend/noesis/`（10）、`frontend/src/api/`（3）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（2）
 - 試験（backend 8 件）: `test_board.py`、`test_board_story.py`、`test_board_view.py`、`test_discovery.py`、`test_link.py`、`test_pitfalls.py`、`test_timeutil.py`、`test_translate.py`
 - E2E（2 件）: `board.spec.ts`、`pitfalls.spec.ts`
