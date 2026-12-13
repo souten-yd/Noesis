@@ -25,6 +25,12 @@
   2. お休みモードでない・夜の重い仕事の時間帯（設定の `night_from` 時〜6 時）でない
   3. 記事の取得・分析（取り出し）・同期の取り込み・ControlDeck が借りた仕事（lease）・まとめ書きの途中でない
   4. 同期の切り替え・取り直しの最中でない（`sync_blocker()`）
+- **更新の窓（2026-12-14・利用者「QNAP の Noesis が毎回自動でアップデートされない」）**: 原因は、暇の判定が 5 分ごとの瞬間の値で、全条件が同時に空かないと入れないこと。QNAP（正本）は 1 日中記事を取得し・ControlDeck が仕事を借り続け・講座の文書でまとめ書きが続くので、ほぼ空かない（PC の写しは自分では取得しないので入る）。理由ごとの見送りの回数は**メモリだけ**で数える（`autoupdate._win["skips"]`・版が変わると数え直す。ディスクに書かない）。
+  対策: 新しい正式版を見つけて（Release の公開時刻・無ければ最初に見た時刻）`quiet_after_hours`（既定 6・1〜72・エキスパート）たっても入れられないときは、Noesis が**窓**を作る。
+  - 窓の間（`rest.set_update_window`）: 新しい取得の回を始めない（`service.refresh` は `reason: update_window`）・分析・下ごしらえ（`rest.blocks_analysis`）を始めない・ControlDeck へ新しい仕事を貸さない（`jobs.claim` は空と `reason: update_window`）。借りている仕事は返却か期限の失効を待つ（延長はさせない）。**送り込み（書き込み）の受け付けは止めない**（止めるとデータが落ちるため）。窓の入りでまとめ書きを flush する。
+  - 途中の処理が終わるのを最大 **15 分**待つ。入れたら（または 15 分で入れられなければ）窓を閉じて元に戻す。窓は **24 時間に 1 回**まで（`auto-update-state.json` の `window_at`。窓を開けたときだけ書く）。
+  - 窓のときの条件: **夜の時間帯は守らない**（窓を開けてよい）。**お休みモード中は窓を開けない**・**画面の操作中は待つ**・同期の都合（写しが先）も守る。
+  - 見える化: 設定 → 更新（エキスパート）と診断に「新しい版 X が N 時間入っていません。主な理由（回数）。次の窓の予定」を 1 行（`public()["stalled"]`）。診断の要対応は 48 時間入らないときだけ。
 - **同じ版の自動の試みは 1 回まで**（試みる前に `updates/auto-update-state.json` の `attempted` へ記録）。手動の「更新する」はいつでも通る。
 - **QPKG**: 手動と同じ取得・検査・入れ替え。違うのは、入れたあとの確かめ（`proc.INSTALLER_SCRIPT`）。子が新しい版が health に出るのを最大 150 秒待ち、出なければ**手元に残っている前の版の .qpkg（確かめ直したもの）を入れ直し**、`last.json` へ `rc=90` を書く。前の版が無いとき（手で入れた版からの最初の更新）は戻せないまま入れる。
 - **Linux（`install_mode()=="linux"`・git の checkout）**: 今の版より新しい Release のタグだけ（開発で main がすでに新しければ何もしない＝後戻りしない）。手順: `git fetch --tags --quiet origin` → `git checkout --detach v<版>` → `python -m pip install -e backend --no-deps --no-build-isolation --no-index` → `npm run build`（オフライン）→ メモリを書き切る → **切り離した `systemd-run --user`** の見張り（`proc.LINUX_WATCH_SCRIPT`）が `systemctl --user restart noesis.service` → health で版を確かめる → だめなら前の commit へ `git checkout --detach`・pip・build・再起動して `updates/linux-last.json` へ `rc=90`。外への取得は git fetch（origin）だけ。命令は `proc.run_allowed` の決まった形だけ（shell=True なし）。

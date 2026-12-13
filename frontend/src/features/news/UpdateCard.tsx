@@ -71,6 +71,10 @@ export function UpdateCard() {
         <label className="flex items-center justify-between gap-3 text-xs"><span>暇とみなす時間（画面の操作が無い分数）</span>
           <input type="number" min={1} max={240} defaultValue={s.auto.idle_minutes} key={s.auto.idle_minutes} disabled={auto.isPending} aria-label="暇とみなす分数" data-testid="update-idle-minutes" className="num w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
             onBlur={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 240 && n !== s.auto.idle_minutes) auto.mutate({ idle_minutes: n }, { onError: err }); }} /></label>
+        <label className="flex items-center justify-between gap-3 text-xs"><span>入らないまま続いたら窓を作る（見つけてからの時間）</span>
+          <input type="number" min={1} max={72} defaultValue={s.auto.quiet_after_hours} key={`q${s.auto.quiet_after_hours}`} disabled={auto.isPending} aria-label="窓を作るまでの時間" data-testid="update-quiet-after" className="num w-20 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+            onBlur={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 72 && n !== s.auto.quiet_after_hours) auto.mutate({ quiet_after_hours: n }, { onError: err }); }} /></label>
+        {s.auto.stalled && <p data-testid="update-stalled" className="text-xs text-zinc-600 dark:text-zinc-400">{s.auto.stalled.line}</p>}
         <dl className="text-xs" data-testid="update-auto-detail">
           <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">最後の自動の判断</dt><dd className="num">{when(s.auto.tick_at)}</dd></div>
           <div className="flex justify-between gap-4 py-1"><dt className="text-zinc-500">最後の自動の更新</dt><dd className="num">{s.auto.last_auto ? `${s.auto.last_auto.from} → ${s.auto.last_auto.version}（${s.auto.last_auto.ok ? "成功" : "戻した"}）` : "—"}</dd></div>

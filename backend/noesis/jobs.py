@@ -159,6 +159,10 @@ def claim(token_id: int, kinds: list[str] | None, limit: int, lease_seconds: int
             return {"jobs": [], "lease_seconds": max(LEASE_MIN, min(int(lease_seconds), LEASE_MAX))}
     limit = max(1, min(int(limit), CLAIM_MAX))
     lease = max(LEASE_MIN, min(int(lease_seconds), LEASE_MAX))
+    from noesis import rest
+
+    if rest.in_update_window():      # 自動更新の窓（autoupdate.py）: 新しい仕事は貸さない。借りている分は返却か期限の失効を待つ（延長はしない）
+        return {"jobs": [], "lease_seconds": lease, "reason": "update_window", "message": "Noesis が自動更新のために数分だけ新しい仕事を貸していません。少し待って借り直してください"}
 
     def do() -> list[dict]:
         out: list[dict] = []
