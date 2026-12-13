@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, memtrim, metrics, numeric, polling, prep, priority, rest, settings, sources, station, store, trend, writer
 from noesis import db as news_db
 from noesis import net
-from noesis.db import NewsItem
 
 from noesis import loadlog, peer
 
@@ -158,13 +157,6 @@ def _record_polling(results: list, new_urls: list[str], cfg: dict) -> None:
                            last_modified=info.get("last_modified", ""), status=info.get("status"), retry_after=info.get("retry_after"))
         except Exception:  # noqa: BLE001 - 状態を残せなくても取得は成功
             logger.exception("取得の状態を残せませんでした")
-
-
-def _reload(ids: list[int]) -> list[dict]:
-    from sqlalchemy import select
-
-    with news_db.session() as db:
-        return [store.item_dict(r) for r in db.scalars(select(NewsItem).where(NewsItem.id.in_(ids or [0])))]
 
 
 async def _after_save(saved: dict) -> dict:

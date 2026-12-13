@@ -137,8 +137,11 @@ def test_confidential_document_derivatives_are_confidential(client):
         assert e.sensitivity == "confidential" and e.ai_use == "local_only"
         assert db.scalar(select(func.count(Evidence.id)).where(Evidence.claim_id == c.json()["id"])) == 2
         assert db.get(Claim, c.json()["id"]).article_id is None
-    assert client.get(f"/api/v1/kg/entities/{secret}/card").status_code == 404
-    assert client.get(f"/api/v1/kg/entities/{secret}/card?confidential=true").json()["claims"][0]["evidences"][0]["quote"] == "冷却方式"
+    assert client.get(f"/api/v1/things/{secret}/card").status_code == 404
+    assert client.get(f"/api/v1/entities/{secret}").status_code == 404 and client.get(f"/api/v1/things/{secret}").status_code == 404      # 旧い名前 /entities/{id} は /things/{id} と同じ関数（ControlDeck が呼ぶので残す）
+    assert client.get(f"/api/v1/entities/{secret}?confidential=true").json() == client.get(f"/api/v1/things/{secret}?confidential=true").json()
+    assert client.get(f"/api/v1/kg/entities/{secret}/card").status_code in (404, 405)      # /kg/entities/{id}/card は /things/{id}/card に統合して廃止
+    assert client.get(f"/api/v1/things/{secret}/card?confidential=true").json()["claims"][0]["evidences"][0]["quote"] == "冷却方式"
     pub = client.post("/api/v1/graph/neighbors", json={"ids": [secret]}).json()
     assert pub["seeds"] == [] and pub["levels"] == []
     full = client.post("/api/v1/graph/neighbors", json={"ids": [secret], "confidential": True}).json()
@@ -356,7 +359,7 @@ def test_user_note_survives_reanalysis_and_card_rebuild(client, monkeypatch, key
         db.add(EntityCard(entity_id=nid, summary="古い概要", model="m", sig="old"))
         db.commit()
     kg_job._save([({"id": nid, "sig": "new", "tries": 0}, "新しい概要です", "m2")])  # noqa: SLF001
-    card = client.get(f"/api/v1/kg/entities/{nid}/card").json()
+    card = client.get(f"/api/v1/things/{nid}/card").json()
     assert card["note"]["body"] == "自分の考察: 後で試す" and card["overview"]["text"] == "新しい概要です" and card["overview"]["ai"] is True
     assert client.put(f"/api/v1/kg/entities/{nid}/note", json={"body": "x" * (kg_view.NOTE_MAX + 1)}, headers=H).status_code == 422
     assert client.put("/api/v1/kg/entities/999999/note", json={"body": "x"}, headers=H).status_code == 404
@@ -517,11 +520,11 @@ def test_card_endpoint_shape(client):
     """目的: 知識カードの API は概要・要素・年表・主張と根拠・関係・変化と矛盾・メモを返し、主張には根拠（文書）が付く。根拠: 利用者の指示 4（知識カード）。"""
     aid = art(1, [("Cardy", "tech"), ("Other", "tech")], facts=[{"about": "Cardy", "kind": "release", "text": "公開", "value": "1"}],
               relations=[{"subject": "Cardy", "type": "uses", "object": "Other", "quote": "", "grounded": False}])
-    c = client.get(f"/api/v1/kg/entities/{ent_id('Cardy')}/card").json()
+    c = client.get(f"/api/v1/things/{ent_id('Cardy')}/card").json()
     assert set(c) >= {"overview", "elements", "timeline", "claims", "relations", "history", "note"} and c["overview"] is None
     assert c["claims"][0]["evidences"][0]["document"]["url"].startswith("https://") and c["claims"][0]["ai_extracted"] is True
     assert c["relations"][0]["type"] == "uses" and c["relations"][0]["status"] == "inferred" and c["relations"][0]["other"]["name"] == "Other"
-    assert c["timeline"][0]["id"] == aid and client.get("/api/v1/kg/entities/99999/card").status_code == 404
+    assert c["timeline"][0]["id"] == aid and client.get("/api/v1/things/99999/card").status_code == 404
     assert client.get("/api/v1/kg/stats").json()["documents"] == 1
 
 

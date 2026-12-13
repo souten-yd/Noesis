@@ -461,7 +461,7 @@ ARCHITECTURE 6 章「重力の地図」の実装の詳細と、確かめたこ�
 - 表（`db.py`）: `entity_usage_daily`（日・点・種類・回数）・`map_layout`（点・x・y・重要度）。版は `news_meta` の `map_layout_ver`・`map_layout_at`・`map_layout_stat`。
 - `writer.py`: `buf.usage` と `stage_usage`（まとめ書き・休止中の持ち越し・失敗時に戻す）。`kg_job.run` が集計のあとに配置を計算（失敗しても夜の集計は止めない）。
 - 設定 `map.window_days`（既定 30）・`map.weights`（search 0.25・card 0.15・recent 0.35・centrality 0.25。各 0〜1）。
-- API: `GET /things/map/overview`・`/things/map/community/{id}` の各点に `x`・`y`・`importance`（保存がある点だけ）、overview に `layout`（版・時刻・配置した数）。検索（`/entities?q=`・`/things?q=`・`/things/lookup`）とカード（`/entities/{id}`・`/things/{id}/card`・`/kg/entities/{id}/card`）が数える。
+- API: `GET /things/map/overview`・`/things/map/community/{id}` の各点に `x`・`y`・`importance`（保存がある点だけ）、overview に `layout`（版・時刻・配置した数）。検索（`/entities?q=`・`/things?q=`・`/things/lookup`）とカード（`/things/{id}`・`/things/{id}/card`。旧い名前 `/entities/{id}` は同じ関数）が数える。
 - 画面: `KnowledgeMap.tsx` を sigma＋graphology に置き換え（Cytoscape と依存を外した）。`mapLayout.ts` に `radiusOf`（保存した配置のワールドの半径）・`sizeOf`・`fallbackImportance`。
 
 **確かめたこと**

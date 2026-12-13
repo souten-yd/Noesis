@@ -183,7 +183,7 @@ def test_card_api_sorts_claims_by_evidence_strength(client):
     assert kg_view.evidence_rank([{"grounded": True}]) == 0 and kg_view.evidence_rank([{"grounded": False}]) == 1 and kg_view.evidence_rank([]) == 2
     assert kg_view.evidence_rank([{"grounded": False, "tier": "paraphrase"}, {"grounded": False, "tier": "none"}]) == 1 and kg_view.evidence_rank([{"grounded": False, "tier": "none"}]) == 2
     bid = _card_entity()
-    res = client.get(f"/api/v1/kg/entities/{bid}/card")
+    res = client.get(f"/api/v1/things/{bid}/card")
     assert res.status_code == 200
     ranks = [kg_view.evidence_rank(c["evidences"]) for c in res.json()["claims"]]
     assert ranks[0] == 0 and ranks == sorted(ranks)

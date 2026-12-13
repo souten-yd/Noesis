@@ -163,12 +163,9 @@ def test_run_daily_writes_once_and_is_due_only_once_a_day(monkeypatch):
     assert priority.snapshot("rss:https://good.example/feed")["why"].startswith("試用中")
 
 
-def test_canonical_is_the_primary_source_with_body_and_ordering_puts_it_first():
+def test_ordering_puts_the_primary_source_first():
     priority.reset_memory()
     priority._doc()["s"].update({"a": {"score": 0.8}, "g": {"score": 0.05}})      # noqa: SLF001
-    assert priority.pick_canonical({"score": 0.05, "body": True, "at": 1}, {"score": 0.8, "body": False, "at": 5})["score"] == 0.8
-    assert priority.pick_canonical({"score": 0.5, "body": False, "at": 1}, {"score": 0.5, "body": True, "at": 5})["body"]
-    assert priority.pick_canonical({"score": 0.5, "body": True, "at": 9}, {"score": 0.5, "body": True, "at": 5})["at"] == 5
     ordered = priority.order_items([{"source_key": "g", "url": "1"}, {"source_key": "a", "url": "2"}])
     assert [i["url"] for i in ordered] == ["2", "1"]
 

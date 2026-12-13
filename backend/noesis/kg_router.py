@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from noesis import auth as auth_mod
 from noesis import rcache
-from noesis import kg, kg_job, kg_view, mapgrav, writer
+from noesis import kg, kg_job, kg_view, writer
 from noesis import db as news_db
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
@@ -193,16 +193,6 @@ async def create_relationship(body: RelationIn, user: User = Depends(require_adm
             return kg_view.edge_dict(rel)
 
     return await asyncio.to_thread(writer.run, "news.kg_relationship", do)
-
-
-@router.get("/entities/{entity_id}/card")
-def get_card(entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
-    """知識カード: 概要（AI）・要素・年表・主張と根拠・関係・変化と矛盾・利用者のメモ。"""
-    found = kg_view.card(db, entity_id, scopes_for(user, confidential))
-    if found is None:
-        raise HTTPException(status_code=404, detail="その物は見つかりません")
-    mapgrav.note_card(entity_id)      # カードを開いた回数（地図の点の大きさの材料）
-    return found
 
 
 @router.put("/entities/{entity_id}/note")

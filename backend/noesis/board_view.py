@@ -47,10 +47,6 @@ def _task_work_map(posts) -> dict[str, str]:
     return out
 
 
-def thread_key(p: BoardPost, task_work: dict[str, str] | None = None) -> str:
-    return _row_work(p, task_work or {})
-
-
 def category_of(key: str, root_kind: str) -> str:
     if key.startswith(("task:", "pr:", "branch:", "team:", "work:")) or root_kind in ("task", "checkpoint"):
         return "task"

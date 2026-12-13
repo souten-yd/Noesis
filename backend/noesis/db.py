@@ -1100,20 +1100,6 @@ Index("ix_jobs_pick", Job.status, Job.kind, Job.id)
 Index("ix_jobs_ref", Job.kind, Job.ref_id)
 
 
-class Embedding(Base):
-    """埋め込み（INT8。ControlDeck が埋め込み、仕事の結果として返す）。vec は dim バイト（符号つき 8bit）、scale は元の値 ≒ vec × scale。受け取って保存するだけ（使う検索は v0.6）。"""
-
-    __tablename__ = "embeddings"
-
-    kind: Mapped[str] = mapped_column(String(8), primary_key=True)      # item・event
-    ref_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    model: Mapped[str] = mapped_column(String(80), primary_key=True)
-    dim: Mapped[int] = mapped_column(Integer)
-    scale: Mapped[float] = mapped_column(Float)
-    vec: Mapped[bytes] = mapped_column(LargeBinary)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
 class Artifact(Base):
     """ControlDeck から受け取った生成物（画像）。sha256 が主キー＝同じ中身は 1 つだけ保存する（重複管理）。ファイルは data_dir/artifacts/images/<sha256>.<ext>。"""
 

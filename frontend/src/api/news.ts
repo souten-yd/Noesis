@@ -477,4 +477,4 @@ export const useEntities = (query: EntityQuery) =>
     },
     staleTime: 15_000,
   });
-export const useEntity = (id: number) => useQuery({ queryKey: ["entities", "one", id], queryFn: () => api<EntityDetail>(`/entities/${id}`), enabled: Number.isFinite(id) });
+export const useEntity = (id: number) => useQuery({ queryKey: ["entities", "one", id], queryFn: () => api<EntityDetail>(`/things/${id}`), enabled: Number.isFinite(id) });

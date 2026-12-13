@@ -329,7 +329,7 @@ def _tool_calls(c, secret_id: int, claim_id: int, rel_id: int, conf: dict):
             ("ppr", send("POST", "/graph/ppr", {"seeds": [secret_id], **conf})),
             ("evidence", send("POST", "/retrieve/evidence", {"claims": [claim_id], "relationships": [rel_id], "entities": [secret_id], **conf})),
             ("research", send("GET", "/research", q={"topic": "SECRETENT research", **{k: str(v).lower() for k, v in conf.items() if k == "confidential"}})),
-            ("card", send("GET", f"/kg/entities/{secret_id}/card", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
+            ("card", send("GET", f"/things/{secret_id}/card", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
             ("entities", send("GET", "/entities", q={"q": "SECRETENT", **{k: str(v).lower() for k, v in conf.items() if k == "confidential"}})),
             ("entity", send("GET", f"/entities/{secret_id}", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),
             ("documents", send("GET", "/kg/documents", q={k: str(v).lower() for k, v in conf.items() if k == "confidential"})),

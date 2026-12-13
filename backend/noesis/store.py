@@ -346,11 +346,6 @@ def search_plan(db: Session, q: str) -> SearchPlan | None:
     return SearchPlan(clause, {i: n for n, i in enumerate(ids)})
 
 
-def search_clause(db: Session, q: str):
-    plan = search_plan(db, q)
-    return plan.clause if plan else None
-
-
 def hydrate(db: Session, rows: list[NewsItem]) -> list[NewsItem]:
     """古い記事（cold）の抜粋を news_cold から展開して重ねたコピーを返す（DB の行は変えない）。cold が無ければそのまま。"""
     ids = [r.id for r in rows if getattr(r, "cold", 0)]
