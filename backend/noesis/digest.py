@@ -61,7 +61,7 @@ def gather(db, period: str, now: datetime, focus: str = "") -> list[dict]:
     span = PERIODS[period]["span"]
     per = PERIODS[period]["per_channel"]
     since = store.utc_naive(now - span)
-    counts = dict(db.execute(select(NewsAction.item_id, func.count(NewsAction.id)).group_by(NewsAction.item_id)).all())
+    counts = dict(db.execute(select(NewsAction.item_id, func.count(NewsAction.id)).where(NewsAction.action != "view").group_by(NewsAction.item_id)).all())      # view（話題の画面の表示の記録）は読まれた回数に入れない
     rows = db.scalars(select(NewsItem).where(NewsItem.kind != "event", NewsItem.user_id.is_(None), NewsItem.published_at >= since)
                       .order_by(NewsItem.published_at.desc(), NewsItem.id.desc()).limit(2000)).all()
     terms = focus_terms(focus)

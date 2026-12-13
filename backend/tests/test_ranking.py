@@ -112,3 +112,23 @@ def test_importance_sort_parts_and_weights(client):
     score, parts = ranking.importance(n_sources=5, n_articles=5, has_primary=True, surge=3, hot_z=8, has_new=True, age_hours=0)
     low, _ = ranking.importance(n_sources=5, n_articles=5, has_primary=True, surge=3, hot_z=8, has_new=True, age_hours=240, weights={**ranking.WEIGHTS, "fresh": 0.0})
     assert low < score
+
+
+def test_seen_records_view_and_open_in_news_actions(client):
+    """目的: 話題の画面の「表示した・開いた」を news_actions へまとめて記録する（つないだ ControlDeck の鍵だけ・出来事は代表の記事へ・同じ組は時刻だけ更新・見つからない記事は数える）。
+    view は好みの計算（profile）に入れない。根拠: 利用者 2026-12-13「読んだ記録を残す」（記録が 9 件しか無く、評価・学習ができない）。"""
+    from noesis import auth, profile
+    from noesis.db import NewsAction
+
+    e = seed(client)
+    body = {"items": [{"event_id": e["wide"], "action": "view"}, {"event_id": e["hot"], "action": "view"}, {"event_id": e["hot"], "action": "open"}, {"event_id": 999999, "action": "view"}, {"event_id": e["big"], "action": "like"}]}
+    assert client.post("/api/v1/events/seen", json=body).status_code in (401, 403)      # session（鍵なし）は書けない
+    client.headers.update({"Authorization": "Bearer " + auth.create_token(1, "cd", scope="link", sens="public")["token"]})
+    out = client.post("/api/v1/events/seen", json=body).json()
+    assert out == {"recorded": 3, "skipped": 1}
+    assert client.post("/api/v1/events/seen", json=body).json()["recorded"] == 3
+    with news_db.session() as db:
+        rows = db.query(NewsAction).all()
+        assert sorted(a.action for a in rows) == ["open", "view", "view"]      # 2 回送っても増えない
+        assert {a.item_id for a in rows} == {db.get(Event, e["wide"]).rep_id, db.get(Event, e["hot"]).rep_id}
+        assert profile.ACTION_WEIGHTS.get("view") is None

@@ -9,12 +9,12 @@
 
 ## 検証の結果（`./hub.sh route-verify`）
 
-- 検査 532 件: 合格 532・既知の不合格 0・新しい不合格 0
+- 検査 533 件: 合格 533・既知の不合格 0・新しい不合格 0
 - 守りなしのルート: なし
 
 | 検査 | 合格 | 既知の不合格 | 新しい不合格 |
 |---|---|---|---|
-| `api_auth` | 264 | 0 | 0 |
+| `api_auth` | 265 | 0 | 0 |
 | `api_auth_public` | 5 | 0 | 0 |
 | `egress_guarded` | 9 | 0 | 0 |
 | `guard` | 98 | 0 | 0 |
@@ -67,7 +67,7 @@ flowchart LR
 |---|---|---|---|---|---|---|---|
 | `ui-browser` | 利用者（ブラウザ・iPhone） | 画面（frontend / React） | api | 画面の配信（build した React。/api 以外は index.html）と、ヘルス（health）。ログインの状態の確認（auth/status） | `path_check` | `backend/noesis/main.py` | 静的ファイルは resolve() して配る場所の中かを確かめる。health は認証なし・中身を出さない |
 | `ui-auth` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 最初の管理者・ログイン・ログアウト・API トークンの管理（ControlDeck 用） | `rate_limit` `no_secrets` `same_origin` `admin` | `backend/noesis/auth_router.py`<br>`backend/noesis/auth.py` | パスワードはハッシュ。トークンは作ったときに 1 回だけ見せ、保存はハッシュ。最初の管理者は一回限りの番号（data の置き場のファイル）が要る |
-| `ui-api-news` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作 | `auth` `same_origin` | `backend/noesis/router.py`<br>`backend/noesis/analytics_router.py`<br>`backend/noesis/events_router.py`<br>`backend/noesis/station_router.py`<br>`backend/noesis/entities_router.py`<br>`backend/noesis/things_router.py`<br>`backend/noesis/kg_router.py`<br>`backend/noesis/watch_router.py`<br>`backend/noesis/translate_router.py` | 設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user）。物 1 件は GET /things/{id}（旧い名前 GET /entities/{id} は同じ関数で、ControlDeck の noesis_view が呼ぶので残す）・カードは GET /things/{id}/card だけ |
+| `ui-api-news` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | ニュース・分析・イベント・Things・知識グラフ・ウォッチ・翻訳の閲覧と操作 | `auth` `same_origin` | `backend/noesis/router.py`<br>`backend/noesis/analytics_router.py`<br>`backend/noesis/events_router.py`<br>`backend/noesis/station_router.py`<br>`backend/noesis/entities_router.py`<br>`backend/noesis/things_router.py`<br>`backend/noesis/kg_router.py`<br>`backend/noesis/watch_router.py`<br>`backend/noesis/translate_router.py` | 設定の変更・書き込みは admin。トークンは読み取りだけ（auth.current_user）。物 1 件は GET /things/{id}（旧い名前 GET /entities/{id} は同じ関数で、ControlDeck の noesis_view が呼ぶので残す）・カードは GET /things/{id}/card だけ。話題のランキング GET /events/ranking は読むだけ（LLM なし）。表示・開いた記録 POST /events/seen は link_user（つないだ ControlDeck の鍵だけ）で news_actions に view/open をまとめ書き（1 回 100 件まで・好みの計算には view を入れない） |
 | `ui-api-knowledge` | 画面（frontend / React） | 知識の分野（公開・金庫） | api | 知識の分野の検索・文書・分野の管理（金庫は本人のログインか vault のトークンだけ） | `auth` `same_origin` `vault` | `backend/noesis/knowledge_router.py`<br>`backend/noesis/knowledge/intake.py`<br>`backend/noesis/knowledge/access.py` | 書き込みは knowledge/intake.py の入口 1 本。金庫は include_vault の明示と権限が要る |
 | `ui-api-admin` | 画面（frontend / React） | Noesis の API（FastAPI） | api | 診断・更新・データの移行（書き出し・取り込み）・設定・Noesis 同士のつなぎ（追う側の操作）・負荷の要約 | `admin` `same_origin` `path_check` | `backend/noesis/diag_router.py`<br>`backend/noesis/update_router.py`<br>`backend/noesis/migration_router.py`<br>`backend/noesis/backup_router.py`<br>`backend/noesis/connectors_router.py`<br>`backend/noesis/route_map_api.py`<br>`backend/noesis/peer_router.py`<br>`backend/noesis/load_router.py`<br>`backend/noesis/qnap_router.py` | 管理者（session）だけ。診断は鍵・URL の秘密を含めない。ルートマップ・機能マップの API（route_map_api.py）もここ |
 | `ui-api-retrieval` | 画面（frontend / React） | ニュース・分析（記事の DB） | api | 検索の道具（seeds・evidence・ppr・graph）と記事 1 件を読む（GET /items/{id}）。読むだけ | `read_token` `budget` | `backend/noesis/retrieval_router.py`<br>`backend/noesis/rcache.py` | 時間（budget_ms）・件数の上限つき。区分は既定で公開だけ。記事 1 件は区分の範囲の外・出来事・宛先つきを 404 にする（区別しない）。本文は max_chars で切る・LLM と外への取得なし |
