@@ -57,7 +57,8 @@ for (const style of ["menu", "tabs"] as const) {
           await expect(page.getByTestId("find-thing").first()).toBeVisible();
           await expect(page.getByTestId("find-doc")).toHaveCount(2);
           await expect(page.getByTestId("find-docs").getByRole("img", { name: /守る資料/ })).toHaveCount(1);      // 金庫は鍵の印つき
-          await expect(page.getByTestId("find-mode")).toContainText("たずねる（準備中）");
+          await expect(page.getByTestId("find-mode")).not.toContainText("準備中");      // 作りかけの札は残さない
+          await expect(page.getByTestId("find-ask")).toHaveCount(0);      // ControlDeck の URL を知らないときは札を出さない
           await expectNoHorizontalOverflow(page);
           await shot(page, `find-${style}-${vp.name}-${scheme}`);
           expect(state.unhandled).toEqual([]);
@@ -108,6 +109,19 @@ test.describe("探す（操作）", () => {
     await page.getByTestId("find-input").fill("Qwen");
     await expect(page).toHaveURL(/\/find\?q=Qwen/);
     await expect(page.getByTestId("find-title")).toHaveText("「Qwen」の検索結果");
+  });
+
+  // 目的: 「たずねる」は ControlDeck の URL を知っているときだけ出る。問いがあれば新しいタブで <URL>/assistant?ask=<問い> を開く（符号化・noopener）。問いが空なら押せない。
+  test("たずねる: URL を知っているときだけ札が出て、問いを ControlDeck のアシスタントへ渡す", async ({ page }) => {
+    await mockApi(page, newState({ askUrl: "https://deck.example.ts.net" }));
+    await page.goto("/find?q=" + encodeURIComponent("R9700 & <b>速さ</b>は?"));
+    const ask = page.getByTestId("find-ask");
+    await expect(ask).toHaveAttribute("href", "https://deck.example.ts.net/assistant?ask=" + encodeURIComponent("R9700 & <b>速さ</b>は?"));
+    await expect(ask).toHaveAttribute("target", "_blank");
+    await expect(ask).toHaveAttribute("rel", /noopener/);
+    await page.goto("/find");
+    await expect(page.getByTestId("find-ask")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByTestId("find-ask")).not.toHaveAttribute("href", /.+/);
   });
 
   test("古い道 /?q= は /find?q= へ送る。ニュースの上に「検索を開く」は無い", async ({ page }) => {

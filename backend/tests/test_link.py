@@ -246,7 +246,7 @@ def api_routes(app) -> list:
 def test_link_token_cannot_call_any_management_api(client, cd):
     """目的: つないだトークン（scope=link）は、管理者の API（require_admin）にも、link_user の付いていない書き込みにも入れない。機械的に全ルートで確かめる。
     根拠: 2026-11-24 利用者の構想「管理はできない」。新しい管理の API を足して依存を付け忘れたら、この試験が落ちる。"""
-    allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
+    allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/link/ui-url"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
                       ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair"),
                       ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}"),
                       ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("GET", "/api/v1/board/pitfalls"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
@@ -299,6 +299,25 @@ def test_sealed_secret_roundtrip_stores_encrypted_and_never_leaks(client, cd, ca
     assert [s["name"] for s in client.get("/api/v1/diagnostics").json()["link"]["secrets"]] == ["openrouter"]
     assert cd.send_secret("openrouter", fake_key("z")).status_code == 200      # 入れ直し（上書き）
     assert secretbox.get_secret("openrouter_key") == fake_key("z")
+
+
+def test_ui_url_is_kept_per_peer_and_shapes_are_checked(client, cd):
+    """目的: ControlDeck が知らせた画面の URL を相手ごとに覚え、「たずねる」の行き先にする。http・https の形だけ受け、同じ値は書かない。取り消した相手の URL は使わない。
+    根拠: 2026-12-13 利用者の決定（たずねる = ControlDeck の AI アシスタントへ。二重に作らない）。URL に利用者情報・クエリ・断片を許すと、鍵の漏れ・開く先のすり替えの足がかりになる。"""
+    assert client.get("/api/v1/link/ask-target").json() == {"url": ""}      # 知らせる前は出さない
+    r = cd.http.post("/api/v1/link/ui-url", headers=cd.h, json={"url": " https://deck.example.ts.net/ "})
+    assert r.status_code == 200 and r.json() == {"ok": True, "changed": True}
+    assert client.get("/api/v1/link/ask-target").json() == {"url": "https://deck.example.ts.net"}
+    assert cd.http.post("/api/v1/link/ui-url", headers=cd.h, json={"url": "https://deck.example.ts.net"}).json()["changed"] is False      # 同じ値は書かない
+    for bad in ("javascript:alert(1)", "ftp://x.test", "//x.test", "https://u:p@x.test", "https://x.test/?k=1", "https://x.test/#a", "https://x.test:99999", "http://", "https://x .test", "x" * 201):
+        assert cd.http.post("/api/v1/link/ui-url", headers=cd.h, json={"url": bad}).status_code == 422, bad
+    assert client.get("/api/v1/link/ask-target").json() == {"url": "https://deck.example.ts.net"}      # 悪い値で壊れない
+    assert cd.http.post("/api/v1/link/ui-url", json={"url": "http://a.test"}).status_code == 401      # トークン無しは入れない
+    assert client.post("/api/v1/link/ui-url", json={"url": "http://a.test"}, headers=CSRF_HEADERS).status_code == 401      # session でも入れない
+    peer = client.get("/api/v1/link").json()["peers"][0]
+    assert "ui_url" not in peer      # つなぐ画面の一覧は変えない
+    assert client.delete(f"/api/v1/link/peers/{peer['id']}").status_code == 200
+    assert client.get("/api/v1/link/ask-target").json() == {"url": ""}      # 取り消したら行き先にしない
 
 
 def test_sealed_secret_rejects_tamper_wrong_slot_wrong_recipient_and_unknown_name(client, cd):

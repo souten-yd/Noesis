@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS link_secrets (name TEXT PRIMARY KEY, peer_id INTEGER 
 """)
             if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(link_peers)")}:      # 相手の種類（controldeck・noesis）。前の版の表にも足す
                 conn.execute("ALTER TABLE link_peers ADD COLUMN kind TEXT NOT NULL DEFAULT 'controldeck'")
+            if "ui_url" not in {r[1] for r in conn.execute("PRAGMA table_info(link_peers)")}:      # ControlDeck の画面の URL（「たずねる」の行き先）。前の版の表にも足す
+                conn.execute("ALTER TABLE link_peers ADD COLUMN ui_url TEXT NOT NULL DEFAULT ''")
             if "sens" not in {r[1] for r in conn.execute("PRAGMA table_info(api_tokens)")}:      # 許した機密の区分（v0.6）。前の版の表にも足す（既定は public だけ＝fail-closed）
                 conn.execute("ALTER TABLE api_tokens ADD COLUMN sens TEXT NOT NULL DEFAULT 'public'")
             if "scope" not in {r[1] for r in conn.execute("PRAGMA table_info(api_tokens)")}:      # 権限の区分（read: 読み取りだけ・link: つないだ ControlDeck）。前の版の表にも足す

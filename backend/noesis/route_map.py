@@ -137,7 +137,7 @@ ROUTES: tuple[Route, ...] = (
     Route("link-atlas", "controldeck", "knowledge", "api", "Knowledge Atlas（概念の入口）の読み書き: 分野の木・概念の札・名前引き・辞書の引き。engineering・software の文書の断片を概念へ結ぶ（POST /atlas/mentions）。2026-12-13 に国会図書館（NDL）専用の部分（本の一覧・ページの画像・需要・項目 claims・仕事 atlas.*）を削除した", ("link_token", "budget", "no_secrets"),
           _o("atlas_router.py", "atlas.py", "concept_dict.py"), "link",
           "連携の鍵（scope=link）だけ。session・読み取りのトークンは 403。結びの引用 quote はチャンクの原文にあるものだけ受ける。書き戻しは冪等・版つき。概念の辞書（2026-12-11・計画 §14）: POST /atlas/concepts/bulk〔500 件まで・冪等・QID→題→名寄せの順で結ぶ・新しい概念は公開・AI 可・既存の機密は緩めない・CC BY-SA 4.0 の行だけ〕と GET /atlas/concepts/lookup〔旧字体の寄せ・公開の概念だけ〕。書き込みは writer を通す"),
-    Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）", ("link_token", "no_secrets"),
+    Route("link-secret", "controldeck", "secret_store", "file", "ControlDeck が封じて渡す鍵（X25519 で封じた形だけが流れる）。あわせて ControlDeck が知らせる自分の画面の URL（POST /link/ui-url・http/https の形だけ・相手ごとに link_peers.ui_url へ。探す →「たずねる」の行き先。GET /link/ask-target）", ("link_token", "no_secrets"),
           _o("link.py", "secretbox.py"), "link", "受け取った鍵は secretbox に暗号化して保存。応答・ログには出さない"),
     # ------------------------------------------------------------ fetch
     Route("fetch-feeds", "web", "news", "egress", "ニュースの収集（RSS・GitHub・Codeberg・Hacker News・Discourse・Reddit・Sitemap・connector の API・arXiv の RSS と公式 API）", ("ssrf_guard", "robots", "budget"),

@@ -36,3 +36,6 @@ export function useRevokePeer() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (id: number) => api<{ ok: boolean }>(`/link/peers/${id}`, { method: "DELETE" }), onSuccess: () => qc.invalidateQueries({ queryKey: KEY }) });
 }
+
+/** 「たずねる」の行き先（つないだ ControlDeck の画面の URL）。つないでいない・知らせていないときは空文字。管理者でなくても読める。 */
+export const useAskTarget = () => useQuery({ queryKey: ["ask-target"], queryFn: () => api<{ url: string }>("/link/ask-target"), staleTime: 60_000 });

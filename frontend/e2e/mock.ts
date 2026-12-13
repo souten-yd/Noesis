@@ -387,6 +387,8 @@ export const CONNECTORS = [
 export interface MockState {
   /** 金庫（守る資料）を読む権限が無い利用者（資料の検索で include_vault=true は 403） */
   noVault?: boolean;
+  /** 「たずねる」の行き先（つないだ ControlDeck の画面の URL）。空・無しなら札を出さない */
+  askUrl?: string;
   /** 掲示板の見本（答える・閉じるで変わる） */
   board?: BoardOverview;
   /** 権限の変更（PUT /board/machines/*）を、写しとして 409 で断る */
@@ -854,6 +856,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("GET", "/peer/load")) return json(route, { ...LOAD_SUMMARY, peer: { name: "開発用の PC" } });
     if (is("GET", "/load/summary")) return json(route, LOAD_SUMMARY);
     if (is("GET", "/link")) return json(route, state.link);
+    if (is("GET", "/link/ask-target")) return json(route, { url: state.askUrl ?? "" });
     if (is("POST", "/link/pairing")) {
       const expires_at = new Date(Date.now() + 600_000).toISOString();
       state.link.pairing = { expires_at, wrong: 0 };
