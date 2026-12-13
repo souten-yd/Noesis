@@ -8,7 +8,7 @@ export interface UpdateLast { kind: "update" | "rollback"; from: string; to: str
 export interface UpdateAuto {
   enabled: boolean; idle_minutes: number; held: { version: string; reason: string; at: string } | null; last_auto: { version: string; from: string; ok: boolean; at: string } | null;
   waiting: string[]; tick_at: string; attempted: string[]; pending: boolean; mode: string; linux_skip: string;
-  quiet_after_hours: number; window_open: boolean; window_last: { at: string; reason: string } | null;
+  quiet_after_minutes: number; window_gap_minutes: number; check_minutes: number; window_open: boolean; window_last: { at: string; reason: string } | null;
   stalled: { version: string; hours: number; reasons: { reason: string; count: number }[]; ticks: number; window_open: boolean; next_window_at: string; line: string; alert: boolean } | null;
 }
 export interface UpdateStatus {
@@ -34,6 +34,6 @@ function useStatusMutation<V>(fn: (v: V) => Promise<UpdateStatus>) {
 }
 export const useCheckUpdate = () => useStatusMutation(() => api<UpdateStatus>("/update/check", { method: "POST" }));
 export const useSaveUpdateSettings = () => useStatusMutation((include_prerelease: boolean) => api<UpdateStatus>("/update/settings", { method: "PUT", json: { include_prerelease } }));
-export const useSaveAutoUpdate = () => useStatusMutation((v: { enabled?: boolean; idle_minutes?: number; quiet_after_hours?: number }) => api<UpdateStatus>("/update/auto", { method: "PUT", json: v }));
+export const useSaveAutoUpdate = () => useStatusMutation((v: { enabled?: boolean; idle_minutes?: number; quiet_after_minutes?: number; window_gap_minutes?: number; check_minutes?: number }) => api<UpdateStatus>("/update/auto", { method: "PUT", json: v }));
 export const useInstallUpdate = () => useStatusMutation((version: string) => api<UpdateStatus>("/update/install", { method: "POST", json: { version } }));
 export const useRollbackUpdate = () => useStatusMutation((version: string) => api<UpdateStatus>("/update/rollback", { method: "POST", json: { version } }));

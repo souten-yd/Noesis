@@ -38,10 +38,12 @@ NIGHT_END_HOUR = 6                    # 夜の重い仕事の時間帯は、設�
 PENDING_STALE_SECONDS = 30 * 60       # 入れ始めてから、この時間たっても結果が分からなければ保留にする
 PEER_WAIT_HOURS = 1                   # 正本は、写しが新しい版になるのをこの時間まで待つ（届かないときは入れる）
 STEP_TIMEOUT = 900
-DEFAULT_QUIET_AFTER_HOURS = 6         # 新しい版を見つけてから、この時間たっても入れられないときは「窓」を作る（設定 quiet_after_hours・エキスパート）
-QUIET_RANGE = (1, 72)
+DEFAULT_QUIET_AFTER_MINUTES = 60      # 新しい版を見つけてから、この分たっても入れられないときは「窓」を作る（設定 quiet_after_minutes・エキスパート。開発中は短く・落ち着いたら 360 など）
+QUIET_RANGE = (10, 4320)              # 分。旧設定 quiet_after_hours（時間）があれば 60 倍して読み替える
+DEFAULT_WINDOW_GAP_MINUTES = 60       # 前の窓から最低この分あける（設定 window_gap_minutes）
+WINDOW_GAP_RANGE = (10, 4320)
 WINDOW_MAX_SECONDS = 15 * 60          # 窓は最大 15 分。途中の処理が終わるのを待つ（借りている仕事は期限で戻る・返却を待つ。延長はさせない）
-WINDOW_GAP_SECONDS = 24 * 3600        # 窓は 1 日 1 回まで
+# 窓は「版ごとに 1 回」＋前の窓から window_gap_minutes 以上（開発中は 1 日に何度も Release するため。同じ版では 15 分で入れられずに閉じても次の窓は開けない）
 STALL_HOURS = 48                      # これだけ入らないときだけ、診断の要対応に出す
 _TAG = re.compile(r"^v\d{1,6}\.\d{1,6}\.\d{1,6}$")      # Linux で追う Release のタグ（正式版だけ。試験版の追い方は手動）
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -101,18 +103,37 @@ def idle_minutes() -> int:
     return min(IDLE_RANGE[1], max(IDLE_RANGE[0], value))
 
 
-def quiet_after_hours() -> int:
+def _int_setting(key: str, default: int, rng: tuple[int, int]) -> int:
     try:
-        value = int(updater.read_settings().get("quiet_after_hours", DEFAULT_QUIET_AFTER_HOURS))
+        value = int(updater.read_settings().get(key, default))
     except (TypeError, ValueError):
-        value = DEFAULT_QUIET_AFTER_HOURS
-    return min(QUIET_RANGE[1], max(QUIET_RANGE[0], value))
+        value = default
+    return min(rng[1], max(rng[0], value))
 
 
-def save_settings(*, enabled_: bool | None = None, idle: int | None = None, quiet_after: int | None = None) -> dict:
+def quiet_after_minutes() -> int:
+    st = updater.read_settings()
+    if "quiet_after_minutes" not in st and "quiet_after_hours" in st:      # 互換: 旧設定（時間）
+        try:
+            return min(QUIET_RANGE[1], max(QUIET_RANGE[0], int(st["quiet_after_hours"]) * 60))
+        except (TypeError, ValueError):
+            pass
+    return _int_setting("quiet_after_minutes", DEFAULT_QUIET_AFTER_MINUTES, QUIET_RANGE)
+
+
+def window_gap_minutes() -> int:
+    return _int_setting("window_gap_minutes", DEFAULT_WINDOW_GAP_MINUTES, WINDOW_GAP_RANGE)
+
+
+def save_settings(*, enabled_: bool | None = None, idle: int | None = None, quiet_after: int | None = None,
+                  window_gap: int | None = None, check_minutes: int | None = None) -> dict:
     patch: dict = {}
     if quiet_after is not None:
-        patch["quiet_after_hours"] = min(QUIET_RANGE[1], max(QUIET_RANGE[0], int(quiet_after)))
+        patch["quiet_after_minutes"] = min(QUIET_RANGE[1], max(QUIET_RANGE[0], int(quiet_after)))
+    if window_gap is not None:
+        patch["window_gap_minutes"] = min(WINDOW_GAP_RANGE[1], max(WINDOW_GAP_RANGE[0], int(window_gap)))
+    if check_minutes is not None:
+        patch["check_minutes"] = min(updater.CHECK_RANGE[1], max(updater.CHECK_RANGE[0], int(check_minutes)))
     if enabled_ is not None:
         patch["auto_update"] = bool(enabled_)
     if idle is not None:
@@ -253,9 +274,9 @@ def blockers(*, target: str = "", at: datetime | None = None, window: bool = Fal
 # ---- 見送りの数え・更新の窓 ----
 # 原因（2026-12-14 利用者「QNAP の Noesis が毎回自動でアップデートされない」）: 暇の判定は 5 分ごとの「いま」の瞬間の値で、全部が同時に空かないと入れない。
 # QNAP（正本）は 1 日中ニュースを取得し（記事の取得の最中）・ControlDeck が仕事を借り続け（借りている仕事）・講座の文書の送り込みでまとめ書きが続き、
-# 5 分の瞬間にほとんど空かない（PC の写しは自分で取得しないので入る）。そこで、見つけてから quiet_after_hours たっても入れられなければ、
+# 5 分の瞬間にほとんど空かない（PC の写しは自分で取得しないので入る）。そこで、見つけてから quiet_after_minutes たっても入れられなければ、
 # Noesis が自分で「窓」を作る: 新しい取得の回・分析・仕事の貸し出しを止めて（rest.set_update_window）途中の処理が終わるのを最大 15 分待ち、入れる。
-# 送り込み（ControlDeck からの書き込み）の受け付けは止めない（止めるとデータが落ちる）。窓の入りでまとめ書きを flush する。窓は 1 日 1 回。
+# 送り込み（ControlDeck からの書き込み）の受け付けは止めない（止めるとデータが落ちる）。窓の入りでまとめ書きを flush する。窓は版ごとに 1 回（前の窓から window_gap_minutes 以上）。
 
 _REASON_NORM = re.compile(r"[（(].*?[）)]|\d+ ?分")
 
@@ -299,16 +320,25 @@ def window_open() -> bool:
     return bool(_win["open"])
 
 
+def window_done(version: str) -> bool:
+    """この版では、もう窓を開けた（版ごとに 1 回）。"""
+    st = read_state()
+    return version in (st.get("window_versions") or []) or (st.get("window_for") == version and bool(st.get("window_at")))
+
+
 def next_window_epoch(target: dict) -> float:
-    """次に窓を開けられる最も早い時刻（epoch）。"""
-    return max(found_at(target) + quiet_after_hours() * 3600, _last_window_epoch() + WINDOW_GAP_SECONDS)
+    """次に窓を開けられる最も早い時刻（epoch）。この版で開け済みなら無限（inf）。"""
+    if window_done(target["version"]):
+        return float("inf")
+    return max(found_at(target) + quiet_after_minutes() * 60, _last_window_epoch() + window_gap_minutes() * 60)
 
 
 def _open_window(version: str) -> None:
     _win.update(open=True, since=time.monotonic())
     rest.set_update_window(True)
     try:
-        _save_state({"window_at": _now_iso(), "window_for": version})      # 事が起きたときだけ書く（窓を開けたとき）
+        done = [*(read_state().get("window_versions") or []), version][-10:]
+        _save_state({"window_at": _now_iso(), "window_for": version, "window_versions": done})      # 事が起きたときだけ書く（窓を開けたとき）
     except Exception:  # noqa: BLE001
         logger.exception("窓の記録を書けませんでした")
     logger.warning("自動更新の窓を開きました: %s（新しい取得・分析・仕事の貸し出しを止め、途中の処理が終わるのを最大 %d 分待ちます）", version, WINDOW_MAX_SECONDS // 60)
@@ -341,9 +371,9 @@ def stalled(target: dict | None) -> dict | None:
     hours = max(0.0, (time.time() - found_at(target)) / 3600)
     top = sorted(_win["skips"].items(), key=lambda kv: -kv[1])[:3] if _win["version"] == target["version"] else []
     nxt = next_window_epoch(target)
-    nxt_iso = datetime.fromtimestamp(nxt, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    nxt_iso = "" if nxt == float("inf") else datetime.fromtimestamp(nxt, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     reasons = "・".join(f"{k}（{n} 回）" for k, n in top) or "理由はまだ数えていません"
-    nxt_txt = "窓を開いています" if _win["open"] else ("次の確認で窓を開きます" if nxt <= time.time() else f"次の窓は {datetime.fromtimestamp(nxt).strftime('%m/%d %H:%M')} 以降")
+    nxt_txt = "窓を開いています" if _win["open"] else ("この版の窓は開け済みです（次の版まで開けません）" if nxt == float("inf") else "次の確認で窓を開きます" if nxt <= time.time() else f"次の窓は {datetime.fromtimestamp(nxt).strftime('%m/%d %H:%M')} 以降")
     line = f"新しい版 {target['version']} が {int(hours)} 時間入っていません。主な理由: {reasons}。{nxt_txt}"
     return {"version": target["version"], "hours": round(hours, 1), "reasons": [{"reason": k, "count": n} for k, n in top], "ticks": _win["ticks"],
             "window_open": bool(_win["open"]), "next_window_at": nxt_iso, "line": line, "alert": hours >= STALL_HOURS}
@@ -630,7 +660,7 @@ def public() -> dict:
     st = read_state()
     h = held()
     out = {"enabled": enabled(), "idle_minutes": idle_minutes(), "held": h, "last_auto": st.get("last_auto"), "waiting": list(_lock_state["waiting"]),
-           "tick_at": _lock_state["tick_at"], "attempted": sorted(st.get("attempted", {})), "pending": bool(st.get("pending")), "mode": updater.install_mode(), "quiet_after_hours": quiet_after_hours(), "window_open": bool(_win["open"]), "window_last": _win["last_close"]}
+           "tick_at": _lock_state["tick_at"], "attempted": sorted(st.get("attempted", {})), "pending": bool(st.get("pending")), "mode": updater.install_mode(), "quiet_after_minutes": quiet_after_minutes(), "window_gap_minutes": window_gap_minutes(), "check_minutes": updater.check_minutes(), "window_open": bool(_win["open"]), "window_last": _win["last_close"]}
     out["stalled"] = stalled(updater.latest(prerelease=False))
     out["linux_skip"] = _lock_state["linux_skip"] if updater.install_mode() == "linux" else ""
     return out
