@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useConnectorMutations, useConnectors, usePurgeMutations, usePurgeStatus, useSitemapProbe, useSitemapSuggestions, type Connector, type PurgePlan, type SettingValue, type SitemapProbe } from "../../api/connectors";
+import { useConnectorMutations, useConnectors, useSitemapProbe, useSitemapSuggestions, type Connector, type SettingValue, type SitemapProbe } from "../../api/connectors";
 import { useToasts } from "../../stores";
 
 const btn = "min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
@@ -19,14 +19,7 @@ const SETTING_LABEL: Record<string, string> = {
   laws: "法令（法令 ID か法令番号）", max_revisions: "取り込む版の数", sec_codes: "証券コード（空なら上場会社すべて）", chains: "チェーン", protocols: "プロトコル（slug）", stablecoins_top: "ステーブルコインの上位",
   rwa_top: "RWA の上位", coins: "銘柄の id", vs: "通貨", queries: "検索語", from_interests: "チャンネルの語・ウォッチ（公開の物）からも問いを作る", max_queries: "関心から作る問いの数（1〜10）", timespan: "期間（例 1d）", max_records: "1 問いの件数", packages: "パッケージ", per_package: "1 パッケージの件数", sites: "サイト（名前 | サイトのトップか sitemap の URL を 1 行ずつ。トップなら sitemap を自動で探します）", max_urls: "1 サイトの URL の数", pages: "ページ（名前 | URL を 1 行ずつ）",
 };
-/** connector ごとの名前（同じ名前の設定が connector で意味の違うもの・その connector だけの設定）。無ければ SETTING_LABEL を使う。 */
-const NDL_LABEL: Record<string, string> = {
-  month: "書誌の月（YYYYMM）", ndc_prefixes: "対象の NDC（記号の先頭）", fields: "対象の分野", rights: "権利の区分", access: "公開の範囲", rows_per_run: "1 回に読む行の数", max_file: "ファイル番号の上限",
-  books_per_run: "1 回の冊数", depth: "どこまで読み込むか（P1 本文・P3 知識・P4 深く）", daily_books: "1 日の冊数", delay_sec: "1 件ごとの待ち（秒）", image_cache_gb: "原本・画像の置き場の上限（GB）",
-  contact_registered: "継続利用の連絡を済ませた（切のままだと全文は 1,000 冊で止まります）", weights: "優先度の重み", field_weights: "分野ごとの重み", backoff_seconds: "429・5xx の最初の待ち（秒）", zip_max_mb: "ZIP の大きさの上限（MB）",
-};
-const CONNECTOR_LABEL: Record<string, Record<string, string>> = { ndl_catalog: NDL_LABEL, ndl_text: NDL_LABEL };
-const settingLabel = (cid: string, k: string) => CONNECTOR_LABEL[cid]?.[k] ?? SETTING_LABEL[k] ?? k;
+const settingLabel = (_cid: string, k: string) => SETTING_LABEL[k] ?? k;
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a * 100) / b)) : 100);
 
@@ -91,59 +84,6 @@ function SitemapSuggestions({ sites, onAdd }: { sites: { name: string; url: stri
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-const PURGE_LABEL: Record<string, string> = { jobs: "仕事", books: "分野 books の文書", documents: "体系の文書・項目・根拠", mentions: "概念との結び", classes: "分類", demand: "需要・pin", store: "原本の置き場", connectors: "connector の状態" };
-const PURGE_NAME = "国会図書館";
-
-/** 国会図書館の 2 枚のカードの詳細だけに置く「この取得先のデータを消す」。見積り（何も消さない）→ 名前の入力で確認 → 小分けに裏で実行。進み具合は 2 秒ごとに読む。 */
-function PurgeSection() {
-  const toast = useToasts((s) => s.show);
-  const info = usePurgeStatus(true);
-  const m = usePurgeMutations();
-  const [plan, setPlan] = useState<PurgePlan | null>(null);
-  const [typed, setTyped] = useState("");
-  const st = info.data?.status;
-  const err = (e: unknown) => toast(e instanceof Error ? e.message : "できませんでした", "error");
-  const replica = info.data?.role === "replica";
-  return (
-    <div className="space-y-2 rounded-lg border border-red-500/30 p-2 text-[11px]" data-testid="purge-section">
-      <p className="font-semibold">この取得先のデータを消す</p>
-      <p className="text-zinc-500">国会図書館の本・原本・結び・概念（国会図書館だけに結ばれたもの）・仕事を、小分けにまとめて消し、2 つの connector を切にします。元に戻せません（取り直しは新しく取得し直し）。</p>
-      {replica && <p role="note" className="text-amber-800 dark:text-amber-300">この Noesis は写しです。正本で実行してください（写しへは同期で届きます）。</p>}
-      {st && st.state !== "idle" && (
-        <div data-testid="purge-status" data-state={st.state}>
-          <p>状態: {{ running: "実行中", done: "完了", failed: "失敗（もう一度押すと続きから消します）", interrupted: "途中で止まりました（もう一度押すと続きから消します）" }[st.state] ?? st.state}{st.finished_at ? `（${when(st.finished_at)}）` : ""}</p>
-          {st.error && <p role="alert">{st.error}</p>}
-          <ul className="mt-1 grid gap-1 sm:grid-cols-2">{Object.entries(st.phases ?? {}).map(([k, v]) => <li key={k}><Bar label={PURGE_LABEL[k] ?? k} used={v.done} max={v.total} unit="件" testId={`purge-bar-${k}`} /></li>)}</ul>
-        </div>
-      )}
-      {!replica && st?.state !== "running" && !plan && (
-        <button type="button" className={btn} disabled={m.estimate.isPending} data-testid="purge-estimate" onClick={() => m.estimate.mutate(undefined, { onSuccess: (r) => setPlan(r), onError: err })}>{m.estimate.isPending ? "数えています…" : "消すものを数える（まだ消しません）"}</button>
-      )}
-      {plan && st?.state !== "running" && (
-        <div className="space-y-2" data-testid="purge-plan">
-          <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
-            <li>分野 books の国会図書館の本: <b className="num">{plan.books.docs.toLocaleString()}</b> 冊（全文あり {(plan.books.docs - (plan.books.stages.P0 ?? 0)).toLocaleString()}）</li>
-            <li>原本の置き場: <b className="num">{plan.store.pids.toLocaleString()}</b> 冊・{(plan.store.bytes / 1024 / 1024).toFixed(1)} MB</li>
-            <li>項目 {plan.claims.toLocaleString()}・根拠 {plan.evidences.toLocaleString()}・関係 {plan.relationships.toLocaleString()}</li>
-            <li>概念との結び {plan.mentions.toLocaleString()}・分類 {plan.classes.toLocaleString()}・需要 {plan.demand.toLocaleString()}・仕事 {plan.jobs.toLocaleString()}</li>
-            <li>概念: 消す <b className="num">{plan.entities.delete.toLocaleString()}</b>・残す {plan.entities.keep.toLocaleString()}（辞書・ほかの資料と結ぶもの）</li>
-            <li>残す: 分野 books の国会図書館以外の文書 {plan.books_other.toLocaleString()} 冊</li>
-          </ul>
-          <label className="flex flex-wrap items-end gap-2">
-            <span className="flex flex-col gap-0.5">続けるには「{PURGE_NAME}」と入力<input className={`${input} w-44`} value={typed} onChange={(e) => setTyped(e.target.value)} data-testid="purge-name" /></span>
-            <button type="button" className={`${btn} border-red-500/60 text-red-800 dark:text-red-300`} disabled={typed !== PURGE_NAME || m.purge.isPending} data-testid="purge-run"
-              onClick={() => m.purge.mutate(undefined, { onSuccess: () => { setPlan(null); setTyped(""); toast("消し始めました。進み具合はここに出ます", "success"); }, onError: err })}>{m.purge.isPending ? "始めています…" : "消す"}</button>
-            <button type="button" className={btn} onClick={() => { setPlan(null); setTyped(""); }}>やめる</button>
-          </label>
-        </div>
-      )}
-      {!replica && st && ["done", "failed", "interrupted"].includes(st.state) && !plan && (
-        <button type="button" className={btn} disabled={m.estimate.isPending} onClick={() => m.estimate.mutate(undefined, { onSuccess: (r) => setPlan(r), onError: err })}>もう一度数える</button>
-      )}
     </div>
   );
 }
@@ -247,7 +187,6 @@ function ConnectorCard({ c }: { c: Connector }) {
               {c.has_key && <button type="button" className={btn} onClick={() => m.delKey.mutate(c.id, { onError: err })}>消す</button>}
             </div>
           )}
-          {c.id.startsWith("ndl_") && <PurgeSection />}
           {!c.adapted && c.scheduled && (
             <button type="button" className={btn} disabled={!c.enabled || m.run.isPending} data-testid="connector-run"
               onClick={() => m.run.mutate(c.id, { onSuccess: (r) => toast(r.ran ? `${r.count} 件を取りました（保存は次のまとめ書き）` : r.reason, r.ran && !r.error ? "success" : "error"), onError: err })}>{m.run.isPending ? "取っています…" : "いま取る"}</button>

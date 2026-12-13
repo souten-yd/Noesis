@@ -318,6 +318,9 @@
 - 縮小（2026-12-05・feat/pitfalls-trim）: `find` は完全一致の指紋と同じファイルだけ（似た症状の語の重なりは削除。`text` は無視）。ControlDeck 側は送りを 1 日 1 回・MCP 道具を廃止・添え書きは直しあり完全一致の最大 2 行。
 - 次の手: （似た症状の埋め込みは評価の結論で作らない）・整理の層の「知識の札」への昇格（段 4）。
 
-## 国会図書館のデータの取り除き（feat/purge-ndl・2026-12-12）
-- 国会図書館の本は古いので取得・知識化をやめ、データを消す仕組み（`source_purge.py`・`POST /connectors/ndl/purge`・画面は取得先の管理の NDL カード）を足した。中身・判定・写しへの反映は docs/ATLAS.md の同名の節。
-- 落とし穴: 実行は**正本で**（写しは 409）。消した後の VACUUM は自動でしない。試験は `tests/test_source_purge.py`（2 プロセスの実通信の試験は無い。写しの反映は `apply_marker` を直接呼んで確かめた）。
+## 国会図書館（NDL）専用のコードを削除した（chore/remove-ndl・2026-12-13）
+- 利用者の決定「国会図書館関係のコードは不要」。データは 0.2.23 の取り除きで正本・写しとも消し済み（12/12 に atlas の段・生成物が 0 を確かめた）。取り除きの道具（`source_purge.py`・`/connectors/ndl/purge`・画面のカード・peer の `purge` 段）も役目を終えたので一緒に消した。
+- **消したもの**: `conn_ndl.py`・`ndl_store.py`・`source_purge.py`・`atlas_priority.py`・`atlas_claims.py`・`knowledge/quota.py`、connector `ndl_catalog`・`ndl_text`、仕事 `atlas.*`、`/atlas/books*`・`/atlas/status`・`/atlas/progress`・`/atlas/claims*`・`/atlas/classes`・`/knowledge/demand`・`/knowledge/books/*`、表 `knowledge_demand` のモデル、分野 `books`（`registry.RETIRED`）、NDL の試験・見本・E2E（`ndl-purge.spec.ts`）。`registry.set_limits`・`connectors.clear_cursor`・`conn_ndl.parse_layout_xml` も呼び元が無くなり消えた。
+- **残した部品（NDL 以外でも使う）**: `POST /atlas/mentions`（`shard` は engineering・software の必須）・`GET /atlas/concepts/lookup`・`POST /atlas/concepts/bulk`・概念の札・`/atlas/suggest`・taxonomy の読み取り・`ConceptDict`（ControlDeck の simbench が名寄せの辞書として引く）・`aliases` の名寄せ・汎用の続き（`Ctx.cursor`・`more`。使い手は今は無いが仕組みは汎用）。国会会議録の connector（`kokkai`・`conn_v08.py`）は NDL の API だが国会の発言を集める別の機能なので残した。
+- **落とし穴**: ①ControlDeck の `atlas_worker`（`news/hub_sync.py` が呼ぶ）は `atlas.*` を借りに来る。Noesis は ValueError（422）で断る。ControlDeck 側で止める。②`shards.json` に `books` の行が残っていても `registry.load` が飛ばす（`test_atlas.py::test_retired_books_shard_and_atlas_jobs_do_not_come_back`）。③`data/knowledge/books/` のファイルは開かれないだけで残る。要らなければ手で消す。④NDC の記号の範囲で作る分野の木（`atlas.FIELDS`）は書き手が無い（読み取りだけ）。縮小は次の整理。
+- 試験: `tests/test_atlas.py`（概念の入口に縮めた）・`tests/test_link.py`（allowed_writes）。画面: `ConnectorsPanel.tsx`・`api/connectors.ts`・`e2e/mock.ts`（connector は 12 行）。
