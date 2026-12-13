@@ -71,8 +71,8 @@ FEATURES: tuple[Feature, ...] = (
     _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics", "/metrics"],
        code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py", "bench.py", "watch_router.py")]
              + [_F + "pages/Analytics.tsx", _F + "api/analytics.ts", _F + "features/analytics/**"]),
-    _f("events", "イベント", "read", "出来事（複数の記事のまとまり）の一覧・詳細・要約", api=["/events"],
-       code=[_B + n for n in ("events.py", "events_router.py", "event_llm.py")] + [_F + "pages/Events.tsx", _F + "api/events.ts"]),
+    _f("events", "イベント", "read", "出来事（複数の記事のまとまり）の一覧・詳細・要約・話題のランキング（並べ方・分野・期間。LLM なし）", api=["/events"],
+       code=[_B + n for n in ("events.py", "events_router.py", "event_llm.py", "ranking.py")] + [_F + "pages/Events.tsx", _F + "api/events.ts"]),
     _f("station", "ニュースステーション", "read", "トップ画面の最上部。分野ごとの「今週の流れ」とトップニュースカード（めくって 1 週間の流れを見る）。分野は機械で振り分け・LLM は分野ごとに 1 回",
        api=["/station"], code=[_B + n for n in ("station.py", "station_router.py")] + [_F + "api/station.ts", _N + "NewsStation.tsx", _N + "WeekHome.tsx"]),
     _f("watch", "ウォッチ", "read", "見張る語・物の登録と通知の元（読むだけの集計を含む）", api=["/watch"],

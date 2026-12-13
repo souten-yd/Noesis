@@ -238,6 +238,12 @@ class Classifier:
         return out
 
 
+def best_field(good: dict[str, float], clf: Classifier) -> str:
+    """分野の得点（MIN_SCORE 以上だけ）から 1 つ選ぶ。得点が同じなら設定で先の分野。話題の分野の決め方はここだけ（ステーションも話題のランキング ranking.py も使う）。"""
+    order = [f["id"] for f in clf.fields]
+    return max(good, key=lambda k: (good[k], -order.index(k)))
+
+
 # ---- 話題の組み立てと順位 ----
 
 def _naive(value: datetime) -> datetime:
@@ -349,7 +355,7 @@ def collect(db: Session, cfg: dict, now: datetime) -> dict[str, list[dict]]:
         good = {fid: s for fid, s in total.items() if s >= MIN_SCORE}
         if not good:
             continue
-        fid = max(good, key=lambda k: (good[k], -[f["id"] for f in clf.fields].index(k)))
+        fid = best_field(good, clf)
         ev = evs.get(ref) if kind == "e" and whole else None
         rep = by_id.get(ev.rep_id) if ev and ev.rep_id in by_id else (by_id[seed] if seed in by_id else members[0])
         if kind == "e" and ev is not None:

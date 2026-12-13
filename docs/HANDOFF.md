@@ -325,3 +325,9 @@
 - **残した部品（NDL 以外でも使う）**: `POST /atlas/mentions`（`shard` は engineering・software の必須）・`GET /atlas/concepts/lookup`・`POST /atlas/concepts/bulk`・概念の札・`/atlas/suggest`・taxonomy の読み取り・`ConceptDict`（ControlDeck の simbench が名寄せの辞書として引く）・`aliases` の名寄せ・汎用の続き（`Ctx.cursor`・`more`。使い手は今は無いが仕組みは汎用）。国会会議録の connector（`kokkai`・`conn_v08.py`）は NDL の API だが国会の発言を集める別の機能なので残した。
 - **落とし穴**: ①ControlDeck の `atlas_worker`（`news/hub_sync.py` が呼ぶ）は `atlas.*` を借りに来る。Noesis は ValueError（422）で断る。ControlDeck 側で止める。②`shards.json` に `books` の行が残っていても `registry.load` が飛ばす（`test_atlas.py::test_retired_books_shard_and_atlas_jobs_do_not_come_back`）。③`data/knowledge/books/` のファイルは開かれないだけで残る。要らなければ手で消す。④NDC の記号の範囲で作る分野の木（`atlas.FIELDS`）は書き手が無い（読み取りだけ）。縮小は次の整理。
 - 試験: `tests/test_atlas.py`（概念の入口に縮めた）・`tests/test_link.py`（allowed_writes）。画面: `ConnectorsPanel.tsx`・`api/connectors.ts`・`e2e/mock.ts`（connector は 12 行）。
+
+## 話題のランキング（2026-12-13・feat/topic-ranking）
+
+- `GET /api/v1/events/ranking`（`backend/noesis/ranking.py`。読むだけ・LLM なし）。sort＝size（記事が多い）・sources（出どころが多い）・surge（直近 24 時間 − その前 24 時間の記事。出どころ数×3 が上限）・recent。field＝ステーションの分野 id（決め方は `station.best_field`＋MIN_SCORE の 1 か所）・days（1〜60）・limit（既定 20・最大 50）・offset。出どころ 1 つのイベントは出さない。
+- 分野の判定はイベント id＋記事数ごとにメモリへ覚える（上限 4 万）・伸びの集計は 60 秒覚える。分野で絞るときは並べ順に 200 件ずつ判定し、必要数で止める（total は null・has_more で続きを知る）。
+- 使い手は ControlDeck の News 画面「話題」。`/events`（list_events）は別の用途（一覧の素の取り出し）で残す。

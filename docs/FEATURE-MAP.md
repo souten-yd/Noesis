@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 268 本、ファイル: 273 件、資料: 17 件、ルートマップのルート: 37 本
+- 機能: 28 件、画面: 19 本、API: 269 本、ファイル: 274 件、資料: 17 件、ルートマップのルート: 37 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 8・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -14,8 +14,8 @@
 | ニュース（`news`） | `/`<br>`/parts` | 23 | 34 | 19 | 21 | 2 | 3 |
 | 探す（`find`） | `/find` | 0 | 2 | 0 | 4 | 0 | 0 |
 | 分析（`analytics`） | `/analytics` | 9 | 12 | 5 | 4 | 0 | 2 |
-| イベント（`events`） | `/events`<br>`/events/:id` | 3 | 5 | 3 | 3 | 0 | 2 |
-| ニュースステーション（`station`） | - | 5 | 5 | 1 | 0 | 0 | 2 |
+| イベント（`events`） | `/events`<br>`/events/:id` | 4 | 6 | 4 | 3 | 0 | 2 |
+| ニュースステーション（`station`） | - | 5 | 5 | 2 | 0 | 0 | 2 |
 | ウォッチ（`watch`） | `/watch` | 6 | 3 | 0 | 3 | 0 | 0 |
 
 ## 調べる
@@ -95,12 +95,12 @@
 
 ### イベント（`events`）
 
-読む。出来事（複数の記事のまとまり）の一覧・詳細・要約
+読む。出来事（複数の記事のまとまり）の一覧・詳細・要約・話題のランキング（並べ方・分野・期間。LLM なし）
 
 - 画面: `/events`（`frontend/src/pages/Events.tsx`）、`/events/:id`（`frontend/src/pages/Events.tsx`）
-- API（3 本）: `/events`（1）、`/events/rebuild`（1）、`/events/{event_id}`（1）
-- ファイル（5 件）: `backend/noesis/`（3）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 3 件）: `test_events.py`、`test_link_precision.py`、`test_station.py`
+- API（4 本）: `/events`（1）、`/events/ranking`（1）、`/events/rebuild`（1）、`/events/{event_id}`（1）
+- ファイル（6 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
+- 試験（backend 4 件）: `test_events.py`、`test_link_precision.py`、`test_ranking.py`、`test_station.py`
 - E2E（3 件）: `events.spec.ts`、`look.spec.ts`、`pc-layout.spec.ts`
 - ルートマップ（2 本）: `ui-api-news`、`llm-callers`
 
@@ -110,7 +110,7 @@
 
 - API（5 本）: `/station`（1）、`/station/config`（2）、`/station/rebuild`（1）、`/station/weeks`（1）
 - ファイル（5 件）: `backend/noesis/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（2）
-- 試験（backend 1 件）: `test_station.py`
+- 試験（backend 2 件）: `test_ranking.py`、`test_station.py`
 - ルートマップ（2 本）: `ui-api-news`、`llm-callers`
 
 ### ウォッチ（`watch`）
