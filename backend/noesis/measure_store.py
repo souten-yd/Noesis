@@ -124,6 +124,7 @@ MIN_CONTAINED_KEY = 4          # 部分一致で物を決めるときの、物�
 PRODUCT_TYPES = ("model", "software", "product", "game")      # 測定の持ち主にしてよい物の種類（会社・規格・言語・人・場所・方針は結ばない）
 ORG_TYPES = ("org",)
 SENTENCE_MAX_DISTANCE = 90      # 同じ文の中でも、数値からこれ以上離れた物には結ばない（文字数）
+BIND_GENERIC_SENTENCE = False   # subject が小文字の一般名詞のとき、同じ文の製品へ近さで結ぶか（False＝結ばない）
 BIND_ORG = False          # subject が会社にしか当たらないとき、会社に結ぶか（False＝結ばない。評価 2026-12-13: 結ぶと「会社の製品の数値」が会社に並び、結んだ物の正しさが下がった）
 _CODEISH = re.compile(r"--|`|=|[a-z0-9]+_[a-z0-9_]+|[/\\]\w|\w\.\w+\(|\{|\}|<|>")
 _ACRONYM = re.compile(r"[A-Z]{2,5}")
@@ -147,6 +148,12 @@ def subject_is_not_a_thing(subject: str) -> bool:
     t = str(subject or "").strip()
     if not t or _CODEISH.search(t) or _ACRONYM.fullmatch(t):
         return True
+    return subject_is_generic_noun(t)
+
+
+def subject_is_generic_noun(subject: str) -> bool:
+    """小文字だけの英語の語の並び（table・white and yellow）。一般名詞で、持ち主の物でも部品の総称でもない（近さでも物に結ばない）。"""
+    t = str(subject or "").strip()
     words = re.findall(r"[A-Za-z]+", t)
     return bool(words) and all(w.islower() for w in words) and not re.search(r"[A-Z0-9]|[^\x00-\x7f]", t)
 
@@ -250,6 +257,9 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
         sub = d.get("subject_text", "")
         sk = normalize_key(sub)
         chosen, how, org = None, "", None
+        if d.get("foreign_owner"):
+            stat["blocked"] += 1           # subject と数値の間に別の固有名が挟まる（別の名前の値）。結ばない
+            continue
         named = bool(sk) and not subject_is_not_a_thing(sub)
         if named:
             hit = by_key.get(sk)
@@ -273,6 +283,16 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
                 continue
         elif sk:
             stat["blocked"] += 1
+            if not BIND_GENERIC_SENTENCE and subject_is_generic_noun(sub):
+                # 小文字の一般名詞（table）が持ち主の数を、同じ文の別の物に結ばない。記事の物そのもの（製品の種類）なら（imatrix・tractor）その物に結ぶ。
+                # コード・部品の総称の略語（VRAM）は同じ文の製品へ（空の subject と同じ）
+                hit = by_key.get(sk) or set()
+                if len(hit) == 1 and type_of.get(next(iter(hit))) in PRODUCT_TYPES:
+                    d["entity_id"], d["entity_match"] = next(iter(hit)), "exact"
+                    stat["exact"] += 1
+                else:
+                    stat["none"] += 1
+                continue
         if named and text and (chosen is not None or org is not None) and _not_the_owner(text, d, _in_table(blocks, d)):
             chosen = org = None            # 数値の持ち主でない（売り場・派生の別の型番）。結ばない
             stat["blocked"] += 1

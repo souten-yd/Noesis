@@ -90,3 +90,19 @@ def test_venue_after_the_number_and_variant_names_are_not_the_owner():
         ds = [{"subject_text": name, "subject_start": s, "subject_end": s + len(name), "span_start": text.index(num), "span_end": text.index(num) + len(num)}]
         ms.bind_entities(ds, ents, text)
         assert ("entity_id" in ds[0]) is bound, text
+
+
+def test_foreign_owner_and_lowercase_generic_subjects_are_not_bound():
+    """目的: 数値の持ち主が別の固有名（foreign_owner）のときと、subject が小文字の一般名詞（table）のときは、同じ文の物に近さでも結ばないこと。
+    コード・部品の総称の略語（VRAM）は今までどおり同じ文の製品へ。根拠: 2026-12-13 の確認表（Opus の −51% は Sonnet の値・「table … 1% nonzero」が skbio の関数に結ばれた）。"""
+    ents = [(1, "Opus", "opus", "model"), (2, "alpha_diversity", "alphadiversity", "software"), (3, "table", "table", "other"), (4, "imatrix", "imatrix", "software")]
+    text = "Opus は約 −5%、Sonnet は約 −51%。alpha_diversity(table) で table が 1% nonzero。"
+    ds = [{"subject_text": "Opus", "foreign_owner": True, "span_start": text.index("−51")},
+          {"subject_text": "table", "span_start": text.index("1% nonzero")},
+          {"subject_text": "", "span_start": text.index("1% nonzero")}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0] and "entity_id" not in ds[1]
+    assert ds[2]["entity_id"] == 2 and ds[2]["entity_match"] == "sentence"
+    own = [{"subject_text": "imatrix", "span_start": text.index("1% nonzero")}]
+    ms.bind_entities(own, ents, text)
+    assert own[0]["entity_id"] == 4                                       # 小文字でも記事の物そのもの（製品の種類）はその物に結ぶ

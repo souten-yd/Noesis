@@ -167,6 +167,31 @@ def _counter_after(s: str, end: int) -> bool:
     return not (unit and len(unit.group(1)) > len(m.group(0).strip()))
 
 
+# 測定でない数（形で決める。語の表では決めない）。順位（No 1s・No. 1・#1・1st）と、量のたとえ（「15秒分」「3日分」＝その量に相当する、の言い方。値そのものではない）。
+_RANK_BEFORE = re.compile(r"(?:(?<![A-Za-z])No\.?[ \t]*|№[ \t]*|(?<![#\w])#)$")      # 「## 32 GB」の見出しの # は順位でない（# の直後に数が付くときだけ）
+_ORDINAL_AFTER = re.compile(r"(?:st|nd|rd|th)(?![A-Za-z0-9])")
+_EQUIV_AFTER = re.compile(r"[ \t]*(?:秒|時間|日|週間?|か月|ヶ月|ヵ月|年|sec(?:onds?)?|s|min(?:utes?)?|hours?|days?)[ \t]*(?:分|ぶん)(?![間速])", re.I)
+
+
+_COMPOUND_BEFORE = re.compile(r"\d[ \t]*(?:h|hr|hrs|hours?|時間|min|mins|minutes?|分|m)[ \t]*$", re.I)
+_TIME_UNIT_AFTER = re.compile(r"[ \t]*(?:ms|s|sec|secs|seconds?|秒|min|mins|minutes?|分)(?![A-Za-z0-9])", re.I)
+
+
+_PROGRESS_BEFORE = re.compile(r"\[[ \t]*$")
+_PROGRESS_AFTER = re.compile(r"[ \t]*%[ \t]*\]")
+_MATH_AFTER = re.compile(r"(?:\.{3}|…)?\$")
+
+
+def _non_measure(s: str, start: int, end: int) -> bool:
+    if _COMPOUND_BEFORE.search(s, max(0, start - 14), start) and _TIME_UNIT_AFTER.match(s, end):
+        return True                       # 「13 min 11 s」「1h 30m」の後ろの組は、前の組と合わせて 1 つの時間（単独の 11 秒にしない）
+    if _PROGRESS_BEFORE.search(s, max(0, start - 3), start) and _PROGRESS_AFTER.match(s, end):
+        return True                       # ビルドの進み具合の表示「[100%] Building」は測った値でない
+    if s[max(0, start - 1):start] == "$" and _MATH_AFTER.match(s, end):
+        return True                       # 数式の囲み「$-0.1059...$」の $ は通貨でない
+    return bool(_RANK_BEFORE.search(s, max(0, start - 6), start) or _ORDINAL_AFTER.match(s, end) or _EQUIV_AFTER.match(s, end))
+
+
 def _decade_spans(s: str) -> list[tuple[int, int]]:
     """年代（the 30s・'90s・1990s）の数の位置。"""
     return [m.span(1) if m.group(1) else m.span(2) for m in _DECADE.finditer(s)]
@@ -306,7 +331,8 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                             "unit_start": unit_start, "unit_end": unit_end,
                             "counter": (_counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans)
                                         or _inside(m.start(), m.end(), decades)
-                                        or _name_or_assignment(s, m.start(), m.end(), unit)),
+                                        or _name_or_assignment(s, m.start(), m.end(), unit)
+                                        or _non_measure(s, m.start(), m.end())),
                             "approx": _approx_before(s, m.start()),
                             "start": start, "end": end, "block_id": bid})
 
@@ -326,7 +352,8 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
                             "counter": (_counter_after(s, m.end(1)) or _inside(m.start(1), m.end(1), date_spans)
-                                        or _inside(m.start(1), m.end(1), decades)),
+                                        or _inside(m.start(1), m.end(1), decades)
+                                        or _non_measure(s, m.start(1), m.end(1))),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
@@ -357,7 +384,8 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
                             "counter": (_counter_after(s, m.end(3)) or _inside(m.start(1), m.end(3), date_spans)
-                                        or _inside(m.start(1), m.end(3), decades)),
+                                        or _inside(m.start(1), m.end(3), decades)
+                                        or _non_measure(s, m.start(1), m.end(3))),
                             "approx": _approx_before(s, m.start(1)),
                             "start": start, "end": end, "block_id": bid})
 
@@ -672,6 +700,19 @@ def _nearest_pool(ctx: dict[str, Any], metrics: list[dict[str, Any]], number: di
     return [m for m in metrics if _gap(m, number) == gap]
 
 
+_CELL_LETTERS = re.compile(r"[A-Za-z\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
+FREE_TEXT_LETTERS = 6          # 数のほかに、これより多い文字（英字・かな・漢字）があるセルは文章のセル
+
+
+def _free_text_cell(block: dict[str, Any], number: dict[str, Any]) -> bool:
+    cell = _cell_at(block, number["start"])
+    if not cell:
+        return False
+    text = str(block.get("text", ""))[cell["start"] - block["start"]:cell["end"] - block["start"]]
+    a, b = number["start"] - cell["start"], number["end"] - cell["start"]
+    return len(_CELL_LETTERS.findall(text[:a] + text[b:])) > FREE_TEXT_LETTERS
+
+
 def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     """同じ節・同じ表の行・その列の見出しの metric 候補から指標を決める。複数・無しは既定。"""
     pool: list[dict[str, Any]] = []
@@ -686,8 +727,8 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
             if head_cell:
                 pool = [m for m in metrics if m["block_id"] == header["id"]
                         and head_cell["start"] <= m["start"] <= head_cell["end"]]
-        if not pool:
-            pool = [m for m in metrics if m["block_id"] == block["id"]]
+        if not pool and not (header and not number["unit"]):
+            pool = [m for m in metrics if m["block_id"] == block["id"]]      # 見出しのある表の単位の無い数は、同じ行の別のセルの指標（$ の費用の列）を借りない
     else:
         sent, clause = _span_in(ctx, number["start"], number["end"])
         clause_metrics = [m for m in metrics if clause[0] <= m["start"] < clause[1]]
@@ -708,6 +749,8 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     # 単位の次元と食い違う語は候補から外す（$ に decode、GB に tok/s を付けない。C-2）。
     # 一意に決まる前に外すので、「メモリ 32 GB でデコードは 60 tok/s」の 60 は decode のまま。
     pool = [m for m in pool if _metric_fits_unit(m["metric_id"], number["unit"])]
+    if not number["unit"] and block and block.get("kind") == "table_row" and _free_text_cell(block, number):
+        pool = []                         # 文章のセルの中の単位の無い数（「画像30+動画10参照」）に列の見出しの指標を付けない（数だけのセルが持つ指標だから）
     if not number["unit"] and not (block and block.get("kind") == "table_row"):
         # 単位の要る指標（速さ・時間・金額・大きさ）は、単位の無い数に付けない（表のセルは列の見出しが単位を持つので除く）。
         # 2026-11-29 の Claude の評価: 節の見出しの「メモリ」「価格」が節の全部の数に付き、引用番号 [4]・
@@ -751,6 +794,48 @@ def _subject_hit(ctx: dict[str, Any], number: dict[str, Any]) -> dict[str, Any] 
     if not pool:
         return None
     return min(pool, key=lambda s: (abs(s["start"] - number["start"]), s["start"] - s["end"]))      # 同じ近さなら長い名前（Claude と Claude Opus 5.5 なら後者）
+
+
+# 数値の持ち主の確かめ。subject（既知の物）と数値の間に、別の固有名（記事の物の表に無いものも含む）が挟まるときは、その数値は挟まった名前の値で subject のでない
+# （「Opus は約 −5%、Sonnet は約 −51%」の −51% を Opus に結ばない）。形だけで決める: 大文字で始まる語・英字の後に数字がつく型番（H100）・小文字の後に大文字がある語（CreepJS）。
+# 2〜5 文字の大文字だけの略語（GPU・USD）と、指標・条件・単位・物の名前として拾った語は固有名にしない。
+_PROPER_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[.\-+][A-Za-z0-9]+)*")
+_LEAD_PAREN = re.compile(r"\s*[（(][^()（）\n]{0,40}[)）]")
+_VENUE_WORD = re.compile(r"(?:\bon|\bat|\bfrom|\bvia|\bin|\bwith|\bby|\bfor|\bto|\bof|\bat)\s+$|(?:で|から|へ|に|の)\s*$")      # 前置詞・助詞に導かれる名前は売り場・出どころ・持ち主でない（「on Amazon for $199.99」）
+_GAP_BREAK = re.compile(r"[。．！？!?\n]|\.[ \t]")
+
+
+def _is_proper_name(tok: str) -> bool:
+    if re.fullmatch(r"[A-Z]{2,5}|[a-z]{1,2}[A-Z]{2,5}", tok) or not mv.unit_dim(tok).startswith("unit:") or re.search(r"-[a-z]{3,}$", tok):
+        return False                      # 略語・単位（GiB・GbE）・形容の語（Rust-based）は固有名でない
+    return bool(re.match(r"[A-Z][a-z]", tok) or (tok[0].isupper() and re.search(r"\d", tok)) or re.search(r"[a-z][A-Z]", tok))
+
+
+def _foreign_name(ctx: dict[str, Any], subject: dict[str, Any] | None, number: dict[str, Any]) -> str:
+    """subject と数値の間に挟まる別の固有名（無ければ空）。"""
+    if not subject or subject["block_id"] != number["block_id"] or subject["end"] > number["start"]:
+        return ""
+    block = ctx["by_id"].get(number["block_id"], {})
+    if block.get("kind") in ("table_row", "code"):
+        return ""                         # 表の行は行・セルで持ち主が決まる
+    text, a, b = ctx["text"], subject["end"], number["start"]
+    cut = max((m.end() for m in _GAP_BREAK.finditer(text, a, b)), default=a)
+    if cut == a:
+        paren = _LEAD_PAREN.match(text, a, b)      # 名前の直後の括弧（型番・別名・略称）は名前の一部
+        cut = paren.end() if paren else a
+    cand = ctx["cand"]
+    known = [(x["start"], x["end"]) for key in ("metrics", "conditions", "subjects") for x in cand[key] if a <= x["start"] < b]
+    for key in ("numbers",):
+        known += [(x["unit_start"], x["unit_end"]) for x in cand[key] if x.get("unit_start") is not None and a <= x["unit_start"] < b]
+    for m in _PROPER_TOKEN.finditer(text, cut, b):
+        tok = m.group()
+        if tok[0].isupper() and re.search(rf"(?<![A-Za-z]){re.escape(tok[0].lower() + tok[1:])}(?![A-Za-z])", text):
+            continue                      # 同じ語が小文字でも本文に出る（Input・Output・Price）は普通の語で、名前でない
+        if _VENUE_WORD.search(text[max(cut, m.start() - 8):m.start()]):
+            continue
+        if _is_proper_name(tok) and not any(x <= m.start() and m.end() <= y or m.start() < y and x < m.end() for x, y in known):
+            return tok
+    return ""
 
 
 def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
@@ -1063,8 +1148,10 @@ def analyze(text: str, *, known_names: list[str] | None = None, doc_id: int | No
                 if cond["key"] not in {c["key"] for c in conds}:
                     conds.append(cond)
         subject = _subject_hit(ctx, number)
+        foreign = _foreign_name(ctx, subject, number)
         draft = {
             "subject_text": subject["text"] if subject else "",
+            "foreign_owner": bool(foreign), "foreign_name": foreign,      # subject と数値の間に別の固有名が挟まる（結ばない。保存はしない）
             "subject_start": subject["start"] if subject else None, "subject_end": subject["end"] if subject else None,      # 物に結ぶときの前後の確かめ用（保存はしない）
             "metric_id": metric, "metric_text": metric_text,
             "value": number["value"],
