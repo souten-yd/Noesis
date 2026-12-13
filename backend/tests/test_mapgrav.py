@@ -101,7 +101,7 @@ def test_usage_counted_in_memory_deduped_and_written_by_batch(client):
     mapgrav._seen.clear()  # noqa: SLF001
     assert client.get(f"/api/v1/entities?q=Qwen").status_code == 200
     assert client.get(f"/api/v1/things/{eid}/card").status_code == 200
-    assert client.get(f"/api/v1/kg/entities/{eid}/card").status_code == 200      # 60 秒以内なので 2 回目は数えない
+    assert client.get(f"/api/v1/entities/{eid}").status_code == 200      # 60 秒以内なので 2 回目は数えない
     assert client.get("/api/v1/entities?q=").status_code == 200      # q が空なら数えない
     writer.flush("t")
     with news_db.session() as db:

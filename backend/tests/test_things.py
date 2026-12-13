@@ -51,7 +51,6 @@ def test_brief_confidence_depends_only_on_document_count(client):
     b = c["brief"]
     assert b["confidence"] == 0.75 and b["evidence_count"] == 2 and b["state"] == {"key": "unknown", "label": "不明"} and b["definition"] == ""
     assert b["latest_evidence_at"].startswith(str(datetime.now(timezone.utc).year)) and b["checked_at"] == ""
-    assert client.get(f"/api/v1/kg/entities/{ent_id('Briefy')}/card").json()["brief"] == b      # 古い道（/kg）でも同じ
 
 
 # ---- ② 関係の分け方 ----
