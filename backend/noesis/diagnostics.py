@@ -340,6 +340,9 @@ def problems(section: dict) -> list[dict]:
     ah = (up.get("auto") or {}).get("held")
     if ah:
         out.append({"area": "update", "level": "warn", "text": f"自動更新を保留にしています（{ah['version']}）: {ah['reason']}。いまの版で動いています。入れ直さないので、直ったら「更新する」で手動で入れてください"})
+    st = (up.get("auto") or {}).get("stalled")
+    if st and st.get("alert") and not ah:
+        out.append({"area": "update", "level": "warn", "text": st["line"]})
     cn = section.get("connectors") or {}
     for stop in cn.get("budget_stops", []):
         out.append({"area": "connectors", "level": "warn", "text": f"{stop['label']}: {stop['reason']}"})

@@ -190,6 +190,8 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
     channel_ids を渡すと、そのチャンネルの検索（source_key が search:<id>:）だけを取り直す（チャンネルの語を変えた直後。ほかのソースの状態は触らない）。
     keys を渡すと、その source_key のソースだけ取る（見張りが、間隔の来たものだけ取るとき。ほかのソースの状態は触らない）。
     {"started": bool, "reason": ..., "new": 件数, "failed": 失敗したソース数}。"""
+    if rest.in_update_window():
+        return {"started": False, "reason": "update_window"}
     if rest.blocks_fetch():
         return {"started": False, "reason": "rest"}
     if writer.get().memory_full():

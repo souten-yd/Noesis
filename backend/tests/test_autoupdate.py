@@ -625,3 +625,100 @@ def test_lock_fingerprint_ignores_only_our_own_version(tmp_path):
     c = commit("0.2.11", "2.0.0")
     assert autoupdate._lock_blob(repo, a) == autoupdate._lock_blob(repo, b)
     assert autoupdate._lock_blob(repo, b) != autoupdate._lock_blob(repo, c)
+
+
+# ---- 見送りの数え・更新の窓（2026-12-14 利用者「QNAP の Noesis が毎回自動でアップデートされない」） ----
+# 目的: 取得・仕事で常に忙しい正本でも、窓で必ず入る。窓の間は新しい取得を始めず仕事を貸さない・15 分で閉じる・1 日 1 回・入れたら元に戻る。
+
+def busy_fetch(monkeypatch):
+    """取得の最中が続く状態（QNAP）。窓の間は、取得の回が終わる（ここでは窓が開いたら終わる）まで待つ。"""
+    from noesis import service
+
+    class L:
+        def __init__(self): self.on = True
+        def locked(self): return self.on
+        def acquire(self, blocking=True): return not self.on
+        def release(self): pass
+    lock = L()
+    monkeypatch.setattr(service, "_running", lock)
+    return lock
+
+
+def test_skips_counted_without_window_before_quiet_after(monkeypatch):
+    calls = qpkg_ready(monkeypatch)
+    busy_fetch(monkeypatch)
+    for _ in range(3):
+        assert run(autoupdate.tick())["state"] == "waiting"
+    st = autoupdate.stalled(updater.latest(prerelease=False))
+    assert st["reasons"][0]["reason"] == "記事の取得の最中です" and st["reasons"][0]["count"] == 3 and not autoupdate.window_open() and calls == []
+    assert "新しい版 0.1.1" in st["line"]
+
+
+def test_window_opens_after_quiet_hours_blocks_fetch_and_jobs_then_installs(monkeypatch):
+    from noesis import jobs, service
+
+    calls = qpkg_ready(monkeypatch)
+    lock = busy_fetch(monkeypatch)
+    autoupdate.save_settings(quiet_after=1)
+    autoupdate._win["found"]["0.1.1"] = time.time() - 2 * 3600
+    flushed = []
+    monkeypatch.setattr(autoupdate.writer, "flush", lambda reason="manual": flushed.append(reason))
+    r = run(autoupdate.tick())
+    assert r["state"] == "waiting" and r["window"] is True and autoupdate.window_open()      # 取得の最中なので、窓を開いて待つ
+    assert flushed == ["update-window"] and autoupdate.read_state()["window_at"]
+    assert rest.in_update_window()
+    assert run(service.refresh(force=True)) == {"started": False, "reason": "update_window"}      # 新しい取得の回は始めない
+    got = jobs.claim(1, None, 5, 300)
+    assert got["jobs"] == [] and got["reason"] == "update_window"
+    assert "夜" not in "".join(autoupdate.blockers(window=True))
+    lock.on = False      # 途中の取得が終わった
+    assert run(autoupdate.tick())["state"] == "started" and calls == [("0.1.1", True)]
+    assert not autoupdate.window_open() and not rest.in_update_window()      # 入れたら元に戻る
+    assert run(service.refresh(force=True)).get("reason") != "update_window"
+
+
+def test_window_closes_after_15_minutes_and_only_once_a_day(monkeypatch):
+    calls = qpkg_ready(monkeypatch)
+    busy_fetch(monkeypatch)
+    monkeypatch.setattr(autoupdate.writer, "flush", lambda reason="manual": None)
+    autoupdate.save_settings(quiet_after=1)
+    autoupdate._win["found"]["0.1.1"] = time.time() - 2 * 3600
+    run(autoupdate.tick())
+    assert autoupdate.window_open()
+    autoupdate._win["since"] = time.monotonic() - autoupdate.WINDOW_MAX_SECONDS - 1
+    assert run(autoupdate.tick())["state"] == "waiting"
+    assert not autoupdate.window_open() and not rest.in_update_window() and autoupdate._win["last_close"]["reason"]
+    run(autoupdate.tick())
+    assert not autoupdate.window_open() and calls == []      # 1 日 1 回: 同じ日にもう一度は開かない
+    autoupdate._save_state({"window_at": "2020-01-01T00:00:00Z"})
+    run(autoupdate.tick())
+    assert autoupdate.window_open()      # 24 時間たてば、また開ける
+
+
+def test_window_not_opened_before_quiet_hours_or_during_rest_or_operation(monkeypatch):
+    qpkg_ready(monkeypatch)
+    autoupdate.save_settings(quiet_after=6)
+    autoupdate._win["found"]["0.1.1"] = time.time() - 3600
+    autoupdate.touch()
+    run(autoupdate.tick())
+    assert not autoupdate.window_open()      # 見つけてから 6 時間たっていない
+    autoupdate._win["found"]["0.1.1"] = time.time() - 7 * 3600
+    run(autoupdate.tick())
+    assert autoupdate.window_open()
+    assert "画面の操作" in "".join(autoupdate.blockers(window=True))      # 画面の操作中は窓でも入れない（待つ）
+    autoupdate.reset()
+    autoupdate.touch()
+    monkeypatch.setattr(rest, "active", lambda: True)
+    autoupdate._win["found"]["0.1.1"] = time.time() - 7 * 3600
+    run(autoupdate.tick())
+    assert not autoupdate.window_open()      # お休みモード中は開けない
+
+
+def test_stalled_alert_only_after_two_days_and_public_line(monkeypatch):
+    qpkg_ready(monkeypatch)
+    autoupdate.touch()
+    autoupdate._win["found"]["0.1.1"] = time.time() - 10 * 3600
+    st = autoupdate.public()["stalled"]
+    assert st["alert"] is False and "10 時間" in st["line"]      # 診断の要対応は alert のときだけ（diagnostics.problems）
+    autoupdate._win["found"]["0.1.1"] = time.time() - 50 * 3600
+    assert autoupdate.public()["stalled"]["alert"] is True

@@ -91,9 +91,20 @@ def mode() -> str:
     return str(config().get("mode", "keep_memory"))
 
 
+_UPDATE_WINDOW = [False]      # 自動更新の窓（autoupdate.py）。メモリだけ。立っている間は新しい取得・分析・仕事の貸し出しを始めない
+
+
+def set_update_window(on: bool) -> None:
+    _UPDATE_WINDOW[0] = bool(on)
+
+
+def in_update_window() -> bool:
+    return _UPDATE_WINDOW[0]
+
+
 def blocks_fetch() -> bool:
-    """休止中の「すべて休む」では、集めない。"""
-    return _replica() or (active() and mode() == "stop_all")
+    """休止中の「すべて休む」では、集めない。自動更新の窓の間も、新しい取得の回は始めない。"""
+    return _replica() or (active() and mode() == "stop_all") or _UPDATE_WINDOW[0]
 
 
 def _replica() -> bool:
@@ -105,4 +116,4 @@ def _replica() -> bool:
 
 def blocks_analysis() -> bool:
     """休止中は、下ごしらえ・一言要約・まとめ・画像・集計を休む（どの動きでも）。写しは常に休む。"""
-    return _replica() or active()
+    return _replica() or active() or _UPDATE_WINDOW[0]
