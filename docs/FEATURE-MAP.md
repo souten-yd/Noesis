@@ -202,7 +202,7 @@
 
 ### 設定（`settings`）
 
-整える。設定の画面・設定の保存（更新・LLM・RAG・お休み）
+整える。設定の画面・設定の保存（更新・LLM・RAG・お休み・測定値の読む元）
 
 - 画面: `/settings`（`frontend/src/pages/Settings.tsx`）、`/settings/:item`（`frontend/src/pages/SettingsItem.tsx`）
 - API（2 本）: `/news/settings`（2）

@@ -7,7 +7,7 @@ import { mockApi, newState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
 const NORMAL_ROWS = ["display", "channels", "sources", "taste", "translate", "link", "peer", "assistant", "update"];
-const EXPERT_ROWS = ["key", "llm", "budget", "analysis", "schedule", "rest", "body", "kinds", "connectors", "archive", "shards", "migration", "listen", "diagnostics", "qnap", "map"];
+const EXPERT_ROWS = ["key", "llm", "budget", "analysis", "schedule", "rest", "body", "kinds", "connectors", "archive", "shards", "measure", "migration", "listen", "diagnostics", "qnap", "map"];
 
 for (const vp of VIEWPORTS) {
   for (const scheme of SCHEMES) {
