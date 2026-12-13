@@ -85,7 +85,7 @@ FEATURES: tuple[Feature, ...] = (
              + [_F + "pages/Entities.tsx", _F + "pages/KnowledgeMap.tsx", _F + "pages/Moc.tsx", _F + "api/things.ts", _F + "api/kg.ts",
                 _F + "features/knowledge/**", _N + "KnowledgeCard.tsx"]),
     _f("measure", "測定の取り出し", "think", "条件つきの数値（ベンチマーク）の取り出しと測定の表（ブロック・候補・数値パス）",
-       code=[_B + "measure_*.py", _B + "numeric.py", _B + "numeric_try.py"], docs=["MEASUREMENT.md"]),
+       code=[_B + "measure_*.py", _B + "numeric.py", _B + "numeric_try.py"], docs=["MEASUREMENT.md"]),  # measure_job.py は measure_*.py に入る
     _f("retrieval", "検索・取得の道具", "think", "全文検索の索引・検索の道具（seeds・evidence・ppr）・キャッシュ・文書の段・生成物",
        api=["/retrieve", "/research", "/items", "/artifacts", "/changes"],
        code=[_B + n for n in ("retrieval.py", "retrieval_router.py", "searchindex.py", "rcache.py", "docstore.py", "artifacts.py", "changes.py", "ztext.py")]),

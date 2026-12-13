@@ -623,6 +623,8 @@ RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出�
 
 **測定の記録（Cond 2.0）**: 12.1 の条件つきの数値（claims.cond の 6 欄）は、数値を中心にした測定の記録（measurements・measurement_conds）へ移す。計画と詳細設計は `docs/MEASUREMENT.md`（2026-11-26）。claims.cond と `/metrics/compare` の答えの形は互換のまま残す。
 
+**測定の取り出しの接続（2026-12-13）**: 取り出しは規則の `measure_extract`（LLM なし・1 記事 約 12〜16 ms）へ一本化する。`measure_job.py` が取り込みの後に、取り出しが済んだ記事を測定の表へまとめ書きし（物へ結び付け・`news_items.meas_v` で済みを印す）、読む側（`/metrics/compare`・`kg.history`）は設定 `measure.read_from`（claims | measurements。既定 claims）で元を切り替える。LLM の数値パス（numeric.py）は measurements に切り替えたら止まる。詳細は MEASUREMENT.md §6.2〜6.3。
+
 ### 12.1 実装した所と設計のメモ（v0.7 の続き・feat/watch-changes・2026-11-26）
 - **ウォッチリスト**（実装）: 表 `watch_items`（監視する Things と「前回見た」時刻 seen_at）・`watch.py`・`watch_router.py`。既定は空で、画面 `/watch` か API（`POST /watch`・管理者）で足す。
   `GET /watch/changes?since=&thing=&format=text|json` が「前回から何が変わったか」を**機械的に**集める（LLM は呼ばない。解説は用途 trend の枠で後から足せるが、この版では呼ばない）:

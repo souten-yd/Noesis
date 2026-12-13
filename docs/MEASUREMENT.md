@@ -8,7 +8,10 @@
 
 ---
 
-## 0. 今の実装の確かめ（main・2026-11-26）
+## 0. 今の実装の確かめ（main・2026-11-26。**2026-12-13 の現況は表の下**）
+
+**2026-12-13 の現況（feat/measure-connect）**: P1・P2 は main で既に直っている（`apply_numeric` の重複の鍵に条件が入っている・`_field_match` は正規化後の完全一致）。P3 は「最初の 1 つ」から「候補が 1 つに決まる欄だけ」に変わっている（bench の条件の力は評価 `2026-12-13-測定の取り出しの比較.md` の C 行: 条件 R 0.005〜0.031・安全側）。P4・P5・P6・P7・P9 は流れの出力（numeric＋bench）に残る（評価の B 行: R 0.13〜0.18・指標の語彙は tok/s だけ・7 欄）。**measure_extract（規則）は同じ正解で P・R・条件・指標のどれも numeric＋bench に勝ち（最終用 P 0.821・R 0.939・条件 P 0.941）、流れへつないだ（§6.2）。** 下の表は 2026-11-26 時点の記述（歴史）。
+
 
 | # | 問題 | 場所 | 確かめた内容 | 起きる誤り |
 |---|---|---|---|---|
@@ -302,6 +305,20 @@ gold.jsonl の形（1 行 = 1 記事）: `article_id`・`body_hash`・`reviewed`
 | **C5 検索** | 4 の比較・問いの条件の読み取り・context | 条件つきの R@10 0.70 以上・通常の検索を下げない |
 | **C3b LLM の結び付け** | S5（候補の番号を選ばせる） | 曖昧なものの正解率・呼び出しの数 |
 | **C6b 取り出し直し** | 版を上げた古い記事の取り出し直しを、夜の既存の枠の中で段階的に | 誤統合 0・既存のデータを消さない |
+
+### 6.2 C7 流れへの接続（2026-12-13・feat/measure-connect）
+
+評価（`~/ControlDeck-評価/2026-12-13-測定の取り出しの比較.md`）で measure_extract が流れの出力（numeric＋bench）に大差で勝ったので、取り出しを規則（LLM なし）の 1 本にする。**読む側の既定は claims のまま**（利用者が写しで確かめてから `measure.read_from` を切り替える）。
+
+- **つなぐ前の直し（`measure_extract.py`）**: ①別の測定の条件を借りない: 英文の文末（ピリオド＋空白＋大文字）で文を切る・条件が**別の数値を含む節**（読点・コンマ・セミコロンで切る。with/on/using では切らない）にあるときは、同じ文に値が 1 つだけでも他の節の数値へ借りない・コマンドの引数（コードのブロック）の `all` を「共通」の句にしない。②機材の台数（`8× RTX PRO 5000`・`4× H200`）を倍率の測定にしない。結果（誤統合・条件 P）は評価の置き場の `2026-12-13-測定の取り出しの比較.md` の「直しの前後」。
+- **物への結び付け**: `measure_store.bind_entities`（同じ記事の物・別名とキーが完全一致→最長の部分一致〔4 文字以上〕。同じ長さで別の物が並ぶ・当たらないときは結ばない）。`save_drafts` が `entity_id` を入れる。
+- **取り出しの仕事**: `measure_job.py`。取り込みの後（`service._after_save`）に、取り出し（extract）が済んだ記事を `MAX_PER_RUN`（300）件まで、50 件ずつ **1 回の書き込み**で保存する。LLM を呼ばない・割り当てを使わない。済みの印は `news_items.meas_v`（1＝題・抜粋・2＝本文。numeric の `num_v` とは別）。本文の hash（`doc_hash`）が変わった記事だけ取り直し（`save_drafts` が supersede）。設定 `measure.extract_enabled`（既定 入）。既存の全記事は `./hub.sh measure-extract --all [--limit N] [--data-dir]`（止めても続きから。ハブを止めて流す）。
+- **読む側**: 設定 `measure.read_from`（`claims`＝既定 | `measurements`）。`measurements` のとき `bench.compare`（`/metrics/compare`）と `kg.history`（変化・矛盾・条件違い）は、測定の表（active・sensitivity で絞る）を読み、**測定が取り出し済みの文書の claims は読まない**（二重に並べない）。claims しかない記事は今のまま。条件の欄は標準の 7 欄に加えて測定の表だけが持つ欄（currency・vram・prompt_tokens など）も組の分け・表示に使う。戻すのは設定を `claims` に戻すだけ（claims は消さず・書き換えない）。
+- **numeric（LLM の数値パス）**: `measure.read_from=measurements` のとき `numeric._enabled` が偽になり止まる（記事が二重に取り出されない）。コードの削除は読む元を切り替えて 1 リリース様子を見てから（§6.3）。
+
+### 6.3 numeric を消してよい時期
+
+次が全部そろったあと: ①写しで `measure-extract --all` → `read_from=measurements` にして `/metrics/compare`・`/watch/*` の答えを確かめた（結び付けの確認表を利用者が見た）②本番で `measure.read_from=measurements` に切り替えて 1 リリース（週単位）問題が出ていない③`claims` の value のある fact を読む側（ウォッチ・カード・`watch.conflicts`）が measurements へ移った、または claims を書く extract.py の道を残すと決めた。そのとき消すもの: `numeric.py` の LLM 部（`SYSTEM`・`build_prompt`・`ask`・`parse`・`check_item`・`ground_cond`・`_pass`・`run`・`run_backfill`・`apply_numeric`・`pick`）・`numeric_try.py`・`./hub.sh numeric-try`・service.py の 2 呼び出し・設定 `llm.numeric_enabled`・`news_items.num_v`（列は残してよい）。残すもの: `measure_job.full_bodies` など本文を取る関数（移し済み）・`bench` の読む側。
 
 ControlDeck 側（ResearchDataHub・特許・論文の測定値）は、同じ形（measurements・measurement_conds・分野の定義）を使う。ハブを正本にし、ControlDeck は複製で分析する（統合の案 C）。
 
