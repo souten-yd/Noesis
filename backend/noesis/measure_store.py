@@ -15,8 +15,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from noesis import bench, kg
+from noesis.extract import normalize_key
 from noesis import measure_vocab as mv
-from noesis.db import Claim, Document, Measurement, MeasurementCond, MeasurementConflict
+from noesis.db import ArticleEntity, Claim, Document, Entity, EntityAlias, Measurement, MeasurementCond, MeasurementConflict
 
 LEGACY_EXTRACTOR = "legacy:claims"
 
@@ -54,6 +55,54 @@ def metric_of(kind: str, text: str, unit: str) -> str:
     if kind == "price":
         return "price.amount"
     return kind
+
+
+MIN_CONTAINED_KEY = 4          # 部分一致で物を決めるときの、物のキーの最低の長さ（短い名前の誤一致を避ける）
+
+
+def article_entity_names(db: Session, article_id: int) -> list[tuple[int, str, str]]:
+    """記事に結び付いた物の (id, 名前, キー)。別名も同じ id で足す（名前の寄せは物の名寄せの結果を使う）。"""
+    ents = db.execute(select(Entity.id, Entity.name, Entity.key).join(ArticleEntity, ArticleEntity.entity_id == Entity.id)
+                      .where(ArticleEntity.article_id == article_id)).all()
+    out = [(i, n, k) for i, n, k in ents]
+    ids = [i for i, _n, _k in ents]
+    if ids:
+        for i, alias in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(EntityAlias.entity_id.in_(ids))):
+            out.append((i, alias, normalize_key(alias)))
+    return out
+
+
+def bind_entities(drafts: list[dict], entities: list[tuple[int, str, str]]) -> dict:
+    """測定の subject_text を、同じ記事の物（entities）に結び付けて draft["entity_id"] を入れる（無ければ入れない＝物に結ばない）。
+    決め方（推測しない）: ①キー（normalize_key）が完全に同じ物。②無ければ、subject のキーに物のキーが含まれる物のうち、
+    一番長いもの（MIN_CONTAINED_KEY 文字以上）。同じ長さで別の物が並ぶ・どれにも当たらないときは結ばない。
+    draft["entity_match"] に "exact" / "contained" を残す（評価の表用）。戻し値は数え。"""
+    by_key: dict[str, set[int]] = {}
+    for eid, _name, key in entities:
+        if key:
+            by_key.setdefault(key, set()).add(eid)
+    stat = {"exact": 0, "contained": 0, "none": 0, "ambiguous": 0}
+    for d in drafts:
+        sk = normalize_key(d.get("subject_text", ""))
+        d.pop("entity_id", None)
+        if not sk:
+            stat["none"] += 1
+            continue
+        hit = by_key.get(sk)
+        how = "exact"
+        if hit is None:
+            how = "contained"
+            best = max((len(k) for k in by_key if len(k) >= MIN_CONTAINED_KEY and k in sk), default=0)
+            hit = {e for k, ids in by_key.items() if len(k) == best and best and k in sk for e in ids}
+        if not hit:
+            stat["none"] += 1
+        elif len(hit) > 1:
+            stat["ambiguous"] += 1
+        else:
+            d["entity_id"] = next(iter(hit))
+            d["entity_match"] = how
+            stat[how] += 1
+    return stat
 
 
 def _undo(db: Session, *, dry_run: bool, limit: int | None) -> dict:
@@ -247,7 +296,7 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     for index, draft in enumerate(drafts):
         conds = draft.get("conds", [])
         pairs = [(c["key"], c.get("value_norm", "")) for c in conds]
-        fp = fingerprint(doc_id, None, draft.get("subject_text", ""), draft["metric_id"],
+        fp = fingerprint(doc_id, draft.get("entity_id"), draft.get("subject_text", ""), draft["metric_id"],
                          draft["value"], draft.get("unit", ""), pairs,
                          draft.get("block_id", ""), draft.get("span_start"),
                          value_min=draft.get("value_min"), value_max=draft.get("value_max"))
@@ -258,7 +307,7 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
             continue
         existing.add(fp)
         row = Measurement(
-            doc_id=doc_id, doc_hash=doc_hash, claim_id=None, entity_id=None,
+            doc_id=doc_id, doc_hash=doc_hash, claim_id=None, entity_id=draft.get("entity_id"),
             subject_text=str(draft.get("subject_text", ""))[:2000],
             metric_id=draft["metric_id"], metric_text=str(draft.get("metric_text", ""))[:2000],
             value=float(draft["value"]),
