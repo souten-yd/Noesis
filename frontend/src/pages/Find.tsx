@@ -1,10 +1,12 @@
 /** 探す（/find）。記事・物・資料をまとめて探し、種類ごと（find-group-*）に少しずつ並べる（docs/UI-REDESIGN.md 3.3・ui-mock/find.html）。
  *  入力欄は殻（layouts/FindBox.tsx。携帯は下の入力欄・PC は上の検索欄）にあり、語は URL の ?q= に載る。この画面は q を読んで結果を出すだけ。
  *  使う既存の API: 記事＝GET /news/items?q=（アーカイブ全体）・物＝GET /entities?q=・資料＝POST /knowledge/search。新しい API は作らない。
- *  出来事は backend に語の条件が無いので出さない。「たずねる」は段 8（準備中）。 */
+ *  出来事は backend に語の条件が無いので出さない。
+ *  「たずねる」は ControlDeck の AI アシスタントへ渡す（二重に作らない）。つないだ ControlDeck が画面の URL を知らせているときだけ札を出し、押すと新しいタブで <URL>/assistant?ask=<問い> を開く（自動では送らない）。 */
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ENTITY_TYPE_LABEL, useEntities, useNewsChannels, useNewsItems, useNewsPrefs, DEFAULT_PREFS, type EntityRow, type NewsItem } from "../api/news";
+import { useAskTarget } from "../api/link";
 import { useKnowledgeSearch, useShards, type KnowledgeHit } from "../api/knowledge";
 import { ArticleRow, ArticleSheetHost } from "../features/news/ArticleSheet";
 import { EmptyState, ErrorNote, List, ListRow, LoadingRows, PageHeader, Segmented } from "../components/ui";
@@ -100,12 +102,17 @@ export default function FindPage() {
   const [kind, setKind] = useState<Kind>("all");
   const channels = useNewsChannels().data?.channels ?? [];
   const all = kind === "all";
+  const askUrl = useAskTarget().data?.url ?? "";
+  const askQ = (params.get("q") ?? "").trim().slice(0, 500);
   return (
     <div data-testid="find-page" className={`mx-auto px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6 ${q !== "" && all ? "max-w-3xl lg:max-w-[1400px]" : "max-w-3xl"}`}>
       <PageHeader title="探す" lead="記事・物・資料を、アーカイブ全体からまとめて探します。" />
       <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
         <span aria-current="true" className="grid min-h-11 place-items-center rounded-full bg-zinc-900 px-4 text-[13px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">探す</span>
-        <span aria-disabled="true" className="grid min-h-11 place-items-center rounded-full border border-dashed border-zinc-300 px-4 text-[13px] text-zinc-500 dark:border-zinc-700">たずねる（準備中）</span>
+        {askUrl !== "" && (askQ === ""
+          ? <span data-testid="find-ask" aria-disabled="true" className="grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] text-zinc-500 dark:border-zinc-700">たずねる</span>
+          : <a data-testid="find-ask" href={`${askUrl}/assistant?ask=${encodeURIComponent(askQ)}`} target="_blank" rel="noopener noreferrer" title="ControlDeck の AI アシスタントで、この問いを開きます"
+              className="nh-press grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] font-semibold text-accent-700 dark:border-zinc-700 dark:text-accent-300">たずねる</a>)}
       </div>
       {q === "" ? (
         <div className="mt-6"><EmptyState testId="find-empty" title="探す語を入れてください" hint="入力欄に語を入れると、記事・物・資料をまとめて探します。" /></div>

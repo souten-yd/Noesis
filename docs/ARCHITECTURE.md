@@ -137,6 +137,12 @@
 - **更新の履歴と矛盾**: 時点ごとの状態と根拠を残し、「過去 3 か月で AMD GPU 向けの推論はどう進んだか」「以前は非対応で最近対応したモデル」「公式と実測で評価の違うもの」に答えられるように。
 - **Obsidian の書き出し**: 範囲を指定してまとめて Markdown（front matter・`[[リンク]]`）。常に書き出すことはしない（小さなファイルの書き込みを増やさない）。
 
+### 5 の続き: 探す →「たずねる」は ControlDeck の AI アシスタントへ渡す（2026-12-13・feat/ask-via-controldeck）
+
+- 問いに答える機能は ControlDeck の AI アシスタントにすでにある（Noesis も含めて探し、根拠つきで答える）。Noesis に同じものは作らない・QNAP で LLM を回さない（利用者の決定）。
+- 渡し方: つないだ ControlDeck が自分の画面の URL を `POST /link/ui-url`（`link_user`・`{url}`）で知らせる。http・https の形だけ（利用者情報・クエリ・断片は不可・200 字まで・末尾の `/` は除く）を、相手ごとに `link_peers.ui_url` へ覚える（同じ値なら書かない）。
+- 行き先: `GET /link/ask-target`（ログイン済みなら誰でも）が、取り消していない ControlDeck のうち URL を知らせた最新の 1 台の URL を返す（無ければ空）。`pages/Find.tsx` は URL があるときだけ「たずねる」を出し、押すと新しいタブで `<URL>/assistant?ask=<問い（符号化）>` を開く。問いが空なら押せない。URL が無いときは札そのものを出さない（作りかけを残さない）。
+
 ### 3・6 章の実装と、設計と違った点（v0.5 知識グラフ・2026-11-25）
 `kg.py`（文書・根拠・関係・機密の区分・履歴と矛盾・co_occurs）・`kg_view.py`（カード・neighbors・書き出し）・`kg_job.py`（夜の集計とカードの概要）・`kg_router.py`（`/kg`・`/graph`）。統合ナレッジ基盤の土台（ControlDeck の `docs/PLAN-integrated-knowledge.md` 4 章）として、ニュース専用にしていない。
 - **表**: `documents`（種類 news・paper・repo・model・research・note・patent・standard・other／正規化した識別子 `url:`・`doi:`・`arxiv:`・`repo:github.com/owner/name@sha`・`patent:`・`standard:`／sensitivity public・confidential／ai_use allowed・local_only・prohibited／出どころ・日時・版）・`evidences`（文書・主張か関係・文字の範囲 start〜end・ページ・短い引用・その sha256・原文に照合できたか・確かさ。**1 つの主張・関係が根拠を複数持てる**）・`relationships`（主語・目的語・型・向き・確かさ・状態・根拠の数・最初と最後の日時・生成した活動〔model・版・人〕・区分）・`entity_notes`（利用者のメモ）・`entity_cards`（AI の概要）。

@@ -22,6 +22,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
@@ -200,6 +201,41 @@ def peer_of_token(token_id: int) -> int:
 def peer_name(token_id: int) -> str:
     """連携トークンの持ち主の機械の名前（掲示板が書き手を決める。本文の申告は信じない）。"""
     row = auth._db().execute("SELECT name FROM link_peers WHERE token_id = ?", (token_id,)).fetchone()  # noqa: SLF001
+    return str(row[0]) if row else ""
+
+
+UI_URL_MAX = 200
+
+
+def normalize_ui_url(value: object) -> str:
+    """ControlDeck の画面の URL。http・https の形だけ（利用者情報・クエリ・断片は不可）。末尾の / は除く。"""
+    text = str(value or "").strip()
+    try:
+        parts = urlsplit(text)
+        host = parts.hostname
+        parts.port  # noqa: B018  範囲外のポートは ValueError
+    except ValueError:
+        raise LinkError(422, "ControlDeck の画面の URL の形が正しくありません") from None
+    if (len(text) > UI_URL_MAX or parts.scheme not in ("http", "https") or not host or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or any(ord(c) < 33 or ord(c) == 127 for c in text)):
+        raise LinkError(422, "ControlDeck の画面の URL の形が正しくありません")
+    return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
+
+
+def set_ui_url(peer_id: int, value: object) -> dict:
+    """つないだ ControlDeck の画面の URL を相手ごとに覚える。同じ値なら書かない（書き込みを増やさない）。"""
+    url = normalize_ui_url(value)
+    row = auth._db().execute("SELECT ui_url, kind FROM link_peers WHERE id = ?", (peer_id,)).fetchone()  # noqa: SLF001
+    if row is None or row[1] != "controldeck":
+        raise LinkError(404, "その相手はありません")
+    if row[0] != url:
+        writer.run("auth.link_ui_url", lambda: auth._db().execute("UPDATE link_peers SET ui_url = ? WHERE id = ?", (url, peer_id)))  # noqa: SLF001
+    return {"ok": True, "changed": row[0] != url}
+
+
+def ask_target() -> str:
+    """「たずねる」の行き先: 取り消していない ControlDeck のうち、画面の URL を知らせてきた最新の 1 台。無ければ空。"""
+    row = auth._db().execute("SELECT p.ui_url FROM link_peers p JOIN api_tokens t ON t.id = p.token_id WHERE p.kind = 'controldeck' AND p.ui_url != '' AND t.revoked_at IS NULL ORDER BY p.id DESC LIMIT 1").fetchone()  # noqa: SLF001
     return str(row[0]) if row else ""
 
 

@@ -2,7 +2,7 @@
 
 管理者（session）: GET /link（状態）・POST/DELETE /link/pairing（つなぐ番号）・DELETE /link/peers/{id}（取り消し）。
 つなぐ前: POST /link/pair（番号。認証なし・総当たりの制限つき）。
-つないだ ControlDeck（scope=link のトークン。`link_user` を付けた API だけが書ける）: POST /link/secret・POST /jobs/claim・POST /jobs/complete・PUT /artifacts/items/{id}/image・POST /research。
+つないだ ControlDeck（scope=link のトークン。`link_user` を付けた API だけが書ける）: POST /link/secret・POST /link/ui-url・POST /jobs/claim・POST /jobs/complete・PUT /artifacts/items/{id}/image・POST /research。
 読み取り（session か任意のトークン）: GET /changes・GET /artifacts/images/{name}。
 """
 from __future__ import annotations
@@ -91,6 +91,26 @@ async def secret(body: SecretBody, user: AuthUser = Depends(link_user)):
         return await asyncio.to_thread(link.receive_secret, peer, body.name, body.sealed)
     except link.LinkError as exc:
         _raise(exc)
+
+
+class UiUrlBody(BaseModel):
+    url: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/link/ui-url")
+async def ui_url(body: UiUrlBody, user: AuthUser = Depends(link_user)):
+    """つないだ ControlDeck が、自分の画面の URL を知らせる（探す →「たずねる」の行き先）。http・https の形だけ。"""
+    try:
+        peer = await asyncio.to_thread(link.peer_of_token, user.token_id)
+        return await asyncio.to_thread(link.set_ui_url, peer, body.url)
+    except link.LinkError as exc:
+        _raise(exc)
+
+
+@router.get("/link/ask-target")
+async def ask_target(user: AuthUser = Depends(get_current_user)):
+    """「たずねる」の行き先（ControlDeck の画面の URL）。つないでいない・URL を知らせていないときは空。"""
+    return {"url": await asyncio.to_thread(link.ask_target)}
 
 
 # ---- 差分 ----
