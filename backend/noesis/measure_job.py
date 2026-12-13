@@ -6,7 +6,7 @@
 - 取り直し: 本文の hash（doc_hash）が前と違うときだけ（save_drafts が supersede する）。同じ hash の再保存は何も足さない（冪等）。
 - CPU: 1 記事 約 12 ms（この PC。QNAP は MEASUREMENT.md に実測）。1 回の実行は MAX_PER_RUN 記事まで。LLM の枠・用途の割り当ては使わない。
 - 設定 measure.extract_enabled（既定 入）。読む側の切り替え（measure.read_from）とは別。取り出しは加算だけなので、claims の答えは変わらない。
-- 物への結び付けは measure_store.bind_entities（同じ記事の物のキーと完全一致→最長の部分一致。当たらなければ結ばない）。
+- 物への結び付けは measure_store.bind_entities（subject が物の名前の形のとき・製品の種類の物にだけ。同じ文の製品を優先。当たらなければ結ばず測定だけ持つ）。
 """
 from __future__ import annotations
 
@@ -88,9 +88,9 @@ def compute(arts: list[dict]) -> dict[int, dict]:
     out: dict[int, dict] = {}
     with news_db.session() as db:
         for a in arts:
-            ents = measure_store.article_entity_names(db, a["id"])
-            res = measure_extract.analyze(a["text"], known_names=sorted({n for _i, n, _k in ents}))
-            stat = measure_store.bind_entities(res["measurements"], ents)
+            ents = measure_store.article_entity_names(db, a["id"])      # (id, 名前, キー, 種類)
+            res = measure_extract.analyze(a["text"], known_names=sorted({e[1] for e in ents}))
+            stat = measure_store.bind_entities(res["measurements"], ents, a["text"])
             out[a["id"]] = {"drafts": res["measurements"], "conflicts": res["conflicts"], "bind": stat}
     return out
 

@@ -519,7 +519,7 @@ def history(db: Session, entity_id: int, scopes: list[str] | None = None) -> dic
                       .where(Claim.entity_id == entity_id, Claim.value != "", Claim.sensitivity.in_(scopes)).order_by(Claim.id.desc()).limit(MAX_HISTORY_CLAIMS)).all()
     groups: dict[tuple, list[dict]] = {}
     skip: set[int] = set()
-    if measure_store.read_from() == "measurements":      # 測定の表を読む（measure.read_from）。取り出しが済んだ文書の claims は読まない（二重に並べない）
+    if measure_store.read_from("entity") == "measurements":      # 測定の表を読む（measure.read_from）。取り出しが済んだ文書の claims は読まない（二重に並べない）
         dmap = measure_store.claim_doc_ids(db, [r[0] for r in rows])
         done = measure_store.docs_with_measurements(db, list(dmap.values()))
         skip = {cid for cid, d in dmap.items() if d in done}

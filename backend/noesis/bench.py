@@ -312,7 +312,7 @@ def _claim_rows(db: Session, ent, scopes: list[str], metric: str) -> list[dict]:
     rows = []
     claims = list(db.scalars(select(Claim).where(Claim.entity_id == ent.id, Claim.value != "", Claim.sensitivity.in_(scopes)).order_by(Claim.id.desc()).limit(300)))
     skip: set[int] = set()
-    if measure_store.read_from() == "measurements":      # 測定の表を読む。取り出しが済んだ文書の claims は読まない（二重に並べない）
+    if measure_store.read_from("compare") == "measurements":      # 測定の表を読む。取り出しが済んだ文書の claims は読まない（二重に並べない）
         dmap = measure_store.claim_doc_ids(db, claims)
         done = measure_store.docs_with_measurements(db, list(dmap.values()))
         skip = {cid for cid, d in dmap.items() if d in done}

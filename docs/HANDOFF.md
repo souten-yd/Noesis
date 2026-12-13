@@ -16,7 +16,7 @@
 
 開発を途中から引き継ぐ人（人でも AI でも）が、最初に読む文書。**新しい段を終えるたびに、この文書の「今の状態」と「次にやること」を更新する**。
 
-最終更新: 2026-12-13（測定の取り出しを measure_extract へ一本化・流れへ接続〔feat/measure-connect。読む元の切り替えと numeric の廃止は利用者の判断待ち。MEASUREMENT.md §6.2〜6.3〕。その前は 2026-12-01（画面の作り直し 段 0〜7・重複の整理。その前は 2026-11-30 の QNAP の読み書きの最小化とメモリの計画〔feat/qnap-io-memory〕。その前は Noesis 同士のデータリンクと負荷の計測〔feat/peer-link〕。その前は 知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
+最終更新: 2026-12-13（測定の取り出しを measure_extract へ一本化・流れへ接続〔feat/measure-connect。読む元の切り替え〔compare を先に〕と numeric の廃止は利用者の判断待ち。MEASUREMENT.md §6.2〜6.3〕。その前は 2026-12-01（画面の作り直し 段 0〜7・重複の整理。その前は 2026-11-30 の QNAP の読み書きの最小化とメモリの計画〔feat/qnap-io-memory〕。その前は Noesis 同士のデータリンクと負荷の計測〔feat/peer-link〕。その前は 知識の分野 N2〔feat/n2-knowledge-shards〕。その前は 2026-11-29 の画面の共通の形〔feat/ui-refresh〕。その前は同日の C2・C3 を main へ・Claude の確認で単位の無い数の指標を直した）。前回: 2026-11-27（「変化と矛盾」を指標・条件で判定し直した後〔fix/history-metric-cond〕。その前は 2026-11-26（数値パス〔feat/numeric-pass〕の後。その前は ウォッチリストと変化・条件つきの数値の比較・変化点〔feat/watch-changes〕の後。その前は 名寄せの自動化〔feat/auto-resolve〕の後。その前は 取得元の名前の漏れ・物差しの作り直し〔fix/source-leak-yardstick〕の後。その前は 2026-11-25 の Things の取り出しの精度〔feat/extract-quality〕の後。その前は LAN での発見の応答〔feat/lan-discovery〕・軽い翻訳〔feat/translate〕の後。その前はつながりの精度〔feat/link-precision〕・検索の評価の物差し〔feat/retrieval-eval〕）
 
 ## 1. 読む順番
 1. `AGENTS.md`: 開発の決まり（ControlDeck と同じ。迷ったら ControlDeck の AGENTS.md を正とする）
@@ -184,7 +184,7 @@
 - **ウォッチ・比較（v0.7 の続き）**: 新しい読む API は `read_user`＋`scopes_for`（`test_retrieval._tool_calls` に足してある）。変化の起点は世の中の時刻（`stated_at`・`first_at`・文書の公開日）で、**要約を読んでも `seen_at` は進まない**（進めるのは `POST /watch/seen`）。主張の `cond` を足す・直すときは `bench.COND_KEYS`・規則（`bench.cond_of`）・画面の `COND_LABEL` を揃える。**次の手**: 規則の GPU・エンジンの語を増やす・数週間分の DB で変化の問いを測り直す・LLM の解説（用途 trend）・意見の違い／トピックの分類の実装（設計は ARCHITECTURE 12.1）。
 - **測定の移行の条件には位置が無い（C2・2026-11-28）**: `./hub.sh measure-migrate` が `claims.cond` から写した measurement_conds は `scope=legacy`・`confidence=none`・`span=null`（`claims.cond` に原文の位置が無いため）。比較の確定に使わず「不明」として扱う。C3 の `measure_extract.align` は新規の取り出しに効くだけで、移行分は揃え直していない（C6b の担当）。
 - **`./hub.sh measure-migrate` は冪等で戻せる**: 同じ主張を 2 回流すと 2 回目は `added 0`（指紋と中身で判定）。`claims.cond` だけが後から変わったときは、移行した測定の条件（measurement_conds）を入れ替え、その分を `added` に数える（2 回目以降は 0。claims は書き換えない）。`--dry-run` は数えるだけで書かない。`--undo` は `extractor=legacy:claims` の測定とその conds／conflicts だけを消し、`claims` と `/metrics/compare` の答えは変えない。CLI `measure-extract --limit` の既定は 0（全件）で、部分保存のときだけ失効を止める。
-- **（2026-12-13 に更新）`/metrics/compare` と `kg.history` は設定 `measure.read_from` で読む元が切り替わる**（既定 claims。MEASUREMENT.md §6.2）。以下は切り替え前の注意:
+- **（2026-12-13 に更新）`/metrics/compare` と `kg.history` は設定 `measure.read_compare`・`measure.read_entity` で読む元が読む側ごとに切り替わる**（既定 claims。MEASUREMENT.md §6.2）。以下は切り替え前の注意:
 - **`/metrics/compare` はまだ claims を読む**: `bench.compare` は `_claim_rows`（＋ `metric_points`）から組を作る。measurements を書き換えても答えは変わらない。C5 で比較を測定の表へ移すときに差し替える（移行の前後で答えが壊れないことを試験で確かめること）。
 - **子エージェントの利用の上限**: 上限で途中で止まると、コミットされていない変更が作業の場所に残る。引き継ぐときは `git status` と `./hub.sh test` で状態を見てから続ける。
 

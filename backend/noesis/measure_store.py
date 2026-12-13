@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -59,12 +60,12 @@ def metric_of(kind: str, text: str, unit: str) -> str:
 
 # ---- 読む側（bench.compare・kg.history）。measure.read_from=measurements のときだけ使う ----
 
-def read_from() -> str:
-    """claims（今まで）か measurements。設定 measure.read_from。読めなければ claims（安全側）。"""
+def read_from(side: str = "compare") -> str:
+    """読む元。side は compare（条件つきの比較）か entity（物のカード・kg.history）。claims（今まで）か measurements。設定 measure.read_compare・read_entity。読めなければ claims（安全側）。"""
     from noesis import settings
 
     try:
-        return settings.load()["measure"]["read_from"]
+        return settings.load()["measure"][f"read_{side}"]
     except Exception:  # noqa: BLE001
         return "claims"
 
@@ -113,48 +114,114 @@ def entity_measurements(db: Session, entity_id: int, scopes: list[str], limit: i
 MIN_CONTAINED_KEY = 4          # 部分一致で物を決めるときの、物のキーの最低の長さ（短い名前の誤一致を避ける）
 
 
-def article_entity_names(db: Session, article_id: int) -> list[tuple[int, str, str]]:
-    """記事に結び付いた物の (id, 名前, キー)。別名も同じ id で足す（名前の寄せは物の名寄せの結果を使う）。"""
-    ents = db.execute(select(Entity.id, Entity.name, Entity.key).join(ArticleEntity, ArticleEntity.entity_id == Entity.id)
+PRODUCT_TYPES = ("model", "software", "product", "game")      # 測定の持ち主にしてよい物の種類（会社・規格・言語・人・場所・方針は結ばない）
+ORG_TYPES = ("org",)
+SENTENCE_MAX_DISTANCE = 90      # 同じ文の中でも、数値からこれ以上離れた物には結ばない（文字数）
+BIND_ORG = False          # subject が会社にしか当たらないとき、会社に結ぶか（False＝結ばない。評価 2026-12-13: 結ぶと「会社の製品の数値」が会社に並び、結んだ物の正しさが下がった）
+_CODEISH = re.compile(r"--|`|=|[a-z0-9]+_[a-z0-9_]+|[/\\]\w|\w\.\w+\(|\{|\}|<|>")
+_ACRONYM = re.compile(r"[A-Z]{2,5}")
+
+
+def article_entity_names(db: Session, article_id: int) -> list[tuple]:
+    """記事に結び付いた物の (id, 名前, キー, 種類)。別名も同じ id・種類で足す（名前の寄せは物の名寄せの結果を使う）。"""
+    ents = db.execute(select(Entity.id, Entity.name, Entity.key, Entity.type).join(ArticleEntity, ArticleEntity.entity_id == Entity.id)
                       .where(ArticleEntity.article_id == article_id)).all()
-    out = [(i, n, k) for i, n, k in ents]
-    ids = [i for i, _n, _k in ents]
-    if ids:
-        for i, alias in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(EntityAlias.entity_id.in_(ids))):
-            out.append((i, alias, normalize_key(alias)))
+    out = [(i, n, k, t) for i, n, k, t in ents]
+    types = {i: t for i, _n, _k, t in ents}
+    if types:
+        for i, alias in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(EntityAlias.entity_id.in_(list(types)))):
+            out.append((i, alias, normalize_key(alias), types[i]))
     return out
 
 
-def bind_entities(drafts: list[dict], entities: list[tuple[int, str, str]]) -> dict:
-    """測定の subject_text を、同じ記事の物（entities）に結び付けて draft["entity_id"] を入れる（無ければ入れない＝物に結ばない）。
-    決め方（推測しない）: ①キー（normalize_key）が完全に同じ物。②無ければ、subject のキーに物のキーが含まれる物のうち、
-    一番長いもの（MIN_CONTAINED_KEY 文字以上）。同じ長さで別の物が並ぶ・どれにも当たらないときは結ばない。
-    draft["entity_match"] に "exact" / "contained" を残す（評価の表用）。戻し値は数え。"""
+def subject_is_not_a_thing(subject: str) -> bool:
+    """物の名前の形でない subject（結ばない）。形だけで決める（語の表は持たない）: コード（`--`・バッククォート・`=`・snake_case・パス・括弧の記号）、
+    小文字だけの語の並び（一般名詞）、数字を含まない 2〜5 文字の大文字の略語（VRAM・RAM・CPU など部品の総称）。"""
+    t = str(subject or "").strip()
+    if not t or _CODEISH.search(t) or _ACRONYM.fullmatch(t):
+        return True
+    words = re.findall(r"[A-Za-z]+", t)
+    return bool(words) and all(w.islower() for w in words) and not re.search(r"[A-Z0-9]|[^\x00-\x7f]", t)
+
+
+def _norm_entities(entities) -> list[tuple[int, str, str, str]]:
+    return [(e[0], e[1], e[2], e[3] if len(e) > 3 else "product") for e in entities]
+
+
+def _sentence(text: str, at: int) -> tuple[int, str]:
+    a = max((text.rfind(c, 0, at) for c in ("。", "\n", "！", "？", "!", "?")), default=-1)
+    a = max(a, text.rfind(". ", 0, at))
+    ends = [i for i in (text.find(c, at) for c in ("。", "\n", "！", "？", "!", "?", ". ")) if i >= 0]
+    b = min(ends) + 1 if ends else len(text)
+    return a + 1, text[a + 1:b]
+
+
+def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> dict:
+    """測定を同じ記事の物（entities）に結び付けて draft["entity_id"] を入れる（無ければ入れない＝測定だけ持つ）。推測しない。
+    ①subject が物の名前の形でないとき（コード・一般名詞・部品の総称の略語。subject_is_not_a_thing）は subject では結ばない。
+    ②subject のキーが完全に同じ物。無ければ、subject のキーに含まれる物のうち一番長いもの（4 文字以上）。同じ長さで別の物が並べば結ばない。
+    ③当たった物が製品の種類（PRODUCT_TYPES）でなければ（会社・規格・言語・人・場所…）、そこには結ばない。会社にだけ当たったときは BIND_ORG が真のときだけ会社に結ぶ。
+    ④①〜③で製品に結べなかったとき、text（記事の本文）が渡されていれば、測定と同じ文に出る製品の物が**ちょうど 1 つ**のときだけそれに結ぶ（会社より製品を優先）。
+    draft["entity_match"] に exact / contained / sentence / org を残す（評価の表用）。戻し値は数え。"""
+    ents = _norm_entities(entities)
     by_key: dict[str, set[int]] = {}
-    for eid, _name, key in entities:
+    for eid, _n, key, _t in ents:
         if key:
             by_key.setdefault(key, set()).add(eid)
-    stat = {"exact": 0, "contained": 0, "none": 0, "ambiguous": 0}
+    type_of = {e[0]: e[3] for e in ents}
+    stat = {"exact": 0, "contained": 0, "sentence": 0, "org": 0, "none": 0, "ambiguous": 0, "blocked": 0}
+    products = [(i, n) for i, n, _k, t in ents if t in PRODUCT_TYPES and len(normalize_key(n)) >= 3]
     for d in drafts:
-        sk = normalize_key(d.get("subject_text", ""))
         d.pop("entity_id", None)
-        if not sk:
+        sub = d.get("subject_text", "")
+        sk = normalize_key(sub)
+        chosen, how, org = None, "", None
+        if sk and not subject_is_not_a_thing(sub):
+            hit = by_key.get(sk)
+            how = "exact"
+            if hit is None:
+                how = "contained"
+                best = max((len(k) for k in by_key if len(k) >= MIN_CONTAINED_KEY and k in sk), default=0)
+                hit = {e for k, ids in by_key.items() if len(k) == best and best and k in sk for e in ids}
+            if len(hit or ()) > 1:
+                stat["ambiguous"] += 1
+            elif hit:
+                eid = next(iter(hit))
+                if type_of.get(eid) in PRODUCT_TYPES:
+                    chosen = eid
+                elif type_of.get(eid) in ORG_TYPES:
+                    org = eid
+                else:
+                    stat["blocked"] += 1
+        elif sk:
+            stat["blocked"] += 1
+        if text and d.get("span_start") is not None:
+            # 同じ文に出る製品の物のうち、数値に一番近い 1 つ（同じ距離で別の物が並べば決めない）。subject で決めた物がそれと違えば近いほうを採る
+            # （「2TB の Google One プランが $9.99、iCloud Plus も…」のように、subject の物の数値とは限らない）。
+            off, sent = _sentence(text, d["span_start"])
+            at = d["span_start"] - off
+            low = sent.casefold()
+            near: dict[int, int] = {}
+            for i, n in products:
+                nl = n.casefold()
+                pos = [m.start() for m in re.finditer(re.escape(nl), low)]
+                if pos:
+                    near[i] = min(min(abs(q - at), abs(q + len(nl) - at)) for q in pos)
+            if near:
+                best = min(near.values())
+                tops = [i for i, dist in near.items() if dist == best]
+                if len(tops) == 1 and best <= SENTENCE_MAX_DISTANCE:
+                    chosen, how = (chosen, how) if chosen == tops[0] else (tops[0], "sentence")
+                else:
+                    chosen = None
+        if chosen is None and org is not None and BIND_ORG:
+            chosen, how = org, "org"
+        if chosen is None:
             stat["none"] += 1
             continue
-        hit = by_key.get(sk)
-        how = "exact"
-        if hit is None:
-            how = "contained"
-            best = max((len(k) for k in by_key if len(k) >= MIN_CONTAINED_KEY and k in sk), default=0)
-            hit = {e for k, ids in by_key.items() if len(k) == best and best and k in sk for e in ids}
-        if not hit:
-            stat["none"] += 1
-        elif len(hit) > 1:
-            stat["ambiguous"] += 1
-        else:
-            d["entity_id"] = next(iter(hit))
-            d["entity_match"] = how
-            stat[how] += 1
+        d["entity_id"] = chosen
+        d["entity_match"] = how
+        stat[how] += 1
     return stat
 
 
