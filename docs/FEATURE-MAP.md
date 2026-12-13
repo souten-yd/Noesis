@@ -4,8 +4,8 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 268 本、ファイル: 272 件、資料: 17 件、ルートマップのルート: 37 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 7・E2E 1 は持ち主が決まらないだけで不合格にしない）
+- 機能: 28 件、画面: 19 本、API: 268 本、ファイル: 273 件、資料: 17 件、ルートマップのルート: 37 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 8・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
@@ -22,9 +22,9 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 31 | 24 | 19 | 9 | 0 | 3 |
-| 測定の取り出し（`measure`） | - | 0 | 7 | 7 | 0 | 1 | 2 |
-| 検索・取得の道具（`retrieval`） | - | 8 | 8 | 16 | 0 | 0 | 2 |
+| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 31 | 24 | 20 | 9 | 0 | 3 |
+| 測定の取り出し（`measure`） | - | 0 | 8 | 10 | 0 | 1 | 2 |
+| 検索・取得の道具（`retrieval`） | - | 8 | 8 | 17 | 0 | 0 | 2 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 4 | 1 | 1 | 3 |
 | 技術の体系（Knowledge Atlas）（`atlas`） | - | 7 | 5 | 0 | 0 | 1 | 1 |
 | 翻訳（`translate`） | - | 6 | 5 | 3 | 0 | 0 | 2 |
@@ -35,7 +35,7 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 25 | 29 | 31 | 4 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 6 | 8 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 12 | 4 | 0 | 0 |
+| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 7 | 13 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 10 | 12 | 11 | 9 | 0 | 2 |
 | 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
 | データの移行（`migration`） | - | 7 | 5 | 2 | 1 | 0 | 3 |
@@ -129,7 +129,7 @@
 - 画面: `/entities`（`frontend/src/pages/Entities.tsx`）、`/entities/:id`（`frontend/src/pages/Entities.tsx`）、`/map`（`frontend/src/pages/KnowledgeMap.tsx`）、`/moc`（`frontend/src/pages/Moc.tsx`）、`/moc/:kind/:id`（`frontend/src/pages/Moc.tsx`）
 - API（31 本）: `/entities`（1）、`/entities/{entity_id}`（1）、`/graph/expand`（1）、`/graph/neighbors`（1）、`/graph/ppr`（1）、`/graph/seeds`（1）、`/kg/claims`（1）、`/kg/documents`（2）、`/kg/entities`（1）、`/kg/export`（1）、`/kg/rebuild`（1）、`/kg/relationships`（1）、`/kg/stats`（1）、`/things`（1）、`/things/context`（1）、`/things/lookup`（1）、`/things/map`（2）、`/things/merge-candidates`（3）、`/things/merges`（1）、`/things/moc`（3）、`/things/{entity_id}`（5）
 - ファイル（24 件）: `backend/noesis/`（16）、`frontend/src/api/`（2）、`frontend/src/features/knowledge/`（2）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（3）
-- 試験（backend 19 件）: `test_analysis.py`、`test_atlas.py`、`test_auto_resolve.py`、`test_depth_meet_cards.py`、`test_events.py`、`test_extract_quality.py`、`test_item_read.py`、`test_kg.py`、`test_link_precision.py`、`test_map_limits.py`、`test_mapgrav.py`、`test_mapgrav_meteor.py`、`test_measure_store.py`、`test_news_extract_budget.py`、`test_post_extract.py`、`test_retrieval.py`、`test_search_storage.py`、`test_things.py`、`test_writer.py`
+- 試験（backend 20 件）: `test_analysis.py`、`test_atlas.py`、`test_auto_resolve.py`、`test_depth_meet_cards.py`、`test_events.py`、`test_extract_quality.py`、`test_item_read.py`、`test_kg.py`、`test_link_precision.py`、`test_map_limits.py`、`test_mapgrav.py`、`test_mapgrav_meteor.py`、`test_measure_connect.py`、`test_measure_store.py`、`test_news_extract_budget.py`、`test_post_extract.py`、`test_retrieval.py`、`test_search_storage.py`、`test_things.py`、`test_writer.py`
 - E2E（9 件）: `entities.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`、`map-first.spec.ts`、`map-shell.spec.ts`、`map-zoom.spec.ts`、`milkyway.spec.ts`、`pc-layout.spec.ts`、`shell.spec.ts`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-wikidata`、`llm-callers`
 
@@ -137,8 +137,8 @@
 
 調べる。条件つきの数値（ベンチマーク）の取り出しと測定の表（ブロック・候補・数値パス）
 
-- ファイル（7 件）: `backend/noesis/`（7）
-- 試験（backend 7 件）: `test_measure_binding.py`、`test_measure_blocks.py`、`test_measure_migrate.py`、`test_measure_quantity.py`、`test_measure_store.py`、`test_measure_vocab.py`、`test_numeric_pass.py`
+- ファイル（8 件）: `backend/noesis/`（8）
+- 試験（backend 10 件）: `test_measure_bind_entities.py`、`test_measure_binding.py`、`test_measure_blocks.py`、`test_measure_connect.py`、`test_measure_migrate.py`、`test_measure_quantity.py`、`test_measure_store.py`、`test_measure_table_binding.py`、`test_measure_vocab.py`、`test_numeric_pass.py`
 - 資料: `docs/MEASUREMENT.md`
 - ルートマップ（2 本）: `llm-callers`、`llm-trial`
 
@@ -148,7 +148,7 @@
 
 - API（8 本）: `/artifacts/images`（1）、`/artifacts/items`（1）、`/changes`（1）、`/items/{item_id}`（1）、`/research`（2）、`/retrieve/evidence`（1）、`/retrieve/seeds`（1）
 - ファイル（8 件）: `backend/noesis/`（8）
-- 試験（backend 16 件）: `test_db_speed.py`、`test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_item_read.py`、`test_link.py`、`test_map_limits.py`、`test_measure_store.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
+- 試験（backend 17 件）: `test_db_speed.py`、`test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_item_read.py`、`test_link.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_measure_store.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
 - ルートマップ（2 本）: `ui-api-retrieval`、`link-read`
 
 ### 知識の分野（`knowledge-shards`）
@@ -207,7 +207,7 @@
 - 画面: `/settings`（`frontend/src/pages/Settings.tsx`）、`/settings/:item`（`frontend/src/pages/SettingsItem.tsx`）
 - API（2 本）: `/news/settings`（2）
 - ファイル（7 件）: `backend/noesis/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（1）、`frontend/src/pages/`（2）
-- 試験（backend 12 件）: `test_backup.py`、`test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
+- 試験（backend 13 件）: `test_backup.py`、`test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
 - E2E（4 件）: `diagnostics.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`shell.spec.ts`
 
 ### 診断（`diagnostics`）
@@ -333,5 +333,5 @@
 ## 持ち主が決まらないもの（不合格にはしない）
 
 - 資料（4）: `docs/PLAN-board.md`、`docs/UI-REDESIGN.md`、`docs/design-map-performance.md`、`docs/design-pc-layout.md`
-- backend の試験（`noesis` を import していない）（7）: `test_board_duo.py`、`test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
+- backend の試験（`noesis` を import していない）（8）: `test_board_duo.py`、`test_eval_measure_flow.py`、`test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`
 - E2E（画面を開かず、名前でも決まらない）（1）: `peer-howto.spec.ts`
