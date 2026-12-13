@@ -88,9 +88,9 @@ def test_numeric_llm_pass_stops_when_entity_side_reads_measurements(client):
 
 
 def test_legacy_marks_are_picked_again_to_fix_binding(client):
-    """目的: 結び付けの版 1 の印（meas_v 1・2）の記事を、もう一度流して結び付けを直すこと（版 2 の本文の印 12 は流さない。抜粋の印 11 は本文が取れていれば流す）。根拠: 評価 2026-12-13（subject に合わない物へ結ばない）。"""
+    """目的: 結び付けの旧い版の印（meas_v 1・2・11・12）の記事を、もう一度流して結び付けを直すこと（版 3 の本文の印 14 は流さない。抜粋の印 11 は本文が取れていれば流す）。根拠: 評価 2026-12-13（subject に合わない物へ結ばない・3 段目の別の固有名・順位とたとえの数）。"""
     aid = _article()
-    for mark, expect in ((1, True), (2, True), (measure_job.DONE_EXCERPT, True), (measure_job.DONE_BODY, False)):
+    for mark, expect in ((1, True), (2, True), (11, True), (12, True), (measure_job.DONE_EXCERPT, True), (measure_job.DONE_BODY, False)):
         with news_db.session() as db:
             db.get(NewsItem, aid).meas_v = mark
             db.commit()

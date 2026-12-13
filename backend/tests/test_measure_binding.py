@@ -806,3 +806,56 @@ def test_hyphenated_unit_in_a_list_item_is_a_product_name():
     """目的: 箇条書きの「13-inch MacBook Air」は製品の名前で、寸法の値にしない。本文の「6.9-inch display」は値。"""
     assert _vm("- 13-inch MacBook Air (M5 chip)\n") == []
     assert [(v, m) for v, m, _u in _vm("It has a 6.9-inch display.\n")] == [(6.9, "hw.display_size")]
+
+
+def test_rank_ordinal_and_amount_equivalent_numbers_are_not_measurements():
+    """目的: 順位（No 1s・#1・1st）と量のたとえ（「テレビ約15秒分」）の数を測定にしないこと。測った 15 秒・No の付かない数は残す。
+    根拠: 2026-12-13 の確認表（PINK の「four No 1s」が 1 s、「テレビ約15秒分」が 15 秒の測定になっていた）。語の表でなく形（No/# の直後・時間の単位の直後の「分」）で決める。"""
+    for text in ("She has four No 1s on the chart.\n", "It was #1 for weeks.\n", "He finished 1st today.\n", "電力は0.33ワット時（テレビ約15秒分）という。\n"):
+        assert all(d["value_text"] not in ("1", "15") for d in mx.analyze(text)["measurements"]), text
+    kept = mx.analyze("起動は 15 秒かかった。\n")["measurements"]
+    assert [d["value"] for d in kept] == [15.0]
+    assert [d["value"] for d in mx.analyze("## 32 GB のメモリ\n")["measurements"]] == [32.0]
+
+
+def test_unitless_number_in_a_free_text_table_cell_does_not_borrow_the_column_metric():
+    """目的: 表の文章のセル（「画像30+動画10参照」）の単位の無い数に、列・行の指標（価格）を付けないこと。数だけのセルは今までどおり。
+    根拠: 2026-12-13 の確認表（Seedance の「動画10参照」が price.amount 10 になっていた）。"""
+    text = "| モデル | 価格 | 備考 |\n|---|---|---|\n| Foo | 12 | 画像30+動画10参照 |\n"
+    got = {d["value_text"] for d in mx.analyze(text, known_names=["Foo"])["measurements"] if d["metric_id"] == "price.amount"}
+    assert "10" not in got and "30" not in got
+
+
+def test_a_foreign_proper_name_between_subject_and_number_marks_the_number_as_not_the_subjects():
+    """目的: subject（既知の物）と数値の間に別の固有名（記事の物の表に無い Sonnet・CreepJS）が挟まるとき、その数値に foreign_owner を付けること（物に結ばない）。
+    挟まるのが指標・単位・略語・小文字の語のときは付けない。根拠: 2026-12-13 の確認表（Opus の −51% は Sonnet の値）。"""
+    text = "出力トークン：Opus は約 −5%、Sonnet は約 −51%\n"
+    got = {d["value_text"]: d["foreign_owner"] for d in mx.analyze(text, known_names=["Opus"])["measurements"]}
+    assert got["−5"] is False and got["−51"] is True
+    plain = mx.analyze("Opus input is $15 and Output $75 on GPU; the output is large\n", known_names=["Opus"])["measurements"]
+    assert plain and not any(d["foreign_owner"] for d in plain)
+
+
+def test_compound_duration_second_part_and_headed_table_other_cell_numbers_are_not_measurements():
+    """目的: 「13 min 11 s」の後ろの組を単独の 11 秒にしないこと。見出しのある表で、見出しに指標の語が無い列の単位の無い数（「23/29」）が、同じ行の別のセルの指標（$ の費用）を借りて価格にならないこと。
+    根拠: 2026-12-13 の確認表（Lean の 11 s・Opus 5.5 の「23/29」が price.amount 23）。"""
+    got = [d["value_text"] for d in mx.analyze("exit 0, 13 min 11 s. then 1h 30m later.\n")["measurements"]]
+    assert "11" not in got and "30" not in got
+    text = "| モデル | 正解数 | 費用 |\n|---|---|---|\n| Opus 5.5 | 23/29 | $3.07 |\n"
+    got = {d["value_text"]: d["metric_id"] for d in mx.analyze(text, known_names=["Opus 5.5"])["measurements"]}
+    assert got.get("23") != "price.amount" and got.get("3.07") == "price.amount"
+
+
+def test_model_number_with_digits_between_subject_and_number_is_a_foreign_name():
+    """目的: ハイフンでつながる型番（CK-DC10AM-BM）も別の固有名として数えること。根拠: 2026-12-13 の確認表（「CK-DC08AM-BM が 4880 円、CK-DC10AM-BM が 5380 円」で後ろの値が前の型番に結ばれた）。"""
+    text = "セール価格は「CK-DC08AM-BM」が4880円、1.0Lの「CK-DC10AM-BM」が5380円。\n"
+    got = {d["value_text"]: d["foreign_owner"] for d in mx.analyze(text, known_names=["CK-DC08AM-BM"])["measurements"] if d["subject_text"]}
+    assert got.get("5,380") is True or got.get("5380") is True
+
+
+def test_build_progress_and_math_dollar_numbers_are_not_measurements():
+    """目的: ビルドの進み具合「[100%] Building」と、数式の囲み「$-0.1059...$」の数を測定にしないこと（単独の % の値・普通の価格は残す）。
+    根拠: 2026-12-13 の確認表（imatrix の 100%・Python の -0.1059$）。"""
+    assert not [d for d in mx.analyze("[100%] Building CXX object foo\n")["measurements"] if d["value_text"] == "100"]
+    assert not [d for d in mx.analyze("復元された値は $-0.1059...$ や $0.0341...$ です。\n")["measurements"]]
+    assert [d["value"] for d in mx.analyze("精度は 100% でした。価格は $20 です。\n")["measurements"]] == [100.0, 20.0]
