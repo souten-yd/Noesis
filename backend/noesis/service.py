@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from datetime import datetime, timezone
 
-from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, memtrim, metrics, numeric, polling, prep, priority, rest, settings, sources, station, store, trend, writer
+from noesis import arxiv, channels, connectors, dedup, funnel, event_llm, fetchlog, kg_job, gist, images, measure_job, memtrim, metrics, numeric, polling, prep, priority, rest, settings, sources, station, store, trend, writer
 from noesis import db as news_db
 from noesis import net
 
@@ -170,6 +170,7 @@ async def _after_save(saved: dict) -> dict:
         late = await prep.run_backfill()      # 夜だけ: 取り出しが済んでいない記事の要素を、使い残した枠で
         info["backfill"] = late
         info["glean"] = await prep.run_gleaning()      # 物が 0〜1 個だった記事だけ、漏れを 1 回問い直す（1 日の上限・prep の割り当ての中）
+        info["measure"] = await measure_job.run()      # 測定の取り出し（規則・LLM なし）: 取り出しが済んだ記事の測定を測定の表へ（1 記事 約 12 ms・まとめ書き）
         info["numeric"] = await numeric.run()      # 数値パス: 候補の文のある新しい記事の数値と測定の条件（1 日の上限・prep の割り当ての中）
         info["numeric_backfill"] = await numeric.run_backfill()      # 夜だけ: 古い記事の埋め戻し（件数を絞る・使い残した枠）
         info["events"] = await event_llm.run()      # 記事 3 件以上・出どころ 2 以上のイベントの要約（10 件ずつ・1 回きり）

@@ -102,7 +102,7 @@ def _ratio(n: int, d: int) -> float | None:
 
 def score(samples: dict[int, dict], gold: list[dict], analyze: Callable[..., dict] = mx.analyze) -> dict:
     t = {"gold": 0, "ext": 0, "matched": 0, "ext_conds": 0, "conds_ok": 0, "gold_conds": 0, "conds_found": 0,
-         "binding_ok": 0, "ungrounded": 0, "merge": 0}
+         "binding_ok": 0, "cond_clean": 0, "metric_ok": 0, "ungrounded": 0, "merge": 0}
     strata: dict[str, dict[str, int]] = {}
     details: dict[str, list] = {"missed": [], "extra": [], "wrong_conds": [], "ungrounded": [], "merge": []}
     seconds = 0.0
@@ -141,6 +141,8 @@ def score(samples: dict[int, dict], gold: list[dict], analyze: Callable[..., dic
             t["gold_conds"] += len(gc)
             t["conds_found"] += len(ec & gc)
             metric_ok = g.get("metric_id") not in mv.METRIC_VOCAB or e.get("metric_id") == g.get("metric_id")
+            t["cond_clean"] += 0 if wrong else 1      # 指標を問わず、誤った条件が無い組（指標の名前の食い違いと条件の食い違いを分けて見る）
+            t["metric_ok"] += 1 if metric_ok else 0
             if metric_ok and not wrong:
                 t["binding_ok"] += 1
             for key, val in sorted(wrong):
@@ -156,6 +158,7 @@ def score(samples: dict[int, dict], gold: list[dict], analyze: Callable[..., dic
         "number_f1": round(2 * p * r / (p + r), 4) if p and r else None,
         "cond_precision": _ratio(t["conds_ok"], t["ext_conds"]), "cond_recall": _ratio(t["conds_found"], t["gold_conds"]),
         "binding_accuracy": _ratio(t["binding_ok"], t["matched"]),
+        "binding_conds_only": _ratio(t["cond_clean"], t["matched"]), "metric_agree": _ratio(t["metric_ok"], t["matched"]),
         "ungrounded_conds": t["ungrounded"], "merge_errors": t["merge"],
         "by_stratum": {k: {**v, "precision": _ratio(v["matched"], v["ext"]), "recall": _ratio(v["matched"], v["gold"])}
                        for k, v in sorted(strata.items())},

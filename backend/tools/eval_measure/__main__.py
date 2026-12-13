@@ -5,6 +5,7 @@
   verify-sheet  --sample sample.jsonl --draft draft.jsonl --out <ディレクトリ>   （sheet.md と gold.todo.jsonl）
   check-gold    --sample sample.jsonl --gold gold.jsonl
   score         --sample sample.jsonl --gold gold.jsonl --out result   （result.json と result.md）
+  flow          --sample … --gold … --split split.json --db <news.sqlite3> --out <接頭辞>   （流れの部品 numeric・bench の出力と measure_extract を同じ指標で比べる）
 """
 from __future__ import annotations
 
@@ -46,6 +47,12 @@ def main(argv: list[str] | None = None) -> int:
     sc.add_argument("--sample", required=True)
     sc.add_argument("--gold", required=True)
     sc.add_argument("--out", required=True, help="出力の接頭辞（.json と .md を書く）")
+    fl = sub.add_parser("flow")
+    fl.add_argument("--sample", required=True)
+    fl.add_argument("--gold", required=True)
+    fl.add_argument("--split", required=True)
+    fl.add_argument("--db", required=True, help="評価用の DB の写し（mode=ro で開く）")
+    fl.add_argument("--out", required=True)
     a = ap.parse_args(argv)
 
     if a.cmd == "sample":
@@ -77,6 +84,13 @@ def main(argv: list[str] | None = None) -> int:
             print("NG", p)
         print("合格" if not problems else f"不合格（{len(problems)} 件）")
         return 0 if not problems else 1
+    if a.cmd == "flow":
+        from . import flow
+
+        out = Path(a.out).expanduser()
+        flow.run(a.sample, a.gold, a.split, a.db, Path(str(out) + ".json"), Path(str(out) + ".md"))
+        print(Path(str(out) + ".md").read_text(encoding="utf-8"))
+        return 0
     from . import score
 
     out = Path(a.out).expanduser()

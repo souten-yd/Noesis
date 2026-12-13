@@ -246,12 +246,17 @@ def cond_conflict(a: dict[str, str], b: dict[str, str]) -> bool:
     return any(a.get(k) and b.get(k) and cond_key(k, a[k]) != cond_key(k, b[k]) for k in COND_KEYS)
 
 
+def _keys(cond: dict[str, str]) -> list[str]:
+    """条件の欄の並び。標準の 7 欄を先に、測定の表だけが持つ欄（currency・vram・prompt_tokens など）をあとに（名前順）。"""
+    return [*(k for k in COND_KEYS if cond.get(k)), *sorted(k for k in cond if k not in COND_KEYS and cond.get(k))]
+
+
 def _label(cond: dict[str, str]) -> str:
-    return " / ".join(f"{COND_LABEL[k]} {cond[k]}" for k in COND_KEYS if cond.get(k)) or "条件の記載なし"
+    return " / ".join(f"{COND_LABEL.get(k, k)} {cond[k]}" for k in _keys(cond)) or "条件の記載なし"
 
 
 def _group_key(cond: dict[str, str]) -> tuple:
-    return tuple((k, cond_key(k, cond[k])) for k in COND_KEYS if cond.get(k))
+    return tuple((k, cond_key(k, cond[k])) for k in _keys(cond))
 
 
 def metric_id(kind: str, text: str, unit: str) -> str:
@@ -282,12 +287,39 @@ def resolve_things(db: Session, spec: str, scopes: list[str]) -> list:
     return out
 
 
+def _measurement_rows(db: Session, ent, scopes: list[str], metric: str) -> list[dict]:
+    """測定の表の行を、claims の行と同じ形にする（measure.read_from=measurements のとき）。出どころは文書（source・公開日・URL）。"""
+    from noesis import measure_store, things
+
+    rows = []
+    for m in measure_store.entity_measurements(db, ent.id, scopes):
+        text = f"{m['subject']} {m['metric_text']} {m['value_text']}{m['unit_text']}".strip()
+        kind = "price" if m["metric_id"].startswith("price") else "benchmark"
+        if metric:
+            ok = m["metric_id"] == metric if metric.startswith("llm.") else fold(metric) in {fold(m["metric_id"]), fold(m["unit"])} or fold(metric) in fold(text)
+            if not ok:
+                continue
+        rows.append({"source": "claim", "claim_id": None, "measurement_id": m["id"], "kind": kind, "text": text[:160], "value": m["value"], "raw": f"{m['value']:g}",
+                     "unit": m["unit"], "metric": m["metric_id"], "cond": m["cond"], "at": m["at"], "doc": m["doc_id"],
+                     "src_label": things.doc_label(m["source"] or "", m["published_at"], m["doc_id"]), "url": m["url"] or "", "grounded": True})
+    return rows
+
+
 def _claim_rows(db: Session, ent, scopes: list[str], metric: str) -> list[dict]:
-    from noesis import kg_view, things
+    from noesis import kg_view, measure_store, things
     from noesis.db import Claim
 
     rows = []
-    for c in db.scalars(select(Claim).where(Claim.entity_id == ent.id, Claim.value != "", Claim.sensitivity.in_(scopes)).order_by(Claim.id.desc()).limit(300)):
+    claims = list(db.scalars(select(Claim).where(Claim.entity_id == ent.id, Claim.value != "", Claim.sensitivity.in_(scopes)).order_by(Claim.id.desc()).limit(300)))
+    skip: set[int] = set()
+    if measure_store.read_from("compare") == "measurements":      # 測定の表を読む。取り出しが済んだ文書の claims は読まない（二重に並べない）
+        dmap = measure_store.claim_doc_ids(db, claims)
+        done = measure_store.docs_with_measurements(db, list(dmap.values()))
+        skip = {cid for cid, d in dmap.items() if d in done}
+        rows.extend(_measurement_rows(db, ent, scopes, metric))
+    for c in claims:
+        if c.id in skip:
+            continue
         num, unit = parse_value(c.value, c.text)
         if num is None or not _metric_match(metric, c.kind, c.text, unit):
             continue
@@ -358,7 +390,8 @@ def compare(db: Session, ents: list, scopes: list[str], *, metric: str = "", con
                                "min": min(vals), "max": max(vals),
                                "points": [{"value": p["value"], "at": _iso(p["at"]), "text": p["text"], "source": p["source"], **({"src": p["src_label"]} if p.get("src_label") else {}),
                                            **({"url": p["url"]} if p.get("url") else {}), **({"grounded": True} if p.get("grounded") else {}),
-                                           **({"claim_id": p["claim_id"]} if p.get("claim_id") else {}), **({"doc": p["doc"]} if p.get("doc") else {})} for p in pts[:GROUP_POINTS_MAX]]})
+                                           **({"claim_id": p["claim_id"]} if p.get("claim_id") else {}), **({"measurement_id": p["measurement_id"]} if p.get("measurement_id") else {}),
+                                           **({"doc": p["doc"]} if p.get("doc") else {})} for p in pts[:GROUP_POINTS_MAX]]})
         order = {"matching": 0, "unspecified": 1, "other": 2}
         out_groups.sort(key=lambda g: (order[g["status"]], -g["n"], g["cond_label"]))
         counts = {s: sum(1 for g in out_groups if g["status"] == s) for s in order}

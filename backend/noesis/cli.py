@@ -96,6 +96,17 @@ def _measure_migrate(args: argparse.Namespace) -> int:
 def _measure_extract(args: argparse.Namespace) -> int:
     import hashlib
 
+    if args.all:
+        _use_data_dir(args)
+        from noesis import measure_job, writer
+
+        print(measure_job.run_all(args.limit))
+        writer.shutdown()      # meas_v の印（まとめ書きの分）を書き切る
+        return 0
+    if not args.article:
+        print("--article か --all が要ります", file=sys.stderr)
+        return 2
+
     from sqlalchemy import select
 
     from noesis import db, kg, measure_extract, measure_store, numeric, store
@@ -424,7 +435,9 @@ def main(argv: list[str] | None = None) -> int:
     mm.add_argument("--limit", type=int, default=None, help="処理する主張の件数（省略すると全件）")
     mm.set_defaults(func=_measure_migrate)
     me = sub.add_parser("measure-extract", help="1 記事から規則で測定を取り出す（LLM なし。既定は表示だけ）")
-    me.add_argument("--article", type=int, required=True, help="記事の id（必須）")
+    me.add_argument("--article", type=int, default=0, help="記事の id（--all のときは不要）")
+    me.add_argument("--all", action="store_true", help="取り出しが済んだ全記事（古い記事も）を測定の表へ保存する（印があるので止めても続きから。--limit は記事の数。ハブを止めてから）")
+    me.add_argument("--data-dir", default="")
     me.add_argument("--save", action="store_true", help="指定したときだけ測定の表へ保存する（既定は表示だけ）")
     me.add_argument("--limit", type=int, default=0,
                     help="表示・保存する測定の上限（0 は記事の全件。既定 0）")

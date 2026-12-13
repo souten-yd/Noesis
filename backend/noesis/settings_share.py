@@ -22,7 +22,7 @@ SHARED: tuple[tuple[str, ...], ...] = (
     ("llm", "analysis", "relation_pass"), ("llm", "analysis", "verify"), ("llm", "analysis", "verify_add"),
 )
 LOCAL: tuple[tuple[str, ...], ...] = (
-    ("rest",), ("storage",), ("link",), ("load",), ("peer",),
+    ("rest",), ("storage",), ("link",), ("load",), ("peer",), ("measure",),      # measure: 機械ごと（QNAP は CPU が遅く、読む元の切り替えも機械ごとに写しで確かめてから）
     ("translate", "engine"), ("translate", "threads"), ("translate", "batch"), ("translate", "beam"), ("translate", "cpu_isa"),
     ("map", "limits"),
     ("llm", "gateway"),
