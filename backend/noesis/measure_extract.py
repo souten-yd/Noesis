@@ -149,11 +149,17 @@ def _grouped_value(raw: str) -> float | None:
     return total if math.isfinite(total) else None
 
 
+# 「8× RTX PRO 5000」「4× H200」の 8×・4× は機材の台数で、倍率の測定ではない（直後が大文字か数字で始まる名前のとき。「2× faster」は倍率のまま）。
+_HW_COUNT = re.compile(r"[×x]\s+(?:[A-Z]|\d)[A-Za-z0-9-]*")
+
+
 def _counter_after(s: str, end: int) -> bool:
     """数の直後が助数詞・日付・章番号なら True（測定の値ではない）。
 
     「1,234日本円」の「日」のように、より長い既知の単位の頭文字であるときは助数詞としない。
     """
+    if _HW_COUNT.match(s, end):
+        return True
     m = _COUNTER.match(s, end)
     if not m:
         return False
@@ -430,7 +436,8 @@ def budget(ambiguous_count: int) -> dict[str, int]:
 
 # ---- S4（規則の結び付け）・S6（原文の揃え）: MEASUREMENT 3.2 / 3.3 ----
 
-_SENTENCE_END = re.compile(r"[。．！？!?\n]")
+# 英文の文末（ピリオドの後ろに空白と大文字・数字でない略語の後ろ）も文を切る。切らないと 1 行の英語の段落が 1 文になり、別の測定の条件が同じ文として混ざる（MEASUREMENT 0 章 P4）。
+_SENTENCE_END = re.compile(r"[。．！？!?\n]|(?<=[A-Za-z0-9%)\]\"”])(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\betc)(?<!\bFig)(?<!\bNo)(?<!\bapprox)(?<!\b[A-Z])\.[ \t]+(?=[A-Z\"“(\[])")
 _CLAUSE_SPLIT = re.compile(r"、|,|;|；|\bwith\b|\bon\b|\busing\b", re.I)
 _SHARED_WORDS = re.compile(r"すべて|共通|全体|\ball\b|\bsame\b|\balways\b", re.I)
 _PRICE_KEYS = frozenset(mv.DOMAINS["price"])
@@ -738,12 +745,44 @@ def _shared_candidates(ctx: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         phrase = False
         if block.get("kind") in ("heading", "caption", "footnote"):
             phrase = True
+        elif block.get("kind") == "code":
+            phrase = False            # コマンドの引数（--gpus all）の「all」は「すべての測定に共通」の句でない
         else:
             _sent, clause = _span_in(ctx, cond["start"], cond["end"])
             phrase = bool(_SHARED_WORDS.search(ctx["text"][clause[0]:clause[1]]))
         if phrase:
             out.setdefault(cond["key"], []).append(cond)
     return out
+
+
+_COMMA_SPLIT = re.compile(r"、|,(?!\d{3})|;|；")
+
+
+def _comma_spans(text: str, start: int, end: int) -> list[tuple[int, int]]:
+    """読点・コンマ・セミコロンだけで切った範囲。with/on/using は切らない（「939 ms on 8× RTX PRO 5000」の条件は 939 ms のもの）。"""
+    out, last = [], start
+    for m in _COMMA_SPLIT.finditer(text, start, end):
+        if m.start() > last:
+            out.append((last, m.start()))
+        last = m.end()
+    if last < end:
+        out.append((last, end))
+    return out or [(start, end)]
+
+
+def _owned_by_other(text: str, clauses: list[tuple[int, int]], numbers: list[dict], cond: dict, number: dict) -> bool:
+    """条件が、別の数値を含む節の中にあるか（その条件はその数値のもの。同じ文に値が 1 つだけでも、他の節の数値へは借りない。MEASUREMENT 0 章 P4）。
+    条件の直前直後の数（「8× RTX PRO 5000」の 8×）は条件の一部の数なので、持ち主の数値に数えない。"""
+    a, b = _span_at(clauses, cond["start"], (cond["start"], cond["end"]))
+    if a <= number["start"] < b:
+        return False
+    for n in numbers:
+        if n is number or not (a <= n["start"] < b):
+            continue
+        if 0 <= cond["start"] - n["end"] <= 3 or 0 <= n["start"] - cond["end"] <= 3:
+            continue
+        return True
+    return False
 
 
 def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
@@ -783,6 +822,8 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
         row_ids, header, head_cell = set(), None, None
         near = list(sent_conds)
 
+    clauses = _comma_spans(text, sent[0], sent[1])
+    cand_numbers = ctx["cand"]["numbers"]
     per_key_sent: dict[str, set[str]] = {}
     for cond in sent_conds:
         per_key_sent.setdefault(cond["key"], set()).add(cond["value_norm"])
@@ -801,7 +842,7 @@ def _bind_conditions(ctx: dict[str, Any], number: dict[str, Any]):
         if not scope:
             if clause[0] <= cond["start"] < clause[1]:
                 scope, rank = "explicit", 3
-            elif len(per_key_sent.get(key, ())) == 1:
+            elif len(per_key_sent.get(key, ())) == 1 and not _owned_by_other(text, clauses, cand_numbers, cond, number):
                 scope, rank = "explicit", 3
             elif id(cond) in shared_ids:
                 scope, rank = "shared", 1
