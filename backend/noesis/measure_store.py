@@ -125,6 +125,7 @@ PRODUCT_TYPES = ("model", "software", "product", "game")      # 測定の持ち�
 ORG_TYPES = ("org",)
 SENTENCE_MAX_DISTANCE = 90      # 同じ文の中でも、数値からこれ以上離れた物には結ばない（文字数）
 BIND_GENERIC_SENTENCE = False   # subject が小文字の一般名詞のとき、同じ文の製品へ近さで結ぶか（False＝結ばない）
+NAMED_MAX_GAP = 200             # subject（物の名前の形）の終わりから数値までの文字数がこれを超えるときは結ばない（同じ文でも、長い列挙・機器の一覧〔inxi の出力など〕では別の項目の数。評価 2026-12-14: 100 文字以上離れた結び付けは約半数が誤り・200 文字以上はほぼ全部が誤り）
 BIND_ORG = False          # subject が会社にしか当たらないとき、会社に結ぶか（False＝結ばない。評価 2026-12-13: 結ぶと「会社の製品の数値」が会社に並び、結んだ物の正しさが下がった）
 _CODEISH = re.compile(r"--|`|=|[a-z0-9]+_[a-z0-9_]+|[/\\]\w|\w\.\w+\(|\{|\}|<|>")
 _ACRONYM = re.compile(r"[A-Z]{2,5}")
@@ -187,7 +188,7 @@ def _mention_ok(name: str, subject: str) -> bool:
     return False
 
 
-def _mentions(text: str, lo: int, hi: int, products: list[tuple[int, str]], cell: tuple[int, int] | None, head: tuple[int, int] | None, at: int) -> dict[int, int]:
+def _mentions(text: str, lo: int, hi: int, products: list[tuple[int, str]], cell: tuple[int, int] | None, head: tuple[int, int] | None, at: int, end_at: int = 0) -> dict[int, int]:
     """text[lo:hi] に出る製品の物 → 数値（at）からの近さ（文字数）。表の行（cell・head が与えられたとき）は、数値のセルと行頭のセルの中の言及だけ。"""
     low = text[lo:hi].casefold()
     near: dict[int, int] = {}
@@ -198,8 +199,10 @@ def _mentions(text: str, lo: int, hi: int, products: list[tuple[int, str]], cell
             q = lo + m.start()
             if cell is not None and not ((cell[0] <= q <= cell[1]) or (head is not None and head[0] <= q <= head[1])):
                 continue
-            if (q > lo and low[m.start() - 1].isalnum() and nl[0].isalnum() and nl[0].isascii()) or (m.end() < len(low) and low[m.end()].isalnum() and nl[-1].isalnum() and nl[-1].isascii()):
-                continue                  # 別の語の一部（macOS の mac）は言及でない
+            if (q > lo and (low[m.start() - 1].isalnum() or low[m.start() - 1] == "_") and nl[0].isalnum() and nl[0].isascii()) or (m.end() < len(low) and (low[m.end()].isalnum() or low[m.end()] == "_") and nl[-1].isalnum() and nl[-1].isascii()):
+                continue                  # 別の語の一部（macOS の mac・関数名 sqlite_put_sky_patch の sqlite）は言及でない
+            if cell is None and q >= end_at and not _AFTER_OWNER.match(text[end_at:q]):
+                continue                  # 数値より後ろの言及は持ち主でない（「32MB SPI NOR flash … Ubuntu 26.04」）。「1,599 ドルの MacBook」「$20 for Claude」のようにつながるときだけ持ち主
             d = min(abs(q - at), abs(q + len(nl) - at))
             best = d if best is None else min(best, d)
         if best is not None:
@@ -207,12 +210,29 @@ def _mentions(text: str, lo: int, hi: int, products: list[tuple[int, str]], cell
     return near
 
 
+_AFTER_OWNER = re.compile(r"^(?![^、。,.;:!?！？\n]{0,40}(?:[はがをにでともへ]|から|より|\b(?:from|with|by|vs|than|to|in|at|as|and|but|or|that|which|is|are|was|were|has|have)\b))[^、。,.;:!?！？\n（）()]{0,40}$", re.I)      # 数値（と単位）の直後から言及までが、読点・文を切る記号・格助詞・前置詞・動詞をはさまない短い名詞句だけ（「15.6 型ゲーミングノートPC『X』」「55-inch F8D Fire TV」「$20 for Claude」）。日本語・英語とも持ち主が数値の後ろに続く形
 _VENUE_BEFORE = re.compile(r"(?:\bon|\bat|\bfrom|\bvia|@)\s*$", re.I)
 _VARIANT_AFTER = re.compile(r"(?:[-_/][A-Za-z0-9]|[ \t]+[A-Z][A-Za-z0-9]*\b)")
 
 
+TABLE_ROW_MAX_CHARS = 600       # 表の行がこれより長いときは表でなく、セルに貼られた出力・ログ（inxi の出力など）。行・セルで持ち主を決めず、文章と同じに扱う
+
+
 def _in_table(blocks: list[dict], d: dict) -> bool:
-    return any(b.get("id") == d.get("block_id") and b.get("kind") == "table_row" for b in blocks)
+    return any(b.get("id") == d.get("block_id") and b.get("kind") == "table_row" and b.get("end", 0) - b.get("start", 0) <= TABLE_ROW_MAX_CHARS for b in blocks)
+
+
+def _too_far(d: dict, in_table: bool = False) -> bool:
+    """subject（数値の前にある言及）から数値までが NAMED_MAX_GAP 文字を超えるか（表の行は除く）。"""
+    a, b = d.get("subject_end"), d.get("span_start")
+    return a is not None and b is not None and not in_table and 0 <= b - a > NAMED_MAX_GAP
+
+
+def _after_the_number(text: str, d: dict, in_table: bool = False) -> bool:
+    """subject の言及が数値より後ろにあり、つながる語（の・for・的な短い名詞句）でない形か（表の行は除く）。"""
+    a = d.get("subject_start")
+    end = d.get("span_end") or 0
+    return a is not None and a >= end and not in_table and not _AFTER_OWNER.match(text[end:a])
 
 
 def _not_the_owner(text: str, d: dict, in_table: bool = False) -> bool:
@@ -287,7 +307,7 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
                 # 小文字の一般名詞（table）が持ち主の数を、同じ文の別の物に結ばない。記事の物そのもの（製品の種類）なら（imatrix・tractor）その物に結ぶ。
                 # コード・部品の総称の略語（VRAM）は同じ文の製品へ（空の subject と同じ）
                 hit = by_key.get(sk) or set()
-                if len(hit) == 1 and type_of.get(next(iter(hit))) in PRODUCT_TYPES:
+                if len(hit) == 1 and type_of.get(next(iter(hit))) in PRODUCT_TYPES and not (text and _after_the_number(text, d, _in_table(blocks, d))):
                     d["entity_id"], d["entity_match"] = next(iter(hit)), "exact"
                     stat["exact"] += 1
                 else:
@@ -295,6 +315,9 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
                 continue
         if named and text and (chosen is not None or org is not None) and _not_the_owner(text, d, _in_table(blocks, d)):
             chosen = org = None            # 数値の持ち主でない（売り場・派生の別の型番）。結ばない
+            stat["blocked"] += 1
+        elif named and (chosen is not None or org is not None) and _too_far(d, _in_table(blocks, d)):
+            chosen = org = None            # subject が数値から遠すぎる（長い列挙・機器の一覧）。結ばない
             stat["blocked"] += 1
         if not named and text and d.get("span_start") is not None:
             # subject が空・物の名前でないときだけ: 同じ文（表の行は数値のセルと行頭のセル）に出る製品のうち、数値に一番近い 1 つ（同じ距離で別の物が並べば決めない）
@@ -311,7 +334,7 @@ def bind_entities(drafts: list[dict], entities: list[tuple], text: str = "") -> 
                     head = next(((c["start"], c["end"]) for c in block["cells"] if c["col"] == 0), None)
                     if cell is None:
                         lo = hi = at
-            near = _mentions(text, lo, hi, products, cell, head, at) if hi > lo else {}
+            near = _mentions(text, lo, hi, products, cell, head, at, d.get("span_end") or at) if hi > lo else {}
             if near:
                 top = min(near.values())
                 tops = [i for i, dist in near.items() if dist == top]
@@ -482,6 +505,23 @@ def _extractor_family(extractor: str) -> str:
     return str(extractor or "").split(":", 1)[0]
 
 
+def _draft_fingerprint(doc_id, draft: dict) -> str:
+    pairs = [(c["key"], c.get("value_norm", "")) for c in draft.get("conds", [])]
+    return fingerprint(doc_id, draft.get("entity_id"), draft.get("subject_text", ""), draft["metric_id"],
+                       draft["value"], draft.get("unit", ""), pairs,
+                       draft.get("block_id", ""), draft.get("span_start"),
+                       value_min=draft.get("value_min"), value_max=draft.get("value_max"))
+
+
+def _existing_fingerprints(db: Session, fps: list[str]) -> set[str]:
+    """fps のうち、測定の表に既にある指紋（fingerprint の一意の索引で引く。500 件ずつ）。"""
+    uniq = sorted(set(fps))
+    found: set[str] = set()
+    for i in range(0, len(uniq), 500):
+        found.update(db.scalars(select(Measurement.fingerprint).where(Measurement.fingerprint.in_(uniq[i:i + 500]))))
+    return found
+
+
 def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule:c3",
                 conflicts=None, supersede: bool = True) -> dict:
     """C3b の下書きを測定の表へ保存する（MEASUREMENT 2.2・2.7・6 章 C3b）。
@@ -510,7 +550,8 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     stated_at = doc.published_at if doc else None
 
     # 指紋は DB で一意。別の版・別の文書の指紋とも混ぜず、既にある指紋は足さない。
-    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 全指紋（本番で約 8.5 万件）を毎回読まない（QNAP の読み書きを最小に）。この記事の下書きの指紋だけを、一意の索引で引く（結果は全件を読むのと同じ）。
+    existing = _existing_fingerprints(db, [_draft_fingerprint(doc_id, d) for d in drafts])
     # 失効の判定は保存の前の状態で行う（この回で足した行を「同じ本文」と数えない）。
     before = list(db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)))
     planned: set[str] = set()
@@ -518,11 +559,7 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     draft_by_fp: dict[str, dict] = {}
     for index, draft in enumerate(drafts):
         conds = draft.get("conds", [])
-        pairs = [(c["key"], c.get("value_norm", "")) for c in conds]
-        fp = fingerprint(doc_id, draft.get("entity_id"), draft.get("subject_text", ""), draft["metric_id"],
-                         draft["value"], draft.get("unit", ""), pairs,
-                         draft.get("block_id", ""), draft.get("span_start"),
-                         value_min=draft.get("value_min"), value_max=draft.get("value_max"))
+        fp = _draft_fingerprint(doc_id, draft)
         planned.add(fp)
         draft_by_fp.setdefault(fp, draft)
         if fp in existing:

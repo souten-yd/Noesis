@@ -59,8 +59,11 @@ _COUNTER = re.compile(
 _APPROX = re.compile(r"(?:約|およそ|about|around|approximately|approx\.?|~|〜)\s*$", re.I)
 # 位取りを含む日本語の数（5万9800・1億2000万・3千500・1,234万）。数字だけの列より先に 1 つの数として読む。
 _JP_GROUP = re.compile(
-    r"(?<![\d.,])((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[万億千])+(?:\d+(?:,\d{3})*(?:\.\d+)?)?)(?![\d.])")
-_JP_SCALE = {"千": 1000, "万": 10000, "億": 100000000}
+    r"(?<![\d.,])((?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[万億兆千])+(?:\d+(?:,\d{3})*(?:\.\d+)?)?)(?![\d.])")
+_JP_SCALE = {"千": 1000, "万": 10000, "億": 100000000, "兆": 10 ** 12}
+# 英語の尺度の語（9.16 billion・$2bn）。数に掛けて 1 つの値にする（掛けないと 9.16 ドルになる）。M・B・K は大きさ・モデルの大きさ（35B）・文脈長（16K）と紛れるので扱わない。
+_SCALE_WORDS = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12, "mn": 1e6, "bn": 1e9, "tn": 1e12}
+_SCALE_AFTER = re.compile(r"[ \t]*(thousand|million|billion|trillion|mn|bn|tn)(?![A-Za-z0-9])", re.I)
 # 日付・時刻の並び。年月日の助数詞の無い形（2026/11/29・2026-11-29・12:30）も測定の値にしない。
 _DATE_TOKEN = re.compile(
     r"(?<!\d)(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|"
@@ -137,7 +140,7 @@ def _grouped_value(raw: str) -> float | None:
     """位取りを含む日本語の数（5万9800）を 1 つの数にする。読めなければ None。"""
     total = 0.0
     pos = 0
-    for m in re.finditer(r"(\d+(?:\.\d+)?)([万億千])", raw.replace(",", "")):
+    for m in re.finditer(r"(\d+(?:\.\d+)?)([万億兆千])", raw.replace(",", "")):
         total += float(m.group(1)) * _JP_SCALE[m.group(2)]
         pos = m.end()
     tail = raw.replace(",", "")[pos:]
@@ -182,7 +185,34 @@ _PROGRESS_AFTER = re.compile(r"[ \t]*%[ \t]*\]")
 _MATH_AFTER = re.compile(r"(?:\.{3}|…)?\$")
 
 
+# 設定値・状態の符号・選択肢の値（測った値でない）。形で決める。①大文字の識別子（SSE_TOKEN_TTL）が同じ節の直前にある数＝その設定の値　②「既定・default」の直後の数＝既定値　③「HTTP 500」「500s:」＝状態の符号　④引用符の中の選択肢（"1hour"・'5m'）
+_SETTING_ID = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,}[0-9]*(?:_[A-Z]{2,}[0-9]*)+(?![A-Za-z0-9_])")      # 各区間が英大文字 2 字以上（Q4_K_M・FP8_E4M3 の量子化名は除く）
+_SETTING_ASSIGN = re.compile(_SETTING_ID.pattern + r"[\s=:：、,，（(）)|＝]*(?:既定値?|デフォルト値?|初期値|(?i:default)\w*)?[\s=:：は]*$")      # 識別子と数の間が記号・既定の語だけ（「SSE_TOKEN_TTL、既定 3600」「MAX_TOKENS=4096」。「RUN_FINISHED SUCCEEDED 104617ms」は間に語があるので設定でない）
+_DEFAULT_BEFORE = re.compile(r"(?:既定値?|デフォルト値?|初期値|初期設定|\bdefaults?(?:\s+(?:to|is|value|of))?)\s*[:=は(（]?\s*$", re.I)
+_STATUS_BEFORE = re.compile(r"(?:\bHTTP(?:/\d(?:\.\d)?)?|\bstatus(?:\s+code)?|\berror(?:\s+code)?|エラー(?:コード)?|ステータス(?:コード)?)\s*[:=]?\s*$", re.I)
+_QUOTE_AFTER = re.compile(r"[ \t]*[A-Za-z]{0,10}[\"']")
+
+
+def _setting_or_status(s: str, start: int, end: int) -> bool:
+    before = s[max(0, start - 60):start]
+    if _DEFAULT_BEFORE.search(before) or _SETTING_ASSIGN.search(before):
+        return True
+    raw = s[start:end]
+    if re.fullmatch(r"[1-5]\d\d", raw) and (_STATUS_BEFORE.search(before) or s[end:end + 2] == "s:"):
+        return True
+    return start > 0 and s[start - 1] in "\"'" and bool(_QUOTE_AFTER.match(s, end))
+
+
+# 識別子の中の大きさ（qwen3.5:9b・granite-docling-v2-2b・gemma-3-12b-it）は、モデルの大きさで測った値でない（メモリの 9 B にしない）。名前の一部として「:」「-」「/」でつながる英数字の直後の数＋ b/B。
+_ID_SIZE_BEFORE = re.compile(r"[A-Za-z0-9.][:/_-]$")
+_ID_SIZE_AFTER = re.compile(r"[bB](?![A-Za-z0-9]*[A-Za-z]{3})(?=$|[^A-Za-z0-9]|-)")
+
+
 def _non_measure(s: str, start: int, end: int) -> bool:
+    if _ID_SIZE_BEFORE.search(s, max(0, start - 2), start) and _ID_SIZE_AFTER.match(s, end):
+        return True                       # 識別子の中のモデルの大きさ（ollama:ollama/qwen3.5:9b）
+    if _setting_or_status(s, start, end):
+        return True                       # 設定値（SSE_TOKEN_TTL・既定 3600 秒）・状態の符号（HTTP 500）・選択肢（"1hour"）
     if _COMPOUND_BEFORE.search(s, max(0, start - 14), start) and _TIME_UNIT_AFTER.match(s, end):
         return True                       # 「13 min 11 s」「1h 30m」の後ろの組は、前の組と合わせて 1 つの時間（単独の 11 秒にしない）
     if _PROGRESS_BEFORE.search(s, max(0, start - 3), start) and _PROGRESS_AFTER.match(s, end):
@@ -313,23 +343,25 @@ def candidates(blocks: list[dict[str, Any]], known_names: list[str] | None = Non
                 continue
             if any(a < m.end() and m.start() < b for a, b in special):
                 continue
-            unit, unit_span = _unit(s, m.start(), m.end())
+            scaled = _SCALE_AFTER.match(s, m.end())
+            me = scaled.end() if scaled else m.end()      # 尺度の語（billion）までを 1 つの数として読む
+            unit, unit_span = _unit(s, m.start(), me)
             if (unit_span is not None and block.get("kind") == "list"
                     and s[m.end():unit_span[0]].strip() == "-"):
                 unit, unit_span = "", None     # 箇条書きの「13-inch MacBook Air」は製品の名前で、寸法の値ではない
-            start, end, value_text = _source(block, at, m.start(), m.end())
+            start, end, value_text = _source(block, at, m.start(), me)
             unit_text = ""
             unit_start = unit_end = None
             if unit_span is not None:
                 unit_start, unit_end, unit_text = _source(block, at, unit_span[0], unit_span[1])
             try:
-                value = float(mq.decimal_value(m.group()))
+                value = float(mq.decimal_value(m.group())) * (_SCALE_WORDS[scaled.group(1).lower()] if scaled else 1)
             except ValueError:
                 continue
             numbers.append({"value": value, "value_min": None, "value_max": None,
                             "value_text": value_text, "unit": unit, "unit_text": unit_text,
                             "unit_start": unit_start, "unit_end": unit_end,
-                            "counter": (_counter_after(s, m.end()) or _inside(m.start(), m.end(), date_spans)
+                            "counter": (_counter_after(s, me) or _inside(m.start(), me, date_spans)
                                         or _inside(m.start(), m.end(), decades)
                                         or _name_or_assignment(s, m.start(), m.end(), unit)
                                         or _non_measure(s, m.start(), m.end())),
@@ -763,10 +795,14 @@ def _metric_for(ctx: dict[str, Any], number: dict[str, Any]) -> tuple[str, str]:
     return _default_metric(number["unit"]), ""
 
 
+def _word_char(c: str) -> bool:
+    return c.isascii() and (c.isalnum() or c == "_")
+
+
 def _inside_word(s: str, a: int, b: int) -> bool:
-    """s[a:b] の前後が、ASCII の英数字どうしでつながっているか（別の語の一部）。"""
-    left = a > 0 and s[a - 1].isascii() and s[a - 1].isalnum() and s[a].isascii() and s[a].isalnum()
-    right = b < len(s) and s[b].isascii() and s[b].isalnum() and s[b - 1].isascii() and s[b - 1].isalnum()
+    """s[a:b] の前後が、ASCII の英数字・下線どうしでつながっているか（別の語の一部。macOS の mac・関数名 sqlite_put_x の sqlite）。"""
+    left = a > 0 and _word_char(s[a - 1]) and _word_char(s[a])
+    right = b < len(s) and _word_char(s[b]) and _word_char(s[b - 1])
     return left or right
 
 
@@ -808,7 +844,33 @@ _GAP_BREAK = re.compile(r"[。．！？!?\n]|\.[ \t]")
 def _is_proper_name(tok: str) -> bool:
     if re.fullmatch(r"[A-Z]{2,5}|[a-z]{1,2}[A-Z]{2,5}", tok) or not mv.unit_dim(tok).startswith("unit:") or re.search(r"-[a-z]{3,}$", tok):
         return False                      # 略語・単位（GiB・GbE）・形容の語（Rust-based）は固有名でない
+    if re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9.]+){2,}", tok) and re.search(r"\d", tok):
+        return True                       # 小文字の識別子（deepseek-r1-distill-qwen-14b・qwen3-14b）は型番つきの名前
     return bool(re.match(r"[A-Z][a-z]", tok) or (tok[0].isupper() and re.search(r"\d", tok)) or re.search(r"[a-z][A-Z]", tok))
+
+
+# 名前の直後が「X 風の」「X 搭載の」「X と比べ」のように、名前を別の物の修飾・比べる相手にする形。語の表で発動させず、名前の直後の文法の形（接尾辞＋の・比べる語）で決める。
+_MODIFIER_OF = re.compile(r"\s*(?:風|製|搭載|向け|用|入り|付き|対応|採用|準拠|由来|ベース)の|[ \t]*[-\u2010-\u2015](?:like|based|powered|style|inspired|compatible|equipped|enabled)\b|[ \t]+(?:like|style)\s", re.I)
+_COMPARE_AFTER = re.compile(r"\s*(?:と比べ|と比較|に比べ|に対し|を基準|より|vs\.?|versus|対|compared (?:to|with)|against)", re.I)
+_CASE_PARTICLE = re.compile(r"[ぁ-んァ-ヶ一-龥A-Za-z0-9）)」』][がもをにでとへ](?![はのてた])")
+
+
+def _attribute_phrase(gap: str, skip: int) -> str:
+    """subject と数値の間（gap。skip 文字目から有効）が、subject を別の物の部品・属性・修飾・比べる相手にする形なら、その句（無ければ空）。
+    ①「S 風の・搭載の・向けの NP」と「S と比べ・より・vs …」: S は修飾・比べる相手で、続く数は別の物のもの。
+    ②「S の X の Y が・も・を・に… 数」: S の部品 X の Y のように の が入れ子になった NP が自分の格助詞（は以外）をもつ別の主語・目的語で、数はその NP のもの（「S の主人公の家に似た実在の家が 1億円」）。「S の NP は 数」「S の NP 数」「S の 2TBモデルが 数」は S の属性・版なので結ぶ。"""
+    rest = gap[skip:] if skip else gap
+    rest = _LEAD_PAREN.sub("", rest, count=1) if _LEAD_PAREN.match(rest) else rest
+    m = _MODIFIER_OF.match(rest) or _COMPARE_AFTER.match(rest)
+    if m:
+        return rest[:12].strip() or m.group().strip()
+    m = re.match(r"\s*(?:の|[’']s\b)\s*(?P<np>\S.*)$", rest, re.S)
+    if m:
+        np = m.group("np")
+        pm = _CASE_PARTICLE.search(np)
+        if pm and pm.start() >= 1 and "の" in np[:pm.start()]:      # 「S の X の Y が」の入れ子（S の 2TBモデルが・S の限定商品として は S の別の版・商品なので結ぶ）
+            return np[:pm.end()][:12]
+    return ""
 
 
 def _foreign_name(ctx: dict[str, Any], subject: dict[str, Any] | None, number: dict[str, Any]) -> str:
@@ -820,6 +882,9 @@ def _foreign_name(ctx: dict[str, Any], subject: dict[str, Any] | None, number: d
         return ""                         # 表の行は行・セルで持ち主が決まる
     text, a, b = ctx["text"], subject["end"], number["start"]
     cut = max((m.end() for m in _GAP_BREAK.finditer(text, a, b)), default=a)
+    attr = "" if cut > a else _attribute_phrase(text[a:b], 0)      # 文を切る語が間にあれば別の文
+    if attr:
+        return attr
     if cut == a:
         paren = _LEAD_PAREN.match(text, a, b)      # 名前の直後の括弧（型番・別名・略称）は名前の一部
         cut = paren.end() if paren else a

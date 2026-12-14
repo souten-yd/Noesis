@@ -597,3 +597,21 @@ def test_entity_measurements_merges_table_repeats(client):
         assert db.scalar(select(func.count(Measurement.id))) == 3
         got = measure_store.entity_measurements(db, ent, ["public"])
         assert sorted(m["value"] for m in got) == [60.0, 61.0]
+
+
+def test_existing_fingerprints_are_looked_up_by_index_not_by_reading_the_whole_table(client):
+    """目的: save_drafts が全指紋を読まず（QNAP の読み書きを最小に）、この記事の下書きの指紋だけを一意の索引で引くこと。結果は全件を読む旧い形と同じ（既にある指紋は足さない・別の文書の同じ指紋の行も足さない・500 件を超える下書きでも分けて引く）。
+    根拠: 2026-12-14（1 記事ごとに全指紋 約 8.5 万件を読み、300 記事の流しが 85 秒・1,800 万行。索引で引くと 11 秒・520 行）。"""
+    article = art(1, [("Foo", "model")])
+    doc_id = _doc_id(article)
+    drafts = _drafts("R9700 で 60 tok/s が出た。\n")
+    with news_db.session() as db:
+        measure_store.save_drafts(db, doc_id=doc_id, doc_hash="h1", drafts=drafts)
+        db.commit()
+        fps = [measure_store._draft_fingerprint(doc_id, d) for d in drafts]
+        assert measure_store._existing_fingerprints(db, fps + ["nope"]) == set(fps)
+        many = [f"x{i}" for i in range(1203)]
+        assert measure_store._existing_fingerprints(db, many + fps) == set(fps)      # 500 件ずつの分割をまたいでも同じ
+        assert measure_store._existing_fingerprints(db, []) == set()
+        again = measure_store.save_drafts(db, doc_id=doc_id, doc_hash="h1", drafts=drafts)
+        assert again["added"] == 0 and again["skipped"] == len(drafts)

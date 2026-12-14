@@ -2,7 +2,7 @@
 
 取り込みの後（service._after_save）に、取り出し（extract）が済んだ記事の本文から `measure_extract.analyze` を 1 記事 1 回流し、
 測定の表（measurements・measurement_conds・measurement_conflicts）へ**まとめて 1 回の書き込み**で保存する。
-- 対象: extract_v が最新・event でない・代表の記事（dup_of なし）・meas_v が 0（または 13 で本文が取れた・旧い版の 1・2・11・12＝結び付けのやり直し）。印は news_items.meas_v（13＝題・抜粋・14＝本文。版 1 は 1・2、版 2 は 11・12）。
+- 対象: extract_v が最新・event でない・代表の記事（dup_of なし）・meas_v が 0（または 15 で本文が取れた・旧い版の 1・2・11・12・13・14＝結び付けのやり直し）。印は news_items.meas_v（15＝題・抜粋・16＝本文。版 1 は 1・2、版 2 は 11・12、版 3 は 13・14）。
 - 取り直し: 本文の hash（doc_hash）が前と違うときだけ（save_drafts が supersede する）。同じ hash の再保存は何も足さない（冪等）。
 - CPU: 1 記事 約 12 ms（この PC。QNAP は MEASUREMENT.md に実測）。1 回の実行は MAX_PER_RUN 記事まで。LLM の枠・用途の割り当ては使わない。
 - 設定 measure.extract_enabled（既定 入）。読む側の切り替え（measure.read_from）とは別。取り出しは加算だけなので、claims の答えは変わらない。
@@ -27,8 +27,8 @@ logger = logging.getLogger("noesis.measure")
 BATCH = 50                      # 1 回の書き込み（1 トランザクション）にまとめる記事の数
 MAX_PER_RUN = 300               # 1 回の実行で見る記事の上限（約 4 秒の CPU・この PC）
 SCAN_MAX = 600
-DONE_EXCERPT, DONE_BODY = 13, 14          # 結び付けの版 3（2026-12-13: 別の固有名が挟まる値・順位とたとえの数・文章のセルの数・小文字の一般名詞の subject）。版 1 の印は 1・2、版 2 は 11・12 で、もう一度流して結び付けを直す（指紋が違う行は superseded になる）
-LEGACY_DONE = (1, 2, 11, 12)
+DONE_EXCERPT, DONE_BODY = 15, 16          # 結び付けの版 4（2026-12-14: 数の持ち主が部品・修飾・比べる相手の値・設定値と状態の符号と選択肢の数・尺度の語〔billion・兆〕を掛ける・数値より後ろの言及を持ち主にしない）。版 1 の印は 1・2、版 2 は 11・12、版 3 は 13・14 で、もう一度流して結び付けを直す（指紋が違う行は superseded になる）
+LEGACY_DONE = (1, 2, 11, 12, 13, 14)
 EXTRACTOR = "rule:c3"
 
 
@@ -59,7 +59,7 @@ def article_text(title: str, summary: str, body: str) -> str:
 
 def _marked(row) -> bool:
     v = row.meas_v or 0
-    return v >= DONE_BODY or (v == DONE_EXCERPT and not row.body_state)      # 旧い版の印（1・2・11・12）は済みでない＝結び付けをやり直す
+    return v >= DONE_BODY or (v == DONE_EXCERPT and not row.body_state)      # 旧い版の印（1・2・11〜14）は済みでない＝結び付けをやり直す
 
 
 def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | None = None) -> list[dict]:
@@ -70,9 +70,15 @@ def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | Non
                                (NewsItem.meas_v == 0) | NewsItem.meas_v.in_(LEGACY_DONE) | ((NewsItem.meas_v == DONE_EXCERPT) & (NewsItem.body_state == 1)))
     if newer_than is not None:
         q = q.where(NewsItem.published_at >= newer_than)
+    skip_ids = skip or set()
+    if 0 < len(skip_ids) <= 900:
+        q = q.where(NewsItem.id.notin_(skip_ids))      # 済みの記事は SQL で除く（毎回、済みの数だけ余分に読み直さない）
+        scan = SCAN_MAX
+    else:
+        scan = SCAN_MAX + len(skip_ids)               # 済みが多い（--all の後半）ときは従来どおり多めに読んで除く
     with news_db.session() as db:
         coord = writer.get()
-        rows = db.scalars(q.order_by(NewsItem.published_at.desc()).limit(SCAN_MAX + len(skip or ()))).all()
+        rows = db.scalars(q.order_by(NewsItem.published_at.desc()).limit(scan)).all()
         items = [store.item_dict(r) for r in rows if r.id not in (skip or set()) and not _marked(coord.effective(r))][:limit]
     bodies = full_bodies([i["id"] for i in items])
     out = []
