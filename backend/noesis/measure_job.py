@@ -70,9 +70,15 @@ def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | Non
                                (NewsItem.meas_v == 0) | NewsItem.meas_v.in_(LEGACY_DONE) | ((NewsItem.meas_v == DONE_EXCERPT) & (NewsItem.body_state == 1)))
     if newer_than is not None:
         q = q.where(NewsItem.published_at >= newer_than)
+    skip_ids = skip or set()
+    if 0 < len(skip_ids) <= 900:
+        q = q.where(NewsItem.id.notin_(skip_ids))      # 済みの記事は SQL で除く（毎回、済みの数だけ余分に読み直さない）
+        scan = SCAN_MAX
+    else:
+        scan = SCAN_MAX + len(skip_ids)               # 済みが多い（--all の後半）ときは従来どおり多めに読んで除く
     with news_db.session() as db:
         coord = writer.get()
-        rows = db.scalars(q.order_by(NewsItem.published_at.desc()).limit(SCAN_MAX + len(skip or ()))).all()
+        rows = db.scalars(q.order_by(NewsItem.published_at.desc()).limit(scan)).all()
         items = [store.item_dict(r) for r in rows if r.id not in (skip or set()) and not _marked(coord.effective(r))][:limit]
     bodies = full_bodies([i["id"] for i in items])
     out = []

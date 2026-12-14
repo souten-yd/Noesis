@@ -505,6 +505,23 @@ def _extractor_family(extractor: str) -> str:
     return str(extractor or "").split(":", 1)[0]
 
 
+def _draft_fingerprint(doc_id, draft: dict) -> str:
+    pairs = [(c["key"], c.get("value_norm", "")) for c in draft.get("conds", [])]
+    return fingerprint(doc_id, draft.get("entity_id"), draft.get("subject_text", ""), draft["metric_id"],
+                       draft["value"], draft.get("unit", ""), pairs,
+                       draft.get("block_id", ""), draft.get("span_start"),
+                       value_min=draft.get("value_min"), value_max=draft.get("value_max"))
+
+
+def _existing_fingerprints(db: Session, fps: list[str]) -> set[str]:
+    """fps のうち、測定の表に既にある指紋（fingerprint の一意の索引で引く。500 件ずつ）。"""
+    uniq = sorted(set(fps))
+    found: set[str] = set()
+    for i in range(0, len(uniq), 500):
+        found.update(db.scalars(select(Measurement.fingerprint).where(Measurement.fingerprint.in_(uniq[i:i + 500]))))
+    return found
+
+
 def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule:c3",
                 conflicts=None, supersede: bool = True) -> dict:
     """C3b の下書きを測定の表へ保存する（MEASUREMENT 2.2・2.7・6 章 C3b）。
@@ -533,7 +550,8 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     stated_at = doc.published_at if doc else None
 
     # 指紋は DB で一意。別の版・別の文書の指紋とも混ぜず、既にある指紋は足さない。
-    existing = set(db.scalars(select(Measurement.fingerprint)).all())
+    # 全指紋（本番で約 8.5 万件）を毎回読まない（QNAP の読み書きを最小に）。この記事の下書きの指紋だけを、一意の索引で引く（結果は全件を読むのと同じ）。
+    existing = _existing_fingerprints(db, [_draft_fingerprint(doc_id, d) for d in drafts])
     # 失効の判定は保存の前の状態で行う（この回で足した行を「同じ本文」と数えない）。
     before = list(db.scalars(select(Measurement).where(Measurement.doc_id == doc_id)))
     planned: set[str] = set()
@@ -541,11 +559,7 @@ def save_drafts(db: Session, *, doc_id, doc_hash, drafts, extractor: str = "rule
     draft_by_fp: dict[str, dict] = {}
     for index, draft in enumerate(drafts):
         conds = draft.get("conds", [])
-        pairs = [(c["key"], c.get("value_norm", "")) for c in conds]
-        fp = fingerprint(doc_id, draft.get("entity_id"), draft.get("subject_text", ""), draft["metric_id"],
-                         draft["value"], draft.get("unit", ""), pairs,
-                         draft.get("block_id", ""), draft.get("span_start"),
-                         value_min=draft.get("value_min"), value_max=draft.get("value_max"))
+        fp = _draft_fingerprint(doc_id, draft)
         planned.add(fp)
         draft_by_fp.setdefault(fp, draft)
         if fp in existing:
