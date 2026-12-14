@@ -859,3 +859,50 @@ def test_build_progress_and_math_dollar_numbers_are_not_measurements():
     assert not [d for d in mx.analyze("[100%] Building CXX object foo\n")["measurements"] if d["value_text"] == "100"]
     assert not [d for d in mx.analyze("復元された値は $-0.1059...$ や $0.0341...$ です。\n")["measurements"]]
     assert [d["value"] for d in mx.analyze("精度は 100% でした。価格は $20 です。\n")["measurements"]] == [100.0, 20.0]
+
+
+def test_number_owned_by_a_part_modifier_or_comparison_partner_is_marked_foreign():
+    """目的: 数が名前の持ち物でない形（4 段目）に foreign_owner を付けること。①「S の NP が・も・を 数」（NP は別の主語・目的語）②「S 風の・搭載の NP」③「S と比べ・より …」④「S（…）より大きい <小文字の型番> 数」。
+    「S の NP は 数」「S の NP 数」（S の属性の値）と、普通の「S は 数」は付けない。根拠: 2026-12-14 の確認表（GTA6 の主人公の家に似た実在の家が 1億円・Cyberpunk 風・qwen3-14b より大きい deepseek-r1-…（10,065MB））。形だけで決める（語の表で発動させない）。"""
+    cases = [
+        ("GTA6の主人公の家に似た実在の家が1億円を超えていた", "GTA6", "1億", True),
+        ("Foo 搭載の別のノートが12万円で売られた", "Foo", "12万", True),
+        ("Foo と比べ、Bar は 30% 速い", "Foo", "30", True),
+        ("qwen3-14b より大きい deepseek-r1-distill-qwen-14b（10,065MB）は試していません。", "qwen3-14b", "10,065", True),
+        ("Stock Advisor の平均リターン 794%", "Stock Advisor", "794", False),
+        ("Claude Code の価格は月額 $20", "Claude Code", "20", False),
+        ("Foo は12万円で売られた", "Foo", "12万", False),
+    ]
+    for text, name, num, foreign in cases:
+        got = {d["value_text"]: d["foreign_owner"] for d in mx.analyze(text, known_names=[name])["measurements"]}
+        assert got[num] is foreign, text
+
+
+def test_setting_values_status_codes_and_quoted_options_are_not_measurements():
+    """目的: 設定の値（大文字の識別子の直後・既定値）・状態の符号（HTTP 500・500s:）・引用符の中の選択肢（"1hour"）を測定にしないこと。量子化名（Q4_K_M）の表・普通の秒は残す。
+    根拠: 2026-12-14 の確認表（SSE_TOKEN_TTL（既定 3600 秒）・Postgres が 500s: could not resize・選択肢 "1hour"）。形で決める。"""
+    for text in ("トークンの有効期限（SSE_TOKEN_TTL、既定 3600 秒）を持っています。", "Postgres が 500s: could not resize shared memory", 'switch to the "1hour" cache?', "HTTP 500 が返る。デフォルト 30 秒。", "timeout defaults to 30 s"):
+        assert not mx.analyze(text)["measurements"], text
+    assert [d["value"] for d in mx.analyze("応答は 1.2 秒でした。Q4_K_M で 60 tok/s。\n")["measurements"]] == [1.2, 60.0]
+    assert [d["value"] for d in mx.analyze("RUN_FINISHED SUCCEEDED 104617ms +21/~0/-0\n")["measurements"]] == [104617.0]      # 識別子と数の間に語がある（イベントのログ）は設定でない
+
+
+def test_scale_words_multiply_the_number():
+    """目的: 「9.16 billion ドル」「$2bn」「1.5兆円」の尺度の語を数に掛けること（掛けないと 9.16 ドルになる）。35B・16K のような大きさ・文脈長の記号は掛けない。根拠: 2026-12-14 の確認表（Snowflake の売上高 9.16 billion が $9.16）。"""
+    got = {d["value_text"]: d["value"] for d in mx.analyze("Snowflake revenue could jump to $9.16 billion, or $2bn, or 1.5兆円. 16K ctx.\n", known_names=["Snowflake"])["measurements"]}
+    assert got["9.16 billion"] == 9.16e9 and got["2bn"] == 2e9 and got["1.5兆"] == 1.5e12
+    assert "16" not in got or got["16"] == 16.0
+
+
+def test_identifier_with_underscore_is_not_a_mention_of_a_known_name():
+    """目的: 関数名 sqlite_put_sky_patch の sqlite を物 SQLite の言及にしないこと。根拠: 2026-12-14 の確認表（自作の関数の 36.87 ms が SQLite の値）。"""
+    text = "| op | ms |\n|---|---|\n| sqlite_put_sky_patch | 36.87 ms |\n"
+    got = mx.analyze(text, known_names=["SQLite", "sqlite"])["measurements"]
+    assert got and not any(d["subject_text"] for d in got)
+
+
+def test_model_size_inside_an_identifier_is_not_a_memory_value():
+    """目的: 「ollama:ollama/qwen3.5:9b」「granite-docling-v2-2b」のような識別子の中の大きさ（9b・2b）を、メモリ 9 B の測定にしないこと。普通の「9 B」「16GB」は残す。根拠: 2026-12-14 の確認表（ollama の 9b）。"""
+    assert not mx.analyze("I added an entry for ollama:ollama/qwen3.5:9b in model-core.js\n")["measurements"]
+    assert not mx.analyze("--hf-path ibm-granite/granite-docling-v2-2b --q-bits 8\n")["measurements"]
+    assert [d["value"] for d in mx.analyze("RAM は 16GB です。\n")["measurements"]] == [16.0]

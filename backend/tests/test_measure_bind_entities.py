@@ -106,3 +106,41 @@ def test_foreign_owner_and_lowercase_generic_subjects_are_not_bound():
     own = [{"subject_text": "imatrix", "span_start": text.index("1% nonzero")}]
     ms.bind_entities(own, ents, text)
     assert own[0]["entity_id"] == 4                                       # 小文字でも記事の物そのもの（製品の種類）はその物に結ぶ
+
+
+def test_mention_after_the_number_is_not_the_owner_unless_joined_and_lowercase_exact_subject_is_checked():
+    """目的: 数値より後ろにある製品の言及（「32MB SPI NOR flash … Ubuntu 26.04」）を近さで持ち主にしないこと。「1,599 ドルの MacBook」「$20 for Claude」のようにつながるときだけ持ち主。
+    subject が小文字の記事の物そのもの（llama.cpp）でも、数値より後ろにあれば（「234.1 KiB … vs 12 MB llama.cpp」）結ばないこと。根拠: 2026-12-14 の確認表（Ubuntu 32MB・llama.cpp 234.1KiB）。"""
+    ents = [(1, "Ubuntu", "ubuntu", "software"), (2, "MacBook", "macbook", "product"), (3, "Claude", "claude", "software"), (4, "llama.cpp", "llamacpp", "software")]
+    for text, num, name, bound in (("Winbond W25Q256JW 32MB SPI NOR flash, drivers in use * Ubuntu 26.04.1 LTS", "32", "", False),
+                                   ("お得な 1,599 ドルの MacBook が登場", "1,599", "", True), ("only $20 for Claude today", "20", "", True)):
+        ds = [{"subject_text": name, "span_start": text.index(num), "span_end": text.index(num) + len(num)}]
+        ms.bind_entities(ds, ents, text)
+        assert ("entity_id" in ds[0]) is bound, text
+    text = "SPU .text (234.1 KiB / 256 KiB Local Store) vs 12 MB stripped llama.cpp"
+    s = text.index("llama.cpp")
+    ds = [{"subject_text": "llama.cpp", "subject_start": s, "subject_end": s + 9, "span_start": text.index("234.1"), "span_end": text.index("234.1") + 5}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0]
+
+
+def test_named_subject_too_far_from_the_number_is_not_bound():
+    """目的: subject（物の名前の形）の終わりから数値までが NAMED_MAX_GAP 文字を超えるとき（長い列挙・機器の一覧）は結ばないこと。近いときと表の行は結ぶ。根拠: 2026-12-14（200 文字以上離れた結び付けはほぼ全部が誤り・inxi の出力の 1,800 文字先の値が CPU に結ばれた）。"""
+    ents = [(1, "Ryzen 7", "ryzen7", "product")]
+    far = "x" * (ms.NAMED_MAX_GAP + 5)
+    for gap, bound in ((" は ", True), (far, False)):
+        text = f"Ryzen 7{gap}4 GiB"
+        at = text.index("4 GiB")
+        ds = [{"subject_text": "Ryzen 7", "subject_start": 0, "subject_end": 7, "span_start": at, "span_end": at + 1}]
+        ms.bind_entities(ds, ents, text)
+        assert ("entity_id" in ds[0]) is bound, gap
+
+
+def test_mention_inside_an_identifier_with_underscore_is_not_a_mention():
+    """目的: 表の行頭のセルが関数名 `sqlite_put_sky_patch` のとき、その中の sqlite を物 SQLite の言及にしないこと。根拠: 2026-12-14（自作パイプラインの操作の時間が SQLite の値になっていた）。"""
+    ents = [(1, "SQLite", "sqlite", "software")]
+    text = "| op | ms |\n|---|---|\n| sqlite_put_sky_patch | 36.87 ms |\n| SQLite | 5 ms |\n"
+    ds = [{"subject_text": "", "span_start": text.index("36.87")}, {"subject_text": "", "span_start": text.index("5 ms")}]
+    ms.bind_entities(ds, ents, text)
+    assert "entity_id" not in ds[0]
+    assert ds[1]["entity_id"] == 1
