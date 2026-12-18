@@ -462,6 +462,11 @@ def test_manifest_fingerprints_match_the_controldeck_spec_and_page(client):
     docs = first["docs"] + rest["docs"]
     assert {d["fp"] for d in docs} == {GOLDEN_FP} and [d["n_vecs"] for d in docs] == [0, 2, 0]
     assert all(d["sensitivity"] == "public" and d["meta_fp"] == shardstore.meta_fingerprint({"n": i + 1}) for i, d in enumerate(docs))
+    # light（2026-12-18）: 本体を読まず fp は空・ほかの欄と件数・ページの続きは同じ（講座の取り込みの「入っているか」の確認用。QNAP で本体を読むと 1 ページ数分かかった）
+    lite = api.get(f"{K}/manifest/general?limit=2&light=true").json()
+    assert lite["total"] == 3 and lite["next_after"] == first["next_after"]
+    assert [d["ident"] for d in lite["docs"]] == [d["ident"] for d in first["docs"]] and {d["fp"] for d in lite["docs"]} == {""}
+    assert [d["n_vecs"] for d in lite["docs"]] == [0, 2] and [d["meta_fp"] for d in lite["docs"]] == [d["meta_fp"] for d in first["docs"]]
 
 
 def test_manifest_follows_the_vault_scope(client):
