@@ -77,10 +77,11 @@ async def document(shard: str, doc_id: int, body: bool = False, include_vault: b
 
 
 @router.get("/manifest/{shard}")
-async def manifest(shard: str, after_id: int = 0, limit: int = access.MANIFEST_LIMIT_MAX, include_vault: bool = False, user: AuthUser = Depends(read_user)):
-    """分野の文書の目録（id・識別子・中身の指紋・meta の指紋・埋め込みの数・区分）。ControlDeck の移行（N4）が件数と中身を照らし合わせ、再開に使う。読むだけ。"""
+async def manifest(shard: str, after_id: int = 0, limit: int = access.MANIFEST_LIMIT_MAX, include_vault: bool = False, light: bool = False, user: AuthUser = Depends(read_user)):
+    """分野の文書の目録（id・識別子・中身の指紋・meta の指紋・埋め込みの数・区分）。ControlDeck の移行（N4）が件数と中身を照らし合わせ、再開に使う。読むだけ。
+    light=true は本体を読まず fp を空で返す（講座の取り込みの「入っているか」の確認用）。"""
     scope = _scope(user, include_vault)
-    return await _run(access.manifest, scope, shard, after_id=after_id, limit=limit)
+    return await _run(access.manifest, scope, shard, after_id=after_id, limit=limit, light=light)
 
 
 # ---- 書く（入口 intake だけ） ----

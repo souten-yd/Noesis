@@ -468,21 +468,27 @@ def meta_fingerprint(meta: dict) -> str:
     return hashlib.sha256(json.dumps(meta or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def manifest(idx: sqlite3.Connection, body: sqlite3.Connection | None, after_id: int, limit: int) -> list[dict]:
+def manifest(idx: sqlite3.Connection, body: sqlite3.Connection | None, after_id: int, limit: int, *, light: bool = False) -> list[dict]:
     """文書の目録（id の順・after_id より後 limit 件）。件数と中身の指紋（fp）・meta の指紋・埋め込みの数・区分。本体を開けないとき（body が None）は fp が空。
-    移行の照合と、途中から再開するときの「もう同じ内容が入っている」の判定に使う（読むだけ）。"""
+    移行の照合と、途中から再開するときの「もう同じ内容が入っている」の判定に使う（読むだけ）。
+    light（2026-12-18）: 本体を読まず fp を空で返す（「入っているか」だけ知りたい呼び出し用。QNAP で 1 ページ 500 件の本体を読むと数分かかった）。"""
     out = []
     rows = idx.execute("SELECT * FROM docs WHERE id > ? ORDER BY id LIMIT ?", (int(after_id), int(limit))).fetchall()
     for r in rows:
         d = doc_row(r)
         fp = ""
-        if body is not None:
+        if body is not None and not light:
             data = read_body(body, d["id"])
             fp = doc_fingerprint(d["kind"], d["title"], d["url"], d["source"], data["text"], data["chunks"])
         n_vecs = idx.execute("SELECT COUNT(*) FROM vecs WHERE doc_id = ?", (d["id"],)).fetchone()[0]
         out.append({"id": d["id"], "ident": d["ident"], "fp": fp, "meta_fp": meta_fingerprint(d["meta"]), "n_chunks": d["n_chunks"], "n_vecs": n_vecs, "body_chars": d["body_chars"],
                     "store_fulltext": d["store_fulltext"], "sensitivity": d["sensitivity"], "ai_use": d["ai_use"], "updated_at": d["updated_at"]})
     return out
+
+
+def doc_count(idx: sqlite3.Connection) -> int:
+    """文書の数だけ（目録のページごとに呼ぶ。counts() は埋め込みの表を全部読むので重い）。"""
+    return int(idx.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
 
 
 def latest_seq(idx: sqlite3.Connection) -> int:

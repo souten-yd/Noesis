@@ -138,13 +138,13 @@ def get_document(scope: pool.Scope, shard_id: str, doc_id: int, *, body: bool = 
     return {"shard": sh.id, "doc": _mark(sh, d)}
 
 
-def manifest(scope: pool.Scope, shard_id: str, *, after_id: int = 0, limit: int = MANIFEST_LIMIT_MAX) -> dict:
+def manifest(scope: pool.Scope, shard_id: str, *, after_id: int = 0, limit: int = MANIFEST_LIMIT_MAX, light: bool = False) -> dict:
     """分野の文書の目録（件数・中身の指紋）。ControlDeck の移行の照合・再開に使う（N4）。金庫はスコープが要る（pool.acquire）。休止は 409。"""
     sh = registry.get(shard_id)
     limit = max(1, min(int(limit or MANIFEST_LIMIT_MAX), MANIFEST_LIMIT_MAX))
-    with pool.acquire(shard_id, scope, body=True) as (idx, bodyc):
-        total = shardstore.counts(idx)["docs"]
-        docs = shardstore.manifest(idx, bodyc, int(after_id), limit)
+    with pool.acquire(shard_id, scope, body=not light) as (idx, bodyc):
+        total = shardstore.doc_count(idx)          # counts() は埋め込みの表を全部読む（ページごとには重い）
+        docs = shardstore.manifest(idx, bodyc, int(after_id), limit, light=light)
     return {"shard": sh.id, "total": total, "after_id": int(after_id), "next_after": docs[-1]["id"] if len(docs) == limit else None, "docs": _mark(sh, docs)}
 
 
