@@ -807,8 +807,9 @@ class Coordinator:
 
 # ---- ファイルの書き込み（設定・秘密など。書き手のスレッドで） ----
 
-def write_file(path: Path, data: str | bytes, *, name: str = "file", mode: int = 0o600, user: bool = True) -> None:
-    """tmp に書いて置き換える（途中で止まっても半端なファイルを残さない）。"""
+def write_file(path: Path, data: str | bytes, *, name: str = "file", mode: int = 0o600, user: bool = True, durable: bool = False) -> None:
+    """tmp に書いて置き換える（途中で止まっても半端なファイルを残さない）。この関数は書き手のスレッドで**すぐ**書く（まとめ書きに載せない）。
+    durable=True は、置き換えの前にファイルを fsync し、置き換えのあとに置き場も fsync する（電源断・強制終了の直後でも残す。1 回限りの番号など、失うと困る小さいファイル用）。"""
     raw = data.encode("utf-8") if isinstance(data, str) else data
     path = Path(path)
 
@@ -823,7 +824,16 @@ def write_file(path: Path, data: str | bytes, *, name: str = "file", mode: int =
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
+            if durable:
+                handle.flush()
+                os.fsync(handle.fileno())
         os.replace(tmp, path)
+        if durable:
+            dfd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
         from noesis import filecache
 
         filecache.drop(path)      # 設定の覚え（filecache）を捨てる。次の読みで読み直す

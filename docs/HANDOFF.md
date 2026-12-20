@@ -1,5 +1,7 @@
 # 引き継ぎ（HANDOFF）
 
+> 2026-12-20（最初の管理者の番号・fix/setup-token-lazy）: QNAP でデータの置き場が空になった事故（15:35 ごろ。外の原因・調査中）の副産物の不具合を直した。置き場が動いている間に空になると、利用者が 0 人になって「最初の管理者を作る」画面が出るのに、**一回限りの番号（setup-token.txt）は起動のときの 1 回しか作らない**ため、番号が無く（setup は必ず 403）QTS のログにも出なかった。直し: ①`GET /auth/status` が「管理者がいない」を見たら番号を用意する（`auth.ensure_setup_token`。照合のときも）②番号の書き込みは `writer.write_file(durable=True)`（ファイルと置き場を fsync。**書き込みはもともとまとめ書きではなく即時**）③起動台本 `Noesis.sh` の待ちを 30 秒 → 180 秒（`QNH_TOKEN_WAIT`）にし、サーバーが答えたら auth/status を 1 回読んで番号を作らせる④台本に `token` を足した（SSH で `sh /etc/init.d/Noesis.sh token` → 番号を出して QTS のログへ 1 度だけ）。試験 `tests/test_setup_token_lazy.py`。**確かめていない**: QNAP 実機（busybox sh の `$((i % 3))`・`log_tool`）。置き場が空になった原因そのものは Noesis のコードには見つからなかった（置き場を消す道が無い。QTS・手作業・別の道具を疑う）。
+
 > 2026-12-13: **探す →「たずねる」を ControlDeck の AI アシスタントへつないだ**（feat/ask-via-controldeck）。ControlDeck が `POST /link/ui-url` で自分の画面の URL を知らせ（link_peers.ui_url・相手ごと）、`GET /link/ask-target` が最新の 1 台を返す。URL がある間だけ「たずねる」の札が出て、押すと新しいタブで ControlDeck の `/assistant?ask=<問い>` が開く（ControlDeck 側が入力欄に入れる。自動では送らない）。URL が無い間は札を出さない。古い ControlDeck は URL を知らせないので札は出ない。版は上げていない。設計は ARCHITECTURE.md 5 の続き。
 
 > 2026-12-14（測定の保存を軽く・4 段目）: `measure_store.save_drafts` が 1 記事ごとに全指紋（約 8.5 万件）を読んでいたのを、その記事の下書きの指紋だけを一意の索引で引く形に直した（300 記事の 1 回: 85 秒・1,800 万行 → 11 秒・520 行。結果は同じ）。`measure_job.pick` も済みの記事を SQL で除く。読み先（read_compare・read_entity）は確認表の × が 1 割を切らないので両方 claims のまま（利用者に戻してもらった）。

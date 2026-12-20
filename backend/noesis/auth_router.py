@@ -32,6 +32,8 @@ def _ip(request: Request) -> str:
 async def status(request: Request):
     """画面が最初に見る（認証なし）: 管理者を作る必要があるか・ログイン中か。利用者名はログイン中の本人にだけ返す。"""
     have = await asyncio.to_thread(auth.has_users)
+    if not have and auth.setup_token_required():
+        await asyncio.to_thread(auth.ensure_setup_token)      # 動いている間に置き場が消えて利用者が 0 人になったときも、番号のファイルを用意する
     user = None
     cookie = request.cookies.get(auth.COOKIE, "")
     if cookie:

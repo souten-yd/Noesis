@@ -180,7 +180,10 @@ def setup_token_path() -> Path:
 
 
 def ensure_setup_token() -> str | None:
-    """番号が要る設定で、まだ利用者がいなければ番号を用意する（あれば読む）。要らなければ None。"""
+    """番号が要る設定で、まだ利用者がいなければ番号を用意する（あれば読む）。要らなければ None。
+    起動のときだけでなく、画面が「最初の管理者を作る」状態を見るたび（GET /auth/status）と、番号の照合のときにも呼ぶ。
+    動いている間に置き場が消えて利用者が 0 人になると（2026-12-20 の QNAP）、起動のときの 1 回だけでは番号が作られず、番号を知る手段が無くなるため。
+    番号の書き込みはまとめ書きに載らず、すぐ（fsync つきで）書く。"""
     if not setup_token_required() or has_users():
         return None
     path = setup_token_path()
@@ -190,7 +193,7 @@ def ensure_setup_token() -> str | None:
             return old
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # 読み違えやすい 0/O・1/I を除く
     token = "-".join("".join(secrets.choice(alphabet) for _ in range(4)) for _ in range(3))
-    writer.write_file(path, token + "\n", name="auth.setup_token", mode=0o600)
+    writer.write_file(path, token + "\n", name="auth.setup_token", mode=0o600, durable=True)
     return token
 
 
@@ -199,6 +202,8 @@ def check_setup_token(given: str | None) -> None:
     if not setup_token_required():
         return
     path = setup_token_path()
+    if not path.is_file():
+        ensure_setup_token()      # 動いている間に置き場が消えたときも、番号を作る（番号は次に画面・台本が見る。この照合は断る）
     want = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
     norm = (given or "").strip().upper().replace(" ", "")
     if not want or not hmac.compare_digest(norm.encode(), want.encode()):
