@@ -38,12 +38,26 @@ warn_log() {
     [ -x "$LOG_TOOL" ] && "$LOG_TOOL" -t 2 -a "$1"
 }
 
+poke_status() {
+    # サーバーの auth/status を 1 回読む（番号のファイルが無ければ、サーバーが用意する）。終了コード: 0 = 管理者がまだいない・1 = いる・2 = まだ答えない
+    "$PY" -I -c 'import json,sys,urllib.request
+try: d=json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:%s/api/v1/auth/status" % sys.argv[1], timeout=5))
+except Exception: sys.exit(2)
+sys.exit(0 if d.get("setup_needed") else 1)' "$PORT" 2>/dev/null
+}
+
 note_setup_token() {
-    # 管理者がまだいなければ、一回限りの番号を QTS のシステムのログ（管理者だけが見られる）に出す。1 つの番号につき 1 回だけ
+    # 管理者がまだいなければ、一回限りの番号を QTS のシステムのログ（管理者だけが見られる）に出す。1 つの番号につき 1 回だけ。
+    # 待ちは最大 QNH_TOKEN_WAIT 秒（既定 180。Celeron では import と DB を開くのに 30 秒を超えることがある。2026-12-20 に 30 秒を見直した）。
+    # サーバーが答えるようになったら auth/status を読んで、番号のファイルが無ければサーバーに作らせる（置き場が動いている間に消えた場合も）。
     i=0
-    while [ $i -lt 30 ]; do
+    while [ $i -lt "${QNH_TOKEN_WAIT:-180}" ]; do
         [ -f "$DATA/setup-token.txt" ] && break
         running || return 0
+        if [ $((i % 3)) -eq 0 ]; then
+            poke_status
+            [ $? -eq 1 ] && return 0      # 管理者がいる。番号は要らない
+        fi
         sleep 1; i=$((i + 1))
     done
     [ -f "$DATA/setup-token.txt" ] || return 0
@@ -106,6 +120,19 @@ case "$1" in
     rm -f "$PIDFILE"
     ;;
 
+  token)
+    # 動いているサーバーが「最初の管理者を作る」状態のとき、一回限りの番号を出す（なければサーバーに作らせる）。QTS のログにも 1 度だけ出す。SSH で: sh /etc/init.d/Noesis.sh token
+    running || { echo "$QPKG_NAME is not running."; exit 1; }
+    poke_status
+    case $? in
+      1) echo "管理者はすでにいます。番号は要りません。"; exit 0 ;;
+      2) echo "サーバーがまだ答えません。しばらくして、もう一度実行してください。"; exit 1 ;;
+    esac
+    note_setup_token
+    if [ -f "$DATA/setup-token.txt" ]; then head -n 1 "$DATA/setup-token.txt"; exit 0; fi
+    echo "番号を用意できませんでした（NOESIS_SETUP_TOKEN が有効か確かめてください）。"; exit 1
+    ;;
+
   restart)
     $0 stop
     $0 start
@@ -120,7 +147,7 @@ case "$1" in
     ;;
 
   *)
-    echo "Usage: $0 {start|stop|restart|status|remove}"
+    echo "Usage: $0 {start|stop|restart|status|token|remove}"
     exit 1
 esac
 
