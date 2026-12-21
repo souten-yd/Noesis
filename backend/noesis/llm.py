@@ -50,6 +50,7 @@ DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": T
 # 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事。並列は 12-01 の再測定（max_num_seqs を替えて再起動）で 9（8: 65・9: 81・20: 80 記事/分）
 DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 9, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
                     "relation_pass": False, "verify": True, "verify_add": True}      # lead_chars: 本文を送る文字数（D1 の実測: 1500→7000 で物 R 63→71%・P 同じ）
+USAGE_HEADER = "X-LLM-Usage"          # 用途の名乗り（ControlDeck の「用途ごとの割り当て」が、Noesis の要求をどの機械で動かすかを決める。2026-12-21）
 PRIORITY_HEADER = "X-LLM-Priority"      # ControlDeck のゲートウェイが、前景（チャット・開発）と数えない要求の印
 THINKING_OFF = {"chat_template_kwargs": {"enable_thinking": False}, "reasoning": {"enabled": False}, "reasoning_effort": "none"}      # 思考するモデル（Radiance など）の思考を切る本文（足さないと思考が出力枠を使い切って本文が空になる）
 MAX_MINUTE_WAIT = 65.0
@@ -568,7 +569,7 @@ def _count_gateway() -> None:
 
 
 def _gw_headers(key: str) -> dict:
-    headers = {"Content-Type": "application/json", "User-Agent": net.UA, PRIORITY_HEADER: "background"}      # Noesis の要求はすべて後回し（ControlDeck の前景として数えない）
+    headers = {"Content-Type": "application/json", "User-Agent": net.UA, PRIORITY_HEADER: "background", USAGE_HEADER: "noesis"}      # Noesis の要求はすべて後回し（ControlDeck の前景として数えない）
     if key:
         headers["Authorization"] = f"Bearer {key}"
     return headers

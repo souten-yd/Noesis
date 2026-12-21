@@ -343,6 +343,7 @@ def test_gateway_requests_carry_priority_header_and_use_the_lan_gate(monkeypatch
     assert run(llm.gateway_load("a/b c")) is True
     run(llm._post_gateway(GW_URL, {"model": "m", "messages": []}, GW_KEY, 5))
     assert [r.url.raw_path.decode() for r in seen] == ["/api/v1/llm/v1/status", "/api/v1/llm/v1/models/a%2Fb%20c/load", "/api/v1/llm/v1/chat/completions"]
+    assert all(r.headers["X-LLM-Usage"] == "noesis" for r in seen)       # 用途の名乗り（ControlDeck が行き先の機械を決める）
     assert all(r.headers["X-LLM-Priority"] == "background" and r.headers["Authorization"] == f"Bearer {GW_KEY}" for r in seen)
     # 使えない status
     transport2 = httpx.MockTransport(lambda r: httpx.Response(404, json={}))
