@@ -16,7 +16,7 @@ export function SectionSwitch({ compact = false }: { compact?: boolean }) {
           const on = s === cur;
           return (
             <Link key={s.to} to={s.to} aria-current={on ? "page" : undefined}
-              className={`nh-press relative after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] grid h-9 min-w-0 flex-1 place-items-center whitespace-nowrap rounded-xl px-2 text-[13px] md:flex-none md:px-5 ${on ? "border border-zinc-200 bg-white font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" : "border border-transparent text-zinc-600 dark:text-zinc-400"}`}>{s.label}</Link>
+              className={`nh-press relative after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] grid h-9 min-w-0 flex-auto place-items-center whitespace-nowrap rounded-xl px-1 text-[13px] sm:px-2 md:flex-none md:px-5 ${on ? "border border-zinc-200 bg-white font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" : "border border-transparent text-zinc-600 dark:text-zinc-400"}`}>{s.label}</Link>
           );
         })}
       </nav>

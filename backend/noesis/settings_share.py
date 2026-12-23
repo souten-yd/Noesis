@@ -15,7 +15,7 @@ SHARED: tuple[tuple[str, ...], ...] = (
     ("translate", "body_enabled"), ("translate", "body_per_day"), ("translate", "body_max_chars"), ("translate", "ondemand"), ("translate", "hq_jobs"),
     ("translate", "llm_wait_hours"), ("translate", "glossary"), ("translate", "keep"), ("translate", "max_en_ratio"),
     ("map", "window_days"), ("map", "weights"),
-    ("llm", "digest_model"), ("llm", "gist_enabled"), ("llm", "gist_model"), ("llm", "digest_focus"), ("llm", "prep_enabled"), ("llm", "prep_model"),
+    ("llm", "digest_model"), ("llm", "gist_enabled"), ("llm", "gist_model"), ("llm", "digest_focus"), ("llm", "paused"), ("llm", "prep_enabled"), ("llm", "prep_model"),
     ("llm", "prep_max_per_run"), ("llm", "daily_limit"), ("llm", "minute_limit"), ("llm", "resolve_enabled"), ("llm", "extract_enabled"), ("llm", "numeric_enabled"),
     ("llm", "fallback_models"), ("llm", "quota"), ("llm", "night_from"), ("llm", "backfill_enabled"),
     ("llm", "analysis", "enabled"), ("llm", "analysis", "model"), ("llm", "analysis", "thinking"), ("llm", "analysis", "lead_chars"),

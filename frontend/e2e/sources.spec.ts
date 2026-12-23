@@ -96,9 +96,9 @@ test.describe("取得先の操作", () => {
     await expect(page.getByTestId("news-detail-poll")).toContainText("304（変わりなし）の当たり 80%");
     await page.getByTestId("news-fixed").click();
     await page.getByTestId("news-origin").selectOption("blog");
-    const sent = state.calls.filter((c) => c.path.includes("/manage/bulk")).map((c) => c.body as { action: string; origin?: string });
-    expect(sent.map((b) => b.action)).toEqual(["fixed", "origin"]);
-    expect(sent[1].origin).toBe("blog");
+    const sent = () => state.calls.filter((c) => c.path.includes("/manage/bulk")).map((c) => c.body as { action: string; origin?: string });
+    await expect.poll(() => sent().map((b) => b.action)).toEqual(["fixed", "origin"]);
+    expect(sent()[1].origin).toBe("blog");
   });
 
   test("目録（プリセット）の画面が開く", async ({ page }) => {

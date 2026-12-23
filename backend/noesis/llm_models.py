@@ -44,10 +44,18 @@ def build_chain(cfg: dict) -> list[str]:
         if name and name not in out:
             out.append(name)
     gw = cfg.get("gateway") or {}
+    if gw.get("enabled") and gw.get("base_url") and gw.get("only"):      # AONEXIS だけ: 届かなくても OpenRouter へは回さない
+        return [f"gateway:{gw.get('model') or 'auto'}"]
     if gw.get("enabled") and gw.get("base_url") and not gateway_is_down():
         name = f"gateway:{gw.get('model') or 'auto'}"
         out = [name, *out] if gw.get("first", True) else [*out, name]
     return out[:MAX_CHAIN]
+
+
+def model_for(cfg: dict, own: str) -> str:
+    """順番を持たない作業（まとめ・一言要約）の行き先。AONEXIS を先（か、だけ）にしていて届くならゲートウェイ、でなければその作業のモデル own。"""
+    first = build_chain(cfg)[0]
+    return first if first.startswith("gateway:") else own
 
 
 _gw: dict = {"down_until": None, "cooldown": 10 * 60}

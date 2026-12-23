@@ -125,6 +125,8 @@ ROUTES: tuple[Route, ...] = (
           _o("link_router.py", "retrieval_router.py", "changes.py"), "link", "金庫は vault スコープのトークンだけ"),
     Route("link-write", "controldeck", "backend", "api", "借りた仕事の返却・生成物の送り込み・知識の分野への書き込み（連携トークン scope=link だけ）", ("link_token", "vault"),
           _o("link_router.py", "knowledge_router.py", "knowledge/intake.py"), "link", "管理の API には入れない。知識への書き込みは intake の入口"),
+    Route("link-ai", "controldeck", "backend", "api", "AI の作業の入切と行き先（GET・PUT /link/ai）と、この Noesis だけに発行されたゲートウェイの鍵（封じて POST /link/secret）", ("link_token",),
+          _o("link_router.py", "ai_tasks.py", "link.py"), "link", "変えられるのは ai_tasks.apply の項目だけ。鍵の本文は返さない。管理者の画面は同じ中身を /ai（session）で使う"),
     Route("link-board", "controldeck", "backend", "api", "分散の掲示板（段 1）: 書き込み（送り箱の束・冪等）・読み取り・仕事の取得（claim・取得の番号＝世代<<32｜回数・期限の延長・手放す・関門の合否）。書くのは正本だけ（写し・切り替え中の新しい取得は 409）", ("link_token", "no_secrets", "approval"),
           _o("board_router.py", "board.py", "board_guard.py", "pitfalls.py"), "link",
           "機械の名前は連携トークンから決める。区分が public でない・分からない書き込みと秘密らしい値は断り、指示らしい文は隔離（読み手へ返さない・捨てない）。完了は gate の権限だけ・板の中の承認の文は無効。心拍は保存しない。表は news DB（複製の対象）。段 2 のつまずきの台帳は stumble の書き込み（生の記録）を指紋で畳んだ整理の層（別の表なし・メモリ・新しい行だけ足す。GET /board/pitfalls は指紋・ファイル・症状で引く・結果は信頼しない資料）"),

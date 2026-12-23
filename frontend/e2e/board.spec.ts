@@ -30,9 +30,9 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("board-task-panel")).toContainText("掲示板の画面を作る");
         await shot(page, `board-task-${vp.name}-${scheme}`);
         await page.getByTestId("board-extend").click();
-        expect(state.calls.some((c) => c.path === "/board/view/tasks/t-work0001/extend")).toBe(true);
+        await expect.poll(() => state.calls.some((c) => c.path === "/board/view/tasks/t-work0001/extend")).toBe(true);
         await page.getByTestId("board-close-cancel").click();
-        expect(state.calls.some((c) => c.path === "/board/view/tasks/t-work0001/close")).toBe(true);
+        await expect.poll(() => state.calls.some((c) => c.path === "/board/view/tasks/t-work0001/close")).toBe(true);
       });
 
       test("エキスパートで機械と板の健康が開く", async ({ page }) => {

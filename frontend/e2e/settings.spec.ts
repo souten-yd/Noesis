@@ -15,10 +15,10 @@ for (const vp of VIEWPORTS) {
         const state = newState();
         await mockApi(page, state);
         await expertOn(page);
-        await openSetting(page, "key");
+        await openSetting(page, "ai");
         await expect(page.getByTestId("key-status")).toContainText("未設定");
         await expectNoHorizontalOverflow(page);
-        await shot(page, `settings-key-${vp.name}-${scheme}`);
+        await shot(page, `settings-ai-${vp.name}-${scheme}`);
         await openSetting(page, "llm");
         await expect(page.getByTestId("llm-stats")).toContainText("14 / 800");
         await expectNoHorizontalOverflow(page);
@@ -42,7 +42,7 @@ test.describe("OpenRouter の鍵", () => {
   test("鍵は伏せ字で入れ、保存したら入力欄を空にし、画面のどこにも値が出ない。消せる", async ({ page }) => {
     const state = newState();
     await mockApi(page, state);
-    await openSetting(page, "key");
+    await openSetting(page, "ai");
     const input = page.locator('input[name="openrouter-key"]');
     await expect(input).toHaveAttribute("type", "password");
     await input.fill(FAKE_KEY);

@@ -91,7 +91,7 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
   return (
     <>
       {on("news-update") && (
-      <Card id="news-update" title="更新のタイミング" hint={`ニュースのページの取得・ホームのフィード・日刊と週刊のまとめを、別々に決めます。時刻はサーバーの地域の時刻です。$`}>
+      <Card id="news-update" title="更新のタイミング" hint={`ニュースのページの取得・ホームのフィード・日刊と週刊のまとめを、別々に決めます。時刻はサーバーの地域の時刻です。まとめを作るかどうかは「AI」で決めます。`}>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={label}>ニュースのページの取得の間隔（分。15〜360）
             <input type="number" aria-label="取得の間隔" min={15} max={360} value={interval} disabled={dis} onChange={(e) => setInterval(e.target.value)} className={`${field} mt-1 w-full`} /></label>
@@ -101,18 +101,16 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
-            <Toggle label="日刊のまとめ（今朝のまとめ）を作る" value={draft.digest_daily.enabled} disabled={dis} onChange={(on) => set({ digest_daily: { ...draft.digest_daily, enabled: on } })} />
             <label className={label}>日刊の時刻
-              <input type="time" aria-label="日刊の時刻" value={draft.digest_daily.time} disabled={dis || !draft.digest_daily.enabled} onChange={(e) => set({ digest_daily: { ...draft.digest_daily, time: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
+              <input type="time" aria-label="日刊の時刻" value={draft.digest_daily.time} disabled={dis} onChange={(e) => set({ digest_daily: { ...draft.digest_daily, time: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
           </div>
           <div className="space-y-2">
-            <Toggle label="週刊のまとめ（今週のまとめ）を作る" value={draft.digest_weekly.enabled} disabled={dis} onChange={(on) => set({ digest_weekly: { ...draft.digest_weekly, enabled: on } })} />
             <div className="grid grid-cols-2 gap-2">
               <label className={label}>週刊の曜日
-                <select aria-label="週刊の曜日" value={draft.digest_weekly.weekday} disabled={dis || !draft.digest_weekly.enabled} onChange={(e) => set({ digest_weekly: { ...draft.digest_weekly, weekday: Number(e.target.value) } })} className={`${field} mt-1 w-full`}>
+                <select aria-label="週刊の曜日" value={draft.digest_weekly.weekday} disabled={dis} onChange={(e) => set({ digest_weekly: { ...draft.digest_weekly, weekday: Number(e.target.value) } })} className={`${field} mt-1 w-full`}>
                   {weekdays.map((w, i) => <option key={w} value={i}>{w}曜日</option>)}</select></label>
               <label className={label}>週刊の時刻
-                <input type="time" aria-label="週刊の時刻" value={draft.digest_weekly.time} disabled={dis || !draft.digest_weekly.enabled} onChange={(e) => set({ digest_weekly: { ...draft.digest_weekly, time: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
+                <input type="time" aria-label="週刊の時刻" value={draft.digest_weekly.time} disabled={dis} onChange={(e) => set({ digest_weekly: { ...draft.digest_weekly, time: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
             </div>
           </div>
         </div>
@@ -247,7 +245,7 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
       {on("news-key") && <KeyCard />}
 
       {on("news-llm") && (
-      <Card id="news-llm" title="使う LLM" hint="用途ごとに OpenRouter のモデルを選べます。ニュースは公開情報なので、無料のモデル（名前が :free で終わる）をおすすめします。LLM に送るのは記事の題・抜粋・出どころだけです。">
+      <Card id="news-llm" title="用途ごとのモデルと上限" hint="作業の入・切と行き先は「AI」で決めます。ここでは用途ごとに OpenRouter のモデルを選べます。ニュースは公開情報なので、無料のモデル（名前が :free で終わる）をおすすめします。LLM に送るのは記事の題・抜粋・出どころだけです。">
         <label className={label}>日刊・週刊のまとめのモデル
           <ModelInput name="まとめのモデル" value={draft.llm.digest_model} disabled={dis} onChange={(v) => set({ llm: { ...draft.llm, digest_model: v } })} /></label>
         <label className={label}>まとめの重点（必ず含めること。日本語で、1 行に 1 つ。1000 文字まで）
@@ -259,8 +257,7 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           {(draft.llm.digest_focus ?? "").length > 0 && <span className="tabular-nums"> {draft.llm.digest_focus.length} / 1000 文字</span>}
         </p>
         <div className="space-y-2">
-          <Toggle label="記事の下ごしらえ（日本語の概要・話題の語）" hint={`新しく取った記事を、${data.prep_batch} 件ずつ 1 回の呼び出しで、日本語の 1〜2 文の概要（英語なら訳）と話題の語にします（題は訳しません）。終わるまでは元の題と抜粋を出します。`} value={draft.llm.prep_enabled} disabled={dis} onChange={(on) => set({ llm: { ...draft.llm, prep_enabled: on } })} />
-          {draft.llm.prep_enabled && <>
+          <>
             <label className={label}>下ごしらえのモデル
               <ModelInput name="下ごしらえのモデル" value={draft.llm.prep_model} disabled={dis} onChange={(v) => set({ llm: { ...draft.llm, prep_model: v } })} /></label>
             <div className="space-y-2" data-testid="model-chain">
@@ -277,16 +274,14 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
               {data.model_chain && data.model_chain.chain.length > 1 && <p className="num text-xs" role="status" data-testid="chain-status">いま使っているモデル: <span className="font-mono">{data.model_chain.current}</span>{data.model_chain.return_in_seconds !== null ? `（あと約 ${Math.ceil(data.model_chain.return_in_seconds / 60)} 分で 1 番目へ戻します）` : ""}</p>}
               <PaidNote names={[draft.llm.prep_model, ...draft.llm.fallback_models]} />
             </div>
-            <Toggle label="要素の取り出し（Thingsと fact）を、下ごしらえと同じ呼び出しで行う" hint="記事ごとに、Things（モデル・ソフト・組織など）と事実を取り出して「Things」の画面にためます。AI の取り出しなので、間違いを含みます。呼び出しの回数は増えません。" value={draft.llm.extract_enabled} disabled={dis} onChange={(on) => set({ llm: { ...draft.llm, extract_enabled: on } })} />
             <label className={label}>1 回の取得で下ごしらえする上限（件。{data.prep_batch} 件で 1 回の呼び出し）
               <input type="number" min={1} max={200} aria-label="下ごしらえの上限" data-testid="prep-max" value={draft.llm.prep_max_per_run} disabled={dis}
                 onChange={(e) => set({ llm: { ...draft.llm, prep_max_per_run: num(e.target.value, 1, 200, 1) } })} className={`${field} mt-1 w-28`} /></label>
-          </>}
+          </>
         </div>
         <div className="space-y-2">
-          <Toggle label="記事の一言要約と話題の語付け" hint="新しく取った記事に付けます（既定は切）" value={draft.llm.gist_enabled} disabled={dis} onChange={(on) => set({ llm: { ...draft.llm, gist_enabled: on } })} />
-          {draft.llm.gist_enabled && <label className={label}>一言要約のモデル
-            <ModelInput name="一言要約のモデル" value={draft.llm.gist_model} disabled={dis} onChange={(v) => set({ llm: { ...draft.llm, gist_model: v } })} /></label>}
+          <label className={label}>一言要約のモデル
+            <ModelInput name="一言要約のモデル" value={draft.llm.gist_model} disabled={dis} onChange={(v) => set({ llm: { ...draft.llm, gist_model: v } })} /></label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className={label}>1 日の呼び出しの上限（回。1〜5000）

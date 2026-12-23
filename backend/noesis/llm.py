@@ -45,7 +45,7 @@ QUOTA_LABELS = {"prep": "下ごしらえと取り出し", "gist": "要約", "dig
 DEFAULT_NIGHT_FROM = 21
 GATEWAY_KEY_NAME = "gateway_key"
 GATEWAY_PREFIX = "gateway:"
-DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": True}      # thinking: True＝モデルの既定のまま（思考オフの引数を送らない。Strata の Inkling は Qwen 用の引数で動かない）。Radiance をふだんの下ごしらえに使うときは偽に
+DEFAULT_GATEWAY = {"enabled": False, "base_url": "", "model": "auto", "first": True, "only": False, "batch": 10, "timeout_seconds": 300, "minute_limit": 6, "cooldown_minutes": 10, "thinking": True}      # thinking: True＝モデルの既定のまま（思考オフの引数を送らない。Strata の Inkling は Qwen 用の引数で動かない）。Radiance をふだんの下ごしらえに使うときは偽に
 # relation_pass＝②関係を重く見た追加の取り出し（重い。58 記事 123 秒）・verify＝③全文での一括の判定・verify_add＝③で候補に無い関係も足させる（②の代わり。58 記事 59 秒）
 # 分析用の取り出し（analysis.py）。2026-11-30 の実測（~/ControlDeck-評価/ の Radiance の並列数と 1 回の記事数）の採用値: 取り出しだけ・思考オフ・1 回 2 記事。並列は 12-01 の再測定（max_num_seqs を替えて再起動）で 9（8: 65・9: 81・20: 80 記事/分）
 DEFAULT_ANALYSIS = {"enabled": True, "model": "qwen3.8-27b-radiance", "batch": 2, "parallel": 9, "thinking": False, "idle_minutes": 10, "swap_when_idle": True, "max_per_run": 2000, "lead_chars": 7000,
@@ -379,11 +379,20 @@ def _refuse_vault(payload) -> None:
         raise LlmNotAllowed(str(exc)) from None
 
 
+def _refuse_paused() -> None:
+    """「AI の作業をまとめて止める」（設定 llm.paused。ai_tasks.py）。鍵が無いときと同じ扱い（待っても変わらない・試した回数に数えない）。"""
+    from noesis import settings
+
+    if settings.load()["llm"]["paused"]:
+        raise LlmNotAllowed("AI を使う作業をまとめて止めています（設定 → AI）")
+
+
 async def complete(model: str, messages: list[dict], *, max_tokens: int = 2048, temperature: float = 0.3, purpose: str = "prep", abandon=None, response_format: dict | None = None) -> str:
     """1 回の生成。混み合いなら RETRY_DELAYS の間隔で待ってやり直す（最大 3 回）。鍵が無ければ LlmNotAllowed、1 日の上限なら LlmDailyLimit、それ以外の失敗は LlmUnavailable。"""
     if purpose not in PURPOSES:
         raise ValueError("purpose が違います")
     _refuse_vault(messages)
+    await asyncio.to_thread(_refuse_paused)
     cfg = await asyncio.to_thread(_cfg)
     for delay in (*RETRY_DELAYS, None):
         try:
@@ -403,7 +412,7 @@ def _chain_fail(model: str, reason: str) -> None:
     from noesis import llm_models
 
     llm_models.record(model, False, reason)
-    if is_gateway(model) and (reason == "通信の失敗" or reason.startswith("HTTP 5")):      # つながらない（電源が切れている・時間切れ・5xx）→ しばらく順番から外す
+    if is_gateway(model) and (reason == "通信の失敗" or reason.startswith("HTTP 5") or reason in ("HTTP 401", "HTTP 403")):      # つながらない（電源が切れている・時間切れ・5xx）・断られた（メインの Noesis でない・切にされている）→ しばらく順番から外す
         llm_models.gateway_down(reason)
 
 
@@ -428,7 +437,8 @@ async def _post(body: dict, key: str) -> tuple[int, str]:
 
 def _error_message(status: int, text: str) -> str:
     try:
-        detail = json.loads(text).get("error", {})
+        body = json.loads(text)
+        detail = body.get("error") or body.get("detail") or {}      # AONEXIS のゲートウェイは {"detail": "理由"} で断る
         reason = detail.get("message") if isinstance(detail, dict) else str(detail)
     except (ValueError, AttributeError):
         reason = ""
@@ -720,6 +730,7 @@ async def analysis_complete(model: str, messages: list[dict], *, max_tokens: int
     （同時数は analysis.py の parallel で抑え、要求には X-LLM-Priority: background が付くので ControlDeck の前景を数えない）。
     thinking が偽なら思考を切る本文を足す。失敗は LlmUnavailable・使えなければ LlmNotAllowed。呼び出しの入口は complete・trial_complete・この関数だけ。"""
     _refuse_vault(messages)
+    await asyncio.to_thread(_refuse_paused)
     gw = _gateway_cfg()
     key = await _gateway_key()
     body = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}

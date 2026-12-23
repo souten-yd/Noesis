@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from noesis import channels as channels_mod
 from noesis import db as news_db
-from noesis import llm, rest, settings, store, writer
+from noesis import llm, llm_models, rest, settings, store, writer
 from noesis.db import NewsAction, NewsDigest, NewsItem
 
 from noesis import loadlog
@@ -216,7 +216,7 @@ async def generate(period: str, day: str, *, now: datetime | None = None) -> dic
     try:
         now = now or datetime.now(timezone.utc)
         cfg = settings.load()
-        model = cfg["llm"]["digest_model"]
+        model = llm_models.model_for(cfg["llm"], cfg["llm"]["digest_model"])
         focus = cfg["llm"]["digest_focus"]
 
         def collect():
@@ -270,6 +270,8 @@ async def run_due(now: datetime | None = None) -> list[dict]:
         return []
     local = now or datetime.now()
     cfg = settings.load()
+    if cfg["llm"]["paused"]:      # まとめて止めている間は作らない（戻したら、過ぎた予定の分を作る）
+        return []
     due = settings.due_digests(cfg, local)
     if not due:
         return []

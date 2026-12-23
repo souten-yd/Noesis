@@ -1,5 +1,6 @@
 /** E2E の API の模擬（page.route）。画面は本物のバックエンドが配る build をそのまま使い、/api/v1 だけを差し替える。
  *  模擬に無い API が呼ばれたら 404 を返して unhandled に記録する（試験の終わりに空であることを確かめる）。 */
+import type { AiPatch, AiView } from "../src/api/ai";
 import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
@@ -113,6 +114,14 @@ export const PREFS: NewsPrefs = {
   ui: { expert: false, nav_style: "menu" },
 };
 
+const aiTask = (id: string, label: string, parent = "") => ({ id, label, description: `${label}の説明`, enabled: true, parent, blocked: false });
+export const AI_BASE: AiView = {
+  paused: false, route: "openrouter", aonexis: { base_url: "http://gateway.example.test:8765/api/v1/llm/v1", model: "auto", key_set: true, analysis_model: "local/model-a", down_seconds: null },
+  openrouter: { model: "example/free-model:free", digest_model: "example/free-model:free", gist_model: "example/free-model:free", key_set: false },
+  tasks: [aiTask("prep", "記事の下ごしらえ"), aiTask("extract", "物と事実の取り出し", "prep"), aiTask("analysis", "くわしい分析", "extract"), aiTask("gist", "一言要約"), aiTask("digest_daily", "日刊のまとめ"), aiTask("digest_weekly", "週刊のまとめ")],
+  today: { openrouter: 14, openrouter_limit: 800, aonexis: 3, failed: 0, last_error: "" },
+};
+
 export const SETTINGS: NewsRuntimeSettings = {
   feed_refresh_minutes: 15,
   link: { allow_confidential: false, allow_vault: false },
@@ -152,7 +161,7 @@ export const UPDATE_LATEST: UpdateRelease = { version: "0.2.0", tag: "v0.2.0", p
 export const UPDATE_BASE: UpdateStatus = {
   version: "0.1.1", install: "qpkg", can_install: true, include_prerelease: false, checked_at: ago(2), checking: false, error: "", latest: null, update_available: false, rollback: null,
   job: { phase: "idle", kind: "", target: "", message: "", percent: 0, started_at: "" }, last: null, rest: { active: false, ends_at: null }, etag_hits: 2, checks: 3, manual_steps: [],
-  auto: { enabled: true, idle_minutes: 10, held: null, last_auto: null, waiting: [], tick_at: ago(1), attempted: [], pending: false, mode: "qpkg", linux_skip: "" },
+  auto: { enabled: true, idle_minutes: 10, held: null, last_auto: null, waiting: [], tick_at: ago(1), attempted: [], pending: false, mode: "qpkg", linux_skip: "", quiet_after_minutes: 30, window_gap_minutes: 20, check_minutes: 60, window_open: false, window_last: null, stalled: null },
 };
 
 // ---- 分析（見本の数字。実データではない） ----
@@ -402,7 +411,7 @@ export interface MockState {
   trModel: boolean; hidden: Set<number>; calls: { method: string; path: string; body: unknown }[]; unhandled: string[];
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
-  restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; /** 取得していない取得先（Reddit の鍵なし）を出さない＝「要対応が 0 件」の状態を作る */ noSkipped?: boolean; gatewayKeySet: boolean; gatewayDown: boolean;
+  restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; /** 取得していない取得先（Reddit の鍵なし）を出さない＝「要対応が 0 件」の状態を作る */ noSkipped?: boolean; gatewayKeySet: boolean; gatewayDown: boolean; ai: AiView;
   /** データの移行（取り込みの予約） */
   migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
@@ -473,7 +482,7 @@ const BOARD_THREAD = (key: string): BoardThread => ({
 
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), repl: structuredClone(replScenario("none")), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, ai: structuredClone(AI_BASE), link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), repl: structuredClone(replScenario("none")), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -766,6 +775,14 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
         quota: state.settings.llm.quota, spare_used: 4, night_from: 21, leftover: 730 },
     });
     if (is("PUT", "/news/settings")) { state.settings = body as NewsRuntimeSettings; const pr = (body as { peer?: PeerStatus["settings"] }).peer; if (pr) state.peer = { ...state.peer, settings: { ...state.peer.settings, ...pr }, stop_own_fetch: pr.stop_own_fetch ?? state.peer.stop_own_fetch }; return json(route, { settings: state.settings }); }
+    if (is("GET", "/ai")) return json(route, { ...state.ai, openrouter: { ...state.ai.openrouter, key_set: state.keySet } });
+    if (is("PUT", "/ai")) {
+      const p = body as AiPatch;
+      const on = { ...Object.fromEntries(state.ai.tasks.map((t) => [t.id, t.enabled])), ...p.tasks } as Record<string, boolean>;
+      state.ai = { ...state.ai, paused: p.paused ?? state.ai.paused, route: p.route ?? state.ai.route, tasks: state.ai.tasks.map((t) => ({ ...t, enabled: on[t.id], blocked: !!t.parent && !on[t.parent] })),
+        aonexis: { ...state.ai.aonexis, model: p.aonexis_model ?? state.ai.aonexis.model }, openrouter: { ...state.ai.openrouter, key_set: state.keySet, model: p.openrouter_model ?? state.ai.openrouter.model } };
+      return json(route, state.ai);
+    }
     if (is("GET", "/news/openrouter-key")) return json(route, { set: state.keySet });
     if (is("PUT", "/news/openrouter-key")) { state.keySet = true; return json(route, { set: true }); }
     if (is("DELETE", "/news/openrouter-key")) { state.keySet = false; return json(route, { set: false }); }

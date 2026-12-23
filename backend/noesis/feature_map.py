@@ -106,7 +106,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・評価の CLI", api=["/news/gateway"],
        code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py")] + [_N + "GatewayCard.tsx", _N + "AnalysisCard.tsx"]),
     _f("settings", "設定", "manage", "設定の画面・設定の保存（更新・LLM・RAG・お休み・測定値の読む元）", api=["/news/settings"],
-       code=[_B + "settings.py", _F + "pages/Settings.tsx", _F + "pages/SettingsItem.tsx", _F + "features/settings/items.tsx", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
+       code=[_B + "settings.py", _F + "pages/Settings.tsx", _F + "pages/SettingsItem.tsx", _F + "features/settings/items.tsx", _F + "features/settings/AiCard.tsx", _F + "api/ai.ts", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
     _f("diagnostics", "診断", "manage", "診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面", api=["/diagnostics"],
        code=[_B + n for n in ("diagnostics.py", "diag_router.py", "metrics.py", "logbuf.py", "rest.py", "maintenance.py", "retention.py", "route_map_api.py")]
              + [_F + "pages/Diagnostics.tsx", _F + "api/diag.ts", _F + "features/maps/**", _F + "api/maps.ts"]),
@@ -117,8 +117,8 @@ FEATURES: tuple[Feature, ...] = (
     _f("backup", "世代のバックアップ", "manage", "日ごと・週ごとの世代を別のディスクへ（sqlite backup API）・戻す（今の状態も 1 世代残す）・月 1 回の戻す試験・診断", api=["/backup"],
        code=[_B + n for n in ("backup.py", "backup_router.py")]),
     # ---------------------------------------------------------------- つなぐ
-    _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board"],
-       code=[_B + n for n in ("link.py", "link_router.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "board_story.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
+    _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board", "/ai"],
+       code=[_B + n for n in ("link.py", "link_router.py", "ai_tasks.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "board_story.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
     _f("skills", "スキルの台帳", "link", "スキルの版・出どころ・検査の結果・許可・使った記録・評価（よく失敗する印・自作の磨き込みの候補）。ControlDeck の台帳の移行（一度だけ・やり直せる・戻せる）", api=["/skills"],
        code=[_B + n for n in ("skills.py", "skills_router.py")] + [_F + "api/skills.ts", _F + "pages/Skills.tsx"]),
     _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],

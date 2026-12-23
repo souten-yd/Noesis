@@ -11,6 +11,7 @@ import { QnapBenchCard } from "../news/QnapBenchCard";
 import { TranslateCard } from "../news/TranslateCard";
 import { UpdateCard } from "../news/UpdateCard";
 import { MigrationCard } from "../news/MigrationCard";
+import { AiCard } from "./AiCard";
 import { ShellCard } from "../ui/ShellSettings";
 
 /** 設定の項目（docs/UI-REDESIGN.md 3.6）。id は道（/settings/<id>）。to があれば別のページへ行く行（取得先の管理・診断など）。
@@ -24,12 +25,12 @@ export interface SettingItem {
   to?: string;
 }
 
-/** まとまりの順番と見出し。普段のまとまり（4 つ）→ エキスパートのまとまり（4 つ） */
+/** まとまりの順番と見出し。普段のまとまり（5 つ。中にエキスパートの行があれば、入のときだけ出す）→ エキスパートのまとまり（3 つ） */
 export const GROUPS: { id: string; title: string; expert?: boolean }[] = [
   { id: "read", title: "読むもの" },
+  { id: "ai", title: "AI" },
   { id: "connect", title: "つなぐ" },
   { id: "app", title: "アプリ" },
-  { id: "ai", title: "AI", expert: true },
   { id: "collect", title: "集める", expert: true },
   { id: "store", title: "ためる", expert: true },
   { id: "inspect", title: "調べる", expert: true },
@@ -45,17 +46,15 @@ export const ITEMS: SettingItem[] = [
   { id: "sources", title: "取得先", hint: "一覧・通信確認・追加と削除", group: "read", to: "/sources" },
   { id: "taste", title: "好み", hint: "出さない語・出どころ", group: "read", render: () => <TasteCard /> },
   { id: "translate", title: "翻訳", hint: "英語の記事を日本語に", group: "read", render: () => <TranslateCard /> },
+  // AI（入切・行き先・鍵は 1 画面。細かい値だけエキスパート）
+  { id: "ai", title: "AI", hint: "使う AI・作業ごとの入と切・鍵", group: "ai", render: () => <><AiCard /><NewsRuntimeCards show={["news-key"]} /></> },
+  { id: "llm", title: "AI の細かい設定", hint: "用途ごとのモデル・上限・ゲートウェイ", group: "ai", expert: true, render: runtime("news-llm", "news-gateway", "news-budget", "news-analysis") },
   // つなぐ
   { id: "link", title: "ControlDeck", hint: "重い分析を任せる PC", group: "connect", render: () => <LinkCard /> },
   { id: "peer", title: "同期（QNAP の Noesis）", hint: "正本と写し・切り替え", group: "connect", render: () => <><ReplicationCard /><PeerCard /></> },
   { id: "assistant", title: "アシスタント", hint: "QNAP の小さな AI・記憶", group: "connect" },
   // アプリ
   { id: "update", title: "更新", group: "app", render: () => <UpdateCard /> },
-  // エキスパート: AI
-  { id: "key", title: "鍵", hint: "OpenRouter・ゲートウェイ", group: "ai", expert: true, render: runtime("news-key", "news-gateway") },
-  { id: "llm", title: "使う AI と順番", group: "ai", expert: true, render: runtime("news-llm") },
-  { id: "budget", title: "1 日の上限", group: "ai", expert: true, render: runtime("news-budget") },
-  { id: "analysis", title: "分析用の取り出し", group: "ai", expert: true, render: runtime("news-analysis") },
   // エキスパート: 集める
   { id: "schedule", title: "更新のタイミング", group: "collect", expert: true, render: runtime("news-update") },
   { id: "rest", title: "お休みの時間", group: "collect", expert: true, render: runtime("news-rest") },
@@ -74,6 +73,8 @@ export const ITEMS: SettingItem[] = [
   { id: "map", title: "地図の上限", group: "inspect", expert: true, render: runtime("news-map") },
 ];
 
+/** まとめた項目の前の道 → 今の項目 */
+export const MOVED: Record<string, string> = { key: "ai", budget: "llm", analysis: "llm" };
 export const itemById = (id: string | undefined) => ITEMS.find((i) => i.id === id && i.render);
 /** 項目の画面の道 */
 export const itemPath = (i: SettingItem) => i.to ?? `/settings/${i.id}`;

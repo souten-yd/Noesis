@@ -67,7 +67,7 @@ DEFAULTS: dict = {
     # 取り出しが済んだ文書は measurements を読み、その文書の claims は読まない）。物への結び付けが基準を満たすまで read_entity は claims のまま
     "measure": {"extract_enabled": True, "read_compare": "claims", "read_entity": "claims"},
     # モデルは OpenRouter のモデル名（無料は :free で終わる）。下ごしらえは 20 件ずつ・1 日 daily_limit 回・1 分 minute_limit 回まで（llm.py）
-    "llm": {"digest_model": DEFAULT_MODEL, "gist_enabled": False, "gist_model": DEFAULT_MODEL, "digest_focus": "", "prep_enabled": True,
+    "llm": {"digest_model": DEFAULT_MODEL, "gist_enabled": False, "gist_model": DEFAULT_MODEL, "digest_focus": "", "paused": False, "prep_enabled": True,
             "prep_model": DEFAULT_MODEL, "prep_max_per_run": 100, "daily_limit": DEFAULT_DAILY_LIMIT, "minute_limit": DEFAULT_MINUTE_LIMIT,
             # 要素の取り出し（下ごしらえと同じ 1 回の呼び出しで）・次のモデル（1 番目は prep_model。空でよい）・用途ごとの割り当て・夜の後回しの仕事
             "resolve_enabled": True, "extract_enabled": True, "numeric_enabled": True, "fallback_models": [], "quota": dict(DEFAULT_QUOTA), "night_from": DEFAULT_NIGHT_FROM, "backfill_enabled": True,
@@ -205,7 +205,7 @@ def _gateway(value: object) -> dict:
         raise ConfigError("ゲートウェイの設定は表です")
     d = DEFAULT_GATEWAY
     out = {"enabled": _bool(value, "enabled", d["enabled"]), "base_url": gateway_url(value.get("base_url", "")),
-           "model": _model(value.get("model", d["model"]), "ゲートウェイ"), "first": _bool(value, "first", d["first"]),
+           "model": _model(value.get("model", d["model"]), "ゲートウェイ"), "first": _bool(value, "first", d["first"]), "only": _bool(value, "only", d["only"]),
            "batch": _int(value.get("batch", d["batch"]), "ゲートウェイの 1 回の件数", 1, 30),
            "timeout_seconds": _int(value.get("timeout_seconds", d["timeout_seconds"]), "ゲートウェイの時間切れ（秒）", 30, 1800),
            "minute_limit": _int(value.get("minute_limit", d["minute_limit"]), "ゲートウェイの 1 分の上限", 1, 60),
@@ -389,7 +389,7 @@ def normalize(raw: object) -> dict:
     out["measure"] = {"extract_enabled": _bool(ms, "extract_enabled", True), **reads}
     llm = _table(raw, "llm")
     out["llm"] = {"digest_model": _model(llm.get("digest_model", DEFAULT_MODEL), "まとめ"), "gist_enabled": _bool(llm, "gist_enabled", False),
-                  "gist_model": _model(llm.get("gist_model", DEFAULT_MODEL), "一言要約"), "digest_focus": _focus(llm.get("digest_focus", "")),
+                  "gist_model": _model(llm.get("gist_model", DEFAULT_MODEL), "一言要約"), "digest_focus": _focus(llm.get("digest_focus", "")), "paused": _bool(llm, "paused", False),
                   "prep_enabled": _bool(llm, "prep_enabled", True), "resolve_enabled": _bool(llm, "resolve_enabled", True), "prep_model": _model(llm.get("prep_model", DEFAULT_MODEL), "下ごしらえ"),
                   "prep_max_per_run": _int(llm.get("prep_max_per_run", 100), "下ごしらえの 1 回の件数", 1, 200),
                   "daily_limit": _int(llm.get("daily_limit", DEFAULT_DAILY_LIMIT), "1 日の回数の上限", 1, 5000),

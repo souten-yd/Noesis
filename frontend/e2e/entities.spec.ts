@@ -70,7 +70,7 @@ for (const vp of SIZES) {
       test("設定: 予算と割り当て（合計の検査）・次のモデルと有料の注意", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await openSetting(page, "budget");
+        await openSetting(page, "llm");
         const budget = page.locator("section", { has: page.locator("#news-budget") });
         await expect(budget.getByTestId("quota-sum")).toContainText("合計 800 / 1 日の上限 800");
         await expect(budget.getByTestId("quota-prep")).toHaveValue("300");
@@ -84,7 +84,6 @@ for (const vp of SIZES) {
         await shot(page, `settings-budget-${vp.name}-${scheme}`);
         await budget.getByRole("button", { name: "保存" }).click();
         await expect.poll(() => state.settings.llm.quota.prep).toBe(350);
-        await openSetting(page, "llm");      // 次のモデルは「使う AI と順番」の画面
         const chain = page.getByTestId("model-chain");
         await chain.getByRole("button", { name: "モデルを足す" }).click();
         await chain.getByLabel("2 番目のモデル", { exact: true }).fill("vendor/paid-model");
@@ -103,9 +102,8 @@ for (const vp of SIZES) {
       test("ゲートウェイ: 接続を試してモデルを選べ、鍵は伏せ字で値が画面に残らない。順番と行き先ごとの成績が出る", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await openSetting(page, "key");
+        await openSetting(page, "llm");
         const card = page.locator("section", { has: page.locator("#news-gateway") });
-        await card.getByText("ゲートウェイを使う").click();
         await card.getByTestId("gateway-url").fill("http://gateway.example.test:8765/api/v1/llm/v1");
         await card.getByTestId("gateway-test").click();
         await expect(card.getByTestId("gateway-result")).toContainText("つながりました");
@@ -123,8 +121,7 @@ for (const vp of SIZES) {
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-gateway-${vp.name}-${scheme}`);
         await card.getByRole("button", { name: "保存" }).click();
-        await expect.poll(() => state.settings.llm.gateway.enabled).toBe(true);
-        expect(state.settings.llm.gateway.base_url).toContain("gateway.example.test");
+        await expect.poll(() => state.settings.llm.gateway.base_url).toContain("gateway.example.test");
         state.gatewayDown = true;
         await card.getByTestId("gateway-test").click();
         await expect(card.getByTestId("gateway-result")).toContainText("つながりません");

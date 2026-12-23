@@ -15,8 +15,8 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
   const info = diag.data?.llm.analysis;
   const set = (patch: Partial<AnalysisSettings>) => onChange({ ...value, ...patch });
   return (
-    <Card id="news-analysis" title="分析用の取り出し" hint="ControlDeck のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。ControlDeck のチャット・開発が動いている間は走らず、始まったら譲ります。">
-      <Toggle label="空いているときにまとめて取り出す" hint={gatewayReady ? "入にすると、ふだんの下ごしらえは訳・話題・概要だけになります" : "ゲートウェイを使う設定のときだけ働きます（いまは働きません）"} value={value.enabled} disabled={disabled} onChange={(on) => set({ enabled: on })} />
+    <Card id="news-analysis" title="くわしい分析" hint="ControlDeck のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。ControlDeck のチャット・開発が動いている間は走らず、始まったら譲ります。">
+      {!gatewayReady && <p className="text-xs text-zinc-500">AONEXIS を使う設定のときだけ働きます（いまは働きません）</p>}
       {info && (
         <p className="num text-xs text-zinc-500" role="status" data-testid="analysis-status">
           {info.active ? "働いています" : "働いていません"} · 待っている記事 {info.waiting} 件 · 今日 走った {info.runs} 回・見送った {info.skip} 回・譲った {info.yield} 回・載せ替えた {info.loaded} 回・取り出せた記事 {info.done} 件

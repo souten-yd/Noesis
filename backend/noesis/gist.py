@@ -13,7 +13,7 @@ import re
 
 from noesis import rest, writer
 from noesis import db as news_db
-from noesis import llm, settings
+from noesis import llm, llm_models, settings
 from noesis.db import NewsItem
 from noesis.topics import extract_topics
 
@@ -67,7 +67,7 @@ async def enrich(items: list[dict]) -> dict:
     for start in range(0, len(items), BATCH):
         part = items[start:start + BATCH]
         try:
-            text = await llm.complete(cfg["gist_model"], [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _prompt(part)}], max_tokens=1500, purpose="gist")
+            text = await llm.complete(llm_models.model_for(cfg, cfg["gist_model"]), [{"role": "system", "content": SYSTEM}, {"role": "user", "content": _prompt(part)}], max_tokens=1500, purpose="gist")
         except (llm.LlmNotAllowed, llm.LlmUnavailable) as exc:
             logger.info("一言要約を付けません: %s", exc)
             return {"done": done, "error": str(exc)}
