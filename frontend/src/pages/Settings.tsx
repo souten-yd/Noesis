@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { AI_ROUTES, useAi } from "../api/ai";
 import { useLink } from "../api/link";
-import { DEFAULT_PREFS, useNewsChannels, useNewsPrefs, useNewsSettings, useNewsSources, useOpenRouterKey, useSavePrefs, type NewsPrefs } from "../api/news";
+import { DEFAULT_PREFS, useNewsChannels, useNewsPrefs, useNewsSettings, useNewsSources, useSavePrefs, type NewsPrefs } from "../api/news";
 import { usePeer } from "../api/peer";
 import { useUpdate } from "../api/update";
 import { List, ListRow, PageHeader, Segmented } from "../components/ui";
@@ -31,7 +32,7 @@ function useValues(): Record<string, ReactNode> {
   const link = useLink(false).data;
   const peer = usePeer().data;
   const update = useUpdate(false).data;
-  const key = useOpenRouterKey().data;
+  const ai = useAi().data;
   const dot = (ok: boolean) => <span aria-hidden className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-500" : "bg-zinc-400"}`} />;
   return {
     display: FONT_SIZE[prefs.display.font_size],
@@ -41,11 +42,11 @@ function useValues(): Record<string, ReactNode> {
     link: link ? <>{dot(link.peers.length > 0)}{link.peers.length > 0 ? "つながっています" : "つながっていません"}</> : undefined,
     peer: peer ? <>{dot(peer.paired && peer.enabled)}{peer.paired ? (peer.enabled ? "つながっています" : "止めています") : "つないでいません"}</> : undefined,
     update: update ? `v${update.version}` : undefined,
-    key: key ? (key.set ? "入っています" : "未設定") : undefined,
+    ai: ai ? (ai.paused ? "止めています" : AI_ROUTES.find((r) => r.id === ai.route)?.title) : undefined,
   };
 }
 
-/** 設定の一覧。「普段」の 4 つのまとまり（表示・読むもの・つなぐ・アプリ）、エキスパートの入・切、エキスパートのまとまり（AI・集める・ためる・調べる）。
+/** 設定の一覧。「普段」の 5 つのまとまり（表示・読むもの・AI・つなぐ・アプリ）、エキスパートの入・切、エキスパートのまとまり（集める・ためる・調べる）。
  *  行を押すと、その項目の画面（/settings/<項目>）か、別のページ（取得先の管理・診断）。 */
 export default function SettingsPage() {
   const { hash } = useLocation();
@@ -63,7 +64,7 @@ export default function SettingsPage() {
     return <ListRow key={i.id} testId={`setting-${i.id}`} title={i.title} hint={i.hint} to={soon ? undefined : itemPath(i)} chevron={!soon}
       value={soon ? <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[11px] dark:border-zinc-700">準備中</span> : values[i.id]} />;
   };
-  const groupRows = (id: string) => ITEMS.filter((i) => i.group === id).map(row);
+  const groupRows = (id: string) => ITEMS.filter((i) => i.group === id && (expert || !i.expert)).map(row);
   const display = ITEMS.find((i) => i.id === "display")!;
   return (
     <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">

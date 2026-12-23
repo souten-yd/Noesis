@@ -54,7 +54,7 @@ def llm_state(db, cfg: dict | None = None) -> str:
     cfg = cfg or settings.load()["translate"]
     lc = settings.load()["llm"]
     gw = lc["gateway"]
-    if not lc["prep_enabled"] or not (llm.key_is_set() or (gw["enabled"] and gw["base_url"])):
+    if lc["paused"] or not lc["prep_enabled"] or not (llm.key_is_set() or (gw["enabled"] and gw["base_url"])):
         return "none"
     st = llm.stats(lc["daily_limit"], lc["minute_limit"])
     if st["total"] >= st["daily_limit"]:

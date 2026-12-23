@@ -25,7 +25,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from noesis import artifacts, auth, changes, jobs, link, secretbox, sources, writer
+from noesis import artifacts, auth, changes, jobs, link, llm, secretbox, sources, writer
 from noesis import db as news_db
 from noesis.db import Artifact, Entity, Event, EventArticle, Job, NewsItem
 from tests.conftest import CSRF_HEADERS
@@ -246,7 +246,7 @@ def api_routes(app) -> list:
 def test_link_token_cannot_call_any_management_api(client, cd):
     """目的: つないだトークン（scope=link）は、管理者の API（require_admin）にも、link_user の付いていない書き込みにも入れない。機械的に全ルートで確かめる。
     根拠: 2026-11-24 利用者の構想「管理はできない」。新しい管理の API を足して依存を付け忘れたら、この試験が落ちる。"""
-    allowed_writes = {("POST", "/api/v1/link/secret"), ("POST", "/api/v1/link/ui-url"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
+    allowed_writes = {("GET", "/api/v1/link/ai"), ("PUT", "/api/v1/link/ai"), ("POST", "/api/v1/link/secret"), ("POST", "/api/v1/link/ui-url"), ("POST", "/api/v1/jobs/claim"), ("POST", "/api/v1/jobs/complete"), ("POST", "/api/v1/research"),
                       ("PUT", "/api/v1/artifacts/items/{item_id}/image"), ("POST", "/api/v1/link/pair"),
                       ("POST", "/api/v1/knowledge/documents"), ("DELETE", "/api/v1/knowledge/documents/{shard}/{doc_id}"),
                       ("POST", "/api/v1/board/posts"), ("GET", "/api/v1/board/posts"), ("GET", "/api/v1/board/tasks"), ("GET", "/api/v1/board/pitfalls"), ("POST", "/api/v1/board/claim"), ("POST", "/api/v1/board/tasks/{uid}/extend"),
@@ -329,7 +329,7 @@ def test_sealed_secret_rejects_tamper_wrong_slot_wrong_recipient_and_unknown_nam
     assert cd.post("/link/secret", {"name": "openrouter", "sealed": dict(good, epk=base64.b64encode(b"\x01" * 32).decode())}).status_code == 422
     other = link.seal(cd.hub_public, "gateway", fake_key("c"))      # 別の名前向けに封じたものを openrouter の枠へ
     assert cd.post("/link/secret", {"name": "openrouter", "sealed": other}).status_code == 422
-    assert cd.post("/link/secret", {"name": "gateway", "sealed": other}).status_code == 422      # 許可した名前ではない
+    assert cd.post("/link/secret", {"name": "other", "sealed": link.seal(cd.hub_public, "other", fake_key("d"))}).status_code == 422      # 許可した名前ではない
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
@@ -340,7 +340,7 @@ def test_sealed_secret_rejects_tamper_wrong_slot_wrong_recipient_and_unknown_nam
     assert cd.post("/link/secret", {"name": "openrouter", "sealed": link.seal(cd.hub_public, "openrouter", "has space")}).status_code == 422
     assert secretbox.get_secret("openrouter_key") == fake_key("a")      # どれも保存を変えていない
     assert FakeControlDeck(client).http.post("/api/v1/link/secret", json={"name": "openrouter", "sealed": good}).status_code == 401
-    assert link.ALLOWED_SECRETS == {"openrouter": "openrouter_key"}
+    assert link.ALLOWED_SECRETS == {"openrouter": "openrouter_key", "gateway": llm.GATEWAY_KEY_NAME}
 
 
 def test_hub_key_is_stable_and_stored_encrypted(client):

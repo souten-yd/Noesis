@@ -94,7 +94,7 @@ test.describe("携帯の ☰ メニュー（案 A）", () => {
     await expect(page).toHaveURL(/\/events$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("出来事");
     await page.goto("/watch");
-    await expect(page.getByTestId("section-switch").getByRole("link")).toHaveText(["見張り", "話題の動き"]);
+    await expect(page.getByTestId("section-switch").getByRole("link")).toHaveText(["見張り", "話題の動き", "掲示板"]);
     await page.getByTestId("section-switch").getByRole("link", { name: "話題の動き" }).click();
     await expect(page).toHaveURL(/\/analytics$/);
     await page.goto("/");

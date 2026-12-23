@@ -7,7 +7,7 @@
   利用者が両方の画面で見比べる（途中のなりすましの確認）。
 - **封じた鍵**（ECIES）: ControlDeck が使い捨ての X25519 鍵 e を作り、ECDH(e, Noesisの公開鍵) → HKDF-SHA256（salt = e の公開鍵 ‖ Noesisの公開鍵、info = "qnapnewshub-link-v1"）
   → AES-256-GCM（nonce 12 バイト、追加データ = "qnapnewshub-link-v1|<名前>"）。送る形: {"v":1, "epk": base64(e の公開鍵 32 バイト), "n": base64(nonce), "c": base64(暗号文 + タグ)}。
-  受け取れる名前は ALLOWED_SECRETS だけ（いまは openrouter）。開けたら secretbox に保存（平文はログ・応答・画面に出さない）。名前と時刻と相手だけを残す。
+  受け取れる名前は ALLOWED_SECRETS だけ（openrouter・gateway＝AONEXIS がこの Noesis だけに発行した鍵）。開けたら secretbox に保存（平文はログ・応答・画面に出さない）。名前と時刻と相手だけを残す。
 - 読み書きは auth.py と同じ作り（auth.sqlite3・書き込みは Write Coordinator）。同期の関数なので async からは asyncio.to_thread で呼ぶ。
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ IP_WINDOW, IP_MAX_WRONG = 600.0, 8
 KEY_NAME = "link_x25519"
 # 通信の約束。ControlDeck と一致させるため改名しない（2026-12-01）
 INFO = b"qnapnewshub-link-v1"
-ALLOWED_SECRETS = {"openrouter": llm.KEY_NAME}      # 受け取れる名前 → secretbox の名前
+ALLOWED_SECRETS = {"openrouter": llm.KEY_NAME, "gateway": llm.GATEWAY_KEY_NAME}      # 受け取れる名前 → secretbox の名前
 SECRET_MAX = 512
 PEER_KINDS = ("controldeck", "noesis")
 

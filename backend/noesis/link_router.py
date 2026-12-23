@@ -2,7 +2,7 @@
 
 管理者（session）: GET /link（状態）・POST/DELETE /link/pairing（つなぐ番号）・DELETE /link/peers/{id}（取り消し）。
 つなぐ前: POST /link/pair（番号。認証なし・総当たりの制限つき）。
-つないだ ControlDeck（scope=link のトークン。`link_user` を付けた API だけが書ける）: POST /link/secret・POST /link/ui-url・POST /jobs/claim・POST /jobs/complete・PUT /artifacts/items/{id}/image・POST /research。
+つないだ ControlDeck（scope=link のトークン。`link_user` を付けた API だけが書ける）: POST /link/secret・POST /link/ui-url・GET/PUT /link/ai（AI の作業の入切と行き先）・POST /jobs/claim・POST /jobs/complete・PUT /artifacts/items/{id}/image・POST /research。
 読み取り（session か任意のトークン）: GET /changes・GET /artifacts/images/{name}。
 """
 from __future__ import annotations
@@ -15,11 +15,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from noesis import artifacts, changes, discovery, jobs, link
+from noesis import ai_tasks, artifacts, changes, discovery, jobs, link
 from noesis import auth as auth_mod
 from noesis.auth import AuthUser, link_user, require_admin
 from noesis.auth import current_user as get_current_user
 from noesis.db import get_news_db
+from noesis.sources import ConfigError
 
 router = APIRouter(tags=["link"])
 
@@ -105,6 +106,48 @@ async def ui_url(body: UiUrlBody, user: AuthUser = Depends(link_user)):
         return await asyncio.to_thread(link.set_ui_url, peer, body.url)
     except link.LinkError as exc:
         _raise(exc)
+
+
+class AiBody(BaseModel):
+    """AI の作業の入切と行き先（変える項目だけ）。中身の検査は ai_tasks.apply（設定の検査と同じ）。"""
+
+    model_config = {"extra": "forbid"}
+    paused: bool | None = None
+    route: str | None = Field(default=None, max_length=20)
+    tasks: dict[str, bool] | None = Field(default=None, max_length=40)
+    base_url: str | None = Field(default=None, max_length=300)
+    aonexis_model: str | None = Field(default=None, min_length=1, max_length=200)
+    analysis_model: str | None = Field(default=None, min_length=1, max_length=200)
+    openrouter_model: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+async def _save_ai(body: AiBody) -> dict:
+    try:
+        return await asyncio.to_thread(ai_tasks.apply, body.model_dump(exclude_none=True))
+    except ConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/ai")
+def get_ai(user: AuthUser = Depends(require_admin)):
+    """設定 → AI。作業の入切・行き先・今日の回数。鍵の本文は返さない。"""
+    return ai_tasks.view()
+
+
+@router.put("/ai")
+async def put_ai(body: AiBody, user: AuthUser = Depends(require_admin)):
+    return await _save_ai(body)
+
+
+@router.get("/link/ai")
+def get_link_ai(user: AuthUser = Depends(link_user)):
+    """つないだ AONEXIS の設定の画面が、この Noesis の AI の作業をまとめて見せるため。"""
+    return ai_tasks.view()
+
+
+@router.put("/link/ai")
+async def put_link_ai(body: AiBody, user: AuthUser = Depends(link_user)):
+    return await _save_ai(body)
 
 
 @router.get("/link/ask-target")

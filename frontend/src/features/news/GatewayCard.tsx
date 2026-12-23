@@ -27,8 +27,7 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
   const keySet = keyStatus.data?.set === true;
   const rows = (diag.data?.llm.models ?? []);
   return (
-    <Card id="news-gateway" title="ControlDeck のゲートウェイ" hint="ControlDeck のローカル LLM（OpenAI 互換）を、OpenRouter より先に使えます。ControlDeck の PC の電源が切れていてつながらないときは、自動で OpenRouter の無料モデルへ切り替わります。1 日の上限・用途ごとの割り当ては OpenRouter にだけ掛かります。">
-      <Toggle label="ゲートウェイを使う" value={value.enabled} disabled={disabled} onChange={(on) => set({ enabled: on })} />
+    <Card id="news-gateway" title="AONEXIS のゲートウェイ" hint="AONEXIS とつなぐと、住所と鍵は AONEXIS の側から自動で入ります。手で入れるのは、つながずに使うときだけです。使う・使わないと順番は「AI」で決めます。1 日の上限・用途ごとの割り当ては OpenRouter にだけ掛かります。">
       <label className={label}>基準の URL（例 http://（ControlDeck の PC）:8765/api/v1/llm/v1）
         <input aria-label="ゲートウェイの URL" data-testid="gateway-url" value={value.base_url} disabled={disabled} spellCheck={false} autoComplete="off" inputMode="url"
           onChange={(e) => set({ base_url: e.target.value })} className={`${field} mt-1 w-full font-mono text-xs`} placeholder="http://…:8765/api/v1/llm/v1" /></label>
@@ -54,7 +53,6 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
         <button type="submit" disabled={!keyValue.trim() || saveKey.isPending} className={primary}>登録する</button>
         {keySet && <button type="button" disabled={removeKey.isPending} onClick={() => removeKey.mutate(undefined, { onSuccess: () => toast("鍵を消しました", "success"), onError: fail })} className={`${ghost} text-red-600`}>登録を消す</button>}
       </form>
-      <Toggle label="OpenRouter より先に使う" hint="切にすると OpenRouter が先で、ゲートウェイは最後の予備になります" value={value.first} disabled={disabled} onChange={(on) => set({ first: on })} />
       <Toggle label="モデルの思考を使う" hint="切（既定）なら、Radiance など思考するモデルの思考を止めて送ります（思考が出力枠を使い切ると、本文が空になります）" value={value.thinking} disabled={disabled} onChange={(on) => set({ thinking: on })} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>1 回に送る記事の件数（1〜30。ControlDeck を邪魔しない件数）
@@ -70,7 +68,7 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
         <p className="font-semibold">いまの行き先の順番</p>
         <ol className="mt-1 space-y-0.5">
           {(chain?.chain ?? []).map((m, i) => (
-            <li key={m} className="num"><span className="text-zinc-500">{i + 1}. </span>{m.startsWith("gateway:") ? "ControlDeck のゲートウェイ" : "OpenRouter"} <span className="font-mono">{m.replace(/^gateway:/, "")}</span></li>
+            <li key={m} className="num"><span className="text-zinc-500">{i + 1}. </span>{m.startsWith("gateway:") ? "AONEXIS" : "OpenRouter"} <span className="font-mono">{m.replace(/^gateway:/, "")}</span></li>
           ))}
         </ol>
         {chain?.gateway_down_in_seconds != null && <p className="mt-1 font-medium text-amber-800 dark:text-amber-300" role="status">ゲートウェイにつながらないため、あと約 {Math.floor(chain.gateway_down_in_seconds / 60) + 1} 分は順番から外しています。</p>}
