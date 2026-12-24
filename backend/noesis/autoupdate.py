@@ -36,6 +36,7 @@ DEFAULT_IDLE_MINUTES = 10
 IDLE_RANGE = (1, 240)
 NIGHT_END_HOUR = 6                    # 夜の重い仕事の時間帯は、設定の night_from 時からこの時まで
 PENDING_STALE_SECONDS = 30 * 60       # 入れ始めてから、この時間たっても結果が分からなければ保留にする
+PEER_STALE_HOURS = 3                  # 相手からこの時間より長く届いていなければ、覚えている相手の版を当てにしない（版は 1 時間に 1 回だけ書くので、それより十分長く）
 PEER_WAIT_HOURS = 1                   # 正本は、写しが新しい版になるのをこの時間まで待つ（届かないときは入れる）
 STEP_TIMEOUT = 900
 DEFAULT_QUIET_AFTER_MINUTES = 60      # 新しい版を見つけてから、この分たっても入れられないときは「窓」を作る（設定 quiet_after_minutes・エキスパート。開発中は短く・落ち着いたら 360 など）
@@ -210,6 +211,8 @@ def sync_blocker(info: dict | None = None, *, target: str = "") -> str:
         return "同期の切り替え・取り込みの最中です"
     if info.get("role") == "primary":
         pv, silent = info.get("peer_version"), info.get("peer_silent_hours")
+        if pv is not None and silent is not None and silent >= PEER_STALE_HOURS:
+            return ""      # 同期が切れている。古い版を覚えたまま待つと、二度と入らない（2026-12-24・両方が正本になった 2 台で起きた）
         if pv is not None and updater.parse_version(pv) is not None and target and updater.is_newer(target, pv):
             return f"写しの Noesis（{pv}）が先に新しい版になるのを待っています"
         if pv is None and silent is not None and silent < PEER_WAIT_HOURS:
@@ -577,6 +580,8 @@ async def _tick() -> dict:
     done = await asyncio.to_thread(reconcile)
     if done == "waiting":
         return {"state": "waiting", "reasons": ["入れ替えの結果を待っています"]}
+    if done == "held" and updater._S["job"]["phase"] == "installing":      # 手で始めた更新の見張りが結果を残さず終わった。画面を待たせ続けない
+        updater._fail((held() or {}).get("reason") or "更新の結果を確かめられませんでした")
     if not enabled():
         _lock_state["waiting"] = []
         return {"state": "off"}
@@ -632,6 +637,27 @@ async def _tick() -> dict:
     except updater.UpdateError as exc:
         hold(version, str(exc))
         return {"state": "failed", "message": str(exc)}
+    finally:
+        _lock_state["running"] = False
+
+
+def manual_blocker() -> str:
+    """Linux の「更新する」を断る理由（空なら入れてよい）。暇や夜は見ない（人が押した）。データを壊しうるものだけ。"""
+    if _lock_state["running"]:
+        return "いま自動更新の途中です"
+    if peer_info().get("switching"):
+        return "同期の切り替え・取り込みの最中です。終わってからにしてください"
+    return ""
+
+
+def linux_manual(release: dict) -> dict:
+    """「更新する」（Linux）。自動更新と同じ linux_update を通す。落ちたら自動でも入れ直さないように保留にする。"""
+    _lock_state["running"] = True
+    try:
+        res = linux_update(release)
+        if res["hold"]:
+            hold(release["version"], res["message"])
+        return res
     finally:
         _lock_state["running"] = False
 

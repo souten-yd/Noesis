@@ -622,8 +622,8 @@ def _set_job(**kw) -> None:
 def _guard_start(kind: str) -> None:
     from noesis import rest
 
-    if not can_install():
-        raise UpdateError("この環境では QPKG を入れられません（QNAP の QPKG だけ）。Linux は自動更新か、手順に従って更新してください")
+    if not can_install() and kind != "update":
+        raise UpdateError("前の版に戻せるのは QNAP の QPKG だけです")
     if rest.active():
         ends = rest.state().get("ends_at") or ""
         raise UpdateError("お休みモードの間は更新しません。明けてからにしてください" + (f"（{ends[11:16]} に明けます）" if ends else ""))
@@ -638,6 +638,16 @@ def start_update(version: str, *, auto: bool = False) -> dict:
     target = latest()
     if target is None or target["version"] != version:
         raise UpdateError("新しい版の情報が変わりました。もう一度確かめてください")
+    if not can_install():
+        from noesis import autoupdate
+
+        reason = autoupdate.manual_blocker()
+        if reason:
+            raise UpdateError(reason)
+        _begin("update", target["version"])
+        _set_job(phase="installing", message="新しい版を取り出して、画面を組み立てています（1〜2 分）。終わると再起動します")
+        _S["task"] = asyncio.get_running_loop().create_task(_run_linux(target))
+        return status()
     _begin("update", target["version"])
     _set_job(auto=auto)
     _S["task"] = asyncio.get_running_loop().create_task(_run_update(target))
@@ -717,6 +727,21 @@ async def _run_update(release: dict) -> None:
         _fail("更新に失敗しました（ログを確かめてください）")
 
 
+async def _run_linux(release: dict) -> None:
+    """Linux（git の checkout）の「更新する」。自動更新と同じ手順（autoupdate.linux_update）を通し、別の道を作らない。"""
+    from noesis import autoupdate
+
+    try:
+        res = await asyncio.to_thread(autoupdate.linux_manual, release)
+        if not res["ok"]:
+            _fail(res["message"])
+        else:
+            _set_job(message=res["message"])
+    except Exception:  # noqa: BLE001
+        logger.exception("更新に失敗しました")
+        _fail("更新に失敗しました（ログを確かめてください）")
+
+
 async def _run_rollback(version: str) -> None:
     try:
         qpkg = await asyncio.to_thread(verify_stored, version)
@@ -756,6 +781,7 @@ def status() -> dict:
     from noesis import autoupdate
 
     out["auto"] = autoupdate.public()
+    out["can_update"] = can_install() or not out["auto"]["linux_skip"]      # 「更新する」を出せるか（Linux は git の checkout が更新できる形のとき）
     if not can_install():
         out["manual_steps"] = ["リポジトリを git で取り直す（git fetch --tags && git checkout --detach v<版>）", "./hub.sh setup && ./hub.sh build", "サービスを再起動する（systemctl --user restart noesis.service）"]
     return out

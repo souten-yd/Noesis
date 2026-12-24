@@ -94,13 +94,29 @@ for (const vp of SIZES) {
         await expect(p3.getByRole("button", { name: "更新する" })).toBeDisabled();
 
         const linux = newState({ update: { ...structuredClone(UPDATE_BASE), install: "linux", can_install: false, latest: UPDATE_LATEST, update_available: true, manual_steps: ["./hub.sh setup && ./hub.sh build"] } });
+        linux.update.auto.mode = "linux";
         const p4 = await page.context().newPage();
         await mockApi(p4, linux);
         await p4.goto("/settings/update");
-        await expect(p4.getByTestId("update-manual")).toContainText("自動では入れません");
-        await expect(p4.getByRole("button", { name: "更新する" })).toHaveCount(0);
-        await p4.getByTestId("update-manual").scrollIntoViewIfNeeded();
+        // Linux でも同じボタンで入れられる（2026-12-24 利用者「ボタンあるけど更新出来ない」）。手順は出さない
+        await expect(p4.getByTestId("update-manual")).toHaveCount(0);
+        await p4.getByRole("button", { name: "更新する" }).click();
+        await expect(p4.getByTestId("update-confirm")).toContainText("自動で前の版へ戻します");
+        await expect(p4.getByTestId("update-confirm")).not.toContainText("署名");
         await shot(p4, `update-linux-${vp.name}-${scheme}`);
+        await p4.getByTestId("update-confirm").getByRole("button", { name: "更新する" }).click();
+        await expect(p4.getByTestId("update-progress")).toBeVisible();
+
+        // ボタンで入れられない checkout では、理由と手順を出してボタンは出さない
+        const dirty = newState({ update: { ...structuredClone(linux.update), can_update: false, job: structuredClone(UPDATE_BASE.job) } });
+        dirty.update.auto.linux_skip = "手元に変更があるので自動更新しない";
+        const p5 = await page.context().newPage();
+        await mockApi(p5, dirty);
+        await p5.goto("/settings/update");
+        await expect(p5.getByTestId("update-manual")).toContainText("手元に変更がある");
+        await expect(p5.getByRole("button", { name: "更新する" })).toHaveCount(0);
+        await p5.getByTestId("update-manual").scrollIntoViewIfNeeded();
+        await shot(p5, `update-linux-manual-${vp.name}-${scheme}`);
       });
 
       // 目的: 新しい版の知らせは、ニュースの上の帯 update-notice ではなく、上の行の「要対応」の板（青の知らせ）に出る。☰ の印とメニューの設定の印は残す。

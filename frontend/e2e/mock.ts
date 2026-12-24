@@ -159,7 +159,7 @@ export const UPDATE_NOTES = [
 ].join("\n");
 export const UPDATE_LATEST: UpdateRelease = { version: "0.2.0", tag: "v0.2.0", prerelease: false, notes: UPDATE_NOTES, url: "https://github.com/example/repo/releases/tag/v0.2.0", published_at: ago(5), size: 95_000_000 };
 export const UPDATE_BASE: UpdateStatus = {
-  version: "0.1.1", install: "qpkg", can_install: true, include_prerelease: false, checked_at: ago(2), checking: false, error: "", latest: null, update_available: false, rollback: null,
+  version: "0.1.1", install: "qpkg", can_install: true, can_update: true, include_prerelease: false, checked_at: ago(2), checking: false, error: "", latest: null, update_available: false, rollback: null,
   job: { phase: "idle", kind: "", target: "", message: "", percent: 0, started_at: "" }, last: null, rest: { active: false, ends_at: null }, etag_hits: 2, checks: 3, manual_steps: [],
   auto: { enabled: true, idle_minutes: 10, held: null, last_auto: null, waiting: [], tick_at: ago(1), attempted: [], pending: false, mode: "qpkg", linux_skip: "", quiet_after_minutes: 30, window_gap_minutes: 20, check_minutes: 60, window_open: false, window_last: null, stalled: null },
 };

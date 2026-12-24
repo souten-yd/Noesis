@@ -12,7 +12,7 @@ export interface UpdateAuto {
   stalled: { version: string; hours: number; reasons: { reason: string; count: number }[]; ticks: number; window_open: boolean; next_window_at: string; line: string; alert: boolean } | null;
 }
 export interface UpdateStatus {
-  version: string; install: "qpkg" | "qpkg-sim" | "linux"; can_install: boolean; include_prerelease: boolean; checked_at: string; checking: boolean; error: string;
+  version: string; install: "qpkg" | "qpkg-sim" | "linux"; can_install: boolean; can_update: boolean; include_prerelease: boolean; checked_at: string; checking: boolean; error: string;
   latest: UpdateRelease | null; update_available: boolean; rollback: string | null; job: UpdateJob; last: UpdateLast | null;
   rest: { active: boolean; ends_at: string | null }; etag_hits: number; checks: number; manual_steps: string[]; auto: UpdateAuto;
 }
