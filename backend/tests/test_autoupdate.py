@@ -136,6 +136,13 @@ def test_sync_blocker_replica_first():
     assert autoupdate.sync_blocker({"role": "none"}, target="0.1.1") == ""
 
 
+def test_sync_blocker_forgets_a_peer_that_went_silent():
+    """目的: 同期が切れた相手の古い版を覚えたまま、いつまでも待たない。根拠: 2026-12-24、2 台とも正本になり、更新済みの相手を 4 日前の版だと思って待ち続けた。"""
+    info = {"role": "primary", "switching": False, "peer_version": "0.1.0"}
+    assert autoupdate.sync_blocker({**info, "peer_silent_hours": autoupdate.PEER_STALE_HOURS}, target="0.1.1") == ""
+    assert "先に" in autoupdate.sync_blocker({**info, "peer_silent_hours": 1.5}, target="0.1.1")      # 1 時間に 1 回しか書かないので、少しの間は待つ
+
+
 # ---- 1 回の判断（QPKG） ----
 
 def qpkg_ready(monkeypatch):
@@ -371,6 +378,40 @@ def test_linux_update_steps_in_order(repo):
     assert pend["to"] == "0.1.1" and len(pend["prev"]) == 40
     assert pend["prev"] in unit
     assert "0.1.1" in autoupdate.read_state()["attempted"]
+
+
+def _press_update(version="0.1.1"):
+    async def go():
+        updater._S["releases"] = [release(version)]
+        updater.start_update(version)
+        await updater._S["task"]
+    asyncio.run(go())
+    return updater._S["job"]
+
+
+def test_linux_button_uses_the_same_steps_as_auto(repo, monkeypatch):
+    """目的: Linux でも「更新する」で入る。自動更新と同じ手順で、暇・夜は見ない。根拠: 2026-12-24 利用者「ボタンあるけど更新出来ない」。"""
+    work, clone, _, calls = repo
+    push_release(work, "0.1.1")
+    monkeypatch.setattr(autoupdate, "blockers", lambda **kw: ["夜の重い仕事の時間帯です"])
+    job = _press_update()
+    assert job["phase"] == "installing" and "再起動" in job["message"]
+    assert git(clone, "describe", "--tags", "--exact-match", "HEAD") == "v0.1.1"
+    assert [c[0] for c in calls][-1] == "systemd-run" and autoupdate.read_state()["pending"]["to"] == "0.1.1"
+    assert autoupdate._lock_state["running"] is False
+
+
+def test_linux_button_reports_why_it_could_not_install(repo, monkeypatch):
+    """目的: 手元に変更があるとき・同期の切り替え中は、入れずに理由を出す。"""
+    work, clone, _, calls = repo
+    push_release(work, "0.1.1")
+    (clone / "note.txt").write_text("x")
+    job = _press_update()
+    assert job["phase"] == "error" and "手元に変更" in job["message"] and calls == []
+    updater.reset()
+    monkeypatch.setattr(autoupdate, "peer_info", lambda: {"role": "replica", "switching": True, "peer_version": None, "peer_silent_hours": None})
+    with pytest.raises(updater.UpdateError, match="切り替え"):
+        _press_update()
 
 
 def c_join(call):

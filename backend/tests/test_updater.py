@@ -11,6 +11,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import time
 import subprocess
 from pathlib import Path
 
@@ -294,12 +295,19 @@ def test_status_notice_and_prerelease_setting(client, monkeypatch):
     assert client.get("/api/v1/diagnostics").json()["update"]["latest"] == "0.2.0-rc1"
 
 
-def test_linux_does_not_install(client, monkeypatch):
-    """目的: QPKG でない環境（Linux）では自動で入れない。新しい版と手順だけを出す。"""
+def test_linux_install_goes_through_the_checkout_steps(client, monkeypatch):
+    """目的: Linux の「更新する」は受け付け、入れられない形の checkout なら理由を出す。前の版へ戻すのは QPKG だけ。根拠: 2026-12-24 利用者「ボタンあるけど更新出来ない」。"""
     api_release_feed(monkeypatch, [release("0.1.1")])
-    client.post("/api/v1/update/check")
+    s = client.post("/api/v1/update/check").json()
+    assert s["can_install"] is False and s["can_update"] is True
     r = client.post("/api/v1/update/install", json={"version": "0.1.1"})
-    assert r.status_code == 409 and "QPKG" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["job"]["phase"] in ("installing", "error")
+    for _ in range(100):
+        job = client.get("/api/v1/update").json()["job"]
+        if job["phase"] == "error":
+            break
+        time.sleep(0.02)
+    assert job["phase"] == "error" and "checkout ではありません" in job["message"]
     assert client.post("/api/v1/update/rollback", json={"version": "0.0.9"}).status_code == 409
 
 

@@ -27,7 +27,9 @@ USER_PASSWORD = "-".join(["news", "test", "password"])
 def isolated_data(tmp_path, monkeypatch):
     monkeypatch.setenv("NOESIS_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("NOESIS_AUTO", "0")
-    from noesis import auth, llm, service
+    from noesis import auth, autoupdate, llm, service
+
+    monkeypatch.setattr(autoupdate, "repo_root", lambda: tmp_path / "no-checkout")      # 「更新する」の試験が、本物の checkout を切り替えないように
 
     auth._failures.clear()  # noqa: SLF001
     llm.reset_minute_window()

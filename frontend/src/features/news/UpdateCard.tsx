@@ -20,7 +20,7 @@ function autoLine(s: UpdateStatus): string {
   return "新しい版が出たら、暇なときに自動で入れます";
 }
 
-/** 設定 → 更新。QPKG では「更新する」で、署名を確かめた新しい版を入れる。Linux では新しい版があることと手順だけを出す。 */
+/** 設定 → 更新。QPKG では「更新する」で、署名を確かめた新しい版を入れる。Linux（git の checkout）でも同じボタンで入れられ、手順はボタンで入れられないときだけ理由と一緒に出す。 */
 export function UpdateCard() {
   const toast = useToasts((s) => s.show);
   const [waiting, setWaiting] = useState<string | null>(null);      // 入れたあと、サーバーが新しい版で起きるのを待っている（目標の版）
@@ -31,8 +31,8 @@ export function UpdateCard() {
   const auto = useSaveAutoUpdate(), check = useCheckUpdate(), save = useSaveUpdateSettings(), install = useInstallUpdate(), rollback = useRollbackUpdate();
   useEffect(() => {
     if (waiting !== null && s?.version === waiting) { setWaiting(null); window.location.reload(); }      // 画面も新しい版にする
-    if (waiting !== null && s?.job.phase === "error") setWaiting(null);
-  }, [waiting, s?.version, s?.job.phase]);
+    if (waiting !== null && (s?.job.phase === "error" || (s?.job.phase === "idle" && s.auto.held?.version === waiting))) setWaiting(null);      // 入れられず前の版で起き直したら、待つのをやめる
+  }, [waiting, s?.version, s?.job.phase, s?.auto.held?.version]);
   if (!s) return q.isError ? <Card id="app-update" title="アプリの更新"><p role="alert" className="text-xs">更新の状態を読み込めませんでした。</p></Card> : null;
   const err = (e: unknown) => toast(e instanceof Error ? e.message : "できませんでした", "error");
   const target = confirm === "rollback" ? s.rollback : s.latest?.version;
@@ -42,6 +42,8 @@ export function UpdateCard() {
     mut.mutate(target, { onSuccess: () => { setConfirm(null); setWaiting(target); }, onError: (e) => { setConfirm(null); err(e); } });
   };
   const job = s.job;
+  const linux = s.install === "linux";
+  const manualWhy = !linux || !s.latest ? "" : s.auto.linux_skip || (s.auto.held?.version === s.latest.version ? s.auto.held.reason : "") || (job.phase === "error" ? job.message : "");
   return (
     <Card id="app-update" title="アプリの更新" hint="新しい版を GitHub の Release で確かめます（1 時間に 1 回と、ここの「今すぐ確認」）。入れる前に、署名・sha256・大きさ・名前・版を確かめ、合わないものは入れません。">
       <dl className="text-xs" data-testid="update-state">
@@ -59,9 +61,9 @@ export function UpdateCard() {
           {s.latest.url && <a href={s.latest.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs underline">GitHub で見る</a>}
         </div>
       )}
-      {!s.can_install && s.update_available && (
+      {manualWhy && !busy && (
         <div data-testid="update-manual" className="rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-700">
-          <p className="font-semibold">この環境（Linux）では自動では入れません。次の手順で更新してください。</p>
+          <p className="font-semibold">手での更新が要ります: {manualWhy}</p>
           <ol className="mt-1 list-decimal space-y-0.5 pl-5">{s.manual_steps.map((m) => <li key={m}><code className="font-mono">{m}</code></li>)}</ol>
         </div>
       )}
@@ -94,7 +96,7 @@ export function UpdateCard() {
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={ghost} disabled={check.isPending || busy} onClick={() => check.mutate(undefined, { onSuccess: (r) => toast(r.error ? "確かめられませんでした" : r.update_available ? `新しい版 ${r.latest?.version} があります` : "最新です", r.error ? "error" : "success"), onError: err })}>{check.isPending ? "確かめています…" : "今すぐ確認"}</button>
-        {s.can_install && s.latest && <button type="button" className={primary} disabled={busy || s.rest.active} onClick={() => setConfirm("update")}>更新する</button>}
+        {s.can_update && s.latest && <button type="button" className={primary} disabled={busy || s.rest.active} onClick={() => setConfirm("update")}>更新する</button>}
         {s.can_install && s.rollback && <button type="button" className={ghost} disabled={busy || s.rest.active} onClick={() => setConfirm("rollback")}>前の版（{s.rollback}）に戻す</button>}
       </div>
 
@@ -119,9 +121,9 @@ export function UpdateCard() {
           <div role="dialog" aria-modal="true" aria-labelledby="update-confirm-title" data-testid="update-confirm" onClick={(e) => e.stopPropagation()} className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-xl dark:bg-zinc-900">
             <h3 id="update-confirm-title" className="text-sm font-semibold">{confirm === "rollback" ? `前の版 ${target} に戻しますか` : `${target} に更新しますか`}</h3>
             <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed">
-              <li>署名を確かめてから入れます。合わなければ入れません。</li>
+              <li>{linux ? "GitHub の Release のタグの中身を取り出し、この PC で画面を組み立ててから再起動します（1〜2 分）。" : "署名を確かめてから入れます。合わなければ入れません。"}</li>
               <li>メモリにある記事は先に保存します。数十秒、Noesisにつながらなくなります。</li>
-              <li>記事・設定などのデータは残ります。{confirm === "update" ? "うまくいかないときは「前の版に戻す」で戻せます（取得した版が残っているとき）。" : ""}</li>
+              <li>記事・設定などのデータは残ります。{confirm !== "update" ? "" : linux ? "新しい版で起動できないときは、自動で前の版へ戻します。" : "うまくいかないときは「前の版に戻す」で戻せます（取得した版が残っているとき）。"}</li>
             </ul>
             <div className="flex justify-end gap-2">
               <button type="button" className={ghost} onClick={() => setConfirm(null)}>やめる</button>
