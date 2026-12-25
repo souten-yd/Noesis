@@ -54,6 +54,18 @@ def test_every_sync_table_has_three_triggers_and_excluded_tables_have_none(isola
     assert names >= {"repl_log", "repl_meta", "repl_docs"}
 
 
+def test_unsynced_tables_added_later_are_recognised_by_older_versions(isolated_data):
+    """目的: 起動できずに前の版へ自動で戻ったとき、あとから足した「同期しない表」を前の版が同期の対象と数えない（数えると相手は「手元に無い表」で全部の取り直しを繰り返す）。
+    根拠: 2026-12-25、出来事の鍵の表を足した版と 0.2.36 を同じ写しで行き来させて見つけた。0.2.36 が名前で分かるのは下の一覧と、名前の fts と、仮想表の影の表。"""
+    known = {"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "sqlite_sequence"}      # 0.2.36 の EXCLUDE。増やさない
+    with news_db.engine().connect() as c:
+        tabs = replication.sync_tables(replication.q_sqlalchemy(c))
+        names = {r[0] for r in c.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    hidden = {n for n in names - set(tabs) if n not in known and not n.startswith("sqlite_")}
+    assert "event_fts_keys" in hidden
+    assert [n for n in sorted(hidden) if "fts" not in n.split("_")] == []
+
+
 def test_insert_update_delete_compress_to_one_row_and_leave_a_tombstone(isolated_data):
     with news_db.session() as db:
         store.upsert_items(db, _items(2))

@@ -49,7 +49,7 @@ GUARDS = {
 STAGES: dict[str, tuple[str, str]] = {
     "acquire": ("取得", "期限の来た取得先だけを取る。本文・画像は上限つきで後から"),
     "save": ("保存", "単一の書き手がまとめて書く。変更の記録（change_log・repl_log）は trigger が付ける"),
-    "index": ("索引", "全文検索は trigger が控え（news_fts_dirty）、確定の直前に searchindex.drain が 1 回だけ入れ直す（ルートは無く、保存の中で動く）。出来事の鍵の表 event_keys（同期しない）も trigger が付ける"),
+    "index": ("索引", "全文検索は trigger が控え（news_fts_dirty）、確定の直前に searchindex.drain が 1 回だけ入れ直す（ルートは無く、保存の中で動く）。出来事の鍵の表 event_fts_keys（同期しない）も trigger が付ける"),
     "prepare": ("下ごしらえ", "取った後の仕事（画像・一言要約・下ごしらえ・訳）。取得とは切り離した背景の 1 本（service._drain）で、取得の応答は待たせない"),
     "extract": ("抽出", "要素・関係・測定・出来事の要約の取り出し（規則と、入口 llm.complete を通る LLM）"),
     "aggregate": ("集計", "分析の集計（ana_*）・出来事のまとめ（鍵の表で見比べる相手を絞る）・傾向・知識カード。期限の切れた集計の行は写しが自分で消し、墓標を配らない"),
@@ -202,7 +202,7 @@ ROUTES: tuple[Route, ...] = (
           _o("proc.py", "autoupdate.py"), "命令は proc.run_allowed の決まった形だけ（git・pip・npm・systemd-run。shell=True なし）。外への取得は git fetch（origin）だけ。手元に変更・作業ブランチ・未 push があれば何もしない", stage="ops"),
     # ------------------------------------------------------------ store
     Route("store-writer", "backend", "data_files", "file", "記事・設定・認証の DB への書き込み（Write Coordinator の単一の書き手）。全文検索の索引・出来事の鍵の表・変更の記録も同じ書き込みの中で更新する", ("path_check",),
-          _o("writer.py", "db.py", "config.py", "filecache.py"), "データの置き場は NOESIS_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py）。全文検索の索引は trigger が控え（news_fts_dirty）、確定の直前に searchindex.drain が 1 回だけ入れ直す。出来事のまとめは鍵の表 event_keys（同期しない）で見比べる相手を絞る。期限の切れた集計の行は写しが自分で消す（墓標を配らない: replication.expire・analytics.expire_replica）", stage="save"),
+          _o("writer.py", "db.py", "config.py", "filecache.py"), "データの置き場は NOESIS_DATA。まとめ書きの間隔は設定で選ぶ（5 分・15 分・30 分・1 時間〔既定〕・3・6・12・24 時間）と、溜まった件数・量の上限。強制終了では最大その間隔の分が戻る（SIGTERM では必ず書く）。小さな設定ファイルは変わるまでメモリから読む（filecache.py）。全文検索の索引は trigger が控え（news_fts_dirty）、確定の直前に searchindex.drain が 1 回だけ入れ直す。出来事のまとめは鍵の表 event_fts_keys（同期しない）で見比べる相手を絞る。期限の切れた集計の行は写しが自分で消す（墓標を配らない: replication.expire・analytics.expire_replica）", stage="save"),
     Route("store-secrets", "backend", "secret_store", "file", "鍵（OpenRouter・ゲートウェイ・connector・ControlDeck の公開鍵）の保存と読み出し", ("no_secrets",),
           _o("secretbox.py"), "AES-256-GCM・名前を認証付きの追加データに入れる。外へ返すのは「入っているか」だけ", stage="save"),
     Route("store-knowledge", "backend", "knowledge", "file", "知識の分野の DB への書き込み。画面・ControlDeck・相手の Noesis のどれからも intake の入口 1 本（金庫の分野は別の DB）", ("vault", "path_check"),
@@ -245,7 +245,7 @@ LOOPS: tuple[Loop, ...] = (
     Loop("analysis.loop", "main.py", "5 分（起動 2 分後から）", "extract", "entities・article_entities・relationships・claims", "ゲートウェイが空いたとき、取り出しをまとめて", _AUTO + "・分析の取り出しの切・お休みモード"),
     Loop("main._analytics_ready", "main.py", "起動の 1 回", "aggregate", "ana_*", "集計の表が無ければ作る", "写しでは何もしない"),
     Loop("maintenance.loop", "main.py", "1 分（起動 90 秒後から）", "index", "news_fts・news_cold・news_body・news_translation・バックアップ", "訳のモデルの解放・バックアップ・索引の作り直し・圧縮・保持の段下げ・本文・訳", _AUTO + "・写しはバックアップだけ・お休みモード"),
-    Loop("writer._loop", "writer.py", "まとめ書きの間隔（設定）。整理は 6 時間ごと", "save", "news DB の全部・change_log・repl_log・event_keys・jobs", "単一の書き手（スレッド）。整理: 墓標・受け取り済みの同期の記録・古い鍵・終わった仕事", "停止の合図（最後に必ず書く）"),
+    Loop("writer._loop", "writer.py", "まとめ書きの間隔（設定）。整理は 6 時間ごと", "save", "news DB の全部・change_log・repl_log・event_fts_keys・jobs", "単一の書き手（スレッド）。整理: 墓標・受け取り済みの同期の記録・古い鍵・終わった仕事", "停止の合図（最後に必ず書く）"),
     Loop("main.sampler", "main.py", "5 分", "ops", "メモリだけ", "メモリ・I/O の測定の点", "なし（読むだけ）"),
     Loop("loadlog.loop", "main.py", "1 分（設定の間隔）", "ops", "負荷の DB", "負荷の計測", _PEER + "・設定 load.enabled"),
     Loop("updater.loop", "main.py", "check_minutes（既定 10 分）", "ops", "更新の状態ファイル", "新しい版の確認", _AUTO + "・お休みモード"),

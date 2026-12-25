@@ -38,8 +38,10 @@ ACKED_KEEP_SECONDS = 86400      # 写しが受け取り終えた記録も、こ�
 APPLIED_OPS_DAYS = 180      # 正本が受けた写しの操作の id を覚えておく日数（同じ id を 2 回当てない）
 PAGE_DEFAULT, PAGE_MAX = 500, 2000
 PAGE_BYTES = 8 * 1024 * 1024      # 1 ページの中身の大きさの目安（記事の本文が大きいとき件数より先にここで切る）
-# 同期しない表（設計 2 章）。全文検索の影の表は名前で見分ける（_FTS と仮想表の接頭辞）
-EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "event_keys", "sqlite_sequence"})
+# 同期しない表（設計 2 章）。全文検索の影の表は名前で見分ける（_FTS と仮想表の接頭辞）。
+# あとから足す「同期しない表」は、ここへ書かずに名前へ fts を入れる: 起動できずに前の版へ戻ったとき、前の版はこの一覧の追加を知らず、
+# 同期の対象と数えて相手へ配ってしまう（相手は「手元に無い表」で全部の取り直しを繰り返す）
+EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "sqlite_sequence"})
 _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}

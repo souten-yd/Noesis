@@ -170,13 +170,13 @@ def load_articles(db: Session, ids) -> dict[int, _Art]:
     return out
 
 
-# ---- 見比べる相手を探す（鍵の表 event_keys） ----
+# ---- 見比べる相手を探す（鍵の表 event_fts_keys） ----
 #
 # 前後 48 時間の記事を毎回ぜんぶ読んで題を語に分けると、公開日の古い記事が 1 件混ざるだけで、その日からの全部（中央 17 万件）を読み直す。
 # そこで題の語と SimHash の 16 ビットずつを 4 バイトの鍵にして、記事ごとに 1 行だけ持つ（1 行 約 100 バイト）。題・公開日が変わった記事は、
 # トリガーが ts を空にして控え、次の update が作り直す。鍵は相手を絞るためだけに使い、同じ出来事かは、残った記事を読んで link() が決める。
 
-KEYS = "event_keys"
+KEYS = "event_fts_keys"
 _KEY_DAYS = KEEP_DAYS + 2 * WINDOW_HOURS // 24      # イベントに残る記事と、その前後 48 時間
 _CHUNK = 2000
 
