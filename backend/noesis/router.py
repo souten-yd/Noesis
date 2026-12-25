@@ -2,17 +2,19 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 import os
 from types import SimpleNamespace
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from noesis import channels as channels_mod
-from noesis import polling, portability, priority, rest, writer, feedgen, fetchlog, probe, sourcemgr, digest, home, llm, llm_models, prefs, prep, presets, profile, service, sources, store
+from noesis import polling, portability, priority, rest, writer, feedgen, fetchlog, probe, sourcemgr, digest, home, llm, llm_models, prefs, prep, presets, profile, rcache, service, sources, store
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
 from noesis.auth import require_admin
@@ -184,13 +186,22 @@ def _iso_epoch(value: float | None) -> str:
     return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if value else ""
 
 
-def _manage_rows(db: Session) -> list[dict]:
+def _json_response(request: Request, payload: dict) -> Response:
+    """大きな一覧（約 900KB）の応答: 素の辞書だけなので FastAPI の型の変換を通さず直列化し、gzip と ETag（変わりなければ 304）を付ける。中身の JSON は同じ。"""
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    packed = gzip.compress(data, rcache.GZIP_LEVEL, mtime=0) if len(data) >= rcache.GZIP_MIN_BYTES and rcache._wants_gzip(request) else None  # noqa: SLF001
+    return rcache._respond(request, data, packed, rcache._etag(data), {})  # noqa: SLF001
+
+
+def _manage_rows(db: Session, only: str | None = None) -> list[dict]:
     cfg = sources.load_config()
     stats, bars, totals = fetchlog.summary(db), fetchlog.week_bars(db), fetchlog.article_totals(db)
     mem = {s["source_key"]: s for s in service.status()["sources"]}
     default_min = channels_mod.load()["interval_minutes"]
     rows = []
     for e in sourcemgr.entries(cfg):
+        if only is not None and e["key"] != only:
+            continue
         st = stats.get(e["key"]) or {}
         live = mem.get(e["key"]) or {}
         pins = cfg.get("pins", {})
@@ -203,19 +214,19 @@ def _manage_rows(db: Session) -> list[dict]:
 
 
 @router.get("/sources/manage")
-def manage_list(user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
+def manage_list(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     """「取得先の管理」の一覧: 設定にある全ソース（止めているものも）と、取得の実績（最終取得・最終成功・直近の結果・7 日の成功率・記事の累計）。"""
     cfg = sources.load_config()
-    return {"items": _manage_rows(db), "groups": presets.listing()["groups"], "default_interval": channels_mod.load()["interval_minutes"],
-            "reddit_key": False, "limit": sources.MAX_PER_LIST, "interval_range": [sources.INTERVAL_MIN, sources.INTERVAL_MAX],
-            "formats": sourcemgr.FORMAT_LABELS, "origins": sources.ORIGIN_LABELS, "running": service.status()["running"], "enabled": cfg["enabled"]}
+    return _json_response(request, {"items": _manage_rows(db), "groups": presets.listing()["groups"], "default_interval": channels_mod.load()["interval_minutes"],
+                                    "reddit_key": False, "limit": sources.MAX_PER_LIST, "interval_range": [sources.INTERVAL_MIN, sources.INTERVAL_MAX],
+                                    "formats": sourcemgr.FORMAT_LABELS, "origins": sources.ORIGIN_LABELS, "running": service.status()["running"], "enabled": cfg["enabled"]})
 
 
 @router.get("/sources/manage/detail")
 def manage_detail(key: str = Query(min_length=1, max_length=600), limit: int = Query(default=fetchlog.HISTORY_DEFAULT, ge=1, le=fetchlog.KEEP),
                   user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     """1 件の詳細: 取得の履歴（直近 limit 回）と、そのソースから入った最近の記事。"""
-    row = next((r for r in _manage_rows(db) if r["key"] == key), None)
+    row = next(iter(_manage_rows(db, only=key)), None)
     if row is None:
         raise HTTPException(status_code=404, detail="そのソースはありません")
     return {"item": row, "history": fetchlog.history(db, key, limit), "articles": fetchlog.recent_articles(db, key)}
