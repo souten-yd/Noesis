@@ -581,6 +581,11 @@ def _now_local(now: datetime | None = None) -> datetime:
     return (now or datetime.now(_UTC)).astimezone(local_tz())
 
 
+def _json_list(values: list[str]):
+    """IN の相手。何千件でも引数は 1 つ（SQLite の引数の上限にかからない）。"""
+    return select(func.json_each(json.dumps(values)).table_valued("value").c.value)
+
+
 def _sum(db: Session, model, col: str, *where) -> int:
     return int(db.scalar(select(func.coalesce(func.sum(getattr(model, col)), 0)).where(*where)) or 0)
 
@@ -678,21 +683,15 @@ def _drop_subsumed(rows: list[dict], ratio: float = 0.8) -> list[dict]:
     """2 語の組でほぼ説明できる 1 語を外す（「jensen」「huang」「jensen huang」が並ぶのを 1 つに）。
     語 A の語の並びが、もっと長い語 B の中に含まれ、B の記事の数が A の ratio 以上なら A を外す。
     2026-11-24 の実データの撮影で、同じ出来事の語が上位を埋めていたため。"""
-    toks = {r["term"]: str(r["term"]).lower().split() for r in rows}
-    keep = []
-    for r in rows:
-        a = toks[r["term"]]
-        covered = False
-        for other in rows:
-            b = toks[other["term"]]
-            if other is r or len(b) <= len(a):
-                continue
-            if any(b[i:i + len(a)] == a for i in range(len(b) - len(a) + 1)) and other["count"] >= ratio * r["count"]:
-                covered = True
-                break
-        if not covered:
-            keep.append(r)
-    return keep
+    toks = [str(r["term"]).lower().split() for r in rows]
+    # 長い語の中の語の並び（連続する一部）→ それを含む語の記事の数の最大。行どうしの総当たり（候補が数千あると数秒かかる）はしない。
+    longer: dict[tuple[str, ...], int] = {}
+    for r, b in zip(rows, toks):
+        for n in range(1, len(b)):
+            for i in range(len(b) - n + 1):
+                part = tuple(b[i:i + n])
+                longer[part] = max(longer.get(part, 0), r["count"])
+    return [r for r, a in zip(rows, toks) if not (tuple(a) in longer and longer[tuple(a)] >= ratio * r["count"])]
 
 
 def _entity_dict(e, score: float | None, cur: int, cur_all: int, mean: float, sd: float, sources: int, spark: list[int]) -> dict:
@@ -796,9 +795,9 @@ def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None
         base: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
         if cand_terms:
             for term, ch, t, indep in db.execute(select(AnaTopic.term, AnaTopic.channel, AnaTopic.t, func.sum(AnaTopic.indep)).where(
-                    AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to, *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel, AnaTopic.t)):
-                if term in cand_terms:
-                    base[(term, ch)][t] = int(indep or 0)
+                    AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to, AnaTopic.term.in_(_json_list(list(cand_terms))),
+                    *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel, AnaTopic.t)):
+                base[(term, ch)][t] = int(indep or 0)
         srcs: dict[str, int] = {}
         srcs_ch: dict[tuple[str, str], int] = {}
         if cand_terms:

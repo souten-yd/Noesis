@@ -57,7 +57,7 @@ _surge: dict = {"at": 0.0, "key": None, "rows": {}}
 
 def _classifier():
     cfg = station.load()
-    if _memo["cfg"] is not cfg:
+    if _memo["cfg"] != cfg:      # load は毎回写しを返すので、同じ物かではなく中身で比べる（is だと要求のたびに分野の覚えを捨てていた）
         _memo.update(cfg=cfg, clf=station.Classifier(cfg["fields"]), fields={})
     return _memo["clf"]
 
