@@ -59,7 +59,7 @@ FEATURES: tuple[Feature, ...] = (
     # ---------------------------------------------------------------- 読む
     _f("news", "ニュース", "read", "ニュースを読む画面（放送局風のホーム・アーカイブ・チャンネル・日刊/週刊のまとめ・好み・下ごしらえ・要約）",
        api=["/news"],
-       code=[_B + n for n in ("router.py", "store.py", "home.py", "digest.py", "gist.py", "prep.py", "analysis.py", "dedup.py", "topics.py", "channels.py", "presets.py",
+       code=[_B + n for n in ("router.py", "store.py", "home.py", "digest.py", "gist.py", "prep.py", "dedup.py", "topics.py", "channels.py", "presets.py",
                               "prefs.py", "profile.py", "catalog.json")]
              + [_F + "pages/News.tsx", _F + "api/news.ts", _F + "styles/news.css"]
              + [_F + "pages/Parts.tsx", _F + "features/ui/**"]      # 画面の作り直しの土台（部品の見本・エキスパート・要対応。docs/UI-REDESIGN.md 段 0）
@@ -68,15 +68,15 @@ FEATURES: tuple[Feature, ...] = (
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
     _f("find", "探す", "read", "記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う",
        code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx"]),
-    _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics", "/metrics"],
-       code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py", "bench.py", "watch_router.py")]
+    _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics"],
+       code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py")]
              + [_F + "pages/Analytics.tsx", _F + "api/analytics.ts", _F + "features/analytics/**"]),
     _f("events", "イベント", "read", "出来事（複数の記事のまとまり）の一覧・詳細・要約・話題のランキング（並べ方・分野・期間。LLM なし）", api=["/events"],
        code=[_B + n for n in ("events.py", "events_router.py", "event_llm.py", "ranking.py")] + [_F + "pages/Events.tsx", _F + "api/events.ts"]),
     _f("station", "ニュースステーション", "read", "トップ画面の最上部。分野ごとの「今週の流れ」とトップニュースカード（めくって 1 週間の流れを見る）。分野は機械で振り分け・LLM は分野ごとに 1 回",
        api=["/station"], code=[_B + n for n in ("station.py", "station_router.py")] + [_F + "api/station.ts", _N + "NewsStation.tsx", _N + "WeekHome.tsx"]),
     _f("watch", "ウォッチ", "read", "見張る語・物の登録と通知の元（読むだけの集計を含む）", api=["/watch"],
-       code=[_B + "watch.py", _F + "pages/Watch.tsx", _F + "api/watch.ts"]),
+       code=[_B + "watch.py", _B + "watch_router.py", _F + "pages/Watch.tsx", _F + "api/watch.ts"]),
     # ---------------------------------------------------------------- 調べる
     _f("things", "Things と知識グラフ", "think", "物（Things）の取り出し・名寄せ・関係・知識グラフ・知識カード・知識の地図・MOC",
        api=["/entities", "/things", "/kg", "/graph"],
@@ -84,14 +84,15 @@ FEATURES: tuple[Feature, ...] = (
                               "wikidata.py", "kg.py", "kg_job.py", "kg_router.py", "kg_view.py", "mapgrav.py", "extract.py")]
              + [_F + "pages/Entities.tsx", _F + "pages/KnowledgeMap.tsx", _F + "pages/Moc.tsx", _F + "api/things.ts", _F + "api/kg.ts",
                 _F + "features/knowledge/**", _N + "KnowledgeCard.tsx"]),
-    _f("measure", "測定の取り出し", "think", "条件つきの数値（ベンチマーク）の取り出しと測定の表（ブロック・候補・数値パス）",
-       code=[_B + "measure_*.py", _B + "numeric.py", _B + "numeric_try.py"], docs=["MEASUREMENT.md"]),  # measure_job.py は measure_*.py に入る
+    _f("measure", "測定の取り出し", "think", "条件つきの数値（ベンチマーク）の取り出しと測定の表（ブロック・候補・数値パス）・指標の比較（/metrics）",
+       api=["/metrics"],
+       code=[_B + "measure_*.py", _B + "numeric.py", _B + "numeric_try.py", _B + "bench.py"], docs=["MEASUREMENT.md"]),  # measure_job.py は measure_*.py に入る
     _f("retrieval", "検索・取得の道具", "think", "全文検索の索引・検索の道具（seeds・evidence・ppr）・キャッシュ・文書の段・生成物",
-       api=["/retrieve", "/research", "/items", "/artifacts", "/changes"],
-       code=[_B + n for n in ("retrieval.py", "retrieval_router.py", "searchindex.py", "rcache.py", "docstore.py", "artifacts.py", "changes.py", "ztext.py")]),
+       api=["/retrieve", "/research", "/items", "/artifacts"],
+       code=[_B + n for n in ("retrieval.py", "retrieval_router.py", "searchindex.py", "rcache.py", "docstore.py", "artifacts.py", "ztext.py")]),
     _f("knowledge-shards", "知識の分野", "think", "知識（ニュース以外の資料）の分野ごとの DB・金庫・入口 intake・スコープつき API", api=["/knowledge"],
        code=[_B + "knowledge/**", _B + "knowledge_router.py", _F + "api/knowledge.ts"], docs=["KNOWLEDGE.md"]),
-    _f("atlas", "技術の体系（Knowledge Atlas）", "think", "概念の入口: 体系の表（分野・分類・概念との結び）・概念の札・名前引き・概念の辞書。engineering・software の文書の断片を概念へ結ぶ（国会図書館の専用部分は 2026-12-13 に削除）",
+    _f("atlas", "技術の体系（Knowledge Atlas）", "think", "概念の入口: 概念との結び・概念の札・名前引き・概念の辞書。engineering・software の文書の断片を概念へ結ぶ（国会図書館の専用部分は 2026-12-13 に削除）",
        api=["/atlas"],
        code=[_B + n for n in ("atlas.py", "atlas_router.py", "concept_dict.py", "ja_normalize.py")] + [_B + "data/kyuji_shinji.json"], docs=["ATLAS.md"]),
     _f("translate", "翻訳", "think", "軽い翻訳（QuickMT）・訳の検査・キャッシュ", api=["/translate"],
@@ -103,8 +104,8 @@ FEATURES: tuple[Feature, ...] = (
                               "conn_impl.py", "arxiv.py", "conn_v08.py")]
              + [_F + "pages/NewsSources.tsx", _F + "api/connectors.ts"]
              + [_N + n for n in ("ConnectorsPanel.tsx", "FeedMaker.tsx", "NewsSourceTools.tsx", "NewsSourcesSettings.tsx", "SourceImport.tsx", "sourceUtil.ts")]),
-    _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・評価の CLI", api=["/news/gateway"],
-       code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py")] + [_N + "GatewayCard.tsx", _N + "AnalysisCard.tsx"]),
+    _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・ゲートウェイでの取り出し（analysis.py）・評価の CLI", api=["/news/gateway"],
+       code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py", "analysis.py")] + [_N + "GatewayCard.tsx", _N + "AnalysisCard.tsx"]),
     _f("settings", "設定", "manage", "設定の画面・設定の保存（更新・LLM・RAG・お休み・測定値の読む元）", api=["/news/settings"],
        code=[_B + "settings.py", _F + "pages/Settings.tsx", _F + "pages/SettingsItem.tsx", _F + "features/settings/items.tsx", _F + "features/settings/AiCard.tsx", _F + "api/ai.ts", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
     _f("diagnostics", "診断", "manage", "診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面", api=["/diagnostics"],
@@ -121,8 +122,8 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("link.py", "link_router.py", "ai_tasks.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "board_story.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
     _f("skills", "スキルの台帳", "link", "スキルの版・出どころ・検査の結果・許可・使った記録・評価（よく失敗する印・自作の磨き込みの候補）。ControlDeck の台帳の移行（一度だけ・やり直せる・戻せる）", api=["/skills"],
        code=[_B + n for n in ("skills.py", "skills_router.py")] + [_F + "api/skills.ts", _F + "pages/Skills.tsx"]),
-    _f("peer-link", "Noesis 同士のデータリンクと負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication"],
-       code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py", "replication_files.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
+    _f("peer-link", "同期（Noesis 同士のデータリンク・差分の配り）と負荷の記録", "link", "別の Noesis（primary）の差分を追う側が取り込む・差分の配り（/changes。ControlDeck と知識の分野）・負荷の計測（loadlog）と同期", api=["/peer", "/load", "/replication", "/changes"],
+       code=[_B + n for n in ("peer.py", "peer_router.py", "load_router.py", "loadlog.py", "replication.py", "replication_router.py", "replica.py", "replication_ops.py", "outbox.py", "replication_switch.py", "replication_merge.py", "config_merge.py", "config_guard.py", "settings_share.py", "replication_files.py", "changes.py")] + [_F + "api/peer.ts", _N + "LoadCards.tsx", _N + "PeerCard.tsx", _F + "api/replication.ts", _N + "ReplicationCard.tsx"], docs=["REPLICATION.md"]),
     _f("qnap-machine", "QNAP の機械（QnapAssistant）の操作・負荷・同期", "link", "QNAP の QnapAssistant を推論 PC から更新・負荷の計測・データの同期（15 分ごと）・ベンチマーク", api=["/qnap"],
        code=[_B + n for n in ("qnap_machine.py", "qnap_bench.py", "qnap_router.py")] + [_F + "api/qnap.ts", _N + "QnapMachineCard.tsx", _N + "QnapBenchCard.tsx"]),
     # ---------------------------------------------------------------- 基盤

@@ -53,7 +53,7 @@ class Spec:
     daily_items: int = 500
     daily_mb: int = 20
     adapted: bool = False          # 既存の取得を載せ替えたもの（sources.py の取得。ここでは入・切・予算・使用の数えだけ）
-    scheduled: bool = True         # False は、利用者の操作で 1 回ずつ使う道具（HN の検索）
+    scheduled: bool = True         # 今は全部 True（定期の取得。画面が読む）
     settings: dict = field(default_factory=dict)
     has_key: bool = False          # 鍵（任意）を受け付ける
     run: str = ""                  # conn_impl の関数名（adapted は空）
@@ -89,8 +89,6 @@ SPECS: dict[str, Spec] = {s.id: s for s in [
     Spec("semanticscholar", "discovery", "Semantic Scholar（引用・関連）", "本文まで進んだ論文（L2 以上）の引用・参考文献を 1〜2 段だけ（予算つき）。辺は文書どうしの引用（cites）。",
          interval=720, daily_items=300, daily_mb=5, has_key=True, run="semanticscholar", min_gap=1.5,
          settings={"depth": 1, "seeds": 3, "per_paper": 15, "second_level": 3}),
-    Spec("hn_search", "api", "HN Algolia の検索（道具）", "問いに応じて過去の議論を 1 回ずつ検索する道具（常に全部は取らない）。結果は L0 で保存できる。",
-         interval=1440, daily_items=100, daily_mb=2, scheduled=False, run="hn_search", min_gap=1.0, settings={"per_query": 20}),
     Spec("sitemap", "historical", "Sitemap（記事の URL）", "指定したサイトの sitemap から記事の URL を L0（URL・題・日付）で。robots.txt を守る。",
          interval=1440, daily_items=1000, daily_mb=20, run="sitemap", min_gap=1.0, settings={"sites": [], "max_urls": 200}),
     Spec("change", "change", "ページの変化の検出", "指定したページの変化を ETag・hash で見つける（本文は保存しない）。robots.txt を守る。",
@@ -283,7 +281,7 @@ def normalize_settings(cid: str, raw: object) -> dict:
                 out[k] = str(v)
             else:
                 out[k] = _int(v, "値", 1, 90 if k == "days" else 100)
-        elif cid in ("crossref", "semanticscholar", "hn_search"):
+        elif cid in ("crossref", "semanticscholar"):
             out[k] = _int(v, k, 1, 5 if k in ("depth", "second_level") else 100)
             if k == "depth" and out[k] > 2:
                 raise ConnectorError("引用をたどる段は 1〜2 です")
@@ -409,7 +407,6 @@ def set_enabled(cid: str, enabled: bool, terms_ack: bool = False) -> dict:
 # ---- 状態（その日の使用・最後の結果） ----
 
 _mem: dict[str, dict[str, dict]] = {}
-_state_lock = None
 
 
 def _spath() -> Path:
@@ -832,7 +829,7 @@ async def run_due() -> list[str]:
     """間隔の来た・入の・予算の残っている connector を順に 1 回ずつ（同時には走らせない）。走らせた id を返す。"""
     ran = []
     for cid, spec in SPECS.items():
-        if spec.adapted or not spec.scheduled or not conf(cid)["enabled"] or not due(cid):
+        if spec.adapted or not conf(cid)["enabled"] or not due(cid):
             continue
         res = await run_one(cid)
         if res["ran"]:

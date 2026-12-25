@@ -29,7 +29,6 @@ _UTC = timezone.utc
 TIERS = (0, 1, 2, 3, 4)
 TIER_LABELS = {0: "L0 発見", 1: "L1 概要", 2: "L2 本文", 3: "L3 知識", 4: "L4 分析"}
 DOC_FTS = "doc_fts"
-MIGRATION_KEY = "tier_mig_v1"
 META_MAX = 4000
 ABSTRACT_MAX = 6000
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.I)

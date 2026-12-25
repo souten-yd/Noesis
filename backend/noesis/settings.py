@@ -24,7 +24,6 @@ from noesis.sources import ConfigError
 
 WEEKDAYS = ("月", "火", "水", "木", "金", "土", "日")     # 0 = 月曜（datetime.weekday と同じ）
 FEED_MIN, FEED_MAX = 1, 240
-ON_PRUNE = ("keep", "delete")
 # まとめ書きの間隔（分）は選ぶ。QNAP の SSD・HDD への書き込みを減らすため既定は 1 時間（2026-11-30 利用者）。選択肢にない値（古い設定）は近い選択肢へ寄せる
 FLUSH_CHOICES = (5, 15, 30, 60, 180, 360, 720, 1440)
 FLUSH_DEFAULT = 60

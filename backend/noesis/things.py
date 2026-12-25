@@ -40,10 +40,8 @@ GROUP_PER = 30      # 1 つの節に出す関係の上限（残りは more の�
 MIN_COMMUNITY = 3
 MAX_COMMUNITIES = 300
 # 地図の点・線の数の上限は設定（settings.map.limits。既定と天井は settings.MAP_LIMIT_*）。API は設定の値を返し、画面は固定の数を持たない
-OVERVIEW_LIMIT_DEFAULT = settings.MAP_LIMIT_DEFAULT["nodes"]
 OVERVIEW_LIMIT_MAX = settings.MAP_LIMIT_CEIL["nodes"]
 OVERVIEW_ISOLATED = settings.MAP_LIMIT_DEFAULT["isolated"]
-OVERVIEW_ISOLATED_MAX = settings.MAP_LIMIT_CEIL["isolated"]
 RECENT_DAYS = 30
 MENTION_ENTITIES = 1500      # 夜に探す物の数（記事の多い順）
 MENTION_PER_ENTITY = 20

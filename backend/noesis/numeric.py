@@ -223,9 +223,6 @@ def _kind(unit: str, metric: str, quote: str) -> str:
     return "benchmark"
 
 
-_VALUE_TOKEN = mq.TOKEN
-
-
 def _value_key(value: str) -> str:
     """符号は消さない。空白・大小・全半角だけを正規化する。"""
     return extract.fold(value)

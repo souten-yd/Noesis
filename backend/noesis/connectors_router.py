@@ -165,32 +165,7 @@ async def run_now(cid: str, user: User = Depends(require_admin)):
     spec = _spec(cid)
     if spec.adapted:
         raise HTTPException(status_code=400, detail="既存の取得は、取得先の管理から取り直してください")
-    if not spec.scheduled:
-        raise HTTPException(status_code=400, detail="この connector は検索の道具です（/connectors/hn_search/query）")
     return await connectors.run_one(cid, manual=True)
-
-
-class HnQuery(BaseModel):
-    query: str = Field(min_length=1, max_length=200)
-    days: int | None = Field(None, ge=1, le=3650)
-    save: bool = False
-
-
-@router.post("/hn_search/query")
-async def hn_query(body: HnQuery, user: User = Depends(require_admin)):
-    """問いに応じた過去の議論の検索（常に全部は取らない。1 回の問いで 1 リクエスト）。save なら L0 の文書として保存する。"""
-    import json
-
-    res = await connectors.run_one("hn_search", manual=True, query=body.query, days=body.days, save=body.save)
-    if not res.get("ran"):
-        raise HTTPException(status_code=409, detail=res.get("reason") or "実行できませんでした")
-    if res.get("error"):
-        raise HTTPException(status_code=502, detail="検索に失敗しました")
-    try:
-        hits = json.loads(res.get("note") or "[]")
-    except ValueError:
-        hits = []
-    return {"hits": hits, "saved": body.save}
 
 
 # ---- 文書 ----

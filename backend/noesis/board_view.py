@@ -80,7 +80,6 @@ def open_questions(db) -> list[BoardPost]:
     return sorted((p for p in qs if (p.thread or p.uid) not in done), key=lambda p: p.id)
 
 
-FILTERS = ("", "active", "done", "stumble")      # すべて・進行中（進行中＋関門で待ち）・終わった（マージ済み・失敗・終わった）・つまずきあり
 
 
 def _subject(rows: list[dict]) -> str:

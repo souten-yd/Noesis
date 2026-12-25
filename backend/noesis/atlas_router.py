@@ -1,7 +1,7 @@
 """Knowledge Atlas の API（/api/v1）。**つないだ ControlDeck の連携の鍵（scope=link）だけ**が読み書きできる（link_user。session・読み取りのトークンは 403）。金庫の文書から来た根拠は、鍵の範囲の外には件数にも出さない。
 
 2026-12-13: 国会図書館（NDL）専用の API（本の一覧・段・優先・選別・ページの画像・需要・項目 claims・分類の書き戻し）は削除した。残したのは概念の入口だけ。
-読む: GET /atlas/taxonomy・/atlas/fields/{code}/concepts・/atlas/concepts/{id}・/atlas/concepts/lookup・/atlas/suggest。
+読む: GET /atlas/concepts/{id}・/atlas/concepts/lookup。
 書く（冪等）: POST /atlas/mentions（engineering・software の文書の断片を概念へ結ぶ。ControlDeck の simbench）・POST /atlas/concepts/bulk（概念の辞書）。
 本文・チャンクの書き込みは既存の POST /knowledge/documents（intake の 1 つの入口）。
 """
@@ -41,17 +41,6 @@ async def _run(fn, *args, **kwargs):
         _err(exc)
 
 
-
-@router.get("/atlas/taxonomy")
-async def taxonomy(scheme: str = "field", include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.tree(db, scheme, vault=_vault(user, include_vault)))
-
-
-@router.get("/atlas/fields/{code}/concepts")
-async def field_concepts(code: str, limit: int = 50, cursor: str = "", sub: str = "", include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.field_concepts(db, code, limit, cursor=cursor, sub=sub, vault=_vault(user, include_vault)))
-
-
 class ConceptRow(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     aliases: list[str] = Field(default_factory=list, max_length=60)
@@ -85,11 +74,6 @@ async def concepts_lookup(name: str, limit: int = 5, user: AuthUser = Depends(li
 async def concept(concept_id: int, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
     """概念の札（上位・下位・関連・根拠の断片・辞書）。"""
     return await _run(lambda: atlas.concept_card(db, concept_id, vault=_vault(user, include_vault)))
-
-
-@router.get("/atlas/suggest")
-async def suggest(q: str = "", limit: int = 8, include_vault: bool = False, user: AuthUser = Depends(link_user), db: Session = Depends(get_news_db)):
-    return await _run(lambda: atlas.suggest(db, q, limit, vault=_vault(user, include_vault)))
 
 
 class MentionRow(BaseModel):

@@ -33,7 +33,6 @@ from noesis.config import data_dir
 
 logger = logging.getLogger("noesis.llm")
 
-CALLER = "news"
 KEY_NAME = "openrouter_key"
 ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"

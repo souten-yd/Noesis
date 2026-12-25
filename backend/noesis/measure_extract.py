@@ -903,11 +903,6 @@ def _foreign_name(ctx: dict[str, Any], subject: dict[str, Any] | None, number: d
     return ""
 
 
-def _subject_for(ctx: dict[str, Any], number: dict[str, Any]) -> str:
-    hit = _subject_hit(ctx, number)
-    return hit["text"] if hit else ""
-
-
 def _shared_candidates(ctx: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """節の見出し・表の題・キャプション・脚注・「すべて」の句の共通の設定。"""
     out: dict[str, list[dict[str, Any]]] = {}
