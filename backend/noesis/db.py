@@ -1227,6 +1227,7 @@ def _add_missing_columns(conn) -> None:
     for table, column, decl in _LATE_COLUMNS:
         if column not in {c["name"] for c in have.get_columns(table)}:
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {decl}"))
+    _rebuild_claims(conn)      # 索引を足す前に（作り直すと、前の表の索引は消える）
     have = inspect(conn)
     for table, column in _LATE_INDEXES:
         if column in {c["name"] for c in have.get_columns(table)}:
@@ -1240,7 +1241,6 @@ def _add_missing_columns(conn) -> None:
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_kind_pub ON news_items (kind, published_at)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_retain ON news_items (store_focus, store_level, published_at)")      # 保持の段下げ（retention.py）
         conn.exec_driver_sql("DROP INDEX IF EXISTS ix_news_items_kind")      # (kind, published_at) の先頭が kind なので、kind 単独の索引は要らない
-    _rebuild_claims(conn)
 
 
 def _repair_split_topics(conn) -> None:

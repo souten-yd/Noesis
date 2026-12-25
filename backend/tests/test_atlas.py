@@ -230,12 +230,14 @@ def test_mentions_table_is_sensitivity_scoped_for_replication(isolated_data):
 
     assert "knowledge_mentions" in replication.SENS_TABLES
     with news_db.engine().begin() as conn:
+        conn.exec_driver_sql("DROP INDEX ix_knowledge_mentions_restricted")      # 公開でない行だけの索引も、古い DB には無い
         conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN sensitivity")
         conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN quote_modern")
     news_db.forget_engines()
     with news_db.engine().connect() as conn:
         cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(knowledge_mentions)")}
-    assert {"sensitivity", "ai_use", "quote_modern"} <= cols
+        names = {r[1] for r in conn.exec_driver_sql("PRAGMA index_list(knowledge_mentions)")}
+    assert {"sensitivity", "ai_use", "quote_modern"} <= cols and "ix_knowledge_mentions_restricted" in names
 
 
 # ---- ⑦ 廃止した NDL の部品 ----
