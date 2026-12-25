@@ -217,3 +217,24 @@ def test_rebuild_writes_only_changed_rows_and_changes_nothing_when_same(client):
         c.exec_driver_sql("DELETE FROM ana_topic WHERE term = (SELECT term FROM ana_topic LIMIT 1)")
     analytics.rebuild("test")
     assert dump() == before
+
+
+def test_drop_subsumed_matches_pairwise_comparison():
+    """目的: 長い語にほぼ説明される短い語を外す規則（_drop_subsumed）が、行どうしを総当たりで比べた答えと同じ。
+    根拠: 2026-12-25 の計測で、総当たりが hot-topics の初回 5 秒超（候補が多い日は 60 秒超）の大半だったので、語の並びの表で引く形に変えた。"""
+    import random
+
+    def pairwise(rows, ratio):
+        keep = []
+        for r in rows:
+            a = r["term"].split()
+            if not any(len(b := o["term"].split()) > len(a) and any(b[i:i + len(a)] == a for i in range(len(b) - len(a) + 1)) and o["count"] >= ratio * r["count"] for o in rows):
+                keep.append(r)
+        return keep
+
+    rng = random.Random(1)
+    words = ["a", "b", "c", "d"]
+    for _ in range(300):
+        terms = {" ".join(rng.choices(words, k=rng.randint(1, 4))) for _ in range(rng.randint(1, 25))}
+        rows = [{"term": t, "count": rng.randint(0, 6)} for t in sorted(terms)]
+        assert analytics._drop_subsumed(rows, 0.8) == pairwise(rows, 0.8)  # noqa: SLF001
