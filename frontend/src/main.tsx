@@ -22,7 +22,8 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      {/* 画面を移るとき、次の画面の部品を読み終わるまで今の画面を出したままにする（白い間を作らない） */}
+      <BrowserRouter future={{ v7_startTransition: true }}>
         <ErrorBoundary>
           <App />
         </ErrorBoundary>

@@ -1,5 +1,7 @@
 import { useDiagnostics, useFlushNow, useRebuildSearch, useSelfCheck, type DiagFunnel, type DiagPoint, type Diagnostics, type FunnelCounts } from "../api/diag";
+import { Link } from "react-router-dom";
 import { useToasts } from "../stores";
+import { AREA_TO } from "../features/ui/useAttention";
 import { ErrorNote, LoadingRows, PageHeader } from "../components/ui";
 import { Card, ghost, primary, ExpertBlock } from "../features/news/settingsUi";
 import { OwnLoadCard, PeerLoadCard, QnapLoadCard } from "../features/news/LoadCards";
@@ -30,7 +32,13 @@ function Problems({ d }: { d: Diagnostics }) {
   if (d.problems.length === 0) return <p role="status" data-testid="diag-ok" className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300"><span aria-hidden className="nh-live text-emerald-500" />いま気づいている問題はありません</p>;
   return (
     <ul className="space-y-1.5" data-testid="diag-problems">
-      {d.problems.map((p) => <li key={p.text} className={`rounded-xl border px-3 py-2 text-xs font-medium ${p.level === "error" ? "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300" : "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-300"}`}>{p.text}</li>)}
+      {d.problems.map((p) => {
+        const tone = p.level === "error" ? "border-red-500/50 bg-red-500/10 text-red-800 dark:text-red-300" : "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-300";
+        const to = AREA_TO[p.area];      // 直す画面が別にある知らせ（取得先・更新・同期・掲示板）は、押すとそこへ行く（要対応の印・設定の「要対応」と同じ行き先）
+        return to
+          ? <li key={p.text}><Link to={to} className={`nh-press flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${tone}`}><span className="min-w-0 flex-1 break-words">{p.text}</span><span aria-hidden>›</span></Link></li>
+          : <li key={p.text} className={`rounded-xl border px-3 py-2 text-xs font-medium ${tone}`}>{p.text}</li>;
+      })}
     </ul>
   );
 }

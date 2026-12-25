@@ -163,7 +163,7 @@ export function DisplayCard() {
   const d = prefs.display;
   return (
       <Card id="news-display" title="表示のデザイン" hint="この設定はあなたのアカウントに保存されます（端末ごとではありません）。">
-        {!expert && <p className="text-xs text-zinc-500">トップのデザイン（前のトップに戻す・古い 5 つの形）は、エキスパートモードを入にすると選べます。</p>}
+        {!expert && <p className="text-xs text-zinc-500">トップのデザイン（古い 5 つの形）と、その細かい表示（列数・色・テロップなど）は、エキスパートモードを入にすると選べます。</p>}
         {expert && <div role="radiogroup" aria-label="デザイン" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {DESIGNS.map((x) => (
             <button key={x.id} type="button" role="radio" aria-checked={(LEGACY_DESIGNS[d.design] ?? d.design) === x.id} onClick={() => display({ design: x.id })}
@@ -174,23 +174,28 @@ export function DisplayCard() {
         <div className="grid gap-3 sm:grid-cols-2">
           {SELECT("文字の大きさ", d.font_size, [["s", "小"], ["m", "ふつう"], ["l", "大"]], (v) => display({ font_size: v }))}
           {SELECT("密度", d.density, [["relaxed", "ゆったり"], ["normal", "ふつう"], ["tight", "ぎっしり"]], (v) => display({ density: v }))}
-          {SELECT("列数（PC）", d.columns, [["auto", "自動"], ["1", "1 列"], ["2", "2 列"], ["3", "3 列"]], (v) => display({ columns: v }))}
-          <div className="flex items-end gap-2">
-            <label className="block text-xs text-zinc-500">アクセント色
-              <input type="color" aria-label="アクセント色" value={d.accent || "#f5c518"} onChange={(e) => display({ accent: e.target.value })} className="mt-1 block h-11 w-16 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" /></label>
-            <button type="button" onClick={() => display({ accent: "" })} disabled={!d.accent} className={ghost}>デザインの色に戻す</button>
+        </div>
+        <Toggle label="画像を出す" value={d.images} onChange={(v) => display({ images: v })} />
+        {/* ここから下は古い 5 つのデザインにだけ効く（新しい「今週」は使わない）。デザインを選べるエキスパートのときだけ出す。
+            「動きを減らす」は設定の一覧の行 1 か所にした（同じスイッチを 2 か所に置かない） */}
+        {expert && <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {SELECT("列数（PC）", d.columns, [["auto", "自動"], ["1", "1 列"], ["2", "2 列"], ["3", "3 列"]], (v) => display({ columns: v }))}
+            <div className="flex items-end gap-2">
+              <label className="block text-xs text-zinc-500">アクセント色
+                <input type="color" aria-label="アクセント色" value={d.accent || "#f5c518"} onChange={(e) => display({ accent: e.target.value })} className="mt-1 block h-11 w-16 rounded-lg border border-zinc-300 bg-transparent p-1 dark:border-zinc-700" /></label>
+              <button type="button" onClick={() => display({ accent: "" })} disabled={!d.accent} className={ghost}>デザインの色に戻す</button>
+            </div>
           </div>
-        </div>
-        <label className="block text-xs text-zinc-500">ホームに出す記事の数（1〜10）
-          <input type="number" aria-label="ホームに出す記事の数" min={1} max={10} value={d.home_items ?? 5}
-            onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 10) display({ home_items: n }); }} className={`${field} mt-1 w-32`} /></label>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Toggle label="画像を出す" value={d.images} onChange={(v) => display({ images: v })} />
-          <Toggle label="ON AIR（モニター）を出す" value={d.onair} onChange={(v) => display({ onair: v })} />
-          <Toggle label="テロップを出す" value={d.ticker} onChange={(v) => display({ ticker: v })} />
-          <Toggle label="数字の区画を出す" value={d.numbers} onChange={(v) => display({ numbers: v })} />
-          <Toggle label="動きを減らす" hint="テロップ・点滅を止めます（OS の設定でも止まります）" value={d.reduce_motion} onChange={(v) => display({ reduce_motion: v })} />
-        </div>
+          <label className="block text-xs text-zinc-500">ホームに出す記事の数（1〜10）
+            <input type="number" aria-label="ホームに出す記事の数" min={1} max={10} value={d.home_items ?? 5}
+              onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 10) display({ home_items: n }); }} className={`${field} mt-1 w-32`} /></label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Toggle label="ON AIR（モニター）を出す" value={d.onair} onChange={(v) => display({ onair: v })} />
+            <Toggle label="テロップを出す" value={d.ticker} onChange={(v) => display({ ticker: v })} />
+            <Toggle label="数字の区画を出す" value={d.numbers} onChange={(v) => display({ numbers: v })} />
+          </div>
+        </>}
       </Card>
   );
 }

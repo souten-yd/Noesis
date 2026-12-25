@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   bulkCheck, checkNewsSource, relativeTime, useManageDetail, useManageList, useManageMutations, useNewsSources, useSaveNewsSources,
@@ -22,6 +22,21 @@ type Sort = (typeof SORTS)[number][0];
 const STATE_STYLE: Record<SourceState, string> = {
   ok: "text-emerald-700 dark:text-emerald-300", failing: "text-red-700 dark:text-red-300", stalled: "text-amber-700 dark:text-amber-300", disabled: "text-zinc-500", waiting: "text-zinc-500",
 };
+
+/** 一覧は少しずつ描く（取得先が 900 件あると、全部の行で要素が 5 万個になり、開く・探す・選ぶのたびに固まる）。
+ *  下の端が近づいたら次の分を足す。絞り込み・並べ替え・数は全件に対して働く（描く行だけを減らす）。 */
+const PAGE = 40;
+function MoreRows({ left, onMore }: { left: number; onMore: () => void }) {
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) onMore(); }, { rootMargin: "800px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  return <li ref={ref}><button type="button" className={`${btn} w-full`} onClick={onMore} data-testid="news-src-more">続きを表示（残り {left} 件）</button></li>;
+}
 
 const when = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -162,7 +177,9 @@ export default function NewsSourcesPage() {
   const [checks, setChecks] = useState<Record<string, CheckResult>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkInterval, setBulkInterval] = useState(60);
-  const now = Date.now();
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [q, group, status, sort]);      // 条件を変えたら先頭から
+  const now = useMemo(() => Date.now(), [data]);      // 状態の判定の「いま」は一覧が届いたときに決める（打つたびに全件を数え直さない）
   const items = data?.items ?? [];
   const groupName = (id: string) => data?.groups.find((g) => g.id === id)?.label ?? id;
   const counts = useMemo(() => {
@@ -239,7 +256,8 @@ export default function NewsSourcesPage() {
           {canEdit && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 p-2 text-xs dark:border-zinc-700" data-testid="news-bulk-bar">
               <label className="flex min-h-11 items-center gap-1"><input type="checkbox" checked={allPicked} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((s) => s.key)) : new Set())} data-testid="news-pick-all" /> 表示中をすべて選ぶ</label>
-              <span className="text-zinc-500" data-testid="news-picked">{picked.size} 件を選択中</span>
+              <span className="text-zinc-500" data-testid="news-picked">{picked.size > 0 ? `${picked.size} 件を選択中` : "選ぶと、まとめて操作できます"}</span>
+              {picked.size > 0 && <>
               <button type="button" className={btn} disabled={!picked.size || bulkBusy} onClick={() => void runChecks(keys.slice(0, 40))} data-testid="news-bulk-check">{bulkBusy ? "確認中…" : "通信確認"}</button>
               <button type="button" className={btn} disabled={!picked.size || busy} onClick={() => doBulk("enable", keys)} data-testid="news-bulk-enable">有効にする</button>
               <button type="button" className={btn} disabled={!picked.size || busy} onClick={() => doBulk("disable", keys)} data-testid="news-bulk-disable">無効にする</button>
@@ -247,11 +265,12 @@ export default function NewsSourcesPage() {
                 <button type="button" className={btn} disabled={!picked.size || busy} onClick={() => doBulk("interval", keys, bulkInterval)} data-testid="news-bulk-interval">間隔を変える</button></span>
               <button type="button" className={`${btn} text-red-600`} disabled={!picked.size || busy}
                 onClick={() => { if (window.confirm(`${picked.size} 件の取得先を削除しますか？（取得済みの記事は残ります）`)) doBulk("delete", keys, undefined, "削除しました"); }} data-testid="news-bulk-delete">削除</button>
+              </>}
             </div>
           )}
-          <p className="text-[11px] text-zinc-400">{rows.length} 件を表示</p>
+          <p className="text-[11px] text-zinc-500" data-testid="news-src-count">{rows.length} 件{rows.length > limit && `（先頭の ${limit} 件を表示中）`}</p>
           <ul className="space-y-2" data-testid="news-src-list">
-            {rows.map((s) => {
+            {rows.slice(0, limit).map((s) => {
               const st = stateOf(s, now);
               const c = checks[s.key];
               return (
@@ -296,6 +315,7 @@ export default function NewsSourcesPage() {
                 </li>
               );
             })}
+            {rows.length > limit && <MoreRows left={rows.length - limit} onMore={() => setLimit((n) => n + PAGE)} />}
             {rows.length === 0 && <li><EmptyState title="条件に合う取得先はありません" hint="検索の語・分野・状態をゆるめるか、「追加・目録」から取得先を足してください。" /></li>}
           </ul>
         </section>

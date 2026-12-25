@@ -57,7 +57,7 @@ for (const style of ["menu", "tabs"] as const) {
           await expect(page.getByTestId("find-thing").first()).toBeVisible();
           await expect(page.getByTestId("find-doc")).toHaveCount(2);
           await expect(page.getByTestId("find-docs").getByRole("img", { name: /守る資料/ })).toHaveCount(1);      // 金庫は鍵の印つき
-          await expect(page.getByTestId("find-mode")).not.toContainText("準備中");      // 作りかけの札は残さない
+          await expect(page.getByTestId("find-mode")).toHaveCount(0);      // たずねる先が無いときは、1 つしか無い「探し方」の切り替えを出さない
           await expect(page.getByTestId("find-ask")).toHaveCount(0);      // ControlDeck の URL を知らないときは札を出さない
           await expectNoHorizontalOverflow(page);
           await shot(page, `find-${style}-${vp.name}-${scheme}`);

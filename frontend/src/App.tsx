@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, useEffect } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { AUTH_KEY, useAuthStatus } from "./api/auth";
@@ -7,21 +7,24 @@ import { ErrorNote, Toasts } from "./components/ui";
 import { AppLayout } from "./layouts/AppLayout";
 import { LoginPage, SetupPage } from "./pages/Auth";
 import NewsPage from "./pages/News";
-import PartsPage from "./pages/Parts";
-import SkillsPage from "./pages/Skills";
-import AnalyticsPage from "./pages/Analytics";
-import FindPage from "./pages/Find";
-import KnowledgeMapPage from "./pages/KnowledgeMap";
-import EntitiesPage from "./pages/Entities";
-import { MocIndexPage, MocPage } from "./pages/Moc";
-import EventsPage from "./pages/Events";
-import WatchPage from "./pages/Watch";
-import BoardPage from "./pages/Board";
-import NewsSourcesPage from "./pages/NewsSources";
-import SettingsPage from "./pages/Settings";
-import SettingsItemPage from "./pages/SettingsItem";
-import DiagnosticsPage from "./pages/Diagnostics";
-import PitfallsPage from "./pages/Pitfalls";
+// 最初の画面（今週）と殻だけを入口の束に入れ、ほかの画面は開くときに読む（先読みは routes.ts。画面を足したら routes.ts の表にも足す）。
+// 機能マップ（backend/noesis/feature_map.py）がこの並びから「画面 → ファイル」を読むので、1 行 1 画面の形を崩さない。
+const PartsPage = lazy(() => import("./pages/Parts"));
+const SkillsPage = lazy(() => import("./pages/Skills"));
+const AnalyticsPage = lazy(() => import("./pages/Analytics"));
+const FindPage = lazy(() => import("./pages/Find"));
+const KnowledgeMapPage = lazy(() => import("./pages/KnowledgeMap"));
+const EntitiesPage = lazy(() => import("./pages/Entities"));
+const MocIndexPage = lazy(() => import("./pages/Moc").then((m) => ({ default: m.MocIndexPage })));
+const MocPage = lazy(() => import("./pages/Moc").then((m) => ({ default: m.MocPage })));
+const EventsPage = lazy(() => import("./pages/Events"));
+const WatchPage = lazy(() => import("./pages/Watch"));
+const BoardPage = lazy(() => import("./pages/Board"));
+const NewsSourcesPage = lazy(() => import("./pages/NewsSources"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const SettingsItemPage = lazy(() => import("./pages/SettingsItem"));
+const DiagnosticsPage = lazy(() => import("./pages/Diagnostics"));
+const PitfallsPage = lazy(() => import("./pages/Pitfalls"));
 
 /** /things/:id は /entities/:id の別名（画面の名前を Things にしたので、そう打っても開く）。 */
 function ThingRedirect() {

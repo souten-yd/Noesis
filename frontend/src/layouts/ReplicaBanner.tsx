@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useReplBanner } from "../api/replication";
-import { machine } from "../features/news/ReplicationCard";
+import { machine } from "../api/link";
 
 /** 写しの画面の上の細い帯（docs/REPLICATION.md 9 章）。正本のときは何も出さない（静か）。
  *  写し: 書き込みは正本へ送られる。切り替え中・書き込み停止中（正本が止めているとき）は、その旨を帯で。押すと設定の「同期」へ。 */

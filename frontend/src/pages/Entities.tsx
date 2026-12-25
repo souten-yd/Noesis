@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SPLIT, SplitView } from "../layouts/SplitView";
 import { useMediaQuery } from "../layouts/useShellHooks";
+import { useDebounced } from "../lib/useDebounced";
 import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityRow, type EntityType } from "../api/news";
 import { hoursSince } from "../api/events";
 import { mergeStage, useMergeAction, useMergeCandidates } from "../api/things";
@@ -81,7 +82,8 @@ function EntitiesList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 |
   const [type, setType] = useState("");
   const [days, setDays] = useState(0);
   const [sort, setSort] = useState<"count" | "recent">("count");
-  const list = useEntities({ q, type, days, sort });
+  const dq = useDebounced(q);      // 打っている間は間引き、次の結果が届くまで前の一覧を残す
+  const list = useEntities({ q: dq, type, days, sort }, true);
   const items = list.data?.items ?? [];
   const max = Math.max(1, ...items.map((e) => (days ? e.period_count : e.article_count)));
   const filtered = Boolean(q.trim() || type || days);

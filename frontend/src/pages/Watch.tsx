@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useEntities } from "../api/news";
+import { useDebounced } from "../lib/useDebounced";
 import { COND_LABEL, useWatch, useWatchActions, useWatchChanges, type WatchChange } from "../api/watch";
 import { Delta, EmptyState, ErrorNote, List, ListRow, LoadingRows, PageHeader, TypeBadge } from "../components/ui";
 import { Card, field, ghost, primary } from "../features/news/settingsUi";
@@ -55,7 +56,8 @@ export default function WatchPage() {
   const changes = useWatchChanges();
   const act = useWatchActions();
   const [q, setQ] = useState("");
-  const found = useEntities({ q, type: "", days: 0, sort: "count" });
+  const dq = useDebounced(q);      // 打っている間は間引き、空のあいだは呼ばない
+  const found = useEntities({ q: dq, type: "", days: 0, sort: "count" }, true, dq.trim() !== "");
   const watched = new Set((watch.data?.items ?? []).map((w) => w.entity.id));
   return (
     <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="watch-page">

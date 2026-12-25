@@ -7,6 +7,7 @@ import { Sheet } from "../components/ui";
 import { IconSettings } from "../layouts/nav";
 import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMapSearch } from "../stores";
+import { useDebounced } from "../lib/useDebounced";
 import { ENTITY_TYPE_COLOR, ENTITY_TYPE_COLOR_DARK, ENTITY_TYPE_LABEL, useEntities, type EntityType } from "../api/news";
 import { communityMembers, useOverview, useOverviewFirst, type OverviewNode } from "../api/things";
 import { CLUSTER_DARK, CLUSTER_LIGHT, NO_CLUSTER, fallbackImportance, layoutMilkyway, layoutOverview, placeNear, radiusOf, scatterOutside, separateCircles, countOverlaps, sizeCap, degreeTiers, makeFreeSpace, tierDim, tierRadius, frameScale, zoomSize, RADIUS_MAX, TOP_GLOW, type Pos } from "../features/knowledge/mapLayout";
@@ -217,7 +218,9 @@ export default function KnowledgeMapPage() {
   const stageDrawn = useRef<"first" | "full" | null>(null);      // いま全体の絵として持っているのは、最初の 1 枚か・全体か
   const firstFrame = useRef<{ x: [number, number]; y: [number, number] } | null>(null);
   const [retry, setRetry] = useState(0);
-  const found = useEntities({ q, type: "", days: 0, sort: "count" });
+  const dq = useDebounced(q);      // 打っている間は間引く（1 打ごとに探して地図を動かさない）。空のあいだは呼ばない
+  const found = useEntities({ q: dq, type: "", days: 0, sort: "count" }, false, dq.trim() !== "");
+  const searching = found.isFetching || q.trim() !== dq.trim();
   const filters = useRef({ period, kind, minConf, active, showIso });
   filters.current = { period, kind, minConf, active, showIso };
   const marks = useRef({ q: "", mode, hits, group, view });
@@ -929,7 +932,7 @@ export default function KnowledgeMapPage() {
   // 検索: 一致した点を強調／絞り、寄る。全体に無い一致は近傍ごと足す
   useEffect(() => {
     const items = found.data?.items ?? [];
-    if (!q.trim()) { if (marks.current.group === null && marks.current.view === "overview") { setHits(new Set()); } return; }
+    if (!dq.trim()) { if (marks.current.group === null && marks.current.view === "overview") { setHits(new Set()); } return; }
     if (!ready || found.isFetching) return;
     const ids = items.map((i) => i.id);
     void guard(async () => {
@@ -947,7 +950,7 @@ export default function KnowledgeMapPage() {
       if (items.length === 0) setMsg("見つかりません。");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, found.data, found.isFetching, ready]);
+  }, [dq, found.data, found.isFetching, ready]);
 
   const expand = useCallback((id: number) => guard(async () => {
     const f = filters.current;
@@ -1103,7 +1106,7 @@ export default function KnowledgeMapPage() {
         {q.trim() && (
           <div className={`${pill} space-y-1.5`}>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="num min-w-0 flex-1" data-testid="map-hits" role="status">{found.isFetching ? "探しています…" : `一致 ${found.data?.total ?? 0} 件${(found.data?.total ?? 0) > 100 ? "（上位 100 件を表示）" : ""}${mode === "filter" ? "・一致と近傍だけを表示" : "・一致を強調"}`}</p>
+              <p className="num min-w-0 flex-1" data-testid="map-hits" role="status">{searching ? "探しています…" : `一致 ${found.data?.total ?? 0} 件${(found.data?.total ?? 0) > 100 ? "（上位 100 件を表示）" : ""}${mode === "filter" ? "・一致と近傍だけを表示" : "・一致を強調"}`}</p>
               <div role="radiogroup" aria-label="探し方" className="flex gap-1" data-testid="map-mode">
                 {([["highlight", "強調"], ["filter", "絞る"]] as const).map(([id, label]) => (
                   <button key={id} type="button" role="radio" aria-checked={mode === id} data-testid={`mode-${id}`} onClick={() => setMode(id)}

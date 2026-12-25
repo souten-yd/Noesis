@@ -134,7 +134,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "memtrim.py", "filecache.py", "timeutil.py", "secretbox.py", "hubconf.py", "cli.py")],
        docs=["ARCHITECTURE.md", "PLAN.md", "HANDOFF.md"]),
     _f("shell", "画面の土台", "core", "画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）",
-       code=[_F + "App.tsx", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "api/client.ts",
+       code=[_F + "App.tsx", _F + "routes.ts", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "api/client.ts",
              _F + "features/models/**"]),
     _f("maps", "ルートマップ・機能マップ", "core", "情報の伝達ルートと機能の置き場の地図と、関所の検査", api=["/route-map", "/feature-map"],
        code=[_B + n for n in ("route_map.py", "route_verify.py", "feature_map.py")], docs=["ROUTE-MAP.md", "FEATURE-MAP.md"]),
@@ -261,9 +261,12 @@ def collect_api(app=None) -> list[dict]:
 
 
 def _app_components(text: str) -> dict[str, str]:
-    """App.tsx の import から、コンポーネント名 → ファイル（リポジトリからの相対）。`import X, { Y } from "./pages/X"` の両方を拾う。"""
+    """App.tsx の import から、コンポーネント名 → ファイル（リポジトリからの相対）。`import X, { Y } from "./pages/X"` の両方と、
+    開くときに読む画面 `const X = lazy(() => import("./pages/X")…)` を拾う。"""
     out: dict[str, str] = {}
-    for default, named, rel in re.findall(r"""import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s+"(\.[^"]+)\"""", text):
+    found = re.findall(r"""import\s+(\w+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s+"(\.[^"]+)\"""", text)
+    found += [(name, "", rel) for name, rel in re.findall(r"""const\s+(\w+)\s*=\s*lazy\(\(\)\s*=>\s*import\("(\.[^"]+)"\)""", text)]
+    for default, named, rel in found:
         names = ([default] if default else []) + [n.strip().split(" as ")[-1] for n in named.split(",") if n.strip()]
         base = (REPO / "frontend" / "src" / rel).resolve()
         for suffix in (".tsx", ".ts", "/index.tsx"):
