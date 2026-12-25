@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from noesis import route_map
@@ -135,11 +136,13 @@ def _dotted(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-def _tree(path: Path) -> ast.AST | None:
+@lru_cache(maxsize=None)
+def _nodes(text: str) -> tuple[ast.AST, ...]:
+    """構文木の全部の節。同じファイルを検査ごとに解析し直さない（1 回の verify で同じ中身は 1 回。verify の後で捨てる）。"""
     try:
-        return ast.parse(_read(path))
+        return tuple(ast.walk(ast.parse(text)))
     except SyntaxError:
-        return None
+        return ()
 
 
 def find_marker(text: str, markers) -> tuple[str, int] | None:
@@ -154,12 +157,8 @@ def find_marker(text: str, markers) -> tuple[str, int] | None:
 
 def _imported_files(text: str, root: Path) -> list[Path]:
     """owner のファイルが import する noesis のモジュールのファイル（1 段）。"""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _nodes(text):
         if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 and node.module.startswith("noesis"):
             names.add(node.module)
             names.update(f"{node.module}.{a.name}" for a in node.names)
@@ -175,10 +174,7 @@ def _imported_files(text: str, root: Path) -> list[Path]:
 
 
 def _calls(path: Path):
-    tree = _tree(path)
-    if tree is None:
-        return
-    for node in ast.walk(tree):
+    for node in _nodes(_read(path)):
         if isinstance(node, ast.Call):
             yield node
 
@@ -411,6 +407,7 @@ def verify(routes=None, root: Path = REPO, *, api=None, purposes=None, known=Non
     findings += check_egress_claims(routes)
     findings += check_llm(routes, root)
     findings += check_subprocess(routes, root)
+    _nodes.cache_clear()
     return _apply_known(findings, KNOWN_GAPS if known is None else known)
 
 
