@@ -94,8 +94,9 @@ def focus_matcher(cfg: dict | None = None):
 # ---- 対象の選び方 ----
 
 def _protected(db) -> list:
-    """段下げしない記事の条件（star・出来事の記事・L4）。どれも副問い合わせは 1 回だけ作られる（相関なし）。"""
-    l4_urls = select(literal_column("url")).select_from(text("documents")).where(text("kind = 'news' AND tier >= 4"))
+    """段下げしない記事の条件（star・出来事の記事・L4）。どれも副問い合わせは 1 回だけ作られる（相関なし）。
+    +kind は kind の索引（ニュースの文書の全部を舐める）を使わせず、段（tier）の索引で L4 だけを引かせるため。"""
+    l4_urls = select(literal_column("url")).select_from(text("documents")).where(text("+kind = 'news' AND tier >= 4"))
     return [NewsItem.id.not_in(select(NewsAction.item_id).where(NewsAction.action == "star")),
             NewsItem.id.not_in(select(news_db.EventArticle.article_id)),
             NewsItem.url.not_in(l4_urls)]
@@ -107,7 +108,7 @@ def pick(db, now: datetime, cfg: dict, factor: float, limit: int = BATCH) -> dic
     first = min(now - timedelta(days=CLASSIFY_DAYS), cut[GENERAL][1])
     base = [NewsItem.kind != "event"]
     classify = db.execute(select(NewsItem.id, NewsItem.kind, NewsItem.source_key, NewsItem.title, NewsItem.summary)
-                          .where(NewsItem.store_focus == 0, NewsItem.published_at < first, *base).order_by(NewsItem.id).limit(limit)).all()
+                          .where(NewsItem.store_focus == 0, NewsItem.store_level.in_(range(MAX_LEVEL + 1)), NewsItem.published_at < first, *base).order_by(NewsItem.id).limit(limit)).all()
     out: dict = {"classify": classify, "down": {}}
     room = limit
     prot = _protected(db)
@@ -115,7 +116,7 @@ def pick(db, now: datetime, cfg: dict, factor: float, limit: int = BATCH) -> dic
         for level in sorted(cut[focus], reverse=True):
             if room <= 0:
                 break
-            q = select(NewsItem.id).where(NewsItem.store_focus == focus, NewsItem.store_level < level, NewsItem.published_at < cut[focus][level], *base, *prot)
+            q = select(NewsItem.id).where(NewsItem.store_focus == focus, NewsItem.store_level.in_(range(level)), NewsItem.published_at < cut[focus][level], *base, *prot)
             if level >= MAX_LEVEL:
                 q = q.where(NewsItem.extract_v == 0)      # 要素を取り出した記事は段 3 にしない（段 2 まで）
             ids = list(db.scalars(q.order_by(NewsItem.published_at).limit(room)))
