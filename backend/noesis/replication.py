@@ -35,13 +35,15 @@ CONFIG_NAME = "replication.json"
 ROLES = ("none", "primary", "replica")
 TOMBSTONE_DAYS = 90
 ACKED_KEEP_SECONDS = 86400      # 写しが受け取り終えた記録も、この間は残す（写しが少し前の状態へ戻っても、取り直しにしない）
+STALE_LOG_ROWS = 10_000      # もう配らない表の記録を 1 回に消す数（一度に全部だと、数十万行の書き込みになる。5 万行で 22MB だった）
 APPLIED_OPS_DAYS = 180      # 正本が受けた写しの操作の id を覚えておく日数（同じ id を 2 回当てない）
 PAGE_DEFAULT, PAGE_MAX = 500, 2000
 PAGE_BYTES = 8 * 1024 * 1024      # 1 ページの中身の大きさの目安（記事の本文が大きいとき件数より先にここで切る）
 # 同期しない表（設計 2 章）。全文検索の影の表は名前で見分ける（_FTS と仮想表の接頭辞）。
 # あとから足す「同期しない表」は、ここへ書かずに名前へ fts を入れる: 起動できずに前の版へ戻ったとき、前の版はこの一覧の追加を知らず、
 # 同期の対象と数えて相手へ配ってしまう（相手は「手元に無い表」で全部の取り直しを繰り返す）
-EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "sqlite_sequence"})
+EXCLUDE = frozenset({"change_log", "repl_log", "repl_meta", "repl_docs", "repl_applied_ops", "jobs", "news_tr_cache", "ana_topic", "sqlite_sequence"})
+LOCAL_NOW = ("ana_topic", "ana_topic_src")      # 前の版では同期していた表。いまは機械ごとに記事から作る。前の版の正本から届いた行は読み飛ばす
 _FTS = re.compile(r"(^|_)fts(_|$)")
 # 別の表の行を指す列 → 指された表。指された行が「許されない区分」なら、この行も渡さない（別名・要約・引用から機密の物の名前が漏れない）
 REF_COLUMNS = {"entity_id": "entities", "subject_id": "entities", "object_id": "entities", "claim_id": "claims", "measurement_id": "measurements", "document_id": "documents"}
@@ -56,7 +58,6 @@ DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": ""
            "fence": None, "promoted_at": "", "last_seen_primary_seq": 0, "promote_seconds": 0, "preferred_at": "", "notice": None, "merge": None, "last": None, "peer_seen": None}
 _NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%SZ','now')"
 _MUTE = "(SELECT 1 FROM repl_meta WHERE k = 'mute') IS NULL"
-_cfg_lock = threading.Lock()
 
 
 class ReplicationError(Exception):
@@ -103,13 +104,18 @@ def load() -> dict:
     return filecache.get(path, build)
 
 
+def _config_job(fn):
+    """設定（replication.json）を「読んで、直して、書く」までを、書き手のスレッドの 1 つの仕事として行う（書き手は 1 本なので、間に別の書き込みが入らない）。
+    ここに錠を使わない: 錠を持って書き手を待つ者と、書き手の中（写しの差し替え）で同じ錠を待つ者が重なると、書き手が永久に止まり、記事の保存も全部止まる（2026-12-25 に再現）。"""
+    return writer.run("replication.config", fn, user=False)
+
+
 def save(patch: dict) -> dict:
     """patch を重ねて書く（原子的。writer.write_file）。"""
-    with _cfg_lock:
-        return _save_locked(patch)
+    return _config_job(lambda: _save_now(patch))
 
 
-def _save_locked(patch: dict) -> dict:
+def _save_now(patch: dict) -> dict:
     cur = load()
     new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
     if "peer" in patch:
@@ -120,11 +126,8 @@ def _save_locked(patch: dict) -> dict:
 
 
 def save_if(cond, patch: dict) -> dict | None:
-    """いまの設定が条件に合うときだけ書く（読むのと書くのを同じ錠の中で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
-    with _cfg_lock:
-        if not cond(load()):
-            return None
-        return _save_locked(patch)
+    """いまの設定が条件に合うときだけ書く（読むのと書くのを 1 つの仕事で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
+    return _config_job(lambda: _save_now(patch) if cond(load()) else None)
 
 
 def role() -> str:
@@ -165,7 +168,8 @@ def ensure_primary() -> dict:
     refuse = "この Noesis は写しなので、データを配りません（正本から取ってください）"
     if cfg["role"] == "replica":
         raise ReplicationError(refuse)
-    with _cfg_lock:
+
+    def do() -> dict:
         cfg = load()
         if cfg["role"] == "replica":
             raise ReplicationError(refuse)
@@ -175,6 +179,7 @@ def ensure_primary() -> dict:
             logger.info("正本になりました（組 %s・世代 %s）", new["cluster_id"][:8], new["epoch"])
             return new
         return cfg
+    return _config_job(do)
 
 
 # ---- 表の一覧と trigger ----
@@ -222,6 +227,9 @@ def install(conn) -> None:
         # 記録の始まり: seq 1 の印（op='origin'。配らない・消さない）。これより前の変更は記録が無いので、since がこれ未満の写しは全部の取り直し
         conn.exec_driver_sql(f"INSERT OR IGNORE INTO repl_log (tbl, pk, op, at) VALUES ('_origin', '[]', 'origin', {_NOW_SQL})")
         conn.exec_driver_sql("INSERT OR IGNORE INTO repl_meta (k, v) VALUES ('floor', '1')")
+    for name in LOCAL_NOW:
+        for op in "iud":
+            conn.exec_driver_sql(f"DROP TRIGGER IF EXISTS trg_repl_{name}_{op}")
     have = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_repl_%'").fetchall()}
     for name, tab in sync_tables(q_sqlalchemy(conn)).items():
         t = _qi(name)
@@ -267,6 +275,8 @@ def trim(db) -> int:
     def ago(**kw) -> str:
         return (now - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.execute(text("DELETE FROM repl_applied_ops WHERE at < :cut AND state != 'applying'"), {"cut": ago(days=APPLIED_OPS_DAYS)})      # 送り箱の id の覚え（R2）
+    stale = db.execute(text("DELETE FROM repl_log WHERE seq IN (SELECT seq FROM repl_log WHERE tbl IN :tbl LIMIT :n)").bindparams(bindparam("tbl", expanding=True)),
+                   {"tbl": list(LOCAL_NOW), "n": STALE_LOG_ROWS}).rowcount or 0      # もう配らない表の記録。floor は動かさない（写しは読み飛ばすだけ）
     cut = ago(days=TOMBSTONE_DAYS)
     live = auth.active_peer_tokens(cut)
     saved = db.execute(text("SELECT v FROM repl_meta WHERE k = 'acks'")).scalar()
@@ -285,7 +295,7 @@ def trim(db) -> int:
     if n:
         db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('floor', :v) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))"),
                    {"v": str(max(done, int(tomb or 0)))})
-    return n
+    return n + stale
 
 
 def expire(db, table: str, where: str, args: dict, spans: list[tuple[str, str]]) -> None:
@@ -571,7 +581,8 @@ def build_snapshot(allowed: frozenset[str]) -> dict:
             for k, v in (("floor", str(seq)), ("applied_seq", str(seq)), ("cluster_id", cfg["cluster_id"]), ("epoch", str(cfg["epoch"]))):
                 con.execute("INSERT OR REPLACE INTO repl_meta (k, v) VALUES (?, ?)", (k, v))
             con.execute("COMMIT")
-            counts = table_counts(con)
+            counts = {**table_counts(con), **{t: con.execute(f"SELECT COUNT(*) FROM {_qi(t)}").fetchone()[0] for t in LOCAL_NOW
+                                              if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (t,)).fetchone()}}      # 前の版の写しは、この表も数えて突き合わせる
             con.execute("PRAGMA journal_mode=DELETE")
         finally:
             con.close()

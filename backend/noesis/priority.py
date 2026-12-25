@@ -217,6 +217,7 @@ def measure(db, now: datetime | None = None, *, google=lambda url: False) -> tup
     google(url) は転送 URL（まとめ）かの判定。"""
     from sqlalchemy import func, select
 
+    from noesis import store
     from noesis.db import Claim, EventArticle, NewsAction, NewsDigest, NewsItem, StationWeek
 
     now = now or datetime.now(timezone.utc)
@@ -224,7 +225,13 @@ def measure(db, now: datetime | None = None, *, google=lambda url: False) -> tup
     since3 = (now - timedelta(days=STREAK_DAYS)).replace(tzinfo=None)
     cols = (NewsItem.id, NewsItem.source_key, NewsItem.title, NewsItem.dup_of, NewsItem.fetched_at, NewsItem.published_at, func.length(NewsItem.summary),
             NewsItem.url, NewsItem.body_state)
-    rows = db.execute(select(*cols).where(NewsItem.fetched_at >= since, NewsItem.kind != "event").order_by(NewsItem.fetched_at)).all()
+    seen = store.seen_since(since)      # 中身が同じ取り直しは DB に毎回は書かないので、最後に見た時刻を重ねる
+    rows = [tuple(r) for r in db.execute(select(*cols).where(NewsItem.fetched_at >= since, NewsItem.kind != "event"))]
+    have = {r[0] for r in rows}
+    again = [i for i in seen if i not in have]
+    for i in range(0, len(again), 400):
+        rows += [tuple(r) for r in db.execute(select(*cols).where(NewsItem.id.in_(again[i:i + 400]), NewsItem.kind != "event"))]
+    rows = sorted(((*r[:4], max(r[4], seen.get(r[0], r[4])), *r[5:]) for r in rows), key=lambda r: r[4])
     lo_id = min((r[0] for r in rows), default=0)
     used: set[int] = set()
     for model, col in ((EventArticle, EventArticle.article_id), (Claim, Claim.article_id)):

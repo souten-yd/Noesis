@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -127,6 +128,39 @@ def _fields_of(data: dict, cur, now: datetime) -> dict:
     return out
 
 
+# ---- 最後に見た時刻 ----
+#
+# フィードは取るたびに同じ項目を載せ直す。中身が同じ記事の fetched_at だけを毎回 DB に書くと、記事の行・索引・同期の記録を保存のたびに数百件書き直す。
+# DB には 1 日に 1 回だけ書き、その間の「最後に見た時刻」はここ（メモリ）に持つ。近ごろの記事を fetched_at で選ぶ所（dedup・priority・translate_flow）は seen_since を重ねる。
+# 起き直すと忘れるが、DB の値との差は 1 日まで。
+
+SEEN_WRITE = timedelta(days=1)
+SEEN_KEEP = timedelta(days=8)      # 使う側のいちばん長い窓（priority.WINDOW_DAYS = 7 日）より長く
+_seen: dict[int, datetime] = {}
+_seen_lock = threading.Lock()
+
+
+def _note_seen(item_id: int, at: datetime) -> None:
+    with _seen_lock:
+        _seen[item_id] = utc_naive(at)
+        if len(_seen) % 5000 == 0:
+            for i in [i for i, t in _seen.items() if t < utc_naive(at) - SEEN_KEEP]:
+                del _seen[i]
+
+
+def forget_seen() -> None:
+    """DB が別の物に差し替わった（写しの取り直し）。id の指す記事が変わるので捨てる。"""
+    with _seen_lock:
+        _seen.clear()
+
+
+def seen_since(since: datetime) -> dict[int, datetime]:
+    """since からあとに、中身が同じまま取り直した記事（id → 最後に見た時刻。naive の UTC）。"""
+    since = utc_naive(since)
+    with _seen_lock:
+        return {i: t for i, t in _seen.items() if t >= since}
+
+
 def stage_items(items: list[dict]) -> dict:
     """記事をバッファへ積む（ここでは DB へ書かない。Write Coordinator が後でまとめて書く）。upsert_items と同じ形の結果。
     新しい記事には、先に id を割り当てる（未保存のまま「操作」を受けても同じ id で書ける）。"""
@@ -184,6 +218,10 @@ def stage_items(items: list[dict]) -> dict:
         coord._overlay(cur)  # noqa: SLF001
         touched = (cur.title, cur.summary) != (data["title"], data["summary"])
         fields = _fields_of(data, cur, now)
+        if utc_naive(now) - utc_naive(cur.fetched_at) < SEEN_WRITE and all(getattr(cur, k) == v for k, v in fields.items() if k != "fetched_at"):
+            _note_seen(base.id, now)
+            updated += 1
+            continue
         with coord.lock:
             coord.buf.updates[url] = {**coord.buf.updates.get(url, {}), **fields}
             coord.buf.update_ids[url] = base.id

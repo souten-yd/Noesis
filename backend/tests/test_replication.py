@@ -63,7 +63,17 @@ def test_unsynced_tables_added_later_are_recognised_by_older_versions(isolated_d
         names = {r[0] for r in c.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     hidden = {n for n in names - set(tabs) if n not in known and not n.startswith("sqlite_")}
     assert "event_fts_keys" in hidden
-    assert [n for n in sorted(hidden) if "fts" not in n.split("_")] == []
+    assert [n for n in sorted(hidden) if "fts" not in n.split("_") and n not in replication.LOCAL_NOW] == []      # LOCAL_NOW は前の版も持つ表なので、届いても取り直しにならない
+
+
+def test_rows_of_tables_now_built_locally_are_skipped(isolated_data):
+    """目的: 前の版の正本が、いまは機械ごとに作る表（語の集計）の行を配ってきても、取り直しにせず読み飛ばす（前の版の正本 × 新しい版の写しの間）。
+    根拠: 2026-12-25。語の集計を同期から外した。更新は写しが先なので、この組み合わせは必ず起きる。"""
+    news_db.engine()
+    pk = ["h", "2026-12-25 10", "qwen", "news", "en", ""]
+    row = dict(zip(("grain", "t", "term", "kind", "lang", "channel"), pk)) | {"n": 1, "indep": 1, "label": "Qwen"}
+    rows = [{"seq": 5, "tbl": "ana_topic", "pk": pk, "op": "upsert", "row": row}, {"seq": 6, "tbl": "ana_topic_src", "pk": ["x"], "op": "delete", "row": None}]
+    assert replica.apply_rows(rows, 6)["applied"] == 0 and replica.applied_seq() == 6
 
 
 def test_insert_update_delete_compress_to_one_row_and_leave_a_tombstone(isolated_data):
@@ -434,3 +444,33 @@ def test_a_failure_inside_the_swap_puts_the_old_db_back_at_once(monkeypatch, tmp
     con.close()
     out = replica.reset(_FakeClient(snap))      # 直ったら次の回で取り直せる
     assert out["seq"] == snap["seq"] and len(_titles(news_db.path())) == 40
+
+
+def test_saving_the_role_never_waits_for_a_writer_that_waits_for_it(isolated_data):
+    """目的: 役割の設定の書き込みが、書き手のスレッドと互いに待ち合って止まらない。
+    根拠: 2026-12-25 に 2 台をつないだ直後の取り直しが 60 秒たっても始まらず、書き手が止まったまま（記事の保存も全部止まる）。見張りが設定の錠を持って書き手を待ち、
+    書き手は写しの差し替えの中で同じ錠を待っていた。約 20 回に 1 回。"""
+    import threading
+
+    from noesis import writer
+
+    busy, go = threading.Event(), threading.Event()
+
+    def swap() -> None:      # 書き手の中で役割を書く仕事（replica._finish_swap と同じ）
+        busy.set()
+        go.wait(5)
+        replication.save({"epoch": 3})
+    jobs = [threading.Thread(target=lambda: writer.run("news.replication.swap", swap, user=False), daemon=True)]
+    jobs[0].start()
+    assert busy.wait(5)
+    jobs += [threading.Thread(target=lambda: replication.save({"cluster_id": "c1"}), daemon=True),
+             threading.Thread(target=lambda: replication.save_if(lambda c: c["role"] == "none", {"applied_seq": 7}), daemon=True)]      # 見張り（別のスレッド）が、書き手の仕事の間に書く
+    for t in jobs[1:]:
+        t.start()
+    threading.Event().wait(0.3)
+    go.set()
+    for t in jobs:
+        t.join(8)
+    assert not [t for t in jobs if t.is_alive()]
+    got = replication.load()
+    assert (got["epoch"], got["cluster_id"], got["applied_seq"]) == (3, "c1", 7)      # どの書き込みも消えない

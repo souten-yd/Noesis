@@ -49,7 +49,7 @@ def body_text(db, item_id: int, limit: int) -> str:
 
 def llm_state(db, cfg: dict | None = None) -> str:
     """ok・none（鍵もゲートウェイも無い・下ごしらえが切）・limit（1 日の上限）・stuck（下ごしらえが設定の時間以上進まない）。ok 以外は「LLM が使えない」。"""
-    from noesis import llm, prep
+    from noesis import llm, prep, store
 
     cfg = cfg or settings.load()["translate"]
     lc = settings.load()["llm"]
@@ -60,9 +60,11 @@ def llm_state(db, cfg: dict | None = None) -> str:
     if st["total"] >= st["daily_limit"]:
         return "limit"
     now = _now()
-    waiting = db.scalar(select(func.count(NewsItem.id)).where(
-        NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.fetched_at < now - timedelta(hours=cfg["llm_wait_hours"]),
-        NewsItem.published_at >= now - timedelta(days=3))) or 0
+    limit = now - timedelta(hours=cfg["llm_wait_hours"])
+    again = store.seen_since(limit)      # 待ち時間の中で取り直した記事は、待っていると数えない
+    waiting = sum(1 for i in db.scalars(select(NewsItem.id).where(
+        NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.fetched_at < limit,
+        NewsItem.published_at >= now - timedelta(days=3))) if i not in again)
     return "stuck" if waiting >= 5 else "ok"
 
 

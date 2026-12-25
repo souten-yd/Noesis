@@ -739,8 +739,26 @@ class AnaCount(Base):
     lag_fast: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
+class AnaTerm(Base):
+    """記事に出た語の数（時間ごと × 取得先 × 分け方）。昨日と今日の分だけ。日ごとの数・独立した出どころの数は、読むときにここから数える（analytics.py）。
+    主キーは「1 本の記事の語が隣り合う」並び。語を先に置くと、記事 1 本の語が別々のページに散り、保存のたびに語の数だけページを書き直していた。
+    label は表示の表記（最後に見た表記）。機械ごとに記事から作る表で、同期しない（名前の fts は、前の版にも同期の対象外と分からせる印。replication.EXCLUDE）。"""
+
+    __tablename__ = "ana_fts_term"
+    __table_args__ = {"sqlite_with_rowid": False}
+    t: Mapped[str] = mapped_column(String(13), primary_key=True)
+    source_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    lang: Mapped[str] = mapped_column(String(2), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(30), primary_key=True)
+    term: Mapped[str] = mapped_column(String(80), primary_key=True)
+    n: Mapped[int] = mapped_column(Integer, default=0)
+    indep: Mapped[int] = mapped_column(Integer, default=0)
+    label: Mapped[str] = mapped_column(String(80), default="")
+
+
 class AnaTopic(Base):
-    """話題の語の数（日ごと d・時間ごと h）。term は小文字にそろえた語、label は表示の表記（最後に見た表記）。"""
+    """話題の語の数の、おとといより前の分（日ごと。grain は d だけ）。日が変わったあとに AnaTerm から 1 日ぶんをまとめて移す。機械ごとに作り、同期しない。"""
 
     __tablename__ = "ana_topic"
     __table_args__ = {"sqlite_with_rowid": False}
@@ -753,18 +771,6 @@ class AnaTopic(Base):
     n: Mapped[int] = mapped_column(Integer, default=0)
     indep: Mapped[int] = mapped_column(Integer, default=0)
     label: Mapped[str] = mapped_column(String(80), default="")
-
-
-class AnaTopicSrc(Base):
-    """語ごとの出どころ（取得先）の組。時間ごとだけ・直近 72 時間だけ持つ（独立した出どころの数を数えるため）。"""
-
-    __tablename__ = "ana_topic_src"
-    __table_args__ = {"sqlite_with_rowid": False}
-    t: Mapped[str] = mapped_column(String(13), primary_key=True)
-    term: Mapped[str] = mapped_column(String(80), primary_key=True)
-    source_key: Mapped[str] = mapped_column(String(200), primary_key=True)
-    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
-    lang: Mapped[str] = mapped_column(String(2), primary_key=True)
 
 
 class AnaFetch(Base):
@@ -1236,6 +1242,7 @@ def _add_missing_columns(conn) -> None:
         conn.exec_driver_sql(sql)
     for name in _DROP_INDEXES:
         conn.exec_driver_sql(f"DROP INDEX IF EXISTS {name}")
+    conn.exec_driver_sql("DROP TABLE IF EXISTS ana_topic_src")      # 語 × 出どころの組。AnaTerm に入れたので要らない
     _partial_indexes(conn)
     if "kind" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")} and "published_at" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")}:
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_kind_pub ON news_items (kind, published_at)")

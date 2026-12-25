@@ -30,7 +30,7 @@
 | 区分 | 中身 | 扱い |
 |---|---|---|
 | ニュースの DB（`news/news.sqlite3`）の表すべて | 記事・本文・物・関係・出来事・主張・測定・地図の配置・分析の集計・見張り・利用者の操作など 54 表 | **同期する**（下の除外を除く） |
-| 除外する表 | `change_log`（既存の連携用。各機械で作る）・`repl_log`・`jobs`（その機械の仕事の列）・FTS の影の表（`*_fts*`。元の表から各機械の trigger で作られる）・`news_tr_cache`（端末の訳の覚え。理由は 4.6） | 同期しない |
+| 除外する表 | `change_log`（既存の連携用。各機械で作る）・`repl_log`・`jobs`（その機械の仕事の列）・FTS の影の表（`*_fts*`。元の表から各機械の trigger で作られる）・`news_tr_cache`（端末の訳の覚え。理由は 4.6）・語の集計（`ana_fts_term`・`ana_topic`。各機械が届いた記事から作る） | 同期しない |
 | ログインの DB（`auth.sqlite3`） | `users` | **同期する**（どちらでも同じ利用者でログインできる） |
 | | `sessions`・`api_tokens`・`link_peers`・`link_secrets` | 同期しない（機械ごとの信頼・ログイン中の状態） |
 | 知識の分野（`knowledge/*`） | 分野ごとの DB | **同期する**（既存の `/changes?shard=` の分野ごとの cursor をそのまま使う。金庫の分野は、正本の設定 `link.allow_vault` が許すときだけ） |
@@ -256,7 +256,7 @@
 | 項目 | 実装 |
 |---|---|
 | 役割の設定 | `data_dir/replication.json`（`role` none｜primary｜replica・`epoch`・`cluster_id`・`preferred`・`peer{url,name,enabled}`・`applied_seq`）。writer.write_file で原子的に。`replica.boot()` が起動の最初（DB を開く前）に、差し替えの途中の復帰（recover）→ 前の peer の移行を行う。正本の API を初めて呼ばれた機械は primary になる（cluster_id・epoch=1）。正本のままの機械は写しにしない（つなぐ番号を使う前に断る）。写しは配らない（409） |
-| 変更の記録 | `repl_log(seq AUTOINCREMENT, tbl, pk, op, at, UNIQUE(tbl,pk))`。同期する表は `sqlite_master` から自動で作る（今の DB で 51 表。`change_log`・`repl_*`・`jobs`・`news_tr_cache`・全文検索の表と影の表を除く）ので、表を足せば trigger も増える。pk は主キーの JSON の配列（`json_array`。複合キーも同じ。主キーが無い表は rowid）。trigger は insert・update（主キーが変わったら古い方の墓標も）・delete の 3 つ。圧縮は「古い行を DELETE して INSERT」（下の落とし穴）。`repl_meta`（floor・applied_seq・cluster_id・epoch・mute）・`repl_docs`（設定の文書）。古い DB には `db._open` の `replication.install` が冪等に足す。墓標は 90 日（`TOMBSTONE_DAYS`）で、書き手のまとめ書きの中で消し、消した最大の seq を `floor` にする |
+| 変更の記録 | `repl_log(seq AUTOINCREMENT, tbl, pk, op, at, UNIQUE(tbl,pk))`。同期する表は `sqlite_master` から自動で作る（今の DB で 51 表。`change_log`・`repl_*`・`jobs`・`news_tr_cache`・`ana_topic`・名前に fts の入る表を除く）ので、表を足せば trigger も増える。pk は主キーの JSON の配列（`json_array`。複合キーも同じ。主キーが無い表は rowid）。trigger は insert・update（主キーが変わったら古い方の墓標も）・delete の 3 つ。圧縮は「古い行を DELETE して INSERT」（下の落とし穴）。`repl_meta`（floor・applied_seq・cluster_id・epoch・mute）・`repl_docs`（設定の文書）。古い DB には `db._open` の `replication.install` が冪等に足す。墓標は 90 日（`TOMBSTONE_DAYS`）で、書き手のまとめ書きの中で消し、消した最大の seq を `floor` にする |
 | 配る API（scope=peer のトークンだけ・GET） | `GET /api/v1/replication/status`（役割・世代・cluster_id・latest・floor・設定の文書の版）・`/changes?since=&limit=`（`{epoch, cluster_id, since, until, latest, has_more, reset, rows:[{seq, tbl, pk, op, row}]}`。1 ページは最大 2000 行・約 8MB）・`/configs`（設定の文書の全部）・`/snapshot`（全部の取り直しの写真。`VACUUM INTO` を流して返す。見出しに `X-Repl-Seq・Sha256・Bytes・Counts・Cluster・Epoch`）。認証は新しい `auth.peer_user`（`route_verify.AUTH_DEPS` に追加） |
 | reset の条件 | since が floor より小さい（0 を含む）・最新より大きい。応答は `reset=true`・rows 空 |
 | 許されない区分 | トークンの区分の外の行（`sensitivity` 列のある表）と、それを指す行（`entity_id`・`subject_id`・`object_id`・`claim_id`・`measurement_id`・`document_id` が許されない行を指す。別名・カード・引用・測定の条件など）は、中身を出さず `delete` で渡す（写しに古い写しがあっても消える）。写真は同じ決まりで消した版 |
@@ -280,6 +280,9 @@
 - trigger の重さ（`scratchpad/perf.py`・5,000 件の DB に 1,000 件を取り込む／分析の集計 `analytics.rebuild_in` を 3 回。各 3 回の中央値）: 記事 1,000 件の取り込み 0.25〜0.29 秒 → 0.26〜0.30 秒（+0〜+10%・雑音の範囲）。集計の作り直し（`ana_*` 約 2,700 行）0.23 秒 → 0.34 秒（+0.11 秒・+48%）。この作り直しで repl_log は約 20,000 行（うち `ana_*` が 13,000 行）。
 - 判断: 取り込みの増分は小さく、集計の作り直しは数が多くても 0.1 秒台。作り直しは設定が変わったときと手動だけで、定常の追加の集計（`analytics.apply`）は変わった行だけ。**派生の表（`ana_*`）を続きの取り込みから外す案は採らない**（実装の量に見合う効果が無く、外すと写しの集計が取り直しまで古くなる）。作り直しの直後は派生の行が全部また届く（約 2 万行・取り込み 1.4 秒）。
 - 再確認（2026-12-25）: `ana_*` を外す案はもう一度測って採らなかった（1 回の保存 120→81 ミリ秒の差だけで、写しの分析の画面が古くなる）。代わりに、上の「受け取り済みの記録の片付け」と「墓標を残さない期限切れ」で容量と書き込みを減らした。
+- **語の集計だけを外した**（2026-12-25・0.2.38）: 本番の 1 回の保存 26MB のうち 43% が同期の記録で、記録の 4 割近くが語の集計だった。写しが古くならないように、写しは届いた**新しい記事**から同じ集計を自分で足す（`analytics.follow`。取り込みと同じトランザクション。届いた記事の題の直しは、正本と同じく数え直さない）。ほかの `ana_*` は今までどおり配る。
+  - 版の違う 2 台でも止まらない（新旧 3 通りの組み合わせで確かめた）: 前の版の正本から届いた語の集計の行は読み飛ばす（`LOCAL_NOW`）。写真の件数の突き合わせは、新しい正本は前の版のために `ana_topic` も申告に入れ、新しい写しはこの表を比べない。**前から同期していた表を外すときは、この両方が要る**（片方が無いと、取り直しが永久に失敗する）。
+  - 前の版が残した記録は `trim` が 1 回 1 万行ずつ消す（`STALE_LOG_ROWS`。floor は動かさないので取り直しにならない）。
 - 取り直し（開発 PC・21,909 行・31MB）: 写真を作る 0.31 秒。続きの取り込みは 1,000 行のページで約 15,000 行/秒（読み取り 0.47 秒・書き込み 1.44 秒）。
 - 2 台の試験で kill -9 は、取り込みのページが 50 行のとき applied_seq が進み始めた直後に撃った（約 10,500 行のうち途中で止まり、再開して全表の件数・全行の hash が一致）。
 
