@@ -349,11 +349,12 @@ def expire_replica() -> None:
     """写しの側の期限切れの掃除（1 時間に 1 回）。正本は期限で消した行を知らせない（replication.expire）。"""
     if time.monotonic() - _last_prune["at"] < 3600:
         return
-    from noesis import writer
+    from noesis import events, writer
 
     def do() -> None:
         with news_db.session() as db:
             _prune(db, datetime.now(_UTC), Resolver().tz)
+            events.trim_keys(db)
             db.commit()
     writer.run("news.analytics:expire", do, user=False)
 

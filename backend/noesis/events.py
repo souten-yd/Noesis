@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from bisect import bisect_left, bisect_right
+import zlib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, delete, func, not_, select
+import numpy as np
+from sqlalchemy import and_, delete, func, insert, not_, select
 from sqlalchemy.orm import Session
 
 from noesis import sources as sources_mod
@@ -154,93 +155,233 @@ def _eligible():
     return and_(*conds)
 
 
-def _load(db: Session, since: datetime, until: datetime, ids: set[int] | None = None) -> dict[int, _Art]:
-    """公開の時刻が [since, until] の記事（と、ids に指定した記事）を、物つきで読む。"""
-    cond = (NewsItem.published_at >= _naive(since)) & (NewsItem.published_at <= _naive(until))
-    q = select(NewsItem.id, NewsItem.title, NewsItem.published_at, NewsItem.source_key, NewsItem.kind, NewsItem.dup_of, NewsItem.simhash).where(_eligible(), cond)
-    rows = list(db.execute(q))
+def load_articles(db: Session, ids) -> dict[int, _Art]:
+    """指定した記事を、物つきで読む（link() に渡す形）。"""
     out: dict[int, _Art] = {}
-    for i, title, pub, src, kind, dup, sh in rows:
-        toks, latin, cjk = title_tokens(title)
-        out[i] = _Art(i, title, _naive(pub).replace(tzinfo=_UTC).timestamp(), src, kind, dup, sh, toks, latin, cjk)
-    erows = db.execute(select(ArticleEntity.article_id, ArticleEntity.entity_id, Entity.type, Entity.key).join(Entity, Entity.id == ArticleEntity.entity_id)
-                       .join(NewsItem, NewsItem.id == ArticleEntity.article_id).where(cond))
-    for aid, eid, kind, key in erows:
-        if aid in out:
-            out[aid].ents[eid] = entity_weight(kind, key)
+    for part in _chunks(sorted(ids)):
+        for i, title, pub, src, kind, dup, sh in db.execute(select(NewsItem.id, NewsItem.title, NewsItem.published_at, NewsItem.source_key, NewsItem.kind, NewsItem.dup_of,
+                                                                   NewsItem.simhash).where(NewsItem.id.in_(part), _eligible())):
+            toks, latin, cjk = title_tokens(title)
+            out[i] = _Art(i, title, _ts(pub), src, kind, dup, sh, toks, latin, cjk)
+        for aid, eid, kind, key in db.execute(select(ArticleEntity.article_id, ArticleEntity.entity_id, Entity.type, Entity.key).join(Entity, Entity.id == ArticleEntity.entity_id)
+                                              .where(ArticleEntity.article_id.in_(part))):
+            if aid in out:
+                out[aid].ents[eid] = entity_weight(kind, key)
     return out
 
 
-class _Index:
-    """時刻順の転置索引（語・物・SimHash の 16 ビットずつ・dup_of）。前後 48 時間の範囲だけを二分探索で引く。"""
+# ---- 見比べる相手を探す（鍵の表 event_keys） ----
+#
+# 前後 48 時間の記事を毎回ぜんぶ読んで題を語に分けると、公開日の古い記事が 1 件混ざるだけで、その日からの全部（中央 17 万件）を読み直す。
+# そこで題の語と SimHash の 16 ビットずつを 4 バイトの鍵にして、記事ごとに 1 行だけ持つ（1 行 約 100 バイト）。題・公開日が変わった記事は、
+# トリガーが ts を空にして控え、次の update が作り直す。鍵は相手を絞るためだけに使い、同じ出来事かは、残った記事を読んで link() が決める。
 
-    def __init__(self, pool: dict[int, _Art]) -> None:
-        self.pool = pool
-        self.tok: dict[str, list] = defaultdict(list)
-        self.ent: dict[int, list] = defaultdict(list)
-        self.sim: dict[tuple[int, int], list] = defaultdict(list)
-        self.dup: dict[int, list[int]] = defaultdict(list)
-        for a in pool.values():
-            for t in a.toks:
-                self.tok[t].append((a.ts, a.id))
-            for e in a.ents:
-                self.ent[e].append((a.ts, a.id))
-            if a.simhash is not None:
-                v = a.simhash & 0xFFFFFFFFFFFFFFFF
-                for part in range(4):
-                    self.sim[(part, (v >> (16 * part)) & 0xFFFF)].append((a.ts, a.id))
-            if a.dup_of is not None:
-                self.dup[a.dup_of].append(a.id)
-        for table in (self.tok, self.ent, self.sim):
-            for rows in table.values():
-                rows.sort()
-
-    @staticmethod
-    def _range(rows: list, ts: float) -> list[int]:
-        lo, hi = ts - WINDOW_HOURS * 3600, ts + WINDOW_HOURS * 3600
-        a = bisect_left(rows, (lo, -1))
-        b = bisect_right(rows, (hi, 1 << 62))
-        return [i for _, i in rows[a:b]] if b - a <= POSTING_CAP else []
-
-    def candidates(self, x: _Art) -> set[int]:
-        out: set[int] = set()
-        if x.dup_of is not None and x.dup_of in self.pool:
-            out.add(x.dup_of)
-            out.update(self.dup.get(x.dup_of, ()))
-        out.update(self.dup.get(x.id, ()))
-        for t in x.toks:
-            if t in self.tok:
-                out.update(self._range(self.tok[t], x.ts))
-        for e in x.ents:
-            if e in self.ent:
-                out.update(self._range(self.ent[e], x.ts))
-        if x.simhash is not None:
-            v = x.simhash & 0xFFFFFFFFFFFFFFFF
-            for part in range(4):
-                rows = self.sim.get((part, (v >> (16 * part)) & 0xFFFF))
-                if rows:
-                    out.update(self._range(rows, x.ts))
-        out.discard(x.id)
-        return out
+KEYS = "event_keys"
+_KEY_DAYS = KEEP_DAYS + 2 * WINDOW_HOURS // 24      # イベントに残る記事と、その前後 48 時間
+_CHUNK = 2000
 
 
-def find_links(pool: dict[int, _Art], touched: set[int]) -> list[tuple[int, int, str]]:
-    idx = _Index(pool)
-    seen: set[tuple[int, int]] = set()
+def ensure_keys(conn) -> None:
+    """鍵の表とトリガーを用意する（冪等。db._open から）。既にある記事は、はじめの update・rebuild が鍵を作る。"""
+    fresh = conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name = ?", (KEYS,)).first() is None
+    if not fresh:
+        return
+    conn.exec_driver_sql(f"CREATE TABLE {KEYS} (article_id INTEGER PRIMARY KEY REFERENCES news_items(id) ON DELETE CASCADE, ts INTEGER, n_title INTEGER NOT NULL DEFAULT 0, "
+                         "n_latin INTEGER NOT NULL DEFAULT 0, keys BLOB)")
+    conn.exec_driver_sql(f"CREATE INDEX ix_{KEYS}_todo ON {KEYS}(article_id) WHERE ts IS NULL")
+    mark = f"DELETE FROM {KEYS} WHERE article_id = new.id; INSERT INTO {KEYS}(article_id) VALUES (new.id);"
+    conn.exec_driver_sql(f"CREATE TRIGGER {KEYS}_ai AFTER INSERT ON news_items WHEN new.kind != 'event' BEGIN {mark} END")
+    conn.exec_driver_sql(f"CREATE TRIGGER {KEYS}_au AFTER UPDATE OF title, published_at, simhash, source_key, kind ON news_items WHEN new.title IS NOT old.title OR new.published_at IS NOT old.published_at "
+                         f"OR new.simhash IS NOT old.simhash OR new.source_key IS NOT old.source_key OR new.kind IS NOT old.kind BEGIN {mark} END")
+    conn.exec_driver_sql(f"INSERT INTO {KEYS}(article_id) SELECT id FROM news_items WHERE published_at >= ? AND kind != 'event'", (_db_time(datetime.now(_UTC) - timedelta(days=_KEY_DAYS)),))
+
+
+def _db_time(value: datetime) -> str:
+    return _naive(value).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def _ts(value: datetime) -> float:
+    return _naive(value).replace(tzinfo=_UTC).timestamp()
+
+
+def _key(space: str, value) -> int:
+    return zlib.crc32(f"{space}{value}".encode())
+
+
+def _keys_of(title: str, simhash: int | None) -> tuple[int, int, bytes]:
+    """(題の語の数, そのうち英数字の語の数, 鍵の並び)。並びは 英数字の語・そのほかの語・SimHash の 16 ビットずつ 4 つ（あれば）の順。"""
+    toks, latin, _ = title_tokens(title)
+    keys = [_key("t", t) for t in sorted(latin)] + [_key("t", t) for t in sorted(toks - latin)]
+    if simhash is not None:
+        v = simhash & 0xFFFFFFFFFFFFFFFF
+        keys += [_key("s", f"{n}:{(v >> (16 * n)) & 0xFFFF}") for n in range(4)]
+    return len(toks), len(latin), np.array(keys, dtype=np.uint32).tobytes()
+
+
+def fill_keys(db: Session) -> int:
+    """控えてある記事（新しい・題や公開日が変わった）の鍵を作る。作った件数。"""
+    conn, n = db.connection(), 0
+    while ids := [r[0] for r in conn.exec_driver_sql(f"SELECT article_id FROM {KEYS} WHERE ts IS NULL LIMIT {_CHUNK}")]:
+        made, seen = [], set()
+        for part in _chunks(ids):
+            for i, title, pub, sh in db.execute(select(NewsItem.id, NewsItem.title, NewsItem.published_at, NewsItem.simhash).where(NewsItem.id.in_(part), _eligible())):
+                made.append((int(_ts(pub)), *_keys_of(title, sh), i))
+                seen.add(i)
+        if made:
+            conn.exec_driver_sql(f"UPDATE {KEYS} SET ts = ?, n_title = ?, n_latin = ?, keys = ? WHERE article_id = ?", made)
+        if gone := [(i,) for i in ids if i not in seen]:      # イベントにしない記事（隠すソース・人宛て）
+            conn.exec_driver_sql(f"DELETE FROM {KEYS} WHERE article_id = ?", gone)
+        n += len(ids)
+    return n
+
+
+def trim_keys(db: Session, now: datetime | None = None) -> int:
+    """もう見比べない古い記事の鍵を消す（控えのまま残った物も。写しでは控えが使われずに溜まるので、ここで片付く）。"""
+    cut = (now or datetime.now(_UTC)) - timedelta(days=_KEY_DAYS)
+    conn = db.connection()
+    done = conn.exec_driver_sql(f"DELETE FROM {KEYS} WHERE ts < ?", (int(_ts(cut)),)).rowcount
+    return done + conn.exec_driver_sql(f"DELETE FROM {KEYS} WHERE ts IS NULL AND article_id IN (SELECT id FROM news_items WHERE published_at < ?)", (_db_time(cut),)).rowcount
+
+
+def _spans(times: np.ndarray) -> list[tuple[int, int]]:
+    """時刻の前後 48 時間を、重なりをまとめた期間の並びにする。"""
+    out: list[list[int]] = []
+    for t in np.sort(times).tolist():
+        lo, hi = t - WINDOW_HOURS * 3600 - 1, t + WINDOW_HOURS * 3600 + 1
+        if out and lo <= out[-1][1]:
+            out[-1][1] = hi
+        else:
+            out.append([lo, hi])
+    return [(a, b) for a, b in out]
+
+
+@dataclass
+class _Touched:
+    ts: int
+    n: int
+    n_latin: int
+    keys: np.ndarray      # 題の語と SimHash の鍵
+    ents: dict[int, float] = field(default_factory=dict)
+
+
+def _postings(db: Session, xs: dict[int, _Touched], need: np.ndarray, weights: dict[int, float]) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+    """xs の前後 48 時間の記事のうち、xs と同じ鍵・同じ物を持つ所の (鍵, 時刻, 記事) と、その記事の {id: (題の語の数, 英数字の語の数)}。
+    物の鍵は 2^32 ＋物の id（題の語の鍵と重ならない）。鍵の表は流して読み、要る所だけ残す。"""
+    conn = db.connection()
+    spans = _spans(np.array([x.ts for x in xs.values()]))
+    low = np.zeros(65536, dtype=bool)      # 下 16 ビットでふるってから、本物の鍵と見比べる
+    low[need & 0xFFFF] = True
+    ks, ts_, ids_, sizes = [], [], [], {}
+    for lo, hi in spans:
+        cur = conn.exec_driver_sql(f"SELECT article_id, ts, n_title, n_latin, keys FROM {KEYS} WHERE ts >= ? AND ts <= ?", (lo, hi)).cursor
+        while rows := cur.fetchmany(20000):
+            flat = np.frombuffer(b"".join(r[4] for r in rows), dtype=np.uint32)
+            hit = np.flatnonzero(low[flat & 0xFFFF])
+            hit = hit[need[np.minimum(np.searchsorted(need, flat[hit]), len(need) - 1)] == flat[hit]] if len(need) else hit[:0]
+            ends = np.cumsum([len(r[4]) // 4 for r in rows])
+            at = np.searchsorted(ends, hit, side="right")
+            ks.append(flat[hit].astype(np.int64))
+            ts_.append(np.array([r[1] for r in rows], dtype=np.int64)[at])
+            ids_.append(np.array([r[0] for r in rows], dtype=np.int64)[at])
+            for n in np.unique(at).tolist():
+                sizes[rows[n][0]] = (rows[n][2], rows[n][3])
+    for part in _chunks(sorted(weights)):
+        marks = ",".join("?" * len(part))
+        for lo, hi in spans:
+            rows = conn.exec_driver_sql(f"SELECT ae.entity_id, k.ts, ae.article_id, k.n_title, k.n_latin FROM article_entities ae CROSS JOIN {KEYS} k ON k.article_id = ae.article_id "
+                                        f"WHERE ae.entity_id IN ({marks}) AND k.ts >= ? AND k.ts <= ?", (*part, lo, hi)).fetchall()
+            if rows:
+                a = np.array(rows, dtype=np.int64)
+                ks.append(a[:, 0] + (1 << 32))
+                ts_.append(a[:, 1])
+                ids_.append(a[:, 2])
+                sizes.update({r[2]: (r[3], r[4]) for r in rows})
+    if not ks:
+        none = np.zeros(0, dtype=np.int64)
+        return none, none, none, {}
+    k, t, i = np.concatenate(ks), np.concatenate(ts_), np.concatenate(ids_)
+    order = np.lexsort((i, t, k))
+    return k[order], t[order], i[order], sizes
+
+
+def _pairs(db: Session, ids: list[int]) -> set[tuple[int, int]]:
+    """ids の記事と、同じ出来事かもしれない記事の組。link() の条件を鍵だけで粗く見て、つながりえない組を落とす（落としすぎない側に倒す）。"""
+    conn = db.connection()
+    xs: dict[int, _Touched] = {}
+    for part in _chunks(ids):
+        for i, ts, n, latin, raw in conn.exec_driver_sql(f"SELECT article_id, ts, n_title, n_latin, keys FROM {KEYS} WHERE ts IS NOT NULL AND article_id IN ({','.join('?' * len(part))})", tuple(part)):
+            xs[i] = _Touched(ts, n, latin, np.frombuffer(raw, dtype=np.uint32))
+    if not xs:
+        return set()
+    weights: dict[int, float] = {}
+    for part in _chunks(sorted(xs)):
+        for aid, eid, kind, key in db.execute(select(ArticleEntity.article_id, ArticleEntity.entity_id, Entity.type, Entity.key).join(Entity, Entity.id == ArticleEntity.entity_id)
+                                              .where(ArticleEntity.article_id.in_(part))):
+            weights[eid] = xs[aid].ents[eid] = entity_weight(kind, key)
+    need = np.unique(np.concatenate([x.keys for x in xs.values()]))
+    k, t, who, sizes = _postings(db, xs, need, weights)
+    out: set[tuple[int, int]] = set()
+    if len(k):
+        words: dict[int, set[int]] = defaultdict(set)      # 相手の記事 → 持っている鍵（xs のどれかと同じ物だけ）
+        first = np.flatnonzero(np.r_[True, k[1:] != k[:-1]])      # 鍵ごとの区切り
+        heads, tails = k[first], np.r_[first[1:], len(k)]
+        near: dict[int, set[int]] = {}
+        window = WINDOW_HOURS * 3600 + 1
+        for xid, x in xs.items():
+            mine = np.concatenate([x.keys.astype(np.int64), np.array([e + (1 << 32) for e in x.ents], dtype=np.int64)])
+            found: list[np.ndarray] = []
+            for n in np.searchsorted(heads, mine).tolist():
+                a, b = first[n], tails[n]
+                lo, hi = a + np.searchsorted(t[a:b], x.ts - window), a + np.searchsorted(t[a:b], x.ts + window, side="right")
+                if hi - lo <= POSTING_CAP:
+                    found.append(who[lo:hi])
+            near[xid] = set(np.unique(np.concatenate(found)).tolist()) - {xid} if found else set()
+        wanted = np.array(sorted(set().union(*near.values())), dtype=np.int64)
+        if len(wanted):
+            keep = np.isin(who, wanted)
+            for key, aid in zip(k[keep].tolist(), who[keep].tolist()):
+                words[aid].add(key)
+        for xid, x in xs.items():
+            toks, latin = set(x.keys[:x.n].tolist()), set(x.keys[:x.n_latin].tolist())
+            sims = set(x.keys[x.n:].tolist())
+            for yid in near[xid]:
+                have, (n, n_latin) = words[yid], sizes[yid]
+                shared = len(toks & have)
+                ok = shared >= JACCARD_SHARED and shared >= JACCARD * (x.n + n - shared)
+                if not ok:
+                    ls = len(latin & have)
+                    ok = ls >= CROSS_SHARED and ls >= CROSS_COVER * min(x.n_latin, n_latin)
+                if not ok and sims:
+                    ok = bool(sims & have)
+                if not ok and x.ents:
+                    total = sum(w for e, w in x.ents.items() if e + (1 << 32) in have)
+                    ok = total >= ENTITY_SUM or (total >= ENTITY_SUM_WITH_TITLE and shared >= TITLE_SHARED)
+                if ok:
+                    out.add((min(xid, yid), max(xid, yid)))
+    # 近い重複の印（dup_of）は、鍵に依らずつなぐ
+    group: dict[int, set[int]] = defaultdict(set)      # 代表 → それを指す記事と代表
+    reps: dict[int, int] = {}
+    for part in _chunks(sorted(xs)):
+        for i, d in db.execute(select(NewsItem.id, NewsItem.dup_of).where(NewsItem.id.in_(part), NewsItem.dup_of.is_not(None))):
+            reps[i] = d
+    for part in _chunks(sorted(set(reps.values()) | set(xs))):
+        for i, d in db.execute(select(NewsItem.id, NewsItem.dup_of).where(NewsItem.dup_of.in_(part))):
+            group[d].add(i)
+    for xid in xs:
+        others = group.get(xid, set()) | ({reps[xid]} | group[reps[xid]] if xid in reps else set())
+        out |= {(min(xid, y), max(xid, y)) for y in others if y != xid}
+    return out
+
+
+def find_links(db: Session, touched: set[int]) -> list[tuple[int, int, str]]:
+    """touched の記事と、前後 48 時間の記事のつなぎ（id の小さい方, 大きい方, 理由）。鍵で絞った組だけを読んで link() で決める。"""
     out: list[tuple[int, int, str]] = []
-    for xid in sorted(touched):
-        x = pool.get(xid)
-        if x is None:
-            continue
-        for yid in sorted(idx.candidates(x)):
-            key = (min(xid, yid), max(xid, yid))
-            if key in seen:
-                continue
-            seen.add(key)
-            why = link(x, pool[yid])
-            if why:
-                out.append((key[0], key[1], why))
-    out.sort()
+    pairs = sorted(_pairs(db, sorted(touched)))
+    for part in _chunks(pairs, 5000):
+        pool = load_articles(db, {i for p in part for i in p})
+        for a, b in part:
+            if a in pool and b in pool and (why := link(pool[a], pool[b])):
+                out.append((a, b, why))
     return out
 
 
@@ -291,86 +432,87 @@ def _origin_of(res, kind: str, source_key: str) -> str:
     return res.origin(kind, source_key)
 
 
-def _stats(db: Session, members: list[int], res) -> dict:
-    """イベントの数字: 代表・記事の数・出どころの数・一次情報・初報と最終・物の上位。"""
-    rows: list = []
-    for part in _chunks(members):
-        rows += list(db.execute(select(NewsItem.id, NewsItem.title, NewsItem.published_at, NewsItem.source_key, NewsItem.kind).where(NewsItem.id.in_(part))))
-    rows = [r for r in rows]
-    primary = [r for r in rows if _origin_of(res, r.kind, r.source_key) == "official"]
-    rep = min(primary or rows, key=lambda r: (_naive(r.published_at), r.id))
-    counts: Counter = Counter()
-    for part in _chunks([r.id for r in rows]):
-        counts.update(eid for (eid,) in db.execute(select(ArticleEntity.entity_id).where(ArticleEntity.article_id.in_(part))))
-    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_ENTITIES]
-    ents = {e.id: e for e in db.scalars(select(Entity).where(Entity.id.in_([i for i, _ in top])))} if top else {}
-    return {"rep_id": rep.id, "title": rep.title[:400], "n_articles": len(rows), "n_sources": len({r.source_key for r in rows}), "has_primary": bool(primary),
-            "first_at": min(_naive(r.published_at) for r in rows), "last_at": max(_naive(r.published_at) for r in rows),
-            "entities": json.dumps([{"id": i, "name": ents[i].name, "type": ents[i].type, "n": n} for i, n in top if i in ents], ensure_ascii=False)}
+def _stats(db: Session, groups: list[list[int]], res) -> list[dict]:
+    """イベントごとの数字（groups と同じ並び）: 代表・記事の数・出どころの数・一次情報・初報と最終・物の上位。記事と物はまとめて 1 回で引く。"""
+    ids = sorted({i for g in groups for i in g})
+    arts: dict[int, tuple] = {}
+    ents_of: dict[int, list[int]] = defaultdict(list)
+    for part in _chunks(ids):
+        for r in db.execute(select(NewsItem.id, NewsItem.title, NewsItem.published_at, NewsItem.source_key, NewsItem.kind).where(NewsItem.id.in_(part))):
+            arts[r.id] = r
+        for aid, eid in db.execute(select(ArticleEntity.article_id, ArticleEntity.entity_id).where(ArticleEntity.article_id.in_(part))):
+            ents_of[aid].append(eid)
+    tops = []
+    for g in groups:
+        counts = Counter(e for i in g for e in ents_of.get(i, ()))
+        tops.append(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_ENTITIES])
+    names: dict[int, tuple] = {}
+    for part in _chunks(sorted({i for top in tops for i, _ in top})):
+        names.update({i: (n, t) for i, n, t in db.execute(select(Entity.id, Entity.name, Entity.type).where(Entity.id.in_(part)))})
+    out = []
+    for g, top in zip(groups, tops):
+        rows = [arts[i] for i in g if i in arts]
+        primary = [r for r in rows if _origin_of(res, r.kind, r.source_key) == "official"]
+        rep = min(primary or rows, key=lambda r: (_naive(r.published_at), r.id))
+        out.append({"rep_id": rep.id, "title": rep.title[:400], "n_articles": len(rows), "n_sources": len({r.source_key for r in rows}), "has_primary": bool(primary),
+                    "first_at": min(_naive(r.published_at) for r in rows), "last_at": max(_naive(r.published_at) for r in rows),
+                    "entities": json.dumps([{"id": i, "name": names[i][0], "type": names[i][1], "n": n} for i, n in top if i in names], ensure_ascii=False)})
+    return out
 
 
 def _merge(db: Session, links: list[tuple[int, int, str]], touched: set[int], res, carry: dict[int, dict] | None = None) -> dict:
-    """つなぎを、いまあるイベントの上に重ねて、イベントを作る・合わせる。コミットは呼ぶ側。"""
+    """つなぎを、いまあるイベントの上に重ねて、イベントを作る・合わせる。コミットは呼ぶ側。変わった所だけを書く。"""
     nodes = {i for a, b, _ in links for i in (a, b)} | touched
-    ev_of: dict[int, int] = {}
+    prior_event: dict[int, int] = {}
     for part in _chunks(sorted(nodes)):
-        ev_of.update(dict(db.execute(select(EventArticle.article_id, EventArticle.event_id).where(EventArticle.article_id.in_(part))).all()))
-    involved = sorted(set(ev_of.values()))
+        prior_event.update(dict(db.execute(select(EventArticle.article_id, EventArticle.event_id).where(EventArticle.article_id.in_(part))).all()))
+    involved = sorted(set(prior_event.values()))
     members: dict[int, list[int]] = defaultdict(list)
+    evs: dict[int, Event] = {}
     for part in _chunks(involved):
         for aid, eid in db.execute(select(EventArticle.article_id, EventArticle.event_id).where(EventArticle.event_id.in_(part))):
             members[eid].append(aid)
+            prior_event[aid] = eid
+        evs.update({e.id: e for e in db.scalars(select(Event).where(Event.id.in_(part)))})
     uf = _Union()
-    for eid, ids in members.items():
+    for ids in members.values():
         for other in ids[1:]:
             uf.union(ids[0], other)
         uf.add(ids[0])
     for a, b, _ in links:
         uf.union(a, b, cap=MAX_EVENT)
-    prior_event: dict[int, int] = {}
-    for eid, ids in members.items():
-        for aid in ids:
-            prior_event[aid] = eid
-    made = merged = 0
-    for root, ids in uf.groups().items():
-        if len(ids) < 2 or not (set(ids) & (nodes)):
-            continue
+    groups = [ids for ids in uf.groups().values() if len(ids) >= 2 and not nodes.isdisjoint(ids)]
+    made: list[tuple[Event, list[int]]] = []
+    moves: list[dict] = []
+    gone: list[int] = []
+    for ids, stats in zip(groups, _stats(db, groups, res)):
         old_ids = sorted({prior_event[i] for i in ids if i in prior_event})
-        keep = old_ids[0] if old_ids else None
-        stats = _stats(db, ids, res)
-        summary = {}
-        for eid in old_ids:
-            ev = db.get(Event, eid)
-            if ev is not None and ev.summary and not summary:
-                summary = {"summary": ev.summary, "summary_model": ev.summary_model, "summary_at": ev.summary_at, "summary_tries": ev.summary_tries}
-        if not summary and carry:
-            for i in ids:
-                if i in carry:
-                    summary = carry[i]
-                    break
-        for part in _chunks(sorted(ids)):
-            db.execute(delete(EventArticle).where(EventArticle.article_id.in_(part)))
-        for eid in old_ids[1:]:
-            db.execute(delete(EventArticle).where(EventArticle.event_id == eid))
-            db.execute(delete(Event).where(Event.id == eid))
-            merged += 1
-        ev = db.get(Event, keep) if keep is not None else None
-        if ev is None:
-            ev = Event(**stats, **summary)
-            db.add(ev)
-            made += 1
-        else:
-            for k, v in {**stats, **({} if not summary else summary)}.items():
-                setattr(ev, k, v)
-        db.flush()
-        db.add_all([EventArticle(article_id=i, event_id=ev.id) for i in sorted(ids)])
-        db.flush()
-    return {"made": made, "merged": merged, "links": len(links)}
+        keep = evs.get(old_ids[0]) if old_ids else None
+        summary = next(({"summary": e.summary, "summary_model": e.summary_model, "summary_at": e.summary_at, "summary_tries": e.summary_tries}
+                        for e in (evs.get(i) for i in old_ids) if e is not None and e.summary), None) or next((carry[i] for i in ids if carry and i in carry), {})
+        gone += old_ids[1:]
+        if keep is None:
+            keep = Event(**stats, **summary)
+            made.append((keep, ids))
+            continue
+        for k, v in {**stats, **summary}.items():
+            setattr(keep, k, v)
+        moves += [{"article_id": i, "event_id": keep.id} for i in ids if prior_event.get(i) != keep.id]
+    db.add_all([ev for ev, _ in made])
+    db.flush()
+    moves += [{"article_id": i, "event_id": ev.id} for ev, ids in made for i in ids]
+    for part in _chunks([m["article_id"] for m in moves if m["article_id"] in prior_event]):
+        db.execute(delete(EventArticle).where(EventArticle.article_id.in_(part)))
+    if moves:
+        db.execute(insert(EventArticle), sorted(moves, key=lambda m: m["article_id"]))
+    for part in _chunks(gone):
+        db.execute(delete(Event).where(Event.id.in_(part)))
+    return {"made": len(made), "merged": len(gone), "links": len(links)}
 
 
 # ---- 書く（まとめ書きの中から） ----
 
-def update(db: Session, article_ids, res=None) -> dict:
+def update(db: Session, article_ids, res=None, now: datetime | None = None) -> dict:
     """新しく保存した記事・物の取り出しが保存された記事を、前後 48 時間の記事と見比べて、イベントへ入れる・合わせる。コミットは呼ぶ側。"""
     ids = {int(i) for i in article_ids}
     if not ids:
@@ -379,13 +521,14 @@ def update(db: Session, article_ids, res=None) -> dict:
         from noesis.analytics import Resolver
 
         res = Resolver()
-    rows = list(db.execute(select(NewsItem.id, NewsItem.published_at).where(NewsItem.id.in_(sorted(ids)), _eligible())))
-    if not rows:
+    fill_keys(db)
+    cut = _naive((now or datetime.now(_UTC)) - timedelta(days=KEEP_DAYS))      # これより古い記事はイベントにしない（作り直しと同じ。作っても cleanup がすぐ消す）
+    touched: set[int] = set()
+    for part in _chunks(sorted(ids)):
+        touched |= set(db.scalars(select(NewsItem.id).where(NewsItem.id.in_(part), _eligible(), NewsItem.published_at >= cut)))
+    if not touched:
         return {"made": 0, "merged": 0, "links": 0}
-    touched = {r.id for r in rows}
-    times = [_naive(r.published_at) for r in rows]
-    pool = _load(db, min(times) - timedelta(hours=WINDOW_HOURS), max(times) + timedelta(hours=WINDOW_HOURS))
-    return _merge(db, find_links(pool, touched & set(pool)), touched & set(pool), res)
+    return _merge(db, find_links(db, touched), touched, res)
 
 
 def rebuild_in(db: Session, res=None, now: datetime | None = None) -> dict:
@@ -402,9 +545,15 @@ def rebuild_in(db: Session, res=None, now: datetime | None = None) -> dict:
     db.execute(delete(EventArticle))
     db.execute(delete(Event))
     db.flush()
-    pool = _load(db, now - timedelta(days=KEEP_DAYS), now + timedelta(hours=1))
-    info = _merge(db, find_links(pool, set(pool)), set(pool), res, carry)
-    info["articles"] = len(pool)
+    fill_keys(db)
+    ids = list(db.scalars(select(NewsItem.id).where(_eligible(), NewsItem.published_at >= _naive(now - timedelta(days=KEEP_DAYS)), NewsItem.published_at <= _naive(now + timedelta(hours=1)))
+                          .order_by(NewsItem.published_at, NewsItem.id)))
+    links: set[tuple[int, int, str]] = set()
+    for part in _chunks(ids, _CHUNK):      # 公開日の順に、少しずつ見比べる（全部を一度に持たない）
+        links.update(find_links(db, set(part)))
+    pool = set(ids)
+    info = _merge(db, sorted(k for k in links if k[0] in pool and k[1] in pool), pool, res, carry)
+    info["articles"] = len(ids)
     return info
 
 

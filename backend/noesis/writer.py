@@ -642,6 +642,7 @@ class Coordinator:
 
                             changes.trim(db)      # 古い削除の印（同期の tombstone）を片付ける
                             replication.trim(db)      # 写しが受け取り終えた記録と、古い墓標。floor より古い写しは全部の取り直し
+                            events_mod.trim_keys(db)
                             self._last_trim = time.monotonic()
                         from noesis import jobs
 

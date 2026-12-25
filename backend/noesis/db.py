@@ -1316,8 +1316,9 @@ def _open(file: Path) -> Engine:
         from noesis import changes
 
         changes.install(conn)
-        from noesis import replication
+        from noesis import events, replication
 
+        events.ensure_keys(conn)      # 出来事のまとめで見比べる相手を探す鍵（同期の対象外）
         replication.install(conn)      # 同期する全部の表の変更の記録（repl_log）。古い DB にも冪等に足す
         from noesis import docstore
 

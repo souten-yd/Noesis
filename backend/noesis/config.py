@@ -11,13 +11,17 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8790
+_dirs: dict[str, Path] = {}      # 環境変数の値 → 正規化した置き場
 
 
 def data_dir() -> Path:
     raw = os.environ.get("NOESIS_DATA", "").strip()
-    base = Path(raw).expanduser() if raw else Path.home() / ".local" / "share" / "noesis"
-    base = base.resolve()
-    base.mkdir(parents=True, exist_ok=True, mode=0o700)
+    key = raw or os.environ.get("HOME", "")
+    base = _dirs.get(key)      # 1 回の画面の応答で何千回も呼ばれるので、正規化と作成は初回と、置き場が消えたときだけ
+    if base is None or not os.path.isdir(base):
+        base = (Path(raw).expanduser() if raw else Path.home() / ".local" / "share" / "noesis").resolve()
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _dirs[key] = base
     return base
 
 
