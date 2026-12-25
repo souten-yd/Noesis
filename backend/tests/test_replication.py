@@ -444,3 +444,33 @@ def test_a_failure_inside_the_swap_puts_the_old_db_back_at_once(monkeypatch, tmp
     con.close()
     out = replica.reset(_FakeClient(snap))      # 直ったら次の回で取り直せる
     assert out["seq"] == snap["seq"] and len(_titles(news_db.path())) == 40
+
+
+def test_saving_the_role_never_waits_for_a_writer_that_waits_for_it(isolated_data):
+    """目的: 役割の設定の書き込みが、書き手のスレッドと互いに待ち合って止まらない。
+    根拠: 2026-12-25 に 2 台をつないだ直後の取り直しが 60 秒たっても始まらず、書き手が止まったまま（記事の保存も全部止まる）。見張りが設定の錠を持って書き手を待ち、
+    書き手は写しの差し替えの中で同じ錠を待っていた。約 20 回に 1 回。"""
+    import threading
+
+    from noesis import writer
+
+    busy, go = threading.Event(), threading.Event()
+
+    def swap() -> None:      # 書き手の中で役割を書く仕事（replica._finish_swap と同じ）
+        busy.set()
+        go.wait(5)
+        replication.save({"epoch": 3})
+    jobs = [threading.Thread(target=lambda: writer.run("news.replication.swap", swap, user=False), daemon=True)]
+    jobs[0].start()
+    assert busy.wait(5)
+    jobs += [threading.Thread(target=lambda: replication.save({"cluster_id": "c1"}), daemon=True),
+             threading.Thread(target=lambda: replication.save_if(lambda c: c["role"] == "none", {"applied_seq": 7}), daemon=True)]      # 見張り（別のスレッド）が、書き手の仕事の間に書く
+    for t in jobs[1:]:
+        t.start()
+    threading.Event().wait(0.3)
+    go.set()
+    for t in jobs:
+        t.join(8)
+    assert not [t for t in jobs if t.is_alive()]
+    got = replication.load()
+    assert (got["epoch"], got["cluster_id"], got["applied_seq"]) == (3, "c1", 7)      # どの書き込みも消えない

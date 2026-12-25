@@ -58,7 +58,6 @@ DEFAULT = {"v": 1, "role": "none", "epoch": 0, "cluster_id": "", "preferred": ""
            "fence": None, "promoted_at": "", "last_seen_primary_seq": 0, "promote_seconds": 0, "preferred_at": "", "notice": None, "merge": None, "last": None, "peer_seen": None}
 _NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%SZ','now')"
 _MUTE = "(SELECT 1 FROM repl_meta WHERE k = 'mute') IS NULL"
-_cfg_lock = threading.Lock()
 
 
 class ReplicationError(Exception):
@@ -105,13 +104,18 @@ def load() -> dict:
     return filecache.get(path, build)
 
 
+def _config_job(fn):
+    """設定（replication.json）を「読んで、直して、書く」までを、書き手のスレッドの 1 つの仕事として行う（書き手は 1 本なので、間に別の書き込みが入らない）。
+    ここに錠を使わない: 錠を持って書き手を待つ者と、書き手の中（写しの差し替え）で同じ錠を待つ者が重なると、書き手が永久に止まり、記事の保存も全部止まる（2026-12-25 に再現）。"""
+    return writer.run("replication.config", fn, user=False)
+
+
 def save(patch: dict) -> dict:
     """patch を重ねて書く（原子的。writer.write_file）。"""
-    with _cfg_lock:
-        return _save_locked(patch)
+    return _config_job(lambda: _save_now(patch))
 
 
-def _save_locked(patch: dict) -> dict:
+def _save_now(patch: dict) -> dict:
     cur = load()
     new = {**cur, **{k: v for k, v in patch.items() if k in DEFAULT and k != "peer"}}
     if "peer" in patch:
@@ -122,11 +126,8 @@ def _save_locked(patch: dict) -> dict:
 
 
 def save_if(cond, patch: dict) -> dict | None:
-    """いまの設定が条件に合うときだけ書く（読むのと書くのを同じ錠の中で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
-    with _cfg_lock:
-        if not cond(load()):
-            return None
-        return _save_locked(patch)
+    """いまの設定が条件に合うときだけ書く（読むのと書くのを 1 つの仕事で行う）。見張りが古い読みのまま役割を上書きする競合を防ぐ（段 R3）。合わなければ None。"""
+    return _config_job(lambda: _save_now(patch) if cond(load()) else None)
 
 
 def role() -> str:
@@ -167,7 +168,8 @@ def ensure_primary() -> dict:
     refuse = "この Noesis は写しなので、データを配りません（正本から取ってください）"
     if cfg["role"] == "replica":
         raise ReplicationError(refuse)
-    with _cfg_lock:
+
+    def do() -> dict:
         cfg = load()
         if cfg["role"] == "replica":
             raise ReplicationError(refuse)
@@ -177,6 +179,7 @@ def ensure_primary() -> dict:
             logger.info("正本になりました（組 %s・世代 %s）", new["cluster_id"][:8], new["epoch"])
             return new
         return cfg
+    return _config_job(do)
 
 
 # ---- 表の一覧と trigger ----
