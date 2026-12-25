@@ -87,6 +87,15 @@ def tables_of(path: Path) -> dict[str, dict]:
         con.close()
 
 
+def terms_of(path: Path) -> list:
+    """語の集計（同期しない。写しは届いた記事から自分で作る）の全行。"""
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    try:
+        return [con.execute(f"SELECT * FROM {t} ORDER BY 1, 2, 3, 4, 5, 6").fetchall() for t in ("ana_fts_term", "ana_topic")]
+    finally:
+        con.close()
+
+
 def diff(a: Path, b: Path) -> dict:
     ta, tb = tables_of(a), tables_of(b)
     return {t: (ta.get(t), tb.get(t)) for t in sorted(set(ta) | set(tb)) if ta.get(t) != tb.get(t)}
@@ -150,6 +159,7 @@ def test_incremental_insert_update_delete_follow(duo):
     res = sync_ok(replica)
     assert res["steps"]["news"]["resets"] == 0 and res["steps"]["news"]["applied"] > 0      # 続きだけ（取り直しではない）
     assert diff(db(primary), db(replica)) == {}
+    assert terms_of(db(replica)) == terms_of(db(primary))
     con = sqlite3.connect(db(replica))
     assert con.execute("SELECT COUNT(*) FROM news_items WHERE title = '記事2'").fetchone()[0] == 0      # 墓標で消えた
     assert con.execute("SELECT COUNT(*) FROM news_fts_word WHERE news_fts_word MATCH '記事1を直した OR 追加0'").fetchone()[0] >= 1      # 写しの検索の索引は写しの trigger が作る

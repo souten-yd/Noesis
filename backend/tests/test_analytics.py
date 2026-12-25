@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from noesis import analytics, sources, store, writer
 from noesis import db as news_db
-from noesis.db import AnaCount, AnaFetch, AnaTopic, AnaTopicSrc, NewsItem
+from noesis.db import AnaCount, AnaFetch, AnaTerm, AnaTopic, NewsItem
 
 NOW = lambda: datetime.now(timezone.utc)  # noqa: E731
 
@@ -31,7 +31,7 @@ def mk(i: int, *, hours: float = 1, kind="news", src="a", title=None, image=None
 def dump() -> dict:
     out = {}
     with news_db.session() as db:
-        for model in (AnaCount, AnaTopic, AnaTopicSrc, AnaFetch):
+        for model in (AnaCount, AnaTerm, AnaTopic, AnaFetch):
             rows = db.execute(select(model)).scalars().all()
             out[model.__tablename__] = sorted(tuple(getattr(r, c.name) for c in model.__table__.columns if c.name != "label") for r in rows)
     return out
@@ -40,16 +40,16 @@ def dump() -> dict:
 def test_incremental_equals_rebuild(client):
     fetch = [{"source_key": "a", "at": NOW(), "ok": True, "status": 200, "count": 3, "new": 3, "ms": 5, "error": "", "skipped": ""},
              {"source_key": "a", "at": NOW(), "ok": True, "status": 304, "count": 0, "new": 0, "ms": 5, "error": "", "skipped": ""}]
-    store.stage_items([mk(i, hours=i, image="https://i.test/1.png" if i % 2 else None, topics=["Qwen"]) for i in range(6)])
+    store.stage_items([mk(i, hours=i * 20, image="https://i.test/1.png" if i % 2 else None, topics=["Qwen"]) for i in range(6)])      # 今日から 4 日前まで
     writer.flush("t")         # 集計の表がまだ無いので、ここで作り直しから始まる
     writer.get().stage_fetchlog(fetch[:1])
     store.stage_items([mk(i, hours=i % 5, src="b", title=f"日本語のニュース ロケット打ち上げ {i}") for i in range(10, 15)])
     writer.flush("t")
     writer.get().stage_fetchlog(fetch[1:])
-    store.stage_items([mk(20, hours=2, src="a")])
+    store.stage_items([mk(20, hours=2, src="a"), mk(21, hours=90, src="a")])
     writer.flush("t")
     inc = dump()
-    assert inc["ana_count"] and inc["ana_topic"] and inc["ana_fetch"]
+    assert inc["ana_count"] and inc["ana_fts_term"] and inc["ana_topic"] and inc["ana_fetch"]
     analytics.rebuild("test")
     assert dump() == inc
 
@@ -199,7 +199,7 @@ def test_a_word_covered_by_a_longer_phrase_is_not_listed_twice():
 def test_rebuild_writes_only_changed_rows_and_changes_nothing_when_same(client):
     """目的: 作り直し（取得先の設定の変更で起きる）が、表を空にして入れ直さず、いまの行との差だけを書く（同じなら 0 行）。
     根拠: 2026-12-02 QNAP の診断。作り直しのたびに数百 MB の WAL を書き、同期の記録（repl_log）にも全行が載っていた。"""
-    store.stage_items([mk(i, hours=i, image="https://i.test/1.png" if i % 2 else None, topics=["Qwen"]) for i in range(8)])
+    store.stage_items([mk(i, hours=i * 12, image="https://i.test/1.png" if i % 2 else None, topics=["Qwen"]) for i in range(8)])
     writer.flush("t")
     analytics.rebuild("test")
     before = dump()
@@ -214,9 +214,58 @@ def test_rebuild_writes_only_changed_rows_and_changes_nothing_when_same(client):
         c.exec_driver_sql("INSERT INTO ana_fetch (day, source_key, runs, ok, s304, new) VALUES ('2000-01-01', 'zz', 1, 1, 0, 0)")
         key = c.exec_driver_sql("SELECT grain, dim, t, kind, lang, key FROM ana_count LIMIT 1").one()
         c.exec_driver_sql("UPDATE ana_count SET n = n + 5 WHERE grain=? AND dim=? AND t=? AND kind=? AND lang=? AND key=?", tuple(key))
-        c.exec_driver_sql("DELETE FROM ana_topic WHERE term = (SELECT term FROM ana_topic LIMIT 1)")
+        for table in ("ana_topic", "ana_fts_term"):
+            c.exec_driver_sql(f"DELETE FROM {table} WHERE term = (SELECT term FROM {table} LIMIT 1)")
     analytics.rebuild("test")
     assert dump() == before
+
+
+def _days() -> dict:
+    """語 × チャンネル × 日 の独立した記事の数（画面が読むのと同じ口）。"""
+    out: dict = {}
+    with news_db.session() as db:
+        terms = [t for (t,) in db.connection().exec_driver_sql("SELECT term FROM ana_topic UNION SELECT term FROM ana_fts_term")]
+        for term, ch, day, n in analytics._term_days(db, terms, "2000-01-01", "2999-12-31", [], ""):  # noqa: SLF001
+            out[(term, ch, day)] = out.get((term, ch, day), 0) + n
+    return out
+
+
+def test_a_past_day_moves_to_the_daily_table_without_changing_the_numbers(client):
+    """目的: 日が変わって、時間ごとの表から日ごとの表へまとめて移しても、日ごとの数が変わらない（移す前・移した後・移した日への書き足し）。
+    根拠: 2026-12-25。語の集計を 3 つの表に毎回書いていたのを 1 つにし、日ごとの数は読むときに足す形にした。"""
+    store.stage_items([mk(i, hours=i * 9) for i in range(8)])
+    writer.flush("t")
+    before = _days()
+    later = NOW() + timedelta(days=2)
+    with news_db.session() as db:
+        analytics._prune(db, later, analytics.Resolver().tz, force=True)  # noqa: SLF001
+        db.commit()
+    assert dump()["ana_fts_term"] == [] and _days() == before      # 全部が日ごとの表へ移った
+    store.stage_items([mk(99, hours=1)])      # 移した日の記事があとから来る（時間ごとの表に入り、読むときに足される）
+    writer.flush("t")
+    after = _days()
+    assert sum(after.values()) > sum(before.values()) and all(after[k] >= v for k, v in before.items())
+
+
+def test_the_previous_layout_is_moved_without_reading_every_article(client, monkeypatch):
+    """目的: 前の版の表（日ごと・時間ごと・出どころの組）から移すとき、日ごとの古い数はそのまま使い、昨日と今日だけを記事から作る。前の版の指紋が残っていれば全部は作り直さない。
+    根拠: 2026-12-25。QNAP で更新のたびに記事の表を全部読ませない。"""
+    store.stage_items([mk(i, hours=i * 20, topics=["Qwen"]) for i in range(6)])
+    writer.flush("t")
+    want = dump()
+    days = _days()
+    with news_db.engine().begin() as c:      # 前の版の形: 日ごとは今日の分まで・時間ごとは ana_topic の h・設定の指紋は前の版
+        c.exec_driver_sql("INSERT INTO ana_topic SELECT 'd', substr(t, 1, 10), term, kind, lang, channel, SUM(n), SUM(indep), MAX(label) FROM ana_fts_term GROUP BY 2, 3, 4, 5, 6")
+        c.exec_driver_sql("INSERT INTO ana_topic SELECT 'h', t, term, kind, lang, channel, SUM(n), SUM(indep), MAX(label) FROM ana_fts_term GROUP BY 2, 3, 4, 5, 6")
+        c.exec_driver_sql("DELETE FROM ana_fts_term")
+        c.exec_driver_sql("DELETE FROM repl_meta WHERE k = 'terms_sig'")
+        c.exec_driver_sql("UPDATE ana_meta SET value = ? WHERE key = 'sig'", (analytics.Resolver().sig(2),))
+    monkeypatch.setattr(analytics, "rebuild_in", lambda *a, **k: (_ for _ in ()).throw(AssertionError("全部を作り直した")))
+    analytics.bump()
+    analytics.ensure()
+    assert dump() == want and _days() == days
+    with news_db.session() as db:
+        assert analytics._stale(db, analytics.Resolver()) == ""  # noqa: SLF001
 
 
 def test_drop_subsumed_matches_pairwise_comparison():

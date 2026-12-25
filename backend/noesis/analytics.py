@@ -30,18 +30,20 @@ from noesis import channels as channels_mod
 from noesis import db as news_db
 from noesis import sourcemgr, sources as sources_mod
 from noesis.config import data_dir
-from noesis.db import AnaCount, AnaEntity, AnaFetch, AnaMeta, AnaTopic, AnaTopicSrc, ArticleEntity, NewsFetchLog, NewsItem
+from noesis.db import AnaCount, AnaEntity, AnaFetch, AnaMeta, AnaTerm, AnaTopic, ArticleEntity, NewsFetchLog, NewsItem
 
 logger = logging.getLogger("noesis.analytics")
 
-VERSION = 2          # 2: 遅れの列（lag_*）・物の集計（ana_entity）を足した。上げると既存の集計は作り直される
+VERSION = 3          # 2: 遅れの列（lag_*）・物の集計（ana_entity）を足した。3: 語の集計を ana_fts_term と ana_topic に分けた。上げると既存の集計は作り直される
+SAME_COUNTS = (2,)   # 記事の数（ana_count など）の形が今と同じ前の版。ここからは、語の集計だけを移す（全部の記事を読み直さない）
 _UTC = timezone.utc
 DIMS = ("all", "kind", "channel", "source", "lang", "origin")
 BY_CHOICES = ("none", "kind", "channel", "source", "lang", "origin")
 RANGE_HOURS = {"24h": 24, "7d": 168, "30d": 720, "90d": 2160}
 HOURLY_KEEP_DAYS = 100          # 時間ごとの数を持つ日数
 TOPIC_DAILY_KEEP_DAYS = 40      # 語の日ごとの数を持つ日数
-TOPIC_HOURLY_KEEP_HOURS = 72    # 語の時間ごとの数・出どころの組を持つ時間
+TERM_KEEP_DAYS = 2              # 語を時間ごと・出どころごとに持つ日数（今日と昨日。ホットトピックが見る直近 24 時間はこの中に入る）
+ENTITY_HOURLY_KEEP_HOURS = 72   # 物の時間ごとの数を持つ時間
 BASELINE_DAYS = 28
 BASELINE_MIN_DAYS = 3           # これより履歴が短いと、急上昇の点数は出さない（新しい語の枠だけ）
 SCORE_K = 2.0
@@ -149,8 +151,8 @@ class Resolver:
         self.hidden = sources_mod.HIDDEN_SOURCE_PREFIXES
         self.tz = local_tz()
 
-    def sig(self) -> str:
-        body = json.dumps({"v": VERSION, "ch": [[c["id"], c["include"], c["exclude"], c["kinds"]] for c in self.channels], "origins": sorted(self.origins.items())},
+    def sig(self, version: int = VERSION) -> str:
+        body = json.dumps({"v": version, "ch": [[c["id"], c["include"], c["exclude"], c["kinds"]] for c in self.channels], "origins": sorted(self.origins.items())},
                           ensure_ascii=False, sort_keys=True)
         return hashlib.sha1(body.encode("utf-8")).hexdigest()[:16]
 
@@ -196,12 +198,11 @@ class _Acc:
 
     def __init__(self) -> None:
         self.count: Counter = Counter()          # (grain, dim, t, kind, lang, key, col) -> 数
-        self.topic: Counter = Counter()          # (grain, t, term, kind, lang, channel, col) -> 数
-        self.label: dict[tuple, str] = {}
-        self.tsrc: set[tuple] = set()
+        self.term: dict[tuple, list] = {}        # AnaTerm の主キー -> [n, indep, label]
+        self.topic: dict[tuple, list] = {}       # AnaTopic の主キー（grain を除く） -> [n, indep, label]
         self.fetch: Counter = Counter()          # (day, source_key, col) -> 数
 
-    def add(self, f: dict, *, hourly_from: str, topic_day_from: str, topic_hour_from: str, only_img: bool = False) -> None:
+    def add(self, f: dict, *, hourly_from: str, only_img: bool = False) -> None:
         keys = {"all": "", "kind": f["kind"], "channel": f["channel"], "source": f["source"], "lang": f["lang"], "origin": f["origin"]}
         grains = [("d", f["d"])] + ([("h", f["h"])] if f["h"] >= hourly_from else [])
         for grain, t in grains:
@@ -221,21 +222,14 @@ class _Acc:
                     self.count[base + ("lag_sum",)] += f["lag"]
                     self.count[base + ("lag_n",)] += 1
                     self.count[base + ("lag_fast",)] += 1 if f["lag"] <= LAG_FAST_SECONDS else 0
-        if only_img or not f["terms"]:
-            return
-        tgrains = []
-        if f["d"] >= topic_day_from:
-            tgrains.append(("d", f["d"]))
-        if f["h"] >= topic_hour_from:
-            tgrains.append(("h", f["h"]))
-        for grain, t in tgrains:
-            for term, label in f["terms"].items():
-                base = (grain, t, term, f["kind"], f["lang"], f["channel"])
-                self.topic[base + ("n",)] += 1
-                self.topic[base + ("indep",)] += f["indep"]
-                self.label[base] = label
-                if grain == "h":
-                    self.tsrc.add((t, term, f["source"][:200], f["kind"], f["lang"]))
+
+    def add_terms(self, f: dict, *, topic_day_from: str, term_from: str) -> None:
+        """記事 1 本の語。昨日と今日は AnaTerm、それより前は AnaTopic。1 本はどちらか片方にだけ入る（読む側は両方を足す）。"""
+        for term, label in f["terms"].items() if f["d"] >= topic_day_from else ():
+            into, key = ((self.term, (f["h"], f["source"][:200], f["kind"], f["lang"], f["channel"], term)) if f["d"] >= term_from
+                         else (self.topic, (f["d"], term, f["kind"], f["lang"], f["channel"])))
+            row = into.setdefault(key, [0, 0, label])
+            row[0], row[1], row[2] = row[0] + 1, row[1] + f["indep"], label
 
     def add_fetch(self, row: dict, tz) -> None:
         if row.get("skipped"):
@@ -249,9 +243,14 @@ class _Acc:
 
 
 def _cutoffs(now: datetime, tz) -> tuple[str, str, str]:
+    """(時間ごとの記事の数, 日ごとの語・物, 時間ごとの物) を持つ始まり。"""
     local = now.astimezone(tz)
     return (day_key(local - timedelta(days=HOURLY_KEEP_DAYS)) + " 00", day_key(local - timedelta(days=TOPIC_DAILY_KEEP_DAYS)),
-            hour_key(local - timedelta(hours=TOPIC_HOURLY_KEEP_HOURS)))
+            hour_key(local - timedelta(hours=ENTITY_HOURLY_KEEP_HOURS)))
+
+
+def _term_from(now: datetime, tz) -> str:
+    return day_key(now.astimezone(tz) - timedelta(days=TERM_KEEP_DAYS - 1))
 
 
 # ---- 書く（Write Coordinator のまとめ書きから・書き手のスレッドで） ----
@@ -262,39 +261,25 @@ def _flush_acc(db: Session, acc: _Acc, *, replace: bool) -> None:
     for (grain, dim, t, kind, lang, key, col), v in acc.count.items():
         row = counts.setdefault((grain, dim, t, kind, lang, key), {"grain": grain, "dim": dim, "t": t, "kind": kind, "lang": lang, "key": key, "n": 0, "indep": 0, "img": 0, "lag_sum": 0, "lag_n": 0, "lag_fast": 0})
         row[col] += v
-    topics: dict[tuple, dict] = {}
-    for (grain, t, term, kind, lang, channel, col), v in acc.topic.items():
-        row = topics.setdefault((grain, t, term, kind, lang, channel), {"grain": grain, "t": t, "term": term, "kind": kind, "lang": lang, "channel": channel, "n": 0, "indep": 0,
-                                                                       "label": acc.label.get((grain, t, term, kind, lang, channel), term)})
-        row[col] += v
     fetch: dict[tuple, dict] = {}
     for (day, key, col), v in acc.fetch.items():
         row = fetch.setdefault((day, key), {"day": day, "source_key": key, "runs": 0, "ok": 0, "s304": 0, "new": 0})
         row[col] += v
     _upsert(db, AnaCount, list(counts.values()), COUNT_COLS, replace)
-    _upsert(db, AnaTopic, list(topics.values()), ("n", "indep"), replace, also=("label",))
     _upsert(db, AnaFetch, list(fetch.values()), ("runs", "ok", "s304", "new"), replace)
-    rows = [{"t": t, "term": term, "source_key": s, "kind": k, "lang": l} for t, term, s, k, l in acc.tsrc]
-    if replace:
-        _sync_rows(db, AnaTopicSrc, rows, ())
-    elif rows:
-        for i in range(0, len(rows), 5000):
-            db.execute(sqlite_insert(AnaTopicSrc.__table__).prefix_with("OR IGNORE"), rows[i:i + 5000])
 
 
-def _upsert(db: Session, model, rows: list[dict], add_cols: tuple[str, ...], replace: bool, also: tuple[str, ...] = ()) -> None:
+def _upsert(db: Session, model, rows: list[dict], add_cols: tuple[str, ...], replace: bool) -> None:
     if not rows and not replace:
         return
     table = model.__table__
     if replace:      # 作り直し: 表を空にして入れ直さず、いまの行との差だけを書く（同じ値の行を書き直さない。QNAP の書き込みと、写しへ配る記録を増やさない）
-        _sync_rows(db, model, rows, (*add_cols, *also))
+        _sync_rows(db, model, rows, add_cols)
         return
     for i in range(0, len(rows), 5000):
         chunk = rows[i:i + 5000]
         stmt = sqlite_insert(table)
-        set_ = {c: table.c[c] + stmt.excluded[c] for c in add_cols}
-        set_.update({c: stmt.excluded[c] for c in also})
-        stmt = stmt.on_conflict_do_update(index_elements=[c.name for c in table.primary_key.columns], set_=set_)
+        stmt = stmt.on_conflict_do_update(index_elements=[c.name for c in table.primary_key.columns], set_={c: table.c[c] + stmt.excluded[c] for c in add_cols})
         db.execute(stmt, chunk)
 
 
@@ -326,6 +311,93 @@ def _sync_rows(db: Session, model, rows: list[dict], value_cols: tuple[str, ...]
         db.execute(table.insert(), fresh[i:i + 5000])
 
 
+# ---- 語の集計（機械ごとに記事から作る。同期しない） ----
+
+_ADD = "ON CONFLICT DO UPDATE SET n = n + excluded.n, indep = indep + excluded.indep, label = excluded.label"
+_TERM_FACTS = "kind, source_key, title, summary, topics, published_at, dup_of, user_id"      # _facts に渡す列
+
+
+def _write_terms(run, acc: _Acc) -> None:
+    """run(sql, 行の並び) で足す（SQLAlchemy の接続でも、生の sqlite3 の接続でも同じ文）。並びの順に入れる。"""
+    if acc.term:
+        run("INSERT INTO ana_fts_term (t, source_key, kind, lang, channel, term, n, indep, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " + _ADD, [(*k, *v) for k, v in sorted(acc.term.items())])
+    if acc.topic:
+        run("INSERT INTO ana_topic (grain, t, term, kind, lang, channel, n, indep, label) VALUES ('d', ?, ?, ?, ?, ?, ?, ?, ?) " + _ADD, [(*k, *v) for k, v in sorted(acc.topic.items())])
+
+
+def _rows(model, got: dict[tuple, list]) -> list[dict]:
+    names = [c.name for c in model.__table__.columns]
+    return [dict(zip(names, (*k, *v))) for k, v in got.items()]
+
+
+def _add_rows(acc: _Acc, res: Resolver, now: datetime, rows) -> None:
+    """記事の行（_TERM_FACTS の並び）の語を acc へ。"""
+    _, topic_day_from, _ = _cutoffs(now, res.tz)
+    term_from = _term_from(now, res.tz)
+    for kind, source_key, title, summary, topics, published_at, dup_of, user_id in rows:
+        at = published_at if isinstance(published_at, datetime) else datetime.fromisoformat(published_at)
+        f = _facts(res, kind=kind, source_key=source_key, title=title, summary=summary or "", topics_json=topics, published_at=at, image_url=None, dup_of=dup_of, user_id=user_id)
+        if f:
+            acc.add_terms(f, topic_day_from=topic_day_from, term_from=term_from)
+
+
+def follow(con, ids: list[int]) -> None:
+    """写し: 正本から届いた新しい記事の語を足す（con は取り込みの sqlite3 の接続。同じトランザクション）。まだ用意していなければ何もしない（ensure が作る）。"""
+    res = Resolver()
+    if not ids or con.execute("SELECT 1 FROM repl_meta WHERE k = 'terms_sig' AND v = ?", (res.sig(),)).fetchone() is None:
+        return
+    acc = _Acc()
+    _add_rows(acc, res, datetime.now(_UTC), con.execute(f"SELECT {_TERM_FACTS} FROM news_items WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id", (json.dumps(ids),)))
+    _write_terms(con.executemany, acc)
+
+
+def _terms_sig(db: Session) -> str | None:
+    """語の集計を作ったときの設定の指紋。ana_meta は同期するので、機械ごとの印の表（repl_meta）に置く。"""
+    return db.connection().exec_driver_sql("SELECT v FROM repl_meta WHERE k = 'terms_sig'").scalar()
+
+
+def _rebuild_terms(db: Session, res: Resolver, now: datetime, *, recent: bool = False, acc: _Acc | None = None) -> None:
+    """語の集計を記事から作り直す。recent=True は前の版からの移し替え: 日ごとの数はそのまま使い、昨日と今日だけを記事から作る。
+    acc は、もう数えてある語（rebuild_in が記事を 1 回読む間に、記事の数と一緒に数えた分）。"""
+    con = db.connection()
+    since = _term_from(now, res.tz) if recent else _cutoffs(now, res.tz)[1]
+    if acc is None:
+        acc = _Acc()
+        start = datetime.strptime(since, "%Y-%m-%d").replace(tzinfo=res.tz).astimezone(_UTC).replace(tzinfo=None) - timedelta(days=1)      # 夏時間などのずれの分、広めに読む（日の判定は add_terms）
+        _add_rows(acc, res, now, con.exec_driver_sql(f"SELECT {_TERM_FACTS} FROM news_items WHERE published_at >= ? ORDER BY id", (start.strftime("%Y-%m-%d %H:%M:%S"),)))
+    if recent:
+        acc.topic = {}      # 広めに読んだ分の、おととい以前の数は、もう入っている
+        con.exec_driver_sql("DELETE FROM ana_fts_term")
+        con.exec_driver_sql("DELETE FROM ana_topic WHERE grain = 'h' OR t >= ?", (since,))
+        _write_terms(con.exec_driver_sql, acc)
+    else:      # 違う行だけを書く（_sync_rows）
+        _sync_rows(db, AnaTerm, _rows(AnaTerm, acc.term), ("n", "indep", "label"))
+        _sync_rows(db, AnaTopic, _rows(AnaTopic, {("d", *k): v for k, v in acc.topic.items()}), ("n", "indep", "label"))
+    con.exec_driver_sql("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('terms_sig', ?)", (res.sig(),))
+
+
+def _stale(db: Session, res: Resolver) -> str:
+    """作り直しの要る範囲: "" 要らない・"recent" 前の版の語の集計を移すだけ・"terms" 語の集計だけ・"all" 全部。"""
+    have, sig = _meta(db, "sig"), res.sig()
+    old = have in [res.sig(v) for v in SAME_COUNTS]
+    if have != sig and not old:
+        return "all"
+    terms = _terms_sig(db)
+    if terms != sig:
+        return "recent" if old and terms is None else "terms"
+    return "" if have == sig else "terms"
+
+
+def refresh_in(db: Session, res: Resolver, what: str) -> dict:
+    """_stale の答えに合わせて作り直す（呼ぶ側のトランザクションの中。コミットは呼ぶ側）。"""
+    if what == "all":
+        return rebuild_in(db, res)
+    started = time.monotonic()
+    _rebuild_terms(db, res, datetime.now(_UTC), recent=what == "recent")
+    _set_meta(db, "sig", res.sig())
+    return {"terms": what, "ms": int((time.monotonic() - started) * 1000)}
+
+
 _last_prune = {"at": 0.0}
 
 
@@ -339,10 +411,13 @@ def _prune(db: Session, now: datetime, tz, *, force: bool = False) -> None:
 
     replication.expire(db, "ana_count", "grain = 'h' AND t < :h", {"h": hourly_from}, [(f'["h","{dim}","', f'["h","{dim}","{hourly_from}') for dim in DIMS])
     cut = {"d": topic_day_from, "h": topic_hour_from}
-    spans = [(f'["{g}","', f'["{g}","{c}') for g, c in cut.items()]
-    for table in ("ana_topic", "ana_entity"):
-        replication.expire(db, table, "(grain = 'd' AND t < :d) OR (grain = 'h' AND t < :h)", cut, spans)
-    replication.expire(db, "ana_topic_src", "t < :h", {"h": topic_hour_from}, [('["', f'["{topic_hour_from}')])
+    replication.expire(db, "ana_entity", "(grain = 'd' AND t < :d) OR (grain = 'h' AND t < :h)", cut, [(f'["{g}","', f'["{g}","{c}') for g, c in cut.items()])
+    con = db.connection()
+    con.exec_driver_sql("DELETE FROM ana_topic WHERE grain = 'd' AND t < ?", (topic_day_from,))
+    past = (_term_from(now, tz),)      # おとといになった日を、1 日ぶんまとめて日ごとの表へ移す（並びの順に入れるので、書くページが続きになる）
+    con.exec_driver_sql("INSERT INTO ana_topic (grain, t, term, kind, lang, channel, n, indep, label) SELECT 'd', substr(t, 1, 10), term, kind, lang, channel, SUM(n), SUM(indep), MAX(label) "
+                        "FROM ana_fts_term WHERE t < ? GROUP BY 2, 3, 4, 5, 6 ORDER BY 2, 3, 4, 5, 6 " + _ADD, past)
+    con.exec_driver_sql("DELETE FROM ana_fts_term WHERE t < ?", past)
 
 
 def expire_replica() -> None:
@@ -423,25 +498,32 @@ def apply(db: Session, new_rows: list, image_gain: list, fetch_rows: list[dict])
     """まとめ書きと同じトランザクションで、増えた分だけを足す。new_rows は新しく保存した記事、image_gain は保存の後で画像が付いた既存の記事、
     fetch_rows は取得の履歴。集計がまだ無い・設定の指紋が変わったときは、既存の記事から作り直す（この中に新しい記事も含まれる）。"""
     res = Resolver()
-    if _meta(db, "sig") != res.sig():
+    stale = _stale(db, res)
+    if stale == "all":
         rebuild_in(db, res)
         return
     now = datetime.now(_UTC)
-    hourly_from, topic_day_from, topic_hour_from = _cutoffs(now, res.tz)
+    hourly_from, topic_day_from, _ = _cutoffs(now, res.tz)
+    term_from = _term_from(now, res.tz)
     acc = _Acc()
     for r in new_rows:
         f = _facts(res, kind=r.kind, source_key=r.source_key, title=r.title, summary=r.summary or "", topics_json=r.topics, published_at=r.published_at,
                    image_url=r.image_url, dup_of=r.dup_of, user_id=r.user_id, fetched_at=r.fetched_at)
         if f:
-            acc.add(f, hourly_from=hourly_from, topic_day_from=topic_day_from, topic_hour_from=topic_hour_from)
+            acc.add(f, hourly_from=hourly_from)
+            acc.add_terms(f, topic_day_from=topic_day_from, term_from=term_from)
     for r in image_gain:
         f = _facts(res, kind=r.kind, source_key=r.source_key, title=r.title, summary=r.summary or "", topics_json=r.topics, published_at=r.published_at,
                    image_url=r.image_url, dup_of=r.dup_of, user_id=r.user_id)
         if f:
-            acc.add(f, hourly_from=hourly_from, topic_day_from=topic_day_from, topic_hour_from=topic_hour_from, only_img=True)
+            acc.add(f, hourly_from=hourly_from, only_img=True)
     for row in fetch_rows:
         acc.add_fetch(row, res.tz)
     _flush_acc(db, acc, replace=False)
+    if stale:
+        refresh_in(db, res, stale)      # 新しい記事も、ここで記事の表から数える
+    else:
+        _write_terms(db.connection().exec_driver_sql, acc)
     _prune(db, now, res.tz)
 
 
@@ -451,6 +533,7 @@ def rebuild_in(db: Session, res: Resolver | None = None) -> dict:
     res = res or Resolver()
     now = datetime.now(_UTC)
     hourly_from, topic_day_from, topic_hour_from = _cutoffs(now, res.tz)
+    term_from = _term_from(now, res.tz)
     acc = _Acc()      # 表は空にしない。_flush_acc(replace=True) が、いまの行との差だけを書く
     n = 0
     q = select(NewsItem.kind, NewsItem.source_key, NewsItem.title, NewsItem.summary, NewsItem.topics, NewsItem.published_at, NewsItem.image_url, NewsItem.dup_of,
@@ -459,12 +542,14 @@ def rebuild_in(db: Session, res: Resolver | None = None) -> dict:
         f = _facts(res, kind=r.kind, source_key=r.source_key, title=r.title, summary=(r.summary or "")[:400], topics_json=r.topics, published_at=r.published_at,
                    image_url=r.image_url, dup_of=r.dup_of, user_id=r.user_id, fetched_at=r.fetched_at)
         if f:
-            acc.add(f, hourly_from=hourly_from, topic_day_from=topic_day_from, topic_hour_from=topic_hour_from)
+            acc.add(f, hourly_from=hourly_from)
+            acc.add_terms(f, topic_day_from=topic_day_from, term_from=term_from)
             n += 1
     for r in db.execute(select(NewsFetchLog.source_key, NewsFetchLog.at, NewsFetchLog.ok, NewsFetchLog.status, NewsFetchLog.new, NewsFetchLog.skipped)):
         acc.add_fetch({"source_key": r.source_key, "at": r.at, "ok": r.ok, "status": r.status, "new": r.new, "skipped": r.skipped}, res.tz)
     _flush_acc(db, acc, replace=True)
     _rebuild_entities(db, res, topic_day_from, topic_hour_from)
+    _rebuild_terms(db, res, now, acc=acc)
     _set_meta(db, "sig", res.sig())
     _set_meta(db, "built_at", now.strftime("%Y-%m-%dT%H:%M:%SZ"))
     _last_prune["at"] = time.monotonic()
@@ -510,13 +595,13 @@ def cached(key: tuple, build):
     return value
 
 
-def rebuild(reason: str = "manual") -> dict:
-    """書き手のスレッドで作り直す（利用者の操作・初回）。"""
+def rebuild(reason: str = "manual", what: str = "all") -> dict:
+    """書き手のスレッドで作り直す（利用者の操作・初回）。what は _stale の範囲。"""
     from noesis import writer
 
     def do() -> dict:
         with news_db.session() as db:
-            info = rebuild_in(db)
+            info = refresh_in(db, Resolver(), what)
             db.commit()
         return info
 
@@ -537,15 +622,15 @@ def ensure() -> None:
     root = _root()
     if time.monotonic() - _ready.get(root, -1e9) < SIG_RECHECK_SECONDS:
         return
-    sig = Resolver().sig()
+    res = Resolver()
     with news_db.session() as db:
-        have = _meta(db, "sig")
-    if have != sig and not rest.active():
+        stale = _stale(db, res)
+    if stale and not rest.active():
         with _rebuild_lock:
             with news_db.session() as db:
-                have = _meta(db, "sig")
-            if have != sig:
-                rebuild("auto")
+                stale = _stale(db, res)
+            if stale:
+                rebuild("auto", stale)
     _ready[root] = time.monotonic()
 
 
@@ -771,6 +856,14 @@ def _merge_entities(db: Session, terms: list[dict], ents: list[dict]) -> list[di
     return [*kept, *ents]
 
 
+def _term_days(db: Session, terms: list[str], d_from: str, d_to: str, kinds: list[str], lang: str) -> list[tuple[str, str, str, int]]:
+    """(語, チャンネル, 日, 独立した記事の数) の並び。同じ組が 2 回出ることがある（日ごとの表と、まだ移していない時間ごとの表）ので、受ける側は足す。"""
+    day = func.substr(AnaTerm.t, 1, 10)
+    parts = ((AnaTopic, AnaTopic.t, [AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to]), (AnaTerm, day, [AnaTerm.t >= d_from, AnaTerm.t <= d_to + " 99"]))
+    return [(term, ch, t, int(n or 0)) for model, at, span in parts for term, ch, t, n in db.execute(
+        select(model.term, model.channel, at, func.sum(model.indep)).where(*span, model.term.in_(_json_list(terms)), *_conds(model, kinds, lang)).group_by(model.term, model.channel, at))]
+
+
 def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None = None) -> dict:
     kinds, lang = parse_filter(kind, lang)
 
@@ -781,8 +874,8 @@ def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None
         d_to = day_key(local - timedelta(days=2))
         d_from = day_key(local - timedelta(days=1 + BASELINE_DAYS))
         cur: dict[tuple[str, str], list] = {}      # (term, channel) -> [indep, n, label]
-        for term, ch, indep, n, label in db.execute(select(AnaTopic.term, AnaTopic.channel, func.sum(AnaTopic.indep), func.sum(AnaTopic.n), func.max(AnaTopic.label)).where(
-                AnaTopic.grain == "h", AnaTopic.t >= h_from, *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel)):
+        for term, ch, indep, n, label in db.execute(select(AnaTerm.term, AnaTerm.channel, func.sum(AnaTerm.indep), func.sum(AnaTerm.n), func.max(AnaTerm.label)).where(
+                AnaTerm.t >= h_from, *_conds(AnaTerm, kinds, lang)).group_by(AnaTerm.term, AnaTerm.channel)):
             cur[(term, ch)] = [int(indep or 0), int(n or 0), label]
         cand_terms = {}
         for (term, _ch), (indep, n, label) in cur.items():
@@ -794,15 +887,13 @@ def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None
         # 基準: 語 × チャンネル × 日 の独立した記事の数（候補の語だけ）
         base: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
         if cand_terms:
-            for term, ch, t, indep in db.execute(select(AnaTopic.term, AnaTopic.channel, AnaTopic.t, func.sum(AnaTopic.indep)).where(
-                    AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to, AnaTopic.term.in_(_json_list(list(cand_terms))),
-                    *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel, AnaTopic.t)):
-                base[(term, ch)][t] = int(indep or 0)
+            for term, ch, t, indep in _term_days(db, list(cand_terms), d_from, d_to, kinds, lang):
+                base[(term, ch)][t] = base[(term, ch)].get(t, 0) + indep
         srcs: dict[str, int] = {}
         srcs_ch: dict[tuple[str, str], int] = {}
         if cand_terms:
-            for term, c in db.execute(select(AnaTopicSrc.term, func.count(func.distinct(AnaTopicSrc.source_key))).where(
-                    AnaTopicSrc.t >= h_from, *_conds(AnaTopicSrc, kinds, lang)).group_by(AnaTopicSrc.term)):
+            for term, c in db.execute(select(AnaTerm.term, func.count(func.distinct(AnaTerm.source_key))).where(
+                    AnaTerm.t >= h_from, *_conds(AnaTerm, kinds, lang)).group_by(AnaTerm.term)):
                 srcs[term] = int(c)
 
         def stats(parts: list[tuple[str, str]]) -> tuple[float, float, int]:
@@ -865,10 +956,8 @@ def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None
         spark: dict[str, list[int]] = {t: [0] * len(labels) for t in want}
         if want:
             pos = {t: i for i, t in enumerate(labels)}
-            for term, t, indep in db.execute(select(AnaTopic.term, AnaTopic.t, func.sum(AnaTopic.indep)).where(
-                    AnaTopic.grain == "d", AnaTopic.t >= labels[0], AnaTopic.term.in_(sorted(want)), *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.t)):
-                if t in pos:
-                    spark[term][pos[t]] = int(indep or 0)
+            for term, _ch, t, indep in _term_days(db, sorted(want), labels[0], labels[-1], kinds, lang):
+                spark[term][pos[t]] += indep
         for r in [*top, *new[:TOP_N], *[x for f in fields for x in f["top"]]]:
             if r.get("kind") != "entity":
                 r["spark"] = spark.get(r["term"], [])

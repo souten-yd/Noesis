@@ -121,19 +121,19 @@ def test_expired_counts_leave_no_tombstone_and_a_follower_expires_its_own(isolat
     _save([_item(n, "NVIDIA が Rubin の GPU を発表") for n in range(3)])
     old = "2020-01-01T00"
     with news_db.engine().begin() as c:
-        cols = [r[1] for r in c.exec_driver_sql("PRAGMA table_info(ana_topic)")]
-        row = dict(zip(cols, c.exec_driver_sql("SELECT * FROM ana_topic LIMIT 1").fetchone()))
+        cols = [r[1] for r in c.exec_driver_sql("PRAGMA table_info(ana_count)")]
+        row = dict(zip(cols, c.exec_driver_sql("SELECT * FROM ana_count LIMIT 1").fetchone()))
         row.update(grain="h", t=old)
-        put = f"INSERT INTO ana_topic ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
+        put = f"INSERT INTO ana_count ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
         c.exec_driver_sql(put, tuple(row.values()))
 
     def rows() -> int:
         with news_db.engine().connect() as c:
-            return c.exec_driver_sql("SELECT COUNT(*) FROM ana_topic WHERE t = ?", (old,)).scalar()
+            return c.exec_driver_sql("SELECT COUNT(*) FROM ana_count WHERE t = ?", (old,)).scalar()
     with news_db.session() as db:
         analytics._prune(db, NOW, analytics.Resolver().tz, force=True)  # noqa: SLF001
         db.commit()
-    assert rows() == 0 and not _log(f"tbl = 'ana_topic' AND pk LIKE '%{old}%'")
+    assert rows() == 0 and not _log(f"tbl = 'ana_count' AND pk LIKE '%{old}%'")
     with news_db.engine().begin() as c:
         c.exec_driver_sql(put, tuple(row.values()))
     monkeypatch.setitem(analytics._last_prune, "at", -1e9)  # noqa: SLF001

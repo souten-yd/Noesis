@@ -30,11 +30,11 @@ flowchart LR
 | 段 | 中の処理 | ルート | 背景の仕事 |
 |---|---|---|---|
 | 取得 | 期限の来た取得先だけを取る。本文・画像は上限つきで後から | `fetch-feeds` `fetch-bodies` `fetch-images` `fetch-probe` | `service.news_loop` |
-| 保存 | 単一の書き手がまとめて書く。変更の記録（change_log・repl_log）は trigger が付ける | `link-write` `store-writer` `store-secrets` `store-knowledge` | `writer._loop` |
+| 保存 | 単一の書き手がまとめて書く。変更の記録（change_log・repl_log）は trigger が付ける。中身が同じ取り直しは書かず、最後に見た時刻を store.seen_since がメモリに持つ | `link-write` `store-writer` `store-secrets` `store-knowledge` | `writer._loop` |
 | 索引 | 全文検索は trigger が控え（news_fts_dirty）、確定の直前に searchindex.drain が 1 回だけ入れ直す（ルートは無く、保存の中で動く）。出来事の鍵の表 event_fts_keys（同期しない）も trigger が付ける | - | `maintenance.loop` |
 | 下ごしらえ | 取った後の仕事（画像・一言要約・下ごしらえ・訳）。取得とは切り離した背景の 1 本（service._drain）で、取得の応答は待たせない | `fetch-translate-model` | `service._drain` `main._tiers_ready` |
 | 抽出 | 要素・関係・測定・出来事の要約の取り出し（規則と、入口 llm.complete を通る LLM） | `link-atlas` `fetch-wikidata` `llm-callers` `llm-openrouter` `llm-gateway` `llm-trial` | `analysis.loop` |
-| 集計 | 分析の集計（ana_*）・出来事のまとめ（鍵の表で見比べる相手を絞る）・傾向・知識カード。期限の切れた集計の行は写しが自分で消し、墓標を配らない | - | `main._analytics_ready` |
+| 集計 | 分析の集計（ana_*。語の集計だけは同期せず、写しも届いた記事から自分で作る）・出来事のまとめ（鍵の表で見比べる相手を絞る）・傾向・知識カード。期限の切れた集計の行は写しが自分で消し、墓標を配らない | - | `main._analytics_ready` |
 | 検索 | 全文検索・知識の分野の検索・検索の道具（読むだけ） | `ui-api-knowledge` `link-read` | - |
 | 画面 | 画面の配信と閲覧・操作 | `ui-browser` `ui-auth` `ui-api-news` | - |
 | 同期（横） | 正本→写し。同期の記録は、生きている写し全部が受け取って 1 日たつと消える（replication.trim・6 時間ごと）。分かれた 2 台の突き合わせ（replication_merge）が読む表の記録は、墓標の保ち（90 日）まで残す | `peer-link` `peer-serve` | `replica.loop` `peer.loop` `replication_switch.loop` |

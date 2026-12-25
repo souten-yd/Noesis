@@ -40,7 +40,9 @@ def isolated_data(tmp_path, monkeypatch):
     llm_models.reset()
     service._status.clear()
     service._last.update(started=0.0, finished=None, new=0)
-    from noesis import metrics, rest, writer
+    from noesis import metrics, rest, store, writer
+
+    store.forget_seen()
 
     rest.invalidate()
     metrics.reset()

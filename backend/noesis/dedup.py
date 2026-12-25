@@ -204,6 +204,7 @@ def load_known(db, urls: list[str], canons: list[str], pending: list, now: datet
     """DB の窓（48 時間）の記事・今回の URL／正規化 URL に当たる記事（期間を問わない）・まだ書いていない記事から索引を作る。"""
     from sqlalchemy import or_, select
 
+    from noesis import store
     from noesis.db import NewsItem
 
     now = now or datetime.now(_UTC)
@@ -216,6 +217,11 @@ def load_known(db, urls: list[str], canons: list[str], pending: list, now: datet
 
     for row in db.execute(select(*cols).where(NewsItem.fetched_at >= since, NewsItem.kind != "event")):
         put(row)
+    have = {h["id"] for h in known.hashes}
+    again = [i for i in store.seen_since(since) if i not in have]      # DB の時刻は古いが、窓の中でもう一度載っていた記事
+    for i in range(0, len(again), 400):
+        for row in db.execute(select(*cols).where(NewsItem.id.in_(again[i:i + 400]), NewsItem.fetched_at < since, NewsItem.kind != "event")):
+            put(row)
     for i in range(0, len(canons), 400):
         for row in db.execute(select(*cols).where(NewsItem.canon_url.in_(canons[i:i + 400]))):
             put(row)

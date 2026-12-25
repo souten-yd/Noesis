@@ -63,7 +63,17 @@ def test_unsynced_tables_added_later_are_recognised_by_older_versions(isolated_d
         names = {r[0] for r in c.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     hidden = {n for n in names - set(tabs) if n not in known and not n.startswith("sqlite_")}
     assert "event_fts_keys" in hidden
-    assert [n for n in sorted(hidden) if "fts" not in n.split("_")] == []
+    assert [n for n in sorted(hidden) if "fts" not in n.split("_") and n not in replication.LOCAL_NOW] == []      # LOCAL_NOW は前の版も持つ表なので、届いても取り直しにならない
+
+
+def test_rows_of_tables_now_built_locally_are_skipped(isolated_data):
+    """目的: 前の版の正本が、いまは機械ごとに作る表（語の集計）の行を配ってきても、取り直しにせず読み飛ばす（前の版の正本 × 新しい版の写しの間）。
+    根拠: 2026-12-25。語の集計を同期から外した。更新は写しが先なので、この組み合わせは必ず起きる。"""
+    news_db.engine()
+    pk = ["h", "2026-12-25 10", "qwen", "news", "en", ""]
+    row = dict(zip(("grain", "t", "term", "kind", "lang", "channel"), pk)) | {"n": 1, "indep": 1, "label": "Qwen"}
+    rows = [{"seq": 5, "tbl": "ana_topic", "pk": pk, "op": "upsert", "row": row}, {"seq": 6, "tbl": "ana_topic_src", "pk": ["x"], "op": "delete", "row": None}]
+    assert replica.apply_rows(rows, 6)["applied"] == 0 and replica.applied_seq() == 6
 
 
 def test_insert_update_delete_compress_to_one_row_and_leave_a_tombstone(isolated_data):

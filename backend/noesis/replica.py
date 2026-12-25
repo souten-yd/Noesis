@@ -241,6 +241,8 @@ def _delete_stmt(tbl: str, tab: dict, pk: list) -> tuple[str, list]:
 
 def apply_rows(rows: list[dict], until: int) -> dict:
     """1 ページを 1 トランザクションで取り込む（書き手のスレッドで）。行と applied_seq は同時に確定する。解けない衝突は ApplyConflict（何も書かない）。"""
+    from noesis import analytics
+
     def do() -> dict:
         con = _apply_conn()
         try:
@@ -248,7 +250,9 @@ def apply_rows(rows: list[dict], until: int) -> dict:
             con.execute("BEGIN IMMEDIATE")
             try:
                 con.execute("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('mute', '1')")
-                pending = [r for r in rows if not r["tbl"].startswith("config:")]
+                pending = [r for r in rows if not r["tbl"].startswith("config:") and r["tbl"] not in replication.LOCAL_NOW]
+                came = [int(r["pk"][0]) for r in pending if r["tbl"] == "news_items" and r["op"] == "upsert"]
+                known = {i for (i,) in con.execute("SELECT id FROM news_items WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(came),))} if came else set()
                 unknown = sorted({r["tbl"] for r in pending if r["tbl"] not in tabs})
                 if unknown:      # 手元に無い表: 黙って読み飛ばすと抜けになる。全部の取り直しで写真の形に揃える
                     raise ApplyConflict(f"手元に無い表があります: {', '.join(unknown[:3])}")
@@ -268,6 +272,7 @@ def apply_rows(rows: list[dict], until: int) -> dict:
                     if failed and len(failed) == len(pending):
                         raise ApplyConflict(f"{failed[0][0]['tbl']} {failed[0][0]['pk']}: {failed[0][1]}")
                     pending = [r for r, _ in failed]
+                analytics.follow(con, [i for i in came if i not in known])      # 新しい記事の語の集計（正本からは配られない）
                 searchindex.drain(con)      # 変わった記事の索引（この接続は生の sqlite3 なので自分で呼ぶ）
                 con.execute("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('applied_seq', ?)", (str(until),))
                 con.execute("DELETE FROM repl_meta WHERE k = 'mute'")
@@ -419,9 +424,10 @@ def reset(cl, *, reason: str = "") -> dict:
         logger.exception("取り直しの後の設定の文書の取り込みに失敗しました")
     _rt["resets"] += 1
     _rt["reset_seconds"] = round(time.monotonic() - t0, 2)
-    from noesis import analytics
+    from noesis import analytics, store
 
     analytics.bump()
+    store.forget_seen()
     logger.warning("写しを取り直しました（%s）: seq %s・%s バイト・%.1f 秒", reason or "初めて", seq, size, _rt["reset_seconds"])
     return {"seq": seq, "bytes": size, "seconds": _rt["reset_seconds"]}
 
@@ -433,7 +439,7 @@ def _verify(path: Path, seq: int, counts: dict) -> None:
         if res != [("ok",)]:
             raise ReplicationError("受け取った写真の整合の検査（quick_check）に通りません。自動で取り直します", 502)
         got = replication.table_counts(con)
-        diff = sorted(t for t in set(got) | set(counts) if got.get(t) != counts.get(t))
+        diff = sorted(t for t in (set(got) | set(counts)) - set(replication.LOCAL_NOW) if got.get(t) != counts.get(t))      # 機械ごとの表は、版によって申告に入る・入らないがある
         if diff:
             raise ReplicationError(f"受け取った写真の件数が正本の申告と合いません（{', '.join(diff[:5])}）。自動で取り直します", 502)
         if int(replication.meta(con, "applied_seq", "-1")) != seq:
