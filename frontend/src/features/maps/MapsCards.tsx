@@ -36,29 +36,35 @@ function RouteRow({ r, labels, guards }: { r: MapRoute; labels: Record<string, s
  *  38 本の一覧を上から読まなくても、「どこからどこへ・何の道が何本あるか」「守りの無い道・作成中がどこにあるか」が先に分かる。 */
 function RouteMatrix({ d, stage, onStage }: { d: RouteMapData; stage: string; onStage: (id: string) => void }) {
   const channels = d.channels.filter((c) => d.routes.some((r) => r.channel === c.id));
-  const cell = "num px-1.5 py-1 text-right";
+  const th = "whitespace-nowrap px-2 py-1 font-medium text-zinc-500", cell = "num px-2 py-1 text-right", none = "text-zinc-300 dark:text-zinc-600";
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[22rem] text-xs" data-testid="routemap-matrix">
-        <caption className="pb-1 text-left text-zinc-500">情報の流れの段ごと・通り道の種類ごとの本数（行を押すと、その段だけを下に出します）</caption>
-        <thead><tr><th scope="col" className="px-1.5 py-1 text-left font-medium text-zinc-500">段</th>{channels.map((c) => <th key={c.id} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">{c.label}</th>)}<th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">計</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">作成中</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">守りなし</th></tr></thead>
-        <tbody>
-          {d.stages.map((a) => {
-            const rs = d.routes.filter((r) => r.stage === a.id), on = stage === a.id;
-            if (rs.length === 0) return null;
-            const wip = rs.filter((r) => r.status === "wip").length, bare = rs.filter((r) => r.guards.length === 0).length;
-            return (
-              <tr key={a.id} className={`border-t border-zinc-100 dark:border-zinc-800 ${on ? "bg-accent-600/10" : ""}`}>
-                <th scope="row" className="px-1.5 py-0 text-left font-normal"><button type="button" aria-pressed={on} onClick={() => onStage(on ? "" : a.id)} data-testid={`routemap-stage-${a.id}`} className="min-h-11 text-left font-medium text-accent-700 dark:text-accent-300">{a.label}</button></th>
-                {channels.map((c) => { const n = rs.filter((r) => r.channel === c.id).length; return <td key={c.id} className={`${cell} ${n ? "" : "text-zinc-300 dark:text-zinc-600"}`}>{n || "·"}</td>; })}
-                <td className={`${cell} font-semibold`}>{rs.length}</td>
-                <td className={`${cell} ${wip ? "text-amber-700 dark:text-amber-400" : "text-zinc-300 dark:text-zinc-600"}`}>{wip || "·"}</td>
-                <td className={`${cell} ${bare ? "font-semibold text-red-700 dark:text-red-400" : "text-zinc-300 dark:text-zinc-600"}`}>{bare || "·"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div>
+      <p className="pb-1 text-xs text-zinc-500">情報の流れの段ごとの本数。行を押すと、その段だけを下に出します。</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs" data-testid="routemap-matrix" aria-label="流れの段と通り道の種類ごとの本数">
+          <thead><tr>
+            <th scope="col" className={`${th} text-left`}>段</th><th scope="col" className={`${th} text-right`}>計</th>
+            <th scope="col" className={`${th} text-right`}>作成中</th><th scope="col" className={`${th} text-right`}>守りなし</th>
+            {channels.map((c) => <th key={c.id} scope="col" className={`${th} text-right`}>{c.label}</th>)}
+          </tr></thead>
+          <tbody>
+            {d.stages.map((a) => {
+              const rs = d.routes.filter((r) => r.stage === a.id), on = stage === a.id;
+              if (rs.length === 0) return null;
+              const wip = rs.filter((r) => r.status === "wip").length, bare = rs.filter((r) => r.guards.length === 0).length;
+              return (
+                <tr key={a.id} className={`border-t border-zinc-100 dark:border-zinc-800 ${on ? "bg-accent-600/10" : ""}`}>
+                  <th scope="row" className="px-2 py-0 text-left font-normal"><button type="button" aria-pressed={on} onClick={() => onStage(on ? "" : a.id)} data-testid={`routemap-stage-${a.id}`} className="min-h-11 whitespace-nowrap text-left font-medium text-accent-700 dark:text-accent-300">{a.label}</button></th>
+                  <td className={`${cell} font-semibold`}>{rs.length}</td>
+                  <td className={`${cell} ${wip ? "text-amber-700 dark:text-amber-400" : none}`}>{wip || "·"}</td>
+                  <td className={`${cell} ${bare ? "font-semibold text-red-700 dark:text-red-400" : none}`}>{bare || "·"}</td>
+                  {channels.map((c) => { const n = rs.filter((r) => r.channel === c.id).length; return <td key={c.id} className={`${cell} ${n ? "" : none}`}>{n || "·"}</td>; })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

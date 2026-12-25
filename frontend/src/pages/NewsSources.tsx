@@ -16,7 +16,7 @@ import { INTERVAL_CHOICES, STATE_LABEL, failRate, intervalLabel, nextLabel, poll
 /** 取得先の管理（/news/sources）。ニュースの取得先（RSS・Atom・一覧の巡回・GitHub・Steam・arXiv・Reddit など）の一覧・実績・通信確認・有効/無効・間隔・追加と削除。
  *  2026-11-24 利用者「設定の中にボタンを置き、別の管理ページに飛ばして、疎通確認だったりとか、これまでの取得実績、最終取得日時などを確認、サイトごとに確認できたりとか、新しいサイトの追加、削除などができるように」。 */
 const btn = "nh-press min-h-11 shrink-0 rounded-lg border border-zinc-300 px-3 text-xs hover:border-zinc-400 disabled:opacity-40 dark:border-zinc-700";
-const sel = "h-11 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
+const sel = "h-11 min-w-0 max-w-full rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900";
 const SORTS = [["last", "最終取得が新しい順"], ["fail", "失敗の多い順"], ["total", "記事の多い順"], ["name", "名前順"]] as const;
 type Sort = (typeof SORTS)[number][0];
 const STATE_STYLE: Record<SourceState, string> = {
