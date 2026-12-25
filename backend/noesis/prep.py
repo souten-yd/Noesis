@@ -331,8 +331,9 @@ def _parse_or_empty(text: str, count: int, sources: list[str] | None = None, ext
 
 
 @loadlog.timed("prep")
-async def run(items: list[dict]) -> dict:
+async def run(items: list[dict], *, hold: set[int] = frozenset()) -> dict:
     """items（store.item_dict の形。新しい・抜粋が変わった記事）と、前に失敗した記事を 20 件ずつ 1 回の呼び出しで下ごしらえする。
+    hold は次の回で渡される記事の id（前に失敗した記事として拾わない）。
     {"done": 件数, "calls": 呼び出し回数, "error": 理由 or ""}。設定が切・対象が無ければ何もしない（呼び出しも 0 回）。"""
     cfg = settings.load()["llm"]
     if not cfg["prep_enabled"] or rest.blocks_analysis():
@@ -341,7 +342,7 @@ async def run(items: list[dict]) -> dict:
     todo = [i for i in items if i["kind"] != "event"]
     seen = {i["id"] for i in todo}
     if len(todo) < limit:
-        todo += await asyncio.to_thread(_retry_candidates, seen, limit - len(todo))
+        todo += await asyncio.to_thread(_retry_candidates, seen | set(hold), limit - len(todo))
     todo = todo[:limit]
     if not todo:
         return {"done": 0, "calls": 0, "error": ""}

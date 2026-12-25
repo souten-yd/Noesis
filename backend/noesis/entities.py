@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from noesis.db import ArticleEntity, Claim, Entity, EntityAlias, Evidence, NewsItem, Relationship
+from noesis.db import ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, NewsItem, Relationship
 from noesis import bench, thing_filter
 from noesis.extract import ENTITY_TYPES, normalize_key, relation_ok
 
@@ -32,12 +32,37 @@ def _iso(value: datetime) -> str:
 
 # ---- 書く（まとめ書きの中から） ----
 
-def _get_or_create(db: Session, name: str, kind: str, when: datetime, cache: dict[str, Entity]) -> Entity | None:
+class _Known:
+    """まとめ書き 1 回ぶんの先読み（物を 1 件ずつ引かない）: 鍵の物・寄せた記録のある鍵・別名。ここに無い鍵は、これまでどおり 1 件ずつ引く。"""
+
+    def __init__(self, db: Session, keys: set[str]) -> None:
+        self.absent: set[str] = set()       # 引いたが物が無かった鍵
+        self.merged: set[str] = set()       # そのうち、寄せた記録がある鍵
+        self.aliases: dict[int, set[str]] = {}      # 物の id -> 別名
+        self.cache: dict[str, Entity] = {}
+        wanted = [k for k in keys if k]
+        for i in range(0, len(wanted), 400):
+            part = wanted[i:i + 400]
+            found = {e.key: e for e in db.scalars(select(Entity).where(Entity.key.in_(part)))}
+            self.cache.update(found)
+            missing = [k for k in part if k not in found]
+            self.absent.update(missing)
+            self.merged.update(db.scalars(select(EntityMerge.loser_key).where(EntityMerge.loser_key.in_(missing), EntityMerge.undone_at.is_(None))))
+        ids = [e.id for e in self.cache.values()]
+        self.aliases = {i: set() for i in ids}
+        for i in range(0, len(ids), 400):
+            for eid, alias in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(EntityAlias.entity_id.in_(ids[i:i + 400]))):
+                self.aliases[eid].add(alias)
+
+
+def _get_or_create(db: Session, name: str, kind: str, when: datetime, cache: dict[str, Entity], known: _Known | None = None) -> Entity | None:
     key = normalize_key(name)
     if not key:
         return None
-    ent = cache.get(key) or db.scalar(select(Entity).where(Entity.key == key))
-    if ent is None:
+    ent = cache.get(key)
+    if ent is None and not (known and key in known.absent):
+        ent = db.scalar(select(Entity).where(Entity.key == key))
+    if ent is None and (known is None or key not in known.absent or key in known.merged):
         from noesis import entity_merge
 
         ent = entity_merge.resolve_key(db, key)      # 名寄せで寄せた表記は、勝った物へ向ける
@@ -45,6 +70,8 @@ def _get_or_create(db: Session, name: str, kind: str, when: datetime, cache: dic
         ent = Entity(key=key, name=name[:200], type=kind if kind in ENTITY_TYPES else "other", first_seen=when, last_seen=when)
         db.add(ent)
         db.flush()
+        if known:
+            known.aliases[ent.id] = set()
     else:
         if _naive(when) < _naive(ent.first_seen):
             ent.first_seen = when
@@ -52,8 +79,15 @@ def _get_or_create(db: Session, name: str, kind: str, when: datetime, cache: dic
             ent.last_seen = when
         if ent.type == "other" and kind in ENTITY_TYPES and kind != "other":
             ent.type = kind
-        if name != ent.name and not db.scalar(select(EntityAlias.id).where(EntityAlias.entity_id == ent.id, EntityAlias.alias == name[:200])):
-            db.add(EntityAlias(entity_id=ent.id, alias=name[:200]))
+        if name != ent.name:
+            have = None if known is None else known.aliases.get(ent.id)
+            if have is None:      # 先読みに無い物（寄せた先など）は、ここで一度だけ読む
+                have = set(db.scalars(select(EntityAlias.alias).where(EntityAlias.entity_id == ent.id)))
+                if known:
+                    known.aliases[ent.id] = have
+            if name[:200] not in have:
+                db.add(EntityAlias(entity_id=ent.id, alias=name[:200]))
+                have.add(name[:200])
     cache[key] = ent
     return ent
 
@@ -69,7 +103,6 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
     texts = {r[0]: (r[1] or "", r[2] or "") for r in db.execute(select(NewsItem.id, NewsItem.source, NewsItem.title).where(NewsItem.id.in_(ids)))}
     deltas: list[tuple] = []      # 物の集計（ana_entity）への増減。取り出し直しは、前の結びつきを引いて新しい結びつきを足す
     touched: set[int] = set()
-    cache: dict[str, Entity] = {}
     done = 0
     from noesis import kg, rel_quality, thing_name
 
@@ -80,17 +113,31 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
     old_rels = kg.drop_article_evidence(db, [d[0] for a, d in docs.items() if a in meta and not staged[a].get("additive")])
     rel_work: list[tuple] = []
     new_claims: list[tuple[Claim, int | None, dict]] = []
+    # 物・別名・前の結びつきは、記事ごと・名前ごとに引かず、まとめて引く
+    names = set()
+    for data in staged.values():
+        rows = [thing_name.clean_name(row["name"], org_keys) for row in data.get("entities", [])]
+        names.update(rows, (f["about"] for f in data.get("facts", [])), (r[end] for r in data.get("relations", []) for end in ("subject", "object")))
+    known = _Known(db, {normalize_key(n) for n in names})
+    cache = known.cache
+    present = [i for i in ids if i in published]
+    linked_before: dict[int, list[int]] = {}
+    for i in range(0, len(present), 400):
+        for aid, eid in db.execute(select(ArticleEntity.article_id, ArticleEntity.entity_id).where(ArticleEntity.article_id.in_(present[i:i + 400])).order_by(ArticleEntity.entity_id)):
+            linked_before.setdefault(aid, []).append(eid)
+    replaced = [i for i in present if not staged[i].get("additive")]      # 取り出し直す記事の、前の AI の取り出しを消す
+    for i in range(0, len(replaced), 400):
+        part = replaced[i:i + 400]
+        db.execute(delete(ArticleEntity).where(ArticleEntity.article_id.in_(part)))
+        db.execute(delete(Evidence).where(Evidence.claim_id.in_(select(Claim.id).where(Claim.article_id.in_(part), Claim.ai_extracted.is_(True)))))
+        db.execute(delete(Claim).where(Claim.article_id.in_(part), Claim.ai_extracted.is_(True)))
     for article_id, data in staged.items():
         if article_id not in published:
             continue
         when = published[article_id]
         additive = bool(data.get("additive"))
-        old = list(db.scalars(select(ArticleEntity.entity_id).where(ArticleEntity.article_id == article_id)))
+        old = linked_before.get(article_id, [])
         touched.update(old)
-        if not additive:
-            db.execute(delete(ArticleEntity).where(ArticleEntity.article_id == article_id))
-            db.execute(delete(Evidence).where(Evidence.claim_id.in_(select(Claim.id).where(Claim.article_id == article_id, Claim.ai_extracted.is_(True)))))
-            db.execute(delete(Claim).where(Claim.article_id == article_id, Claim.ai_extracted.is_(True)))
         doc = docs.get(article_id)
         sens, use = kg.inherit([(doc[1], doc[2])]) if doc else ("public", "allowed")
         linked: dict[str, Entity] = {}
@@ -108,7 +155,7 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
             name = thing_name.clean_name(row["name"], org_keys)      # 所有格・括弧の注記・種類の語の尾を整える（thing_name）
             if excluded(name, row["type"]):
                 continue      # 取得元・媒体・一般語・断片は物にしない（thing_filter）
-            ent = _get_or_create(db, name, row["type"], when, cache)
+            ent = _get_or_create(db, name, row["type"], when, cache, known)
             if ent is not None:
                 by_name[normalize_key(row["name"])] = ent
                 by_name[normalize_key(name)] = ent
@@ -123,7 +170,7 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
                 continue      # 取得元・一般語についての主張は捨てる
             ent = by_name.get(key) or linked.get(key)
             if ent is None and len(linked) < MAX_ENTITIES_PER_ARTICLE:
-                ent = _get_or_create(db, fact["about"], "other", when, cache)
+                ent = _get_or_create(db, fact["about"], "other", when, cache, known)
                 if ent is not None:
                     linked[ent.key] = ent
                     by_name[key] = ent
@@ -142,7 +189,7 @@ def apply_extractions(db: Session, staged: dict[int, dict]) -> int:
                     continue
                 e = by_name.get(normalize_key(name)) or linked.get(normalize_key(name))
                 if e is None and len(linked) < MAX_ENTITIES_PER_ARTICLE:
-                    e = _get_or_create(db, name, "other", when, cache)
+                    e = _get_or_create(db, name, "other", when, cache, known)
                     if e is not None:
                         linked[e.key] = e
                         by_name[normalize_key(name)] = e

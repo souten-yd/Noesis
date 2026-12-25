@@ -1,4 +1,7 @@
-"""取得の実行（同時に 1 回だけ・ソースごとに時間切れと失敗を記録して他を止めない）と、見張り（取得の間隔・日刊・週刊のまとめの時刻）。"""
+"""取得の実行（同時に 1 回だけ・ソースごとに時間切れと失敗を記録して他を止めない）と、見張り（取得の間隔・日刊・週刊のまとめの時刻）。
+
+取った後の仕事（画像・下ごしらえ・まとめ）は、取得と切り離した背景の 1 本（_drain）が、待っている回をまとめて片づける。
+後の仕事が長引いても、次の取得は間隔どおりに始まる。"""
 from __future__ import annotations
 
 import asyncio
@@ -22,7 +25,25 @@ SOURCE_TIMEOUT_SECONDS = 45
 MIN_GAP_SECONDS = 30          # 「取り直す」の連打を抑える
 CONCURRENCY = 4
 
-_running = threading.Lock()
+_fetching = threading.Lock()      # 取得と保存（後の仕事は含まない）
+_queue: list[tuple[dict, asyncio.Future]] = []      # 後の仕事を待っている回（保存の結果, 終わりを知らせる先）
+_worker: asyncio.Task | None = None
+
+
+class _Busy:
+    """取得か、取った後の仕事の最中か。自動更新・切り替え・翻訳が、いまは手を出さない目印に見る。"""
+
+    def locked(self) -> bool:
+        return _fetching.locked() or (_worker is not None and not _worker.done())
+
+    def acquire(self, blocking: bool = True) -> bool:
+        return _fetching.acquire(blocking=blocking)
+
+    def release(self) -> None:
+        _fetching.release()
+
+
+_running = _Busy()
 _status: dict[str, dict] = {}
 _last_fetch: dict[str, float] = {}      # source_key -> 最後に取りに行った時刻（time.monotonic。見張りが間隔の来たものを選ぶ）
 _last: dict = {"started": 0.0, "finished": None, "new": 0, "gist": None, "prep": None}
@@ -30,7 +51,7 @@ _last: dict = {"started": 0.0, "finished": None, "new": 0, "gist": None, "prep":
 
 def status() -> dict:
     """ソースごとの直近の結果（{source_key: {label, kind, ok, skipped, error, count, at}}）と、最後の実行。"""
-    return {"sources": [dict(v, source_key=k) for k, v in _status.items()], "last": dict(_last), "running": _running.locked()}
+    return {"sources": [dict(v, source_key=k) for k, v in _status.items()], "last": dict(_last), "running": _fetching.locked()}
 
 
 def _error_text(exc: BaseException) -> str:
@@ -159,13 +180,27 @@ def _record_polling(results: list, new_urls: list[str], cfg: dict) -> None:
             logger.exception("取得の状態を残せませんでした")
 
 
-async def _after_save(saved: dict) -> dict:
-    """取った後の仕事（一言要約・下ごしらえ）。失敗しても取得の結果は変えない（理由だけ返す）。"""
-    info: dict = {"gist": {"done": 0, "error": ""}, "prep": {"done": 0, "calls": 0, "error": ""}}
-    changed = saved["changed"]
+def _no_after() -> dict:
+    return {"gist": {"done": 0, "error": ""}, "prep": {"done": 0, "calls": 0, "error": ""}}
+
+
+@loadlog.timed("after")
+async def _after_save(batches: list[dict]) -> dict:
+    """取った後の仕事（画像・一言要約・下ごしらえ・まとめ）。batches は待っていた回の保存の結果（古い順）。失敗しても取得の結果は変えない（理由だけ返す）。
+    画像と一言要約は 1 回の件数の上限が回ごとなので回の順に、下ごしらえから後はまとめて 1 回（LLM の呼び出しを増やさない）。"""
+    info = _no_after()
+    for saved in batches:      # 画像の無い新着へ、記事のページの og:image を付ける（失敗しても取得は成功）
+        try:
+            await images.fill(saved.get("new_ids", []))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("記事の画像の取得に失敗しました: %s", exc)
+    changed = list({i.get("id"): i for saved in batches for i in saved["changed"]}.values())      # 同じ記事は新しい方
     try:
-        info["gist"] = await gist.enrich(changed)
-        prepared = await prep.run(changed)
+        for saved in batches:
+            got = await gist.enrich(saved["changed"])
+            info["gist"] = {"done": info["gist"]["done"] + got["done"], "error": got["error"] or info["gist"]["error"]}
+        # 待っている回の記事は、前に失敗した分の拾い直しに混ぜない（次の回で下ごしらえする。二重に呼ばない）
+        prepared = await prep.run(changed, hold={i.get("id") for s, _ in _queue for i in s["changed"]})
         info["prep"] = prepared
         late = await prep.run_backfill()      # 夜だけ: 取り出しが済んでいない記事の要素を、使い残した枠で
         info["backfill"] = late
@@ -184,11 +219,48 @@ async def _after_save(saved: dict) -> dict:
     return info
 
 
+async def _drain() -> None:
+    """後の仕事を 1 本で片づける。走っている間に来た回は、次の周でまとめて。"""
+    jobs: list[tuple[dict, asyncio.Future]] = []
+    try:
+        while _queue:
+            jobs = _queue[:]
+            _queue.clear()
+            info = await _after_save([saved for saved, _ in jobs])
+            _last.update(gist=info["gist"], prep=info["prep"])
+            for _, done in jobs:
+                if not done.done():
+                    done.set_result(info)
+            memtrim.trim("after")
+    finally:      # 停止の合図・予期しない失敗: 待っている人を残さない。記事は DB にあり、下ごしらえは次の回が拾う
+        for _, done in [*jobs, *_queue]:
+            if not done.done():
+                done.cancel()
+        _queue.clear()
+
+
+def _queue_after(saved: dict) -> asyncio.Future:
+    global _worker
+    done = asyncio.get_running_loop().create_future()
+    _queue.append((saved, done))
+    if _worker is None or _worker.done():
+        _worker = asyncio.create_task(_drain())
+    return done
+
+
+async def stop() -> None:
+    """停止の合図: 後の仕事を取り消して、終わるのを少し待つ。"""
+    if _worker is not None and not _worker.done():
+        _worker.cancel()
+        await asyncio.wait([_worker], timeout=3)
+
+
 @loadlog.timed("fetch")
-async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, keys: list[str] | None = None) -> dict:
+async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, keys: list[str] | None = None, wait: bool = True) -> dict:
     """全ソースを取り直す。実行中・直前に取ったばかりなら取らない（force で間隔だけ無視）。
     channel_ids を渡すと、そのチャンネルの検索（source_key が search:<id>:）だけを取り直す（チャンネルの語を変えた直後。ほかのソースの状態は触らない）。
     keys を渡すと、その source_key のソースだけ取る（見張りが、間隔の来たものだけ取るとき。ほかのソースの状態は触らない）。
+    wait=False なら、取った後の仕事の終わりを待たずに返す（"after" は None）。
     {"started": bool, "reason": ..., "new": 件数, "failed": 失敗したソース数}。"""
     if rest.in_update_window():
         return {"started": False, "reason": "update_window"}
@@ -196,7 +268,7 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
         return {"started": False, "reason": "rest"}
     if writer.get().memory_full():
         return {"started": False, "reason": "memory_full"}
-    if not _running.acquire(blocking=False):
+    if not _fetching.acquire(blocking=False):
         return {"started": False, "reason": "running"}
     try:
         if not force and time.monotonic() - _last["started"] < MIN_GAP_SECONDS:
@@ -228,10 +300,8 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
         saved = await asyncio.to_thread(_save, items)
         _count_new(results, saved.get("new_urls", []))
         resting = rest.blocks_analysis()      # お休み中は、画像・一言要約・下ごしらえをしない（書き込みも通信も増やさない）
-        try:     # 画像の無い新着へ、記事のページの og:image を付ける（失敗しても取得は成功）
-            saved["images"] = {"tried": 0, "found": 0, "logos": 0} if resting else await images.fill(saved.get("new_ids", []))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("記事の画像の取得に失敗しました: %s", exc)
+        # 後の仕事はすぐ積む（積む前の新着を、走っている下ごしらえが拾い直さないように）
+        pending = None if resting else _queue_after(saved)
         # 設定から外したソースの状態は残さない
         if channel_ids is None and keys is None:
             keep = {s.key for s in listing}
@@ -251,13 +321,16 @@ async def refresh(*, force: bool = False, channel_ids: list[str] | None = None, 
             _status[source.key] = info
         _last.update(finished=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), new=saved["new"])
         metrics.note_fetch(results)
-        after = {"gist": {"done": 0, "error": ""}, "prep": {"done": 0, "calls": 0, "error": ""}} if resting else await _after_save(saved)
-        _last.update(gist=after["gist"], prep=after["prep"])
+        if resting:
+            _last.update(_no_after())
         memtrim.trim("fetch")      # 取得の 1 回で膨らんだ作業領域を OS へ返す（arena の保持を残さない）
-        return {"started": True, "reason": "", "new": saved["new"], "updated": saved["updated"], "pruned": saved["pruned"], "after": after,
-                "failed": sum(1 for _, _, i in results if not i["ok"])}
+        result = {"started": True, "reason": "", "new": saved["new"], "updated": saved["updated"], "pruned": saved["pruned"], "after": _no_after() if resting else None,
+                  "failed": sum(1 for _, _, i in results if not i["ok"])}
     finally:
-        _running.release()
+        _fetching.release()
+    if wait and pending is not None:      # 手動の更新は、後の仕事まで待って返す（取得の鍵は返した後）
+        result["after"] = await asyncio.shield(pending)
+    return result
 
 
 TICK_SECONDS = 60
@@ -333,44 +406,51 @@ async def news_loop() -> None:
     テストでは動かさない（NOESIS_AUTO=0）。"""
     from noesis import digest
 
-    await asyncio.sleep(FIRST_DELAY_SECONDS)
-    while True:
-        if os.environ.get("NOESIS_AUTO") != "0" and not peer.fetch_paused():      # 写し（replication.json の role=replica）は取得も、ステーション・まとめの作成もしない
-            try:
-                conf = settings.load()
-                if not settings.in_quiet(conf, datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():      # 追う側（peer.py）は相手が集めたものを写すので、自分では取りに行かない
-                    listing = sources.build_sources(sources.load_config(), channels.load()["channels"])
-                    default = channels.load()["interval_minutes"]
-                    cfg = sources.load_config()
-                    listing = [replace(s, interval=_effective_interval(s, cfg, default)) for s in listing]
-                    _seed_last_fetch(listing)
-                    due = due_keys(listing, _last_fetch, time.monotonic(), default)
-                    if due:
-                        result = await refresh(force=True, keys=due)
-                        if result.get("started"):
-                            logger.info("ニュースを取得しました: %s 件のソース・新着 %s 件・失敗 %s 件", len(due), result["new"], result["failed"])
-            except Exception:  # noqa: BLE001 - 1 回の失敗で見張りを止めない
-                logger.exception("ニュースの取得に失敗しました")
-            try:      # 取得先の優先度（日ごとの記録から 1 日 1 回、自動で点と段を計算し直す。priority.py）
-                if priority.due():
-                    await asyncio.to_thread(_run_priority)
-            except Exception:  # noqa: BLE001
-                logger.exception("取得先の優先度を計算できませんでした")
-            try:      # 新しい connector（発見・API・sitemap・変化の検出）。間隔・予算・入切は connectors が見る
-                if not settings.in_quiet(settings.load(), datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():
-                    for cid in await connectors.run_due():
-                        logger.info("connector を実行しました: %s", cid)
-            except Exception:  # noqa: BLE001
-                logger.exception("connector の実行に失敗しました")
-            try:      # ニュースステーション（分野ごとの今週の流れ・トップニュースカード）。1 日 1 回
-                info = await station.run_due()
-                if info["made"]:
-                    logger.info("ニュースステーションを作りました: %s 分野・LLM %s 回・記事の文だけ %s 分野", info["made"], info["calls"], info["fallback"])
-            except Exception:  # noqa: BLE001
-                logger.exception("ニュースステーションを作れませんでした")
-            try:
-                for row in ([] if rest.blocks_analysis() else await digest.run_due()):
-                    logger.info("ニュースのまとめを作りました: %s %s", row.get("period"), row.get("day"))
-            except Exception:  # noqa: BLE001
-                logger.exception("ニュースのまとめを作れませんでした")
-        await asyncio.sleep(TICK_SECONDS)
+    try:
+        await asyncio.sleep(FIRST_DELAY_SECONDS)
+        while True:
+            await _tick(digest)
+            await asyncio.sleep(TICK_SECONDS)
+    finally:
+        await stop()
+
+
+async def _tick(digest) -> None:  # noqa: ANN001
+    """見張りの 1 回。"""
+    if os.environ.get("NOESIS_AUTO") != "0" and not peer.fetch_paused():      # 写し（replication.json の role=replica）は取得も、ステーション・まとめの作成もしない
+        try:
+            conf = settings.load()
+            if not settings.in_quiet(conf, datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():      # 追う側（peer.py）は相手が集めたものを写すので、自分では取りに行かない
+                cfg, chans = sources.load_config(), channels.load()
+                listing, default = sources.build_sources(cfg, chans["channels"]), chans["interval_minutes"]
+                listing = [replace(s, interval=_effective_interval(s, cfg, default)) for s in listing]
+                _seed_last_fetch(listing)
+                due = due_keys(listing, _last_fetch, time.monotonic(), default)
+                if due:
+                    result = await refresh(force=True, keys=due, wait=False)
+                    if result.get("started"):
+                        logger.info("ニュースを取得しました: %s 件のソース・新着 %s 件・失敗 %s 件", len(due), result["new"], result["failed"])
+        except Exception:  # noqa: BLE001 - 1 回の失敗で見張りを止めない
+            logger.exception("ニュースの取得に失敗しました")
+        try:      # 取得先の優先度（日ごとの記録から 1 日 1 回、自動で点と段を計算し直す。priority.py）
+            if priority.due():
+                await asyncio.to_thread(_run_priority)
+        except Exception:  # noqa: BLE001
+            logger.exception("取得先の優先度を計算できませんでした")
+        try:      # 新しい connector（発見・API・sitemap・変化の検出）。間隔・予算・入切は connectors が見る
+            if not settings.in_quiet(settings.load(), datetime.now()) and not rest.blocks_fetch() and not peer.fetch_paused():
+                for cid in await connectors.run_due():
+                    logger.info("connector を実行しました: %s", cid)
+        except Exception:  # noqa: BLE001
+            logger.exception("connector の実行に失敗しました")
+        try:      # ニュースステーション（分野ごとの今週の流れ・トップニュースカード）。1 日 1 回
+            info = await station.run_due()
+            if info["made"]:
+                logger.info("ニュースステーションを作りました: %s 分野・LLM %s 回・記事の文だけ %s 分野", info["made"], info["calls"], info["fallback"])
+        except Exception:  # noqa: BLE001
+            logger.exception("ニュースステーションを作れませんでした")
+        try:
+            for row in ([] if rest.blocks_analysis() else await digest.run_due()):
+                logger.info("ニュースのまとめを作りました: %s %s", row.get("period"), row.get("day"))
+        except Exception:  # noqa: BLE001
+            logger.exception("ニュースのまとめを作れませんでした")

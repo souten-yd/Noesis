@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
@@ -20,6 +21,7 @@ from sqlalchemy import func, select, update
 
 from noesis import db as news_db
 from noesis import gnews, net, rest, writer
+from noesis.config import data_dir
 from noesis.db import NewsItem
 from noesis.sources import safe_url
 
@@ -138,12 +140,26 @@ def _domain(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def drop_logos() -> int:
+# 全部の画像 URL を数え直すのは 1 日 1 回（と起動の後の初回）。間は、前回から増えた行と、後から画像を付けた行の URL だけを見る。
+_seen: dict = {"key": None, "top": 0, "late": {}}      # key=(置き場, 日) / top=前回見た記事の id の最大 / late={記事の id: 画像 URL}（まだ書いていない分）
+
+
+def drop_logos(gained: dict[int, str] | None = None) -> int:
     """同じ出どころ（ドメイン）の 2 件以上の別の記事に付いた同じ画像 URL を、記事の画像から外す（サイトのロゴ）。外した件数。
-    生成画像・リリース・出来事・Google ニュースの記事（出どころが転送のドメイン）は見ない。image_tried は True のまま（取り直さない）。"""
+    生成画像・リリース・出来事・Google ニュースの記事（出どころが転送のドメイン）は見ない。image_tried は True のまま（取り直さない）。
+    gained はこの回に画像を付けた記事（{id: URL}。まだ DB に無いことがあるので、書かれるまで覚える）。"""
+    coord = writer.get()
+    late = {**_seen["late"], **(gained or {})}
+    unsaved = {i: u for i, u in late.items() if coord.has_unsaved(i)}      # 読む前に調べる（読んだ後に書かれた分は、次の回にもう一度見る）
+    key = (str(data_dir()), date.today())
     with news_db.session() as db:
-        shared = db.scalars(select(NewsItem.image_url).where(NewsItem.image_url.is_not(None), NewsItem.kind.not_in(SKIP_KINDS))
-                            .group_by(NewsItem.image_url).having(func.count(NewsItem.id) >= LOGO_MIN_ARTICLES)).all()
+        top = db.scalar(select(func.max(NewsItem.id))) or 0
+        base = (NewsItem.image_url.is_not(None), NewsItem.kind.not_in(SKIP_KINDS))
+        if _seen["key"] != key:
+            shared = db.scalars(select(NewsItem.image_url).where(*base).group_by(NewsItem.image_url).having(func.count(NewsItem.id) >= LOGO_MIN_ARTICLES)).all()
+        else:
+            added = db.scalars(select(NewsItem.image_url).where(NewsItem.id > _seen["top"], *base))
+            shared = list({*added, *late.values()})
         shared = [u for u in shared if not u.startswith((GENERATED_PREFIX, "/api/v1/artifacts/images/"))]
         groups: dict[tuple[str, str], list[int]] = {}
         for i in range(0, len(shared), 400):
@@ -151,10 +167,11 @@ def drop_logos() -> int:
                     NewsItem.image_url.in_(shared[i:i + 400]), NewsItem.kind.not_in(SKIP_KINDS))):
                 if not gnews.is_google_news(url):
                     groups.setdefault((_domain(url), image), []).append(item_id)
-        drop = [item_id for ids in groups.values() if len(ids) >= LOGO_MIN_ARTICLES for item_id in ids]
-        for item_id in drop:
-            writer.get().patch_item(item_id, set={"image_url": None, "image_tried": True})
-        return len(drop)
+    drop = [item_id for ids in groups.values() if len(ids) >= LOGO_MIN_ARTICLES for item_id in ids]
+    for item_id in drop:
+        coord.patch_item(item_id, set={"image_url": None, "image_tried": True})
+    _seen.update(key=key, top=top, late=unsaved)
+    return len(drop)
 
 
 async def fill(new_ids: list[int]) -> dict:
@@ -178,5 +195,5 @@ async def fill(new_ids: list[int]) -> dict:
     await asyncio.gather(*[one(i, u) for i, u in todo])
     if todo:
         await asyncio.to_thread(_store, results, [i for i, _ in todo])
-    logos = await asyncio.to_thread(drop_logos)
+    logos = await asyncio.to_thread(drop_logos, {i: u for i, u in results.items() if u})
     return {"tried": len(todo), "found": sum(1 for v in results.values() if v), "logos": logos}
