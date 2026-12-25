@@ -215,8 +215,8 @@ def _like(text: str) -> str:
     return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def list_entities(db: Session, *, q: str = "", kind: str = "", days: int = 0, sort: str = "count", limit: int = 50, offset: int = 0, scopes: list[str] | None = None) -> dict:
-    """物の一覧。q は名前・別名・正規化のキーの部分一致。days は「その日数のうちに記事が出た物」だけにして、その期間の記事の数（period_count）で並べる。"""
+def list_entities(db: Session, *, q: str = "", kind: str = "", days: int = 0, sort: str = "count", limit: int = 50, offset: int = 0, scopes: list[str] | None = None, with_total: bool = True) -> dict:
+    """物の一覧。with_total=False は件数を数えない（total は 0。名前引き用＝全件なめをもう 1 回しない）。q は名前・別名・正規化のキーの部分一致。days は「その日数のうちに記事が出た物」だけにして、その期間の記事の数（period_count）で並べる。"""
     limit = max(1, min(int(limit), 200))
     offset = max(0, int(offset))
     conds = [Entity.sensitivity.in_(scopes or ["public"])]      # 機密の区分の物は、区分の範囲に入れたときだけ（既定は public だけ。v0.6）
@@ -225,8 +225,8 @@ def list_entities(db: Session, *, q: str = "", kind: str = "", days: int = 0, so
     needle = q.strip()
     if needle:
         key = normalize_key(needle)
-        parts = [Entity.name.ilike(_like(needle), escape="\\"),
-                 Entity.id.in_(select(EntityAlias.entity_id).where(EntityAlias.alias.ilike(_like(needle), escape="\\")))]
+        parts = [Entity.name.like(_like(needle), escape="\\"),      # SQLite の LIKE は英字の大小を区別しない（ilike の lower() は要らない）
+                 Entity.id.in_(select(EntityAlias.entity_id).where(EntityAlias.alias.like(_like(needle), escape="\\")))]
         if key:
             parts.append(Entity.key.like(_like(key), escape="\\"))
         conds.append(or_(*parts))
@@ -239,7 +239,7 @@ def list_entities(db: Session, *, q: str = "", kind: str = "", days: int = 0, so
     else:
         base = select(Entity, Entity.article_count).where(*conds)
         order = [Entity.article_count.desc(), Entity.id] if sort != "recent" else [Entity.last_seen.desc(), Entity.id]
-    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    total = (db.scalar(select(func.count()).select_from(base.subquery())) or 0) if with_total else 0
     items = [{"id": e.id, "name": e.name, "type": e.type, "first_seen": _iso(e.first_seen), "last_seen": _iso(e.last_seen),
               "article_count": e.article_count, "period_count": int(n)} for e, n in db.execute(base.order_by(*order).limit(limit).offset(offset))]
     return {"items": items, "total": int(total), "types": list(ENTITY_TYPES)}

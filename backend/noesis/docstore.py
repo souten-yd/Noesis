@@ -18,7 +18,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, text
+from sqlalchemy import column, func, literal_column, or_, select, text
 from sqlalchemy.orm import Session
 
 from noesis import timeutil
@@ -97,6 +97,19 @@ def _url_key(url: str) -> str:
 
 # ---- 検索の索引（ニュース以外の文書） ----
 
+def in_scopes(scopes):
+    """区分の条件（`+` 付き）。条件は同じで、sensitivity の索引だけを使わせない: ほとんどの文書が public なので、この索引が先に選ばれると
+    全部の公開文書（約 27 万件）をなめる（根拠 → 文書の結び・題の部分一致が 1 回 40〜55ms。2026-12-25 の実測）。"""
+    return literal_column("+documents.sensitivity").in_(scopes)
+
+
+def title_candidates(db: Session, terms: list[str]):
+    """題にどれかの語を含みうる文書の id（doc_fts の題の列。LIKE より広い候補なので、呼ぶ側の LIKE は残す）。3 文字未満の語がある・索引が無いなら None（絞らない）。"""
+    if not terms or any(len(t) < 3 for t in terms) or db.execute(text("SELECT 1 FROM sqlite_master WHERE name = :n"), {"n": DOC_FTS}).first() is None:
+        return None
+    match = "title : (" + " OR ".join('"' + t.replace('"', '""') + '"' for t in terms) + ")"
+    return Document.id.in_(text(f"SELECT rowid FROM {DOC_FTS} WHERE {DOC_FTS} MATCH :title_q").bindparams(title_q=match).columns(column("rowid")))
+
 def ensure(conn) -> None:
     """開くときに 1 回（冪等）。ニュース以外の文書の題・要旨の索引（trigram）とトリガー。作れない SQLite では何もしない（検索は LIKE）。"""
     if conn.dialect.name != "sqlite":
@@ -123,7 +136,7 @@ def search(db: Session, q: str, *, kind: str = "", tier: int | None = None, limi
     if not q:
         return []
     limit = max(1, min(int(limit), 100))
-    cond = select(Document).where(Document.kind != "news")
+    cond = select(Document).where(or_(Document.kind < "news", Document.kind > "news"))      # != と同じ条件。kind の索引が使える形（ニュースの 25 万件をなめない）
     if kind:
         cond = cond.where(Document.kind == kind)
     if tier is not None:
@@ -140,7 +153,7 @@ def search(db: Session, q: str, *, kind: str = "", tier: int | None = None, limi
             got = {d.id: d for d in db.scalars(cond.where(Document.id.in_(ids)))}
             return [got[i] for i in ids if i in got][:limit]
     like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    return list(db.scalars(cond.where(Document.title.like(like, escape="\\") | Document.abstract.like(like, escape="\\")).order_by(Document.id.desc()).limit(limit)))
+    return list(db.scalars(cond.where(Document.title.like(like, escape="\\") | Document.abstract.like(like, escape="\\")).order_by(literal_column("+documents.id").desc()).limit(limit)))
 
 
 def search_any(db: Session, terms: list[str], *, limit: int = 100) -> list[tuple[int, float]]:
