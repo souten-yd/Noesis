@@ -27,11 +27,8 @@ from noesis import channels as ch
 from noesis import prefs
 from noesis.topics import extract_topics
 
-HALF_LIFE_DAYS = 30.0
 RECENCY_HALF_LIFE_DAYS = 3.0
 ACTION_LOOKBACK_DAYS = 180
-CHAT_LOOKBACK_DAYS = 30
-CHAT_WEIGHT = 0.5
 # 操作ごとの (話題への重み, ソースへの重み)
 ACTION_WEIGHTS = {"open": (1.0, 0.5), "like": (3.0, 2.0), "star": (3.0, 2.0), "dislike": (-3.0, -4.0), "hide": (-2.0, -1.0)}
 INTEREST_SCALE = 4.0

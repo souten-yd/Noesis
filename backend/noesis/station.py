@@ -279,14 +279,13 @@ def _chunks(items: list, n: int = 400):
         yield items[i:i + n]
 
 
-def _split_events(db: Session, groups: dict, since: datetime, until: datetime) -> list[tuple[tuple, list]]:
+def _split_events(db: Session, groups: dict) -> list[tuple[tuple, list]]:
     """話題の元（イベントか 1 件の記事）を、((種類, 参照, イベントのまま使えるか, 核の記事 id), 記事の並び) にして返す。
     イベントは「つなぎ」の連結成分なので、A-B-C と鎖でつながっただけで A と C が無関係の巨大な束（60 件・34 社）になることがある。
     そのまま 1 話題にすると、見出し・要約・札・開く記事が別の出来事のものになる（2026-12-02 利用者: 今週の流れの見出しと内容が違う）。
     そこで、束の中で `events.link`（束を作ったのと同じ判定）が直接つながる記事の数が多い記事を核に、核と直接つながる記事だけを 1 話題にし、
     残りは同じ手順で別の話題か 1 件の話題にする。束が丸ごと 1 つの核に収まるときだけ、イベントの題・要約・代表をそのまま使う。"""
-    big = any(kind == "e" and len(m) >= 3 for (kind, _), m in groups.items())
-    pool = events._load(db, since, until) if big else {}      # noqa: SLF001
+    pool = events.load_articles(db, {m.id for (kind, _), ms in groups.items() if kind == "e" and len(ms) >= 3 for m in ms})
     out: list[tuple[tuple, list]] = []
     for (kind, ref), members in groups.items():
         if kind != "e" or len(members) < 3:
@@ -343,7 +342,7 @@ def collect(db: Session, cfg: dict, now: datetime) -> dict[str, list[dict]]:
         key = ("e", eid) if eid in evs else ("a", r.dup_of if r.dup_of in by_id else r.id)
         groups.setdefault(key, []).append(r)
 
-    stories = _split_events(db, groups, since, until)
+    stories = _split_events(db, groups)
     clf = Classifier(cfg["fields"])
     out: dict[str, list[dict]] = {f["id"]: [] for f in clf.fields}
     for (kind, ref, whole, seed), members in stories:

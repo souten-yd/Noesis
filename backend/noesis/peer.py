@@ -38,7 +38,6 @@ from noesis.knowledge.registry import ShardError
 logger = logging.getLogger("noesis.peer")
 
 TOKEN_NAME = "peer_token"
-NEWS_KINDS = "items,entities,events,rels"
 PAGE = 1000
 BUDGET_SECONDS = 25.0
 HTTP_TIMEOUT = 20.0

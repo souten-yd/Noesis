@@ -24,7 +24,7 @@ def run(coro):
 # ------------------------------------------------------------ 実際のコード木
 
 def test_the_route_map_data_is_well_formed():
-    # 目的: id の重複・不明な channel・area・guards・ノードが無い、を持ち込まない
+    # 目的: id の重複・不明な channel・stage・guards・ノードが無い、を持ち込まない
     assert route_map.validate() == []
 
 
@@ -61,6 +61,33 @@ def test_work_in_progress_routes_skip_owner_and_guard_checks():
     assert [r.id for r in route_map.ROUTES if r.status == "wip"] == []      # いまは作成中の道は無い（peer-link は #79 で active）
 
 
+def test_calls_on_the_map_are_real_routes():
+    # 目的: 地図の「この道で呼ばれる API」は登録された経路だけ（消した API が地図に残ると落ちる）
+    # 根拠: 12/25 の整理で 6 本の経路を消した。link-read の一覧は ControlDeck が読みに来る道の正本
+    api = [{"method": "GET", "path": "/api/v1/changes", "file": "x", "deps": set()}]
+    got = rv.check_calls([route(calls=("GET /changes", "GET /atlas/suggest"))], api)
+    assert [(f.target, f.ok) for f in got] == [("r GET /changes", True), ("r GET /atlas/suggest", False)]
+    assert [r.id for r in route_map.ROUTES if r.calls] == ["link-read"]
+
+
+def test_background_loops_match_what_main_starts(tmp_path):
+    # 目的: main.py が起こすのに表（route_map.LOOPS）に無い仕事・表にあるのに起こしていない仕事・関数が無い仕事を落とす
+    # 根拠: 背景の仕事は API でも出口でもないので、他の検査に掛からず地図から漏れる
+    tree = make_tree(tmp_path, {
+        "main.py": """
+            import asyncio
+            from noesis import work
+
+            async def lifespan():
+                tasks = [asyncio.create_task(work.loop()), asyncio.create_task(work.hidden())]
+        """,
+        "work.py": "async def loop():\n    pass\n\nasync def hidden():\n    pass\n\nasync def idle():\n    pass\n",
+    })
+    loops = [route_map.Loop(f, "main.py", "1 分", "ops", "-", "-", "-") for f in ("work.loop", "work.idle", "work.gone")]
+    got = {(f.target, f.check): f.ok for f in rv.check_loops(tree, loops)}
+    assert got == {("work.loop", "loop"): True, ("work.idle", "loop"): False, ("work.gone", "loop"): False, ("work.hidden", "loop_on_map"): False}
+
+
 def test_peer_link_goes_through_the_sync_lan_gate():
     # 目的: Noesis 同士のデータリンク（peer.py）の外向きの通信は egress.lan_sync_client の関所を通り、素の httpx を呼ばない。メタデータのアドレスは断る
     import pytest as _pytest
@@ -85,7 +112,7 @@ def make_tree(tmp_path: Path, files: dict[str, str]) -> Path:
 
 
 def route(**kw):
-    base = dict(id="r", src="user", dst="backend", channel="api", carries="x", guards=(), owner=(), area="ui")
+    base = dict(id="r", src="user", dst="backend", channel="api", carries="x", guards=(), owner=(), stage="screen")
     base.update(kw)
     return route_map.Route(**base)
 

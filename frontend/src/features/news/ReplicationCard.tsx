@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { platformLabel } from "../../api/link";
+import { machine } from "../../api/link";
 import { usePeer } from "../../api/peer";
 import { useOutbox, useOutboxDismiss, useReplDismissNotice, useReplSettings, useReplState, useReplSwitch, type ReplReport, type ReplRole, type ReplState } from "../../api/replication";
 import { useToasts } from "../../stores";
@@ -8,8 +8,6 @@ import { Card, field, ghost, primary, ExpertBlock } from "./settingsUi";
 const when = (iso: string | undefined | null) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "まだありません");
 const num = (n: number) => n.toLocaleString("ja-JP");
 const ROLE: Record<ReplRole, string> = { primary: "正本", replica: "写し", none: "独立" };
-/** 「QNAP『名前』」「Linux『名前』」。種類が分からなければ名前だけ。 */
-export const machine = (platform: string | undefined, name: string | undefined) => [platformLabel(platform), name ? `「${name}」` : ""].filter(Boolean).join("") || "相手";
 const minutes = (sec: number) => (sec < 90 ? `${Math.max(1, Math.round(sec))} 秒` : `${Math.round(sec / 60)} 分`);
 const sum = (r: Record<string, number> | undefined) => Object.values(r ?? {}).reduce((a, b) => a + b, 0);
 

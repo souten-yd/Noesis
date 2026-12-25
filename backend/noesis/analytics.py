@@ -330,17 +330,33 @@ _last_prune = {"at": 0.0}
 
 
 def _prune(db: Session, now: datetime, tz, *, force: bool = False) -> None:
-    """持つ期間を過ぎた時間ごと・語の行を消す（1 時間に 1 回まで。同じトランザクション）。"""
+    """持つ期間を過ぎた時間ごと・語の行を消す（1 時間に 1 回まで。同じトランザクション）。写しも同じ決まりで自分で消すので、墓標は残さない（replication.expire）。"""
     if not force and time.monotonic() - _last_prune["at"] < 3600:
         return
     _last_prune["at"] = time.monotonic()
     hourly_from, topic_day_from, topic_hour_from = _cutoffs(now, tz)
-    db.execute(delete(AnaCount).where(AnaCount.grain == "h", AnaCount.t < hourly_from))
-    db.execute(delete(AnaTopic).where(AnaTopic.grain == "d", AnaTopic.t < topic_day_from))
-    db.execute(delete(AnaTopic).where(AnaTopic.grain == "h", AnaTopic.t < topic_hour_from))
-    db.execute(delete(AnaTopicSrc).where(AnaTopicSrc.t < topic_hour_from))
-    db.execute(delete(AnaEntity).where(AnaEntity.grain == "d", AnaEntity.t < topic_day_from))
-    db.execute(delete(AnaEntity).where(AnaEntity.grain == "h", AnaEntity.t < topic_hour_from))
+    from noesis import replication
+
+    replication.expire(db, "ana_count", "grain = 'h' AND t < :h", {"h": hourly_from}, [(f'["h","{dim}","', f'["h","{dim}","{hourly_from}') for dim in DIMS])
+    cut = {"d": topic_day_from, "h": topic_hour_from}
+    spans = [(f'["{g}","', f'["{g}","{c}') for g, c in cut.items()]
+    for table in ("ana_topic", "ana_entity"):
+        replication.expire(db, table, "(grain = 'd' AND t < :d) OR (grain = 'h' AND t < :h)", cut, spans)
+    replication.expire(db, "ana_topic_src", "t < :h", {"h": topic_hour_from}, [('["', f'["{topic_hour_from}')])
+
+
+def expire_replica() -> None:
+    """写しの側の期限切れの掃除（1 時間に 1 回）。正本は期限で消した行を知らせない（replication.expire）。"""
+    if time.monotonic() - _last_prune["at"] < 3600:
+        return
+    from noesis import events, writer
+
+    def do() -> None:
+        with news_db.session() as db:
+            _prune(db, datetime.now(_UTC), Resolver().tz)
+            events.trim_keys(db)
+            db.commit()
+    writer.run("news.analytics:expire", do, user=False)
 
 
 # ---- 物の集計（ana_entity） ----
@@ -565,6 +581,11 @@ def _now_local(now: datetime | None = None) -> datetime:
     return (now or datetime.now(_UTC)).astimezone(local_tz())
 
 
+def _json_list(values: list[str]):
+    """IN の相手。何千件でも引数は 1 つ（SQLite の引数の上限にかからない）。"""
+    return select(func.json_each(json.dumps(values)).table_valued("value").c.value)
+
+
 def _sum(db: Session, model, col: str, *where) -> int:
     return int(db.scalar(select(func.coalesce(func.sum(getattr(model, col)), 0)).where(*where)) or 0)
 
@@ -662,21 +683,15 @@ def _drop_subsumed(rows: list[dict], ratio: float = 0.8) -> list[dict]:
     """2 語の組でほぼ説明できる 1 語を外す（「jensen」「huang」「jensen huang」が並ぶのを 1 つに）。
     語 A の語の並びが、もっと長い語 B の中に含まれ、B の記事の数が A の ratio 以上なら A を外す。
     2026-11-24 の実データの撮影で、同じ出来事の語が上位を埋めていたため。"""
-    toks = {r["term"]: str(r["term"]).lower().split() for r in rows}
-    keep = []
-    for r in rows:
-        a = toks[r["term"]]
-        covered = False
-        for other in rows:
-            b = toks[other["term"]]
-            if other is r or len(b) <= len(a):
-                continue
-            if any(b[i:i + len(a)] == a for i in range(len(b) - len(a) + 1)) and other["count"] >= ratio * r["count"]:
-                covered = True
-                break
-        if not covered:
-            keep.append(r)
-    return keep
+    toks = [str(r["term"]).lower().split() for r in rows]
+    # 長い語の中の語の並び（連続する一部）→ それを含む語の記事の数の最大。行どうしの総当たり（候補が数千あると数秒かかる）はしない。
+    longer: dict[tuple[str, ...], int] = {}
+    for r, b in zip(rows, toks):
+        for n in range(1, len(b)):
+            for i in range(len(b) - n + 1):
+                part = tuple(b[i:i + n])
+                longer[part] = max(longer.get(part, 0), r["count"])
+    return [r for r, a in zip(rows, toks) if not (tuple(a) in longer and longer[tuple(a)] >= ratio * r["count"])]
 
 
 def _entity_dict(e, score: float | None, cur: int, cur_all: int, mean: float, sd: float, sources: int, spark: list[int]) -> dict:
@@ -780,9 +795,9 @@ def hot_topics(db: Session, kind: str = "", lang: str = "", now: datetime | None
         base: dict[tuple[str, str], dict[str, int]] = defaultdict(dict)
         if cand_terms:
             for term, ch, t, indep in db.execute(select(AnaTopic.term, AnaTopic.channel, AnaTopic.t, func.sum(AnaTopic.indep)).where(
-                    AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to, *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel, AnaTopic.t)):
-                if term in cand_terms:
-                    base[(term, ch)][t] = int(indep or 0)
+                    AnaTopic.grain == "d", AnaTopic.t >= d_from, AnaTopic.t <= d_to, AnaTopic.term.in_(_json_list(list(cand_terms))),
+                    *_conds(AnaTopic, kinds, lang)).group_by(AnaTopic.term, AnaTopic.channel, AnaTopic.t)):
+                base[(term, ch)][t] = int(indep or 0)
         srcs: dict[str, int] = {}
         srcs_ch: dict[tuple[str, str], int] = {}
         if cand_terms:

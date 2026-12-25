@@ -10,6 +10,7 @@
   5. LLM の入口: llm.py の外から llm._post・_post_gateway・_complete_* を呼ばない・"/chat/completions" を持たない。
      llm.complete・llm_task.ask・llm.trial_complete を呼ぶファイルは、地図の llm のルートの owner であること
   6. 外部プロセス: subprocess・os.system・os.popen・asyncio.create_subprocess_* を使うのは proc.py だけ。shell=True はどこでも使わない
+  7. 地図の calls（呼ばれる API）が実在する・背景の仕事の表（LOOPS）が main.py の起動と一致する
 
 既知の不合格は KNOWN_GAPS に（理由と直す担当つきで）明示する。黙って許さない: 直ったのに残っている項目も不合格にする。
 根拠: 2026-11-30 利用者「関所を通っていない道を直し、検査を入れる」（調査の「関所を通っていない道の候補 8 つ」）。
@@ -19,6 +20,7 @@ from __future__ import annotations
 import ast
 import sys
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from noesis import route_map
@@ -135,11 +137,13 @@ def _dotted(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-def _tree(path: Path) -> ast.AST | None:
+@lru_cache(maxsize=None)
+def _nodes(text: str) -> tuple[ast.AST, ...]:
+    """構文木の全部の節。同じファイルを検査ごとに解析し直さない（1 回の verify で同じ中身は 1 回。verify の後で捨てる）。"""
     try:
-        return ast.parse(_read(path))
+        return tuple(ast.walk(ast.parse(text)))
     except SyntaxError:
-        return None
+        return ()
 
 
 def find_marker(text: str, markers) -> tuple[str, int] | None:
@@ -154,12 +158,8 @@ def find_marker(text: str, markers) -> tuple[str, int] | None:
 
 def _imported_files(text: str, root: Path) -> list[Path]:
     """owner のファイルが import する noesis のモジュールのファイル（1 段）。"""
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return []
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in _nodes(text):
         if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 and node.module.startswith("noesis"):
             names.add(node.module)
             names.update(f"{node.module}.{a.name}" for a in node.names)
@@ -175,10 +175,7 @@ def _imported_files(text: str, root: Path) -> list[Path]:
 
 
 def _calls(path: Path):
-    tree = _tree(path)
-    if tree is None:
-        return
-    for node in ast.walk(tree):
+    for node in _nodes(_read(path)):
         if isinstance(node, ast.Call):
             yield node
 
@@ -306,6 +303,62 @@ def check_api(routes, api: list[dict], public: dict[str, str] | None = None) -> 
     return out
 
 
+def check_calls(routes, api: list[dict]) -> list[Finding]:
+    """地図が「この道で呼ばれる」と書く API が、実際に登録されていること（消した経路が地図に残らない）。"""
+    have = {f"{row['method']} {row['path'].removeprefix('/api/v1')}" for row in api}
+    return [Finding(f"{r.id} {call}", "api_call", call in have, "登録された経路" if call in have else "地図に書かれた経路がありません（直すか消す）")
+            for r in active(routes) for call in r.calls]
+
+
+# ---- 背景の仕事
+def _started(path: Path) -> dict[str, str]:
+    """ファイルが起こしている仕事 {"モジュール.関数": 起こし方}。create_task(x(...))・Thread(target=self.x) を読む。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    here = path.stem
+    imported = {a.asname or a.name: node.module.rsplit(".", 1)[-1] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module and node.module != "noesis"
+                for a in node.names}
+    out: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _dotted(node.func).rsplit(".", 1)[-1]
+        if name == "create_task" and node.args and isinstance(node.args[0], ast.Call):
+            target = _dotted(node.args[0].func)
+        elif name == "Thread":
+            target = next((_dotted(k.value) for k in node.keywords if k.arg == "target"), "")
+        else:
+            continue
+        if not target:
+            continue
+        head, _, tail = target.rpartition(".")
+        module = here if head in ("", "self") else head.rsplit(".", 1)[-1]
+        out[f"{imported.get(target, module)}.{tail}"] = name
+    return out
+
+
+def check_loops(root: Path = REPO, loops=None) -> list[Finding]:
+    """背景の仕事の表（route_map.LOOPS）と、起こす側のコードの突き合わせ: main.py が起こすのに表に無いもの・表にあるのに起こしていない／関数が無いもの。"""
+    loops = route_map.LOOPS if loops is None else loops
+    pkg = root / "backend" / "noesis"
+    cache: dict[str, dict[str, str]] = {}
+
+    def started(rel: str) -> dict[str, str]:
+        if rel not in cache:
+            cache[rel] = _started(pkg / rel) if (pkg / rel).is_file() else {}
+        return cache[rel]
+
+    out: list[Finding] = []
+    for loop in loops:
+        module, _, func = loop.func.partition(".")
+        src = pkg / f"{module}.py"
+        defined = src.is_file() and any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == func for n in ast.walk(ast.parse(src.read_text(encoding="utf-8"))))
+        ok = defined and loop.func in started(loop.started)
+        out.append(Finding(loop.func, "loop", ok, f"{loop.started} が起こす" if ok else f"{'関数がありません' if not defined else loop.started + ' が起こしていません'}（route_map.LOOPS を直す）"))
+    listed = {loop.func for loop in loops}
+    out += [Finding(name, "loop_on_map", False, "main.py が起こす背景の仕事が route_map.LOOPS にありません") for name in sorted(set(started("main.py")) - listed)]
+    return out
+
+
 # ---- 外への通信
 def network_calls(path: Path) -> list[tuple[int, str]]:
     return [(node.lineno, _dotted(node.func)) for node in _calls(path)
@@ -406,11 +459,15 @@ def verify(routes=None, root: Path = REPO, *, api=None, purposes=None, known=Non
     findings = check_owners(routes, root)
     findings += check_purposes(routes, actual_purposes() if purposes is None else purposes)
     findings += check_guards(routes, root)
-    findings += check_api(routes, collect_api() if api is None else api, public)
+    api = collect_api() if api is None else api
+    findings += check_api(routes, api, public)
+    findings += check_calls(routes, api)
+    findings += check_loops(root)
     findings += check_egress(routes, root, allowed=allowed)
     findings += check_egress_claims(routes)
     findings += check_llm(routes, root)
     findings += check_subprocess(routes, root)
+    _nodes.cache_clear()
     return _apply_known(findings, KNOWN_GAPS if known is None else known)
 
 

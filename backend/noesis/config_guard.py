@@ -26,7 +26,6 @@ GUARDED = ("sources", "connectors", "channels")
 SOURCE_LISTS = ("rss", "pages", "github", "codeberg", "reddit", "discourse")
 HALF_AND_AT_LEAST = 3          # 半分以下になり、かつこの件数以上減る
 DROP_AT_LEAST = 50             # 半分でなくても、これだけ減る
-NAMES = {"sources": "取得先（sources）", "connectors": "取得の入口（connectors）", "channels": "検索テーマ（channels）"}
 
 
 def item_count(name: str, doc: object) -> int:

@@ -2,7 +2,7 @@
   ③概念との結び: 引用がチャンクの原文にあるときだけ受ける・冪等・engineering と software の文書だけ・日英の別名 ④概念の札・名前引き ⑤鍵の範囲（金庫の文書から来た根拠は件数にも入れない）
   ⑥古い DB への移行・repl_log ⑦廃止した NDL の部品（books 分野・atlas.* の仕事・消した API）が戻らない・古い設定が残っても起動が落ちない。
 根拠: 2026-12-13 利用者「国会図書館関係のコードは不要」で NDL 専用の部分（本・段・優先・選別・ページ・需要・項目・取得・取り除き）を削除した。残したのは ControlDeck の simbench・simrefs が
-  engineering・software の文書を概念へ結ぶのに使う部分（POST /atlas/mentions・GET /atlas/concepts/lookup・POST /atlas/concepts/bulk・概念の札・taxonomy）。AGENTS.md（連携の鍵・秘密）。
+  engineering・software の文書を概念へ結ぶのに使う部分（POST /atlas/mentions・GET /atlas/concepts/lookup・POST /atlas/concepts/bulk・概念の札）。AGENTS.md（連携の鍵・秘密）。
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from noesis import atlas, auth, db as news_db, jobs
-from noesis.db import DocClass, Entity, EntityAlias, KnowledgeMention
+from noesis.db import Entity, EntityAlias, KnowledgeMention
 from noesis.knowledge import intake, pool, registry
 
 A = "/api/v1/atlas"
@@ -59,36 +59,12 @@ def test_only_link_token_can_use_atlas_api(client):
     anon = TestClient(client.app)
     read = TestClient(client.app)
     read.headers.update({"Authorization": "Bearer " + auth.create_token(1, "r", scope="read")["token"]})
-    paths = [("GET", f"{A}/taxonomy"), ("GET", f"{A}/suggest?q=a"), ("GET", f"{A}/concepts/1"), ("GET", f"{A}/concepts/lookup?name=a"), ("POST", f"{A}/mentions"), ("POST", f"{A}/concepts/bulk")]
+    paths = [("GET", f"{A}/concepts/1"), ("GET", f"{A}/concepts/lookup?name=a"), ("POST", f"{A}/mentions"), ("POST", f"{A}/concepts/bulk")]
     for who in (anon, read):
         for method, path in paths:
             assert who.request(method, path, json={} if method == "POST" else None).status_code in (401, 403), (method, path)
-    assert client.get(f"{A}/taxonomy").status_code in (401, 403)      # session の管理者でも
-    assert cd(client).get(f"{A}/taxonomy").status_code == 200
-
-
-# ---- ② 体系 ----
-
-def test_taxonomy_is_two_level_with_counts(client):
-    """分野 12・小分野 84（parent_id）。件数は分類された文書（docs）と結ばれた概念（concepts）。名前と説明は自分たちの言葉。
-    NDC の記号の行は書き手が無くなった（NDL の削除）ので空。"""
-    c = cd(client)
-    t = c.get(f"{A}/taxonomy?scheme=field").json()
-    top = {n["code"]: n for n in t["nodes"]}
-    assert len(top) == 12 and sum(len(n["children"]) for n in top.values()) == 84
-    assert all("books" not in n and "readable" not in n for n in top.values())
-    assert {c_["parent_id"] for c_ in top["electrical"]["children"]} == {top["electrical"]["id"]}
-    for f in atlas.FIELDS:
-        assert f["label"] and f["desc"] and "日本十進分類" not in f["desc"]
-    assert c.get(f"{A}/taxonomy?scheme=bad").status_code == 422
-    assert c.get(f"{A}/taxonomy?scheme=ndc").json()["nodes"] == []
-    ident = doc("simbench:x1")
-    assert post(c, [mention(ident, "第一章 變壓器の原理")]).json()["created"] == 1
-    with news_db.session() as db:
-        db.add(DocClass(shard="engineering", doc_ident=ident, scheme="field", code="electrical", basis="inferred"))
-        db.commit()
-    el = {n["code"]: n for n in c.get(f"{A}/taxonomy").json()["nodes"]}["electrical"]
-    assert el["docs"] == 1 and el["concepts"] == 1
+    assert client.get(f"{A}/concepts/lookup?name=a").status_code in (401, 403)      # session の管理者でも
+    assert cd(client).get(f"{A}/concepts/lookup?name=a").status_code == 200
 
 
 # ---- ③ 概念との結び ----
@@ -156,7 +132,7 @@ def test_mentions_aliases_join_ja_en_names_into_one_concept(client):
 
 # ---- ④ 概念の札・名前引き ----
 
-def test_concept_card_and_suggest(client):
+def test_concept_card_and_lookup(client):
     a, b = doc("simbench:c1"), doc("simbench:c2")
     c = cd(client)
     for ident in (a, b):
@@ -165,12 +141,9 @@ def test_concept_card_and_suggest(client):
         eid = db.scalar(select(Entity.id).where(Entity.type == "concept"))
     card = c.get(f"{A}/concepts/{eid}").json()
     assert card["name"] == "変圧器" and card["docs"] == 2 and card["mentions"][0]["quote"].startswith("第一章") and card["wiki"] is None
-    sg = c.get(f"{A}/suggest?q=變壓器").json()      # 新旧字体を寄せて引く（概念の名前は新字体で入っている）
-    assert [x["id"] for x in sg["concepts"]] == [eid] and sg["concepts"][0]["docs"] == 2
-    assert c.get(f"{A}/suggest?q=").json() == {"concepts": []}
     assert c.get(f"{A}/concepts/99999").status_code == 404
     assert [m["name"] for m in c.get(f"{A}/concepts/lookup?name=変圧器").json()["matches"]] == ["変圧器"]      # 名前引き（辞書の ControlDeck の simbench が使う口）
-    for gone in (f"{A}/books", f"{A}/progress", f"{A}/status", f"{A}/concepts/{eid}/books", "/api/v1/knowledge/books/1/page/1"):
+    for gone in (f"{A}/taxonomy", f"{A}/suggest?q=a", f"{A}/fields/electrical/concepts", f"{A}/books", f"{A}/progress", f"{A}/status", f"{A}/concepts/{eid}/books", "/api/v1/knowledge/books/1/page/1"):
         assert c.get(gone).status_code in (404, 405), gone      # 削除した NDL 専用の API は戻っていない
     assert c.post("/api/v1/knowledge/demand", json={"idents": ["x"]}).status_code in (404, 405)
     assert c.post(f"{A}/classes", json={}).status_code in (404, 405)
@@ -191,28 +164,21 @@ def seed_concepts(client):
         db.flush()
         db.add(KnowledgeMention(shard="engineering", doc_ident=ident, chunk_ord=1, entity_id=pub.id, role="mention", quote="秘", sensitivity="confidential", ai_use="local_only", created="x"))
         db.add(KnowledgeMention(shard="engineering", doc_ident=ident, chunk_ord=0, entity_id=sec.id, role="mention", quote="秘", sensitivity="confidential", ai_use="local_only", created="x"))
-        db.add(DocClass(shard="engineering", doc_ident=ident, scheme="field", code="electrical", basis="inferred"))
         db.commit()
         return pub.id, sec.id
 
 
 def test_atlas_reads_are_scoped_by_token_and_hide_vault_evidence(client):
-    """範囲の外（金庫）の文書から来た根拠は、概念の札・分野の概念・提案・分野の木のどこにも、件数にも入れない。金庫の概念は存在も出さない（404）。
+    """範囲の外（金庫）の文書から来た根拠は、概念の札のどこにも、件数にも入れない。金庫の概念は存在も出さない（404）。
     include_vault=true は、vault を許した連携の鍵だけ（無ければ 403）。許した鍵が明示すれば見える。"""
     pub, sec = seed_concepts(client)
     c, v = cd(client), vault_client(client)
     card = c.get(f"{A}/concepts/{pub}").json()
     assert card["docs"] == 1 and len(card["mentions"]) == 1 and all(m["quote"] != "秘" for m in card["mentions"]) and c.get(f"{A}/concepts/{sec}").status_code == 404
-    assert [x["name"] for x in c.get(f"{A}/fields/electrical/concepts").json()["concepts"]] == ["変圧器"]
-    assert [x["name"] for x in c.get(f"{A}/suggest?q=機密").json()["concepts"]] == []
-    assert {n["code"]: n for n in c.get(f"{A}/taxonomy").json()["nodes"]}["electrical"]["concepts"] == 1
     assert c.get(f"{A}/concepts/{pub}?include_vault=true").status_code == 403
     assert len(v.get(f"{A}/concepts/{pub}").json()["mentions"]) == 1
     assert len(v.get(f"{A}/concepts/{pub}?include_vault=true").json()["mentions"]) == 2
     assert v.get(f"{A}/concepts/{sec}?include_vault=true").json()["name"] == "機密の手法"
-    assert sorted(x["name"] for x in v.get(f"{A}/fields/electrical/concepts?include_vault=true").json()["concepts"]) == ["変圧器", "機密の手法"]
-    assert [x["name"] for x in v.get(f"{A}/suggest?q=機密&include_vault=true").json()["concepts"]] == ["機密の手法"]
-    assert {n["code"]: n for n in v.get(f"{A}/taxonomy?include_vault=true").json()["nodes"]}["electrical"]["concepts"] == 2
 
 
 def test_mentions_inherit_document_policy_and_keep_quote_modern(client, monkeypatch):
@@ -258,33 +224,20 @@ def test_old_db_gets_jobs_target_column_and_tables_are_replicated(isolated_data)
     assert "trg_repl_jobs_i" not in trig
 
 
-def test_taxonomy_changes_reach_repl_log(isolated_data):
-    from noesis import replication
-
-    with news_db.session() as db:
-        atlas.ensure_fields(db)
-        assert atlas.ensure_fields(db) == 0      # 冪等
-        db.commit()
-    con = replication.ro()
-    try:
-        n = con.execute("SELECT COUNT(*) FROM repl_log WHERE tbl = 'taxonomy'").fetchone()[0]
-    finally:
-        con.close()
-    assert n == 96      # 分野 12 + 小分野 84
-
-
 def test_mentions_table_is_sensitivity_scoped_for_replication(isolated_data):
     """knowledge_mentions は区分つきの表として同期する（許されない写しへ金庫の根拠を渡さない）。古い DB にも列が足される。"""
     from noesis import replication
 
     assert "knowledge_mentions" in replication.SENS_TABLES
     with news_db.engine().begin() as conn:
+        conn.exec_driver_sql("DROP INDEX ix_knowledge_mentions_restricted")      # 公開でない行だけの索引も、古い DB には無い
         conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN sensitivity")
         conn.exec_driver_sql("ALTER TABLE knowledge_mentions DROP COLUMN quote_modern")
     news_db.forget_engines()
     with news_db.engine().connect() as conn:
         cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(knowledge_mentions)")}
-    assert {"sensitivity", "ai_use", "quote_modern"} <= cols
+        names = {r[1] for r in conn.exec_driver_sql("PRAGMA index_list(knowledge_mentions)")}
+    assert {"sensitivity", "ai_use", "quote_modern"} <= cols and "ix_knowledge_mentions_restricted" in names
 
 
 # ---- ⑦ 廃止した NDL の部品 ----

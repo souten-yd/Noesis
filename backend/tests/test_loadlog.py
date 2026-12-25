@@ -1,7 +1,7 @@
 """負荷の計測（loadlog.py）と、追う側の周辺（取得の停止・辺の差分）の試験。
 
 目的: ①保持（日数・大きさの上限）が守られる ②計測そのものが軽い（1 点・1 問い合わせあたりの時間の上限）③SQL・処理の時間と回数が数えられ、値（利用者のデータ）は記録されない
-④追う側では自分の自動取得を止める設定が効く（既定は止める＝同じ記事を 2 回取りに行かない）⑤辺（rels）は名指しのときだけ配られ、前の版の DB にも変更の記録が足される・機密は許可が無ければ出ない。
+④追う側では自分の自動取得を止める設定が効く（既定は止める＝同じ記事を 2 回取りに行かない）⑤辺（rels）の配りはやめた: 名指しされても空で返し、前の版の DB に残る trigger と記録は消える。
 根拠: 2026-11-30 利用者の依頼（QNAP は低い CPU。「計測の自分のコストも記録する」・「follower にしたら自分の取得を止めるかを設定で選ぶ。既定は止める」）。
 """
 from __future__ import annotations
@@ -184,25 +184,22 @@ def _seed_graph():
         db.commit()
 
 
-def test_rels_only_when_named_and_sensitivity_filtered(client):
-    _seed_graph()
-    with news_db.session() as db:
-        assert {c["kind"] for c in changes.feed(db)["changes"]} == {"entities"}      # 既定（ControlDeck）の形は変えない
-        pub = changes.feed(db, kinds=["rels"], sens=frozenset({"public"}))["changes"]
-        every = changes.feed(db, kinds=["rels"])["changes"]
-    assert len(pub) == 1 and len(every) == 2
-    assert {"subject_id", "object_id", "type", "confidence", "sensitivity"} <= set(every[0]["data"])
-
-
-def test_rels_are_seeded_for_a_db_from_an_older_version(client):
+def test_retired_rels_are_not_delivered_and_old_triggers_are_cleaned(client):
+    """目的: kinds=rels を名指しする古い追う側（0.2.6）はエラーにならず空を受け取る。前の版の DB に残る辺の trigger と記録は開いたときに消え、辺を書いても記録が増えない。
+    根拠: 12/25 の整理。0.2.7 からの写しは /replication/changes を使い、ControlDeck の kinds に rels は無い。"""
     from sqlalchemy import text
 
     _seed_graph()
     with news_db.engine().begin() as conn:
-        conn.execute(text("DELETE FROM change_log WHERE kind = 'rels'"))      # 辺の記録が無かった版の DB
+        conn.execute(text("CREATE TRIGGER trg_chg_relationships_ins AFTER INSERT ON relationships BEGIN SELECT 1; END"))
+        conn.execute(text("INSERT INTO change_log (kind, ref_id, op, at) VALUES ('rels', 1, 'upsert', '2026-12-01T00:00:00Z')"))
         changes.install(conn)
-        assert conn.execute(text("SELECT COUNT(*) FROM change_log WHERE kind = 'rels'")).scalar() == 2
-        conn.execute(text("DELETE FROM relationships WHERE type = 'uses' AND confidence > 0"))
+        assert conn.execute(text("SELECT COUNT(*) FROM change_log WHERE kind = 'rels'")).scalar() == 0
+        assert conn.execute(text("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_chg_relationships%'")).scalar() == 0
+        conn.execute(text("UPDATE relationships SET confidence = 0.5"))
+        assert conn.execute(text("SELECT COUNT(*) FROM change_log WHERE kind = 'rels'")).scalar() == 0
     with news_db.session() as db:
-        ch = changes.feed(db, kinds=["rels"])["changes"]
-    assert {c["op"] for c in ch} == {"delete"}      # 消えた辺は墓標で伝わる
+        assert {c["kind"] for c in changes.feed(db)["changes"]} == {"entities"}
+        old = changes.feed(db, kinds=["rels"])
+        assert old["changes"] == [] and old["has_more"] is False
+        assert {c["kind"] for c in changes.feed(db, kinds=["items", "entities", "events", "rels"])["changes"]} == {"entities"}

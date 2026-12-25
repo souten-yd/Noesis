@@ -16,6 +16,8 @@ export interface PairingStart { code: string; expires_at: string; expires_in: nu
 export type Platform = "qnap" | "linux";
 /** 「QNAP」「Linux」の表示（相手や自分の platform。空・知らない値は出さない）。 */
 export const platformLabel = (p: string | undefined): string => (p === "qnap" ? "QNAP" : p === "linux" ? "Linux" : "");
+/** 「QNAP『名前』」「Linux『名前』」。種類が分からなければ名前だけ。殻の帯（ReplicaBanner）も使うので、設定のカードではなくここに置く（カードごと入口の束に入れない）。 */
+export const machine = (platform: string | undefined, name: string | undefined) => [platformLabel(platform), name ? `「${name}」` : ""].filter(Boolean).join("") || "相手";
 /** この Noesis が動いている場所（/health。認証なし）。 */
 export const useOwnPlatform = () => useQuery({ queryKey: ["health"], queryFn: () => api<{ platform?: string }>("/health"), staleTime: 300_000 });
 

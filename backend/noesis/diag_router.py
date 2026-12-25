@@ -4,11 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from noesis import diagnostics, rest
+from noesis import diagnostics, rcache
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
 from noesis.auth import require_admin
@@ -18,8 +18,8 @@ router = APIRouter(prefix="/diagnostics", tags=["diagnostics"])
 
 
 @router.get("")
-def get_diagnostics(user: User = Depends(require_admin), db: Session = Depends(get_news_db)):
-    return diagnostics.build(db)
+def get_diagnostics(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_news_db)):
+    return rcache.json_response(request, diagnostics.build(db))
 
 
 @router.get("/notice")
@@ -45,19 +45,6 @@ async def flush_now(user: User = Depends(require_admin)):
     from noesis import writer
 
     return await asyncio.to_thread(writer.flush, "manual")
-
-
-@router.get("/write-status")
-def write_status(user: User = Depends(require_admin)):
-    """未書き出しの量（件数・見積りのバイト）と最後に書いた時刻・次の予定・間隔と上限。読むだけ（書かない）。"""
-    from noesis import writer
-
-    return writer.get().status()
-
-
-@router.get("/rest")
-def get_rest(user: User = Depends(get_current_user)):
-    return rest.state()
 
 
 @router.post("/search/rebuild")

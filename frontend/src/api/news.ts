@@ -1,5 +1,5 @@
 /** ニュースの専門ページ API の型と取得。backend/noesis/router.py と対になる。 */
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 
 export type NewsKind = "release" | "news" | "model" | "forum" | "reddit" | "event";
@@ -176,13 +176,16 @@ export interface RefreshResult { started: boolean; reason: string; new?: number;
 
 const key = ["news"] as const;
 
-export function useNewsItems(query: NewsQuery, enabled = true, refetchMinutes = 0) {
+/** keep: 条件（探す語など）が変わっても、次の結果が届くまで前の結果を出したままにする（探す画面。骨組みに戻して揺らさない）。
+ *  途中でやめた問い合わせ（打ち直し・画面を離れた）は signal で取り消す（古い問い合わせが新しい問い合わせの前に並ばない）。 */
+export function useNewsItems(query: NewsQuery, enabled = true, refetchMinutes = 0, keep = false) {
   return useInfiniteQuery({
     queryKey: [...key, "items", query],
     enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
     refetchInterval: refetchMinutes > 0 ? refetchMinutes * 60_000 : false,
     initialPageParam: "",
-    queryFn: ({ pageParam }) => {
+    queryFn: ({ pageParam, signal }) => {
       const p = new URLSearchParams({ view: query.view, limit: "24" });
       if (query.kinds) p.set("kind", query.kinds);
       if (query.q.trim()) p.set("q", query.q.trim());
@@ -191,7 +194,7 @@ export function useNewsItems(query: NewsQuery, enabled = true, refetchMinutes = 
       if (query.source) p.set("source", query.source);
       if (query.channel) p.set("channel", query.channel);
       if (pageParam) p.set("before", pageParam);
-      return api<NewsPage>(`/news/items?${p}`);
+      return api<NewsPage>(`/news/items?${p}`, { signal });
     },
     getNextPageParam: (last) => last.next ?? undefined,
     staleTime: 30_000,
@@ -204,8 +207,9 @@ export const useNewsTrends = () =>
   useQuery({ queryKey: [...key, "trends"], queryFn: () => api<NewsTrends>("/news/trends?days=14"), staleTime: 60_000 });
 export const useNewsProfile = () =>
   useQuery({ queryKey: [...key, "profile"], queryFn: () => api<NewsProfile>("/news/profile"), staleTime: 30_000 });
-export const useNewsHome = () =>
-  useQuery({ queryKey: [...key, "home"], queryFn: () => api<NewsHome>("/news/home"), staleTime: 30_000 });
+/** 放送のホーム（古い 5 デザインの中身）。新しい「今週」は使わないので、そのときは呼ばない（enabled=false）。 */
+export const useNewsHome = (enabled = true) =>
+  useQuery({ queryKey: [...key, "home"], queryFn: () => api<NewsHome>("/news/home"), staleTime: 30_000, enabled });
 export const useNewsChannels = () =>
   useQuery({ queryKey: [...key, "channels"], queryFn: () => api<ChannelsResponse>("/news/channels"), staleTime: 15_000 });
 export const useNewsPrefs = () =>
@@ -467,15 +471,18 @@ export interface EntityDetail {
   facts: EntityFact[]; related: { id: number; name: string; type: EntityType; count: number }[];
 }
 export interface EntityQuery { q: string; type: string; days: number; sort: "count" | "recent" }
-export const useEntities = (query: EntityQuery) =>
+/** keep: 語が変わっても次の結果まで前の結果を残す。enabled: 名前引き（地図・見張り）は語が空のあいだ呼ばない。 */
+export const useEntities = (query: EntityQuery, keep = false, enabled = true) =>
   useQuery({
     queryKey: ["entities", query],
-    queryFn: () => {
+    enabled,
+    placeholderData: keep ? keepPreviousData : undefined,
+    queryFn: ({ signal }) => {
       const p = new URLSearchParams({ sort: query.sort, limit: "100" });
       if (query.q.trim()) p.set("q", query.q.trim());
       if (query.type) p.set("type", query.type);
       if (query.days) p.set("days", String(query.days));
-      return api<EntityList>(`/entities?${p}`);
+      return api<EntityList>(`/entities?${p}`, { signal });
     },
     staleTime: 15_000,
   });

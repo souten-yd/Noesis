@@ -19,8 +19,9 @@ export interface OutboxOp { id: string; at: string; kind: string; method: string
 const KEY = ["replication"] as const;
 /** 切り替えの最中は 3 秒、ふだんは 15 秒ごとに読む（進み具合を見せる）。 */
 export const useReplState = () => useQuery({ queryKey: [...KEY, "state"], queryFn: () => api<ReplState>("/replication/state"), refetchInterval: (q) => (q.state.data?.switching || q.state.data?.fence ? 3000 : 15000) });
-/** 全部の利用者の画面の上の帯。写し・切り替え中・書き込み停止中のときだけ中身がある。 */
-export const useReplBanner = () => useQuery({ queryKey: [...KEY, "banner"], queryFn: () => api<ReplBanner>("/replication/banner"), refetchInterval: (q) => (q.state.data?.role === "replica" || q.state.data?.fence || q.state.data?.switching ? 5000 : 30000), staleTime: 4000 });
+/** 全部の利用者の画面の上の帯。写し・切り替え中・書き込み停止中のときだけ中身がある。
+ *  どの画面でも読み続けるので、落ち着いた写し（送る待ち 0）は 20 秒ごと。切り替え中・書き込み停止中・送る待ちがある間だけ 5 秒ごと（以前は写しなら常に 5 秒）。 */
+export const useReplBanner = () => useQuery({ queryKey: [...KEY, "banner"], queryFn: () => api<ReplBanner>("/replication/banner"), refetchInterval: (q) => { const b = q.state.data; return b?.fence || b?.switching || (b?.pending ?? 0) > 0 ? 5000 : b?.role === "replica" ? 20000 : 30000; }, staleTime: 4000 });
 export const useOutbox = (enabled: boolean) => useQuery({ queryKey: [...KEY, "outbox"], queryFn: () => api<{ counts: ReplMe["outbox"]; ops: OutboxOp[] }>("/replication/outbox"), enabled, refetchInterval: 30000 });
 
 function useAct<T, V = void>(fn: (v: V) => Promise<T>) {

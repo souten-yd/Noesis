@@ -1,29 +1,14 @@
 """物（entities）の API（/api/v1/entities）。ログインした利用者が読む。読むだけ（書き込みは Write Coordinator のまとめ書きだけ）。"""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from noesis import entities, things_router
-from noesis.kg_router import scopes_for
-from noesis.auth import AuthUser as User
-from noesis import mapgrav
-from noesis.auth import current_user as get_current_user
-from noesis.db import get_news_db
+from noesis import things_router
 
 router = APIRouter(prefix="/entities", tags=["entities"])
 
 
-@router.get("")
-def list_entities(q: str = Query("", max_length=100), type: str = Query("", max_length=16), days: int = Query(0, ge=0, le=3650),
-                  sort: str = Query("count", pattern="^(count|recent)$"), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0, le=100000),
-                  confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
-    """物の一覧。q（名前・別名の部分一致）・type（種類）・days（その日数のうちに記事が出た物）・sort（count＝記事の数・recent＝最近出た順）。"""
-    found = entities.list_entities(db, q=q, kind=type, days=days, sort=sort, limit=limit, offset=offset, scopes=scopes_for(user, confidential))
-    if q.strip() and offset == 0:      # 検索で当たった回数（地図の点の大きさの材料。メモリで数えてまとめ書き）
-        mapgrav.note_search([int(i["id"]) for i in found.get("items", [])])
-    return found
-
-
+# 一覧は /things と同じ関数（名前・別名の部分一致・種類・期間・並び）。画面の Things の一覧はこの道を呼ぶ
+router.add_api_route("", things_router.list_things, methods=["GET"])
 # 旧い名前: GET /entities/{id} は GET /things/{id} と同じ関数（entities.detail）。ControlDeck の noesis_view が呼ぶので残す。画面は /things/{id} を使う
 router.add_api_route("/{entity_id}", things_router.get_thing, methods=["GET"], include_in_schema=False)

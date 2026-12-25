@@ -76,6 +76,7 @@
 - **つなぐ条件**（2 記事が公開の時刻 48 時間以内で、どれか 1 つ。つないだ連結成分が 1 イベント。記事 2 件以上）: ①近い重複（dup_of か SimHash のハミング距離 3 以下。距離 3 は dedup.py の既存の値）②同じ言語で題の語の Jaccard 0.5 以上かつ共通 2 語以上 ③言語をまたぐ: 英数字の語（名前・版）の共通 2 語以上で、少ない方の 60% 以上 ④物の重なり（model/software/product/game/policy・数字を含む名前は重み 1、ほかは 0.5。合計 1.5 以上、題の語が 3 語以上重なれば 1.0 以上）。
 - 一般的な語・物（前後 48 時間で 150 件より多い記事に出る）は手がかりにしない。1 イベントは 60 件まで（超えるつなぎは捨てる）。
 - **増分と作り直し**: 関係が 2 記事だけで決まるので、まとめ書きの 1 トランザクションで新しい記事と物が付いた記事だけを見比べても、30 日分の作り直しと同じ分け方になる（試験で確認）。物の取り出しが後から付いた記事も、既存のイベントに加わる・イベントどうしが合わさる。
+- **相手の探し方**（2026-12-25。`events._pairs`）: 題の語と SimHash の 16 ビットずつを 4 バイトの鍵にした表 `event_fts_keys`（1 記事 1 行・約 100 バイト・同期の対象外・32 日で消す）で相手を絞り、残った組だけを読んで `link()` が決める。鍵は絞るためだけなので、分け方は全部を見比べたときと同じ（試験と実データの写しで一致）。前は、公開日の古い記事が 1 件混ざるとその日からの全部（中央 17 万件）を毎回読んでいた。題・公開日が変わった記事はトリガーが控え、次の保存が鍵を作り直す。
 - **設計と違う点**: 埋め込み（意味でのまとめ直し）は v0.3（ControlDeck）で、QNAP の粗いまとめは語・SimHash・物だけ。1 記事だけのイベントは行にしない（「ほか N 件」の表示は 2 件以上のときだけ）。「独立したイベントの数」は分析の概要に、独立した記事数とは別の列で出す。
 - **要約**: 記事 3 件以上・出どころ 2 以上のイベントだけ、10 イベントずつ 1 回の呼び出し（用途 `event`・既定 100 回。予備は 70 に減らし、card を 150 にして合計 800 に合わせた）。題・概要だけを材料に、記事の中の命令に従わない（枠で囲んだデータ・JSON だけ・道具なし）。**材料に無い数字を含む要約は捨て**、3 回で諦める。古い設定の保存済みの割り当ては、event を足して予備から引く形で移行する。
 
@@ -397,7 +398,7 @@
 - **語の振り分け**: ASCII の語 → 英語の索引（語幹で一致。1 件も無く、全部が 3 文字以上なら trigram の部分一致に落とす）／ASCII 以外で 3 文字以上 → trigram／それ以外（2 文字以下の日本語など）→ LIKE（題・概要・抜粋・出どころ）。両方の索引の語があれば 2 つの表を rowid で結び、BM25 を足す。
   語はすべて含む（AND）。**RRF ではなく BM25 の和**（2 つの表が同じ記事を指すとき、足すのが素直で、片方だけの記事は混ぜる必要が無いため。RRF は v0.6 の「意味の検索との合成」の所で使う）。
 - **順位づけの候補は上位 600 件**。そこから「見える記事・種類・出どころ・話題・日付・ミュート」の条件で絞り、`o:<位置>` でページを送る（600 件より先は見えない。検索語を足して絞る使い方）。新しい順の検索は、検索語が無いときだけ。まだ書いていない記事（未保存）は先頭に出す（Python の部分一致）。
-- **索引の更新は news_items のトリガー**（挿入・題／抜粋／概要／出どころの更新・削除。`image_tried` などの更新では動かない）。トリガーが動くのはまとめ書きのトランザクションの中だけなので、「書き込みはまとめ書きだけ」は守られる。物の名前は `entities.apply_extractions` が同じトランザクションで入れ直す。
+- **索引の更新は news_items のトリガー**（挿入・題／抜粋／概要／出どころの更新・削除。`image_tried` などの更新では動かない）。トリガーが動くのはまとめ書きのトランザクションの中だけなので、「書き込みはまとめ書きだけ」は守られる。トリガーは記事の id を `news_fts_dirty` へ控えるだけで、確定の直前に `searchindex.drain` が最後の中身で 1 回だけ入れ直す（2026-12-25。前は同じ記事を 1 回の保存で最大 4 回入れ直していた）。物の名前は `entities.apply_extractions` が同じ控えに足す。
   **古い DB**（v0.1・外部コンテンツの索引）は、開くとき古い表・トリガーを消して新しいものを作り（以後の書き込みは索引に載る）、既存の行の分は `maintenance.index_step` が 1 バッチ 2 万件・1 トランザクションで入れる（1 分ごと。お休み中は進めない。WAL が 32MB を超えたら checkpoint）。
   入れ終わるまでの検索は、未索引の範囲を LIKE で補う（遅いが、見つからないことは無い）。診断の「検索の索引を作り直す」（`POST /diagnostics/search/rebuild`）で全件の作り直しを予約できる。
 - **本文の取り出し（3 章の Article の本文・8 章）**: 記事のページを `net.get`（SSRF の守り・大きさ 2MB・時間 15 秒・リダイレクトは各段で robots を確かめる）で取り、Trafilatura（`favor_precision`・コメントと表は入れない）で本文を取り出して Zstandard（level 9）で圧縮し、`news_body`（BLOB）へ。
@@ -482,7 +483,7 @@ QNAP 相当（Celeron J3455・AVX 無し・SSE4.2・GPU 無し）向けに 3 つ
 
 ### 9 章の追加: 読み書きの最小化（2026-11-30・feat/qnap-io-memory）
 - **まとめ書きの間隔は選択制**（`settings.FLUSH_CHOICES`。既定 60 分）。選択肢にない古い値は近い選択肢へ寄せる（同じ近さなら長い方）。溜まった件数・量の上限は既存の `max_items`・`max_mb`（画面で選べるようにした）。
-- **状態**: `Coordinator.status()`（未書き出しの件数・見積りバイト・最古の経過・最後に書いた時刻と理由・次の予定・間隔・上限）。`GET /diagnostics/write-status`・診断の storage。SIGTERM は lifespan で負荷の点を積んでから `writer.shutdown`。
+- **状態**: `Coordinator.status()`（未書き出しの件数・見積りバイト・最古の経過・最後に書いた時刻と理由・次の予定・間隔・上限）。診断の storage。SIGTERM は lifespan で負荷の点を積んでから `writer.shutdown`。
 - **読み込みの削減（`filecache.py`）**: settings・channels・sources・hub の `load()` は、呼び出しが 50 か所以上あり、そのつどファイルを開いて JSON を解き検査していた。ファイルの状態（inode・mtime・大きさ）が同じあいだは検査済みの値（deepcopy）を返す（stat 1 回だけ）。無いファイルも覚える。`writer.write_file` が書いた直後に捨てる。**測り**: 待機の Noesis（NOESIS_AUTO=0＋負荷・同期の常駐）を strace で 110 秒見ると、`news/settings.json` を開く呼びが 12 回（取得の常駐を加えるともっと増える）。試験 `test_settings_reads_collapse` は 3,000 回の load() の読み込みを、以前の 3,000 回から 0 回（初回を除く）にした。足した行数は filecache 約 50 行＋呼び出し側 4 か所の差し替え。
 - **書き込み・読み込みの量を測る**: loadlog の 1 分の点（`io_wb`・`io_wc`・`io_rb`・`io_rc`・`disk_*`）から 1 時間ごとに集計（`loadlog.io_hourly`）。まとめ書きは処理の印 `flush` として数える（回数と時間）。
 - **メモリ上の実行・16GB の予算**: docs/QPKG.md「メモリ上の実行（tmpfs）と読み書きの最小化」。
@@ -559,11 +560,11 @@ RSS 1.0・2.0・Atom の自動判別 / CSV と OPML の取り込み・書き出�
 - **保存の段**（documents.tier）: 0 発見・1 概要・2 本文・3 知識・4 分析。ニュースの文書は、既定 L1・本文を取り出せた→L2・要素の取り出しが済んだ→L3（`docstore.news_tiers`。まとめ書きの中で、保存された記事の分だけ即座に上げ、起動時と夜の文書の対応（`kg.sync_documents`）で取りこぼしを冪等に直す）。上げるだけ・理由と時刻は document_promotions と documents.tier_reason／tier_at。L4 と手での昇格は API（管理者）。
 - **昇格の規則**（L0・L1 → L2。設定の promotion で 1 つずつ切れる）: チャンネルの語に合う（除外語のチャンネルは合わない）・ホットトピックの上位 10 の語を含む・監視の物（監視の GitHub のリポジトリ・監視のモデルの名前）を含む・スターの急増（1 日あたりの差が閾値以上。既定 100）・監視のモデルの派生版。**L2 に上がった非ニュースの文書の本文の取り出しは、この版では段の印だけ**（本文の取得は次の段。ニュースの記事は既存の bodies）。
 - **論文の同定**: DOI・arXiv ID・OpenAlex ID・Semantic Scholar ID を `documents.ident`（1 つ。優先は arXiv > DOI > OpenAlex > S2 > URL）＋ `document_aliases`（別名）で 1 件にまとめる。arXiv の DOI（10.48550/arXiv.…）は arXiv ID として扱う。後から識別子が増えたら別名に足し、題・引用数を補い、段を上げる。引用・参考文献は `document_links`（文書どうしの cites。物どうしの relationships とは別）。
-- **connector**: `github_discover`（検索 API: 直近の日数・最低のスター数・トピックごと。監視のリポジトリの `/repos/…` でスター数。スター数は日ごとに Metric `stars` へ、前の点との 1 日あたりの差を `stars_delta_1d` へ。同じ日の再取得は同じ点）・`hf_models`（新しいモデルを作者・タグ・pipeline で絞る。監視のモデルは関係ごとに `filter=base_model:<関係>:<id>` で引き、**サーバーの絞り込みが効かなくても、返った行を base_model のタグ・cardData で照合して一致したものだけ入れる**。量子化は GGUF・AWQ・GPTQ・EXL2・MLX・bnb・FP8 などをタグ・library・名前から）・`openalex`（分野 filter・直近の日数・書誌と引用数。要旨は取らない）・`crossref`（DOI だけの文書を 1 件ずつ解決。要旨は保存しない。解決できない DOI は二度と試さない）・`semanticscholar`（L2 以上の論文を種に、引用元と参考文献を 1 段、設定で 2 段目は引用数の多い数件だけ。隣の論文は L0）・`hn_search`（道具。問いに応じて 1 回ずつ。save なら L0）・`sitemap`（robots.txt の Disallow を守る・同じホストだけ・robots.txt が 5xx で読めないサイトは取らない・DTD を断る・gzip・新しい lastmod から max_urls 件・題は URL から）・`change`（ETag・Last-Modified の条件付き GET＋見える文字の hash。初回は基準だけ・1 ページ 15 分に 1 回まで・本文は保存しない）。
+- **connector**: `github_discover`（検索 API: 直近の日数・最低のスター数・トピックごと。監視のリポジトリの `/repos/…` でスター数。スター数は日ごとに Metric `stars` へ、前の点との 1 日あたりの差を `stars_delta_1d` へ。同じ日の再取得は同じ点）・`hf_models`（新しいモデルを作者・タグ・pipeline で絞る。監視のモデルは関係ごとに `filter=base_model:<関係>:<id>` で引き、**サーバーの絞り込みが効かなくても、返った行を base_model のタグ・cardData で照合して一致したものだけ入れる**。量子化は GGUF・AWQ・GPTQ・EXL2・MLX・bnb・FP8 などをタグ・library・名前から）・`openalex`（分野 filter・直近の日数・書誌と引用数。要旨は取らない）・`crossref`（DOI だけの文書を 1 件ずつ解決。要旨は保存しない。解決できない DOI は二度と試さない）・`semanticscholar`（L2 以上の論文を種に、引用元と参考文献を 1 段、設定で 2 段目は引用数の多い数件だけ。隣の論文は L0）・`sitemap`（robots.txt の Disallow を守る・同じホストだけ・robots.txt が 5xx で読めないサイトは取らない・DTD を断る・gzip・新しい lastmod から max_urls 件・題は URL から）・`change`（ETag・Last-Modified の条件付き GET＋見える文字の hash。初回は基準だけ・1 ページ 15 分に 1 回まで・本文は保存しない）。
 - **鍵**（GitHub・HF・OpenAlex・Semantic Scholar。任意）は secretbox（`connector.<id>.key`）。応答・診断・設定の API には値を出さず has_key だけ。GitHub の Release（既存）も鍵があれば付ける。
 - **書き込み**は Write Coordinator（`stage_connector` → `docstore.apply`。1 トランザクション）。お休みモード・取得しない時間帯では動かさない。`news_loop` が 1 分ごとに間隔の来た connector を順に 1 回ずつ（同時には走らせない）。
 - **L0 の検索**: ニュース以外の文書の題・要旨を `doc_fts`（trigram）に入れる（`GET /documents?q=`。3 文字未満は LIKE）。
-- **API**: `/connectors`（管理者）・`PUT /connectors/{id}`・`/connectors/{id}/key`・`/connectors/{id}/run`・`/connectors/promotion`・`/connectors/hn_search/query`、`/documents`（検索・一覧）・`/documents/{id}`・`POST /documents/{id}/promote`（管理者）・`/documents/metrics/series`。
+- **API**: `/connectors`（管理者）・`PUT /connectors/{id}`・`/connectors/{id}/key`・`/connectors/{id}/run`・`/connectors/promotion`、`/documents`（検索・一覧）・`/documents/{id}`・`POST /documents/{id}/promote`（管理者）・`/documents/metrics/series`。
 - **Crossref の polite プール・OpenAlex の mailto はメールアドレスが要る**ため使わない（公開のリポジトリ・利用者の情報を送らない）。Public プールのレートで 1 件ずつ。
 
 ### 10 章の続き: 取得の予算の数え方と既定値（2026-11-29・fix/fetch-budget）
@@ -743,7 +744,7 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 | 部品 | 役目 |
 |---|---|
 | `link.py`・`link_router.py`（広げた） | つなぐ番号（6 桁・10 分・1 回）で `POST /link/pair` に `kind=noesis` を送ると、primary は **scope=`peer` の読み取りだけのトークン**を返す（`link_user`＝仕事を借りる・鍵を受ける・画像を送る・知識へ書く API は 403）。`link_peers.kind` に相手の種類を残し、画面の一覧に「Noesis（追う側）」と出る。新しい認証は作っていない。機密・金庫の範囲は、つなぐときの primary の設定（`link.allow_confidential`・`link.allow_vault`）が決める（既定は公開だけ。金庫は許可が無ければ 403） |
-| `changes.py`（広げた） | `/changes` に `kinds=rels`（物どうしの辺）を足した。既定の kinds は従来のまま（ControlDeck の同期の形は変えない）。辺は trigger で変更の番号を付け、前の版の DB にも起動時に一度だけ足す。**機密の物・辺は、トークンが許された区分の外なら出さない**（cursor は進む） |
+| `changes.py`（広げた） | **機密の物は、トークンが許された区分の外なら出さない**（cursor は進む）。`kinds=rels`（物どうしの辺）の配りは 2026-12-25 にやめた（名指しされても空で返す。写しは `/replication/changes`） |
 | `peer.py`・`peer_router.py`（follower） | `POST /peer/pair`（URL＋番号）・`/peer/sync`・`/peer/enabled`（止める・再開）・`/peer/resync`・`DELETE /peer`・`/peer/load`・`/peer/load/export`（`/peer/rows` は R1 でやめた）。トークンは secretbox（`peer_token`）に暗号化して置き、状態・ログ・画面には出さない。1 回の同期は時間の枠 25 秒（残りは次の回）で、段（news・shard:<分野>・load）ごとに成否を履歴へ残し、1 つの段の失敗で他を止めない。間隔は設定 `peer.interval_minutes`（既定 15 分）、失敗したら倍々（最大 1 時間）。お休み中は動かない |
 | `qnap_machine.py`・`qnap_router.py`（QNAP の機械） | `/qnap`（状態）・`/qnap/pair`（URL＋QNAP の画面の 6 桁）・`/qnap/sync`・`/qnap/enabled`・`DELETE /qnap`・`/qnap/load`・`/qnap/load/export`・`/qnap/data`・`/qnap/update`（QNAP の版と最新）・`POST /qnap/update`（confirm=true が要る）。QnapAssistant の `/api/remote/*`（token・LAN のみ）を呼ぶ。通信は peer の `_Client`（GET だけ）と egress.lan_sync_client、負荷は loadlog の Store・summarize を再利用。書く道はつなぐ POST と更新の POST の 2 つだけ。15 分ごと（失敗で倍々・最大 1 時間）。QNAP 側が無効なら「QNAP 側で遠隔の操作が無効です」と出す |
 | 取り込み先 | **ニュースの DB の全部（記事・物・辺・イベント・分析など）**は、R1 から正本と同じ DB・同じ id の写し（1 ページ = 1 トランザクション。最初のつなぎで手元の DB は正本の写しに置き換わり、前の DB は `replication/before-<時刻>` に 1 世代残る）。**知識の分野**（設定 `peer.shards` の分野だけ）は `GET /changes?shard=` を **入口 `knowledge/intake.py` を通して**手元の同じ名前の分野へ（索引・全文検索がそのまま使える。墓標は `docmap` で手元の文書へ引き当てて消す。reset なら取り直し、相手に無くなった文書は消す）。埋め込みは配られないので手元で作る。金庫の分野は相手の許可が無ければ 403 で来ない（段の失敗として履歴に出る） |

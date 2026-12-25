@@ -1,12 +1,15 @@
+import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { destinationOf, sectionOf } from "./nav";
 import { useLegacyMenu } from "./useShellHooks";
+import { prefetchPath, prefetchWhenIdle } from "../routes";
 
 /** まとめた行き先（知識・動き・設定）の上に出る「選ぶ並び」。道は変えず、同じ行き先の中のページを 1 手で行き来する（docs/UI-REDESIGN.md 2.1）。 */
 export function SectionSwitch({ compact = false }: { compact?: boolean }) {
   const { pathname } = useLocation();
   const legacy = useLegacyMenu();
   const dest = destinationOf(pathname);
+  useEffect(() => { if (dest.sections) prefetchWhenIdle(dest.sections.map((x) => x.to)); }, [dest]);      // 同じ行き先の中の画面を、手が空いたら先に読む
   if (!dest.sections || legacy) return null;
   const cur = sectionOf(pathname);
   return (
@@ -15,7 +18,7 @@ export function SectionSwitch({ compact = false }: { compact?: boolean }) {
         {dest.sections.map((s) => {
           const on = s === cur;
           return (
-            <Link key={s.to} to={s.to} aria-current={on ? "page" : undefined}
+            <Link key={s.to} to={s.to} onPointerEnter={() => prefetchPath(s.to)} onTouchStart={() => prefetchPath(s.to)} aria-current={on ? "page" : undefined}
               className={`nh-press relative after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] grid h-9 min-w-0 flex-auto place-items-center whitespace-nowrap rounded-xl px-1 text-[13px] sm:px-2 md:flex-none md:px-5 ${on ? "border border-zinc-200 bg-white font-semibold text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" : "border border-transparent text-zinc-600 dark:text-zinc-400"}`}>{s.label}</Link>
           );
         })}

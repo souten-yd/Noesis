@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from noesis import config_guard, outbox, replication, timeutil, writer
+from noesis import config_guard, outbox, replication, searchindex, timeutil, writer
 from noesis.config import data_dir, platform
 from noesis.replication import ReplicationError, dec
 
@@ -268,6 +268,7 @@ def apply_rows(rows: list[dict], until: int) -> dict:
                     if failed and len(failed) == len(pending):
                         raise ApplyConflict(f"{failed[0][0]['tbl']} {failed[0][0]['pk']}: {failed[0][1]}")
                     pending = [r for r, _ in failed]
+                searchindex.drain(con)      # 変わった記事の索引（この接続は生の sqlite3 なので自分で呼ぶ）
                 con.execute("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('applied_seq', ?)", (str(until),))
                 con.execute("DELETE FROM repl_meta WHERE k = 'mute'")
                 con.execute("COMMIT")
@@ -586,6 +587,9 @@ def sync(cl, deadline: float, *, force_files: bool = False) -> dict:
             from noesis import replication_files
 
             replication_files.run(cl, force=force_files or bool(resets))
+            from noesis import analytics
+
+            analytics.expire_replica()      # 期限で消える集計は、正本から知らせずに写しが自分で消す（1 時間に 1 回）
         return {"ok": True, "applied": total, "resets": resets, "applied_seq": applied_seq(), "latest": _rt["latest"], "more": bool(r.get("has_more"))}
     except NeedsAttention as exc:
         _fail(exc.message, attention=True)

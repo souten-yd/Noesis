@@ -9,7 +9,7 @@ export interface ConnectorTerms {
 export interface ConnectorLast { at: string; ok: boolean; count: number; error: string; skipped: string; ms: number; note?: string; stopped?: boolean }
 export type SettingValue = string[] | number | boolean | string | { name: string; url: string }[];
 export interface Connector {
-  id: string; kind: string; kind_label: string; label: string; desc: string; adapted: boolean; scheduled: boolean; enabled: boolean; interval_minutes: number;
+  id: string; kind: string; kind_label: string; label: string; desc: string; adapted: boolean; enabled: boolean; interval_minutes: number;
   daily_items: number; daily_mb: number; settings: Record<string, SettingValue>; has_key_option: boolean; has_key: boolean; key_required: boolean; key_help?: { url: string; text: string } | null; terms_ack: boolean; needs_ack: boolean; terms: ConnectorTerms;
   usage: { day: string; items: number; mb: number; requests: number }; budget_stop: { at: string; reason: string } | null; last: ConnectorLast | null; last_ok_at: string;
 }

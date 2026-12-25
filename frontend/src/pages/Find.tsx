@@ -16,10 +16,11 @@ type Kind = "all" | "articles" | "things" | "docs";
 const KINDS: readonly (readonly [Kind, string])[] = [["all", "すべて"], ["articles", "記事"], ["things", "物"], ["docs", "資料"]];
 const SHOW = { articles: 5, things: 12, docs: 5 } as const;      // 「すべて」のとき種類ごとに出す数。1 つの種類を選ぶと全部（読み込んだ分）
 
-function Group({ id, title, count, children, more }: { id: string; title: string; count?: string; children: React.ReactNode; more?: React.ReactNode }) {
+/** 種類ごとのまとまり。stale＝いま見えているのは前の語の結果（次の結果を待っている）。薄くして残し、届いたら入れ替える（骨組みに戻して揺らさない）。 */
+function Group({ id, title, count, children, more, stale = false }: { id: string; title: string; count?: string; children: React.ReactNode; more?: React.ReactNode; stale?: boolean }) {
   return (
-    <section data-testid={`find-group-${id}`} aria-labelledby={`fg-${id}`} className="mt-6 min-w-0">
-      <div className="mb-2 flex items-baseline gap-2"><h2 id={`fg-${id}`} className="text-lg font-bold">{title}</h2>{count && <span className="num text-xs text-zinc-500">{count}</span>}</div>
+    <section data-testid={`find-group-${id}`} data-stale={stale || undefined} aria-busy={stale || undefined} aria-labelledby={`fg-${id}`} className={`mt-6 min-w-0 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-55" : ""}`}>
+      <div className="mb-2 flex items-baseline gap-2"><h2 id={`fg-${id}`} className="text-lg font-bold">{title}</h2>{count && <span className="num text-xs text-zinc-500">{count}</span>}{stale && <span aria-hidden className="nh-live text-accent-500" />}</div>
       {children}
       {more && <div className="mt-2">{more}</div>}
     </section>
@@ -30,13 +31,13 @@ const moreBtn = "nh-press flex min-h-11 w-full items-center justify-center round
 function Articles({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
   const prefs = useNewsPrefs().data ?? DEFAULT_PREFS;
   const channels = useNewsChannels().data?.channels ?? [];
-  const items = useNewsItems({ view: "latest", kinds: "", q, date: "", topic: "", source: "", channel: "" });
+  const items = useNewsItems({ view: "latest", kinds: "", q, date: "", topic: "", source: "", channel: "" }, true, 0, true);
   const list: NewsItem[] = useMemo(() => items.data?.pages.flatMap((p) => p.items) ?? [], [items.data]);
   const fields = channels.map((c) => ({ id: c.id, name: c.name, color: c.color }));
   const shown = all ? list.slice(0, SHOW.articles) : list;
   const hasMore = items.hasNextPage || shown.length < list.length;
   return (
-    <Group id="articles" title="記事" count={items.isSuccess ? `${list.length}${items.hasNextPage ? " 件以上" : " 件"}` : undefined}
+    <Group id="articles" title="記事" stale={items.isPlaceholderData} count={items.isSuccess ? `${list.length}${items.hasNextPage ? " 件以上" : " 件"}` : undefined}
       more={hasMore && (all
         ? <button type="button" className={moreBtn} onClick={() => onPick("articles")}>記事をすべて見る</button>
         : <button type="button" className={moreBtn} disabled={items.isFetchingNextPage || !items.hasNextPage} onClick={() => items.fetchNextPage()}>{items.isFetchingNextPage ? "読み込み中" : "もっと見る"}</button>)}>
@@ -58,11 +59,11 @@ function ThingChip({ e }: { e: EntityRow }) {
 }
 
 function Things({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
-  const found = useEntities({ q, type: "", days: 0, sort: "count" });
+  const found = useEntities({ q, type: "", days: 0, sort: "count" }, true);
   const rows = found.data?.items ?? [];
   const shown = all ? rows.slice(0, SHOW.things) : rows;
   return (
-    <Group id="things" title="物" count={found.isSuccess ? `${found.data.total} 件` : undefined}
+    <Group id="things" title="物" stale={found.isPlaceholderData} count={found.isSuccess ? `${found.data.total} 件` : undefined}
       more={found.isSuccess && (all && rows.length > shown.length
         ? <button type="button" className={moreBtn} onClick={() => onPick("things")}>物をすべて見る（{found.data.total} 件）</button>
         : <Link to={`/entities`} className={moreBtn}>物の一覧へ</Link>)}>
@@ -80,7 +81,7 @@ function Docs({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind
   const hits: KnowledgeHit[] = found.data?.hits ?? [];
   const shown = all ? hits.slice(0, SHOW.docs) : hits;
   return (
-    <Group id="docs" title="資料" more={all && hits.length > shown.length && <button type="button" className={moreBtn} onClick={() => onPick("docs")}>資料をすべて見る</button>}>
+    <Group id="docs" title="資料" stale={found.isPlaceholderData} more={all && hits.length > shown.length && <button type="button" className={moreBtn} onClick={() => onPick("docs")}>資料をすべて見る</button>}>
       {found.isLoading ? <LoadingRows rows={2} /> : found.isError ? <ErrorNote onRetry={() => void found.refetch()}>資料を探せませんでした。</ErrorNote>
         : hits.length === 0 ? <p className="rounded-2xl border border-dashed border-zinc-300 px-4 py-5 text-center text-sm text-zinc-500 dark:border-zinc-700">この語の資料は見つかりませんでした。</p>
         : <List testId="find-docs">{shown.map((h) => {
@@ -88,7 +89,7 @@ function Docs({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind
           const vault = sh?.vault === true;
           const hint = <>{sh?.label ?? h.shard}{h.doc.source && <> · {h.doc.source}</>}{vault && <> · ローカルだけ</>}{h.snippet && <span className="mt-0.5 block line-clamp-2">{h.snippet}</span>}</>;
           return <ListRow key={`${h.shard}-${h.doc.id}`} testId="find-doc" title={h.doc.title || h.doc.ident} hint={hint}
-            value={vault ? <span role="img" aria-label="守る資料（ローカルだけ）" title="守る資料（ローカルだけ）">🔒</span> : undefined}
+            value={vault ? <span role="img" aria-label="守る資料（ローカルだけ）" title="守る資料（ローカルだけ）" className="text-zinc-500"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg></span> : undefined}
             to={undefined} onClick={h.doc.url ? () => window.open(h.doc.url, "_blank", "noopener,noreferrer") : undefined} chevron={Boolean(h.doc.url)} />;
         })}</List>}
     </Group>
@@ -107,13 +108,16 @@ export default function FindPage() {
   return (
     <div data-testid="find-page" className={`mx-auto px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6 ${q !== "" && all ? "max-w-3xl lg:max-w-[1400px]" : "max-w-3xl"}`}>
       <PageHeader title="探す" lead="記事・物・資料を、アーカイブ全体からまとめて探します。" />
-      <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
-        <span aria-current="true" className="grid min-h-11 place-items-center rounded-full bg-zinc-900 px-4 text-[13px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">探す</span>
-        {askUrl !== "" && (askQ === ""
-          ? <span data-testid="find-ask" aria-disabled="true" className="grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] text-zinc-500 dark:border-zinc-700">たずねる</span>
-          : <a data-testid="find-ask" href={`${askUrl}/assistant?ask=${encodeURIComponent(askQ)}`} target="_blank" rel="noopener noreferrer" title="ControlDeck の AI アシスタントで、この問いを開きます"
-              className="nh-press grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] font-semibold text-accent-700 dark:border-zinc-700 dark:text-accent-300">たずねる</a>)}
-      </div>
+      {/* 探し方の切り替えは、たずねる先（ControlDeck）があるときだけ出す。1 つしか無い切り替えは置かない */}
+      {askUrl !== "" && (
+        <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
+          <span aria-current="true" className="grid min-h-11 place-items-center rounded-full bg-zinc-900 px-4 text-[13px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">探す</span>
+          {askQ === ""
+            ? <span data-testid="find-ask" aria-disabled="true" className="grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] text-zinc-500 dark:border-zinc-700">たずねる</span>
+            : <a data-testid="find-ask" href={`${askUrl}/assistant?ask=${encodeURIComponent(askQ)}`} target="_blank" rel="noopener noreferrer" title="ControlDeck の AI アシスタントで、この問いを開きます"
+                className="nh-press grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] font-semibold text-accent-700 dark:border-zinc-700 dark:text-accent-300">たずねる</a>}
+        </div>
+      )}
       {q === "" ? (
         <div className="mt-6"><EmptyState testId="find-empty" title="探す語を入れてください" hint="入力欄に語を入れると、記事・物・資料をまとめて探します。" /></div>
       ) : (

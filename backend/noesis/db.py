@@ -164,7 +164,7 @@ class NewsAction(Base):
     __table_args__ = (UniqueConstraint("user_id", "item_id", "action", name="uq_news_action"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer)
     item_id: Mapped[int] = mapped_column(ForeignKey("news_items.id", ondelete="CASCADE"), index=True)
     action: Mapped[str] = mapped_column(String(16))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -178,7 +178,7 @@ class NewsDigest(Base):
     __table_args__ = (UniqueConstraint("period", "day", name="uq_news_digest"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    period: Mapped[str] = mapped_column(String(8), index=True)
+    period: Mapped[str] = mapped_column(String(8))
     day: Mapped[str] = mapped_column(String(10), index=True)
     body: Mapped[str] = mapped_column(Text, default="")
     item_ids: Mapped[str] = mapped_column(Text, default="[]")
@@ -213,7 +213,7 @@ class EntityAlias(Base):
     __table_args__ = (UniqueConstraint("entity_id", "alias", name="uq_entity_alias"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
     alias: Mapped[str] = mapped_column(String(200))
 
 
@@ -293,14 +293,14 @@ class Measurement(Base):
     scenario: Mapped[str] = mapped_column(String(20), default="unknown", server_default="unknown")
     measured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     stated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public", index=True)
+    sensitivity: Mapped[str] = mapped_column(String(12), default="public", server_default="public")
     ai_use: Mapped[str] = mapped_column(String(12), default="allowed", server_default="allowed")
     span_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     span_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
     block_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
     extractor: Mapped[str] = mapped_column(String(40), default="")
     confidence: Mapped[str] = mapped_column(String(12), default="none", server_default="none")
-    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -313,7 +313,7 @@ class MeasurementCond(Base):
                       Index("ix_measure_cond_lookup", "key", "value_norm"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    measurement_id: Mapped[int] = mapped_column(ForeignKey("measurements.id", ondelete="CASCADE"), index=True)
+    measurement_id: Mapped[int] = mapped_column(ForeignKey("measurements.id", ondelete="CASCADE"))
     key: Mapped[str] = mapped_column(String(40))
     value_text: Mapped[str] = mapped_column(Text, default="")
     value_norm: Mapped[str] = mapped_column(String(200), default="")
@@ -347,14 +347,14 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(12), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
     ident: Mapped[str] = mapped_column(String(1100), unique=True)
     title: Mapped[str] = mapped_column(String(400), default="")
     url: Mapped[str] = mapped_column(String(1000), default="")
     source: Mapped[str] = mapped_column(String(120), default="")
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     version: Mapped[str] = mapped_column(String(64), default="")
-    sensitivity: Mapped[str] = mapped_column(String(12), default="confidential", server_default="confidential", index=True)
+    sensitivity: Mapped[str] = mapped_column(String(12), default="confidential", server_default="confidential")
     ai_use: Mapped[str] = mapped_column(String(12), default="local_only", server_default="local_only")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # 保存の段（v0.7。docstore.py）: 0 発見（URL・題・日付・ID だけ）・1 概要・書誌・2 本文・3 物・主張・関係・4 詳しい分析。昇格の理由と時刻は最後の 1 回（履歴は document_promotions）
@@ -385,7 +385,7 @@ class DocumentPromotion(Base):
     from_tier: Mapped[int] = mapped_column(Integer)
     to_tier: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(160), default="")
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class DocumentLink(Base):
@@ -395,7 +395,7 @@ class DocumentLink(Base):
     __table_args__ = (UniqueConstraint("src_id", "dst_id", "type", name="uq_document_links"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    src_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    src_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     dst_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     type: Mapped[str] = mapped_column(String(16), default="cites")
     source: Mapped[str] = mapped_column(String(40), default="")
@@ -406,7 +406,7 @@ class MetricPoint(Base):
     """数値の時系列（Metric）。物（subject: 例 repo:owner/name）・指標・値・単位・時刻・出どころ・条件。同じ（物・指標・時刻・出どころ・条件）は 1 点。"""
 
     __tablename__ = "metric_points"
-    __table_args__ = (UniqueConstraint("subject", "metric", "at", "source", "cond", name="uq_metric_points"), Index("ix_metric_points_series", "subject", "metric", "at"))
+    __table_args__ = (UniqueConstraint("subject", "metric", "at", "source", "cond", name="uq_metric_points"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     subject: Mapped[str] = mapped_column(String(300))
@@ -600,7 +600,7 @@ class MentionCandidate(Base):
     __table_args__ = (UniqueConstraint("entity_id", "article_id", name="uq_mention"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
     article_id: Mapped[int] = mapped_column(ForeignKey("news_items.id", ondelete="CASCADE"), index=True)
     matched: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(10), default="candidate")
@@ -634,7 +634,7 @@ class MergeCandidate(Base):
     __table_args__ = (UniqueConstraint("lo_id", "hi_id", name="uq_merge_candidate"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    lo_id: Mapped[int] = mapped_column(Integer, index=True)
+    lo_id: Mapped[int] = mapped_column(Integer)
     hi_id: Mapped[int] = mapped_column(Integer, index=True)
     reason: Mapped[str] = mapped_column(String(20), default="")
     score: Mapped[float] = mapped_column(Float, default=0.0)
@@ -675,7 +675,7 @@ class ResolveJudgement(Base):
     __table_args__ = (UniqueConstraint("lo_id", "hi_id", name="uq_resolve_judgement"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    lo_id: Mapped[int] = mapped_column(Integer, index=True)
+    lo_id: Mapped[int] = mapped_column(Integer)
     hi_id: Mapped[int] = mapped_column(Integer, index=True)
     verdict: Mapped[str] = mapped_column(String(10), default="unsure")
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
@@ -830,7 +830,7 @@ class TrendNote(Base):
     __table_args__ = (UniqueConstraint("day", "slot", name="uq_trend_note"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    day: Mapped[str] = mapped_column(String(10), index=True)
+    day: Mapped[str] = mapped_column(String(10))
     slot: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     model: Mapped[str] = mapped_column(String(200), default="")
@@ -847,7 +847,7 @@ class StationWeek(Base):
     __table_args__ = (UniqueConstraint("week", "field_id", name="uq_station_week"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    week: Mapped[str] = mapped_column(String(10), index=True)
+    week: Mapped[str] = mapped_column(String(10))
     field_id: Mapped[str] = mapped_column(String(30))
     field_name: Mapped[str] = mapped_column(String(60), default="")
     day: Mapped[str] = mapped_column(String(10), default="")
@@ -922,7 +922,7 @@ class Taxonomy(Base):
     __table_args__ = (UniqueConstraint("scheme", "code", name="uq_taxonomy"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    scheme: Mapped[str] = mapped_column(String(12), index=True)
+    scheme: Mapped[str] = mapped_column(String(12))
     code: Mapped[str] = mapped_column(String(80))
     label: Mapped[str] = mapped_column(String(120), default="")
     parent_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -968,7 +968,6 @@ class KnowledgeMention(Base):
     created: Mapped[str] = mapped_column(String(20), default="")
 
 
-Index("ix_knowledge_mentions_doc", KnowledgeMention.shard, KnowledgeMention.doc_ident)
 
 
 class BoardPost(Base):
@@ -1160,10 +1159,25 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("evidences", "ref", "VARCHAR(200) NOT NULL DEFAULT ''"), ("evidences", "quote_modern", "VARCHAR(300) NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
-# 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）。news_items の user_id・dup_of の部分索引は _partial_indexes
 _LATE_INDEX_SQL = ["CREATE INDEX IF NOT EXISTS ix_rel_subj_deg ON relationships (subject_id, sensitivity, last_at)",
-                   "CREATE INDEX IF NOT EXISTS ix_rel_obj_deg ON relationships (object_id, sensitivity, last_at)"]
+                   "CREATE INDEX IF NOT EXISTS ix_rel_obj_deg ON relationships (object_id, sensitivity, last_at)",
+                   "CREATE INDEX IF NOT EXISTS ix_documents_kind_tier ON documents (kind, tier)",
+                   # 画像の候補（取得のたびに引く。画像の無い、まだ試していない記事だけ）と、同じ画像 URL の記事（サイトのロゴの判定）
+                   "CREATE INDEX IF NOT EXISTS ix_news_items_image_todo ON news_items (published_at, id) WHERE image_url IS NULL AND image_tried IS 0",
+                   "CREATE INDEX IF NOT EXISTS ix_news_items_image_url ON news_items (image_url) WHERE image_url IS NOT NULL",
+                   # 要素を取り出した記事だけ（測定・数値の取り出しの候補。取得のたびに、30 日分の記事の表を全部読んでいた）
+                   "CREATE INDEX IF NOT EXISTS ix_news_items_extracted ON news_items (published_at, extract_v, meas_v, num_v, body_state, dup_of, kind) WHERE extract_v > 0",
+                   # 公開でない行だけ（写しへ渡してはいけない行を、同期の 1 ページごとに探す。replication._forbidden）
+                   *(f"CREATE INDEX IF NOT EXISTS ix_{t}_restricted ON {t} (sensitivity) WHERE sensitivity <> 'public'"
+                     for t in ("entities", "claims", "measurements", "documents", "knowledge_mentions"))]
+EXTRACTED = text("news_items.extract_v > 0")      # ix_news_items_extracted の条件と同じ文字（束縛の値だと SQLite がこの索引を選べない）
+# 捨てた索引（既にあるファイルからも消す）。前の 5 つは、ほとんどの行が同じ値の列や引く所の無い列で、SQLite がこれを選ぶとかえって遅い。
+# 残りは、一意の制約の索引の先頭と同じ列なので二重
+_DROP_INDEXES = ("ix_measurements_sensitivity", "ix_measurements_status", "ix_documents_sensitivity", "ix_documents_kind", "ix_document_promotions_at",
+                 "ix_news_digests_period", "ix_news_actions_user_id", "ix_entity_aliases_entity_id", "ix_trend_notes_day", "ix_document_links_src_id", "ix_mention_candidates_entity_id",
+                 "ix_merge_candidates_lo_id", "ix_resolve_judgements_lo_id", "ix_measurement_conds_measurement_id", "ix_station_weeks_week", "ix_taxonomy_scheme", "ix_metric_points_series",
+                 "ix_knowledge_mentions_doc")
 
 _engines: dict[str, Engine] = {}
 _lock = threading.Lock()
@@ -1213,18 +1227,20 @@ def _add_missing_columns(conn) -> None:
     for table, column, decl in _LATE_COLUMNS:
         if column not in {c["name"] for c in have.get_columns(table)}:
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {decl}"))
+    _rebuild_claims(conn)      # 索引を足す前に（作り直すと、前の表の索引は消える）
     have = inspect(conn)
     for table, column in _LATE_INDEXES:
         if column in {c["name"] for c in have.get_columns(table)}:
             conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{column} ON {table} ({column})"))
     for sql in _LATE_INDEX_SQL:
-        conn.execute(text(sql))
+        conn.exec_driver_sql(sql)
+    for name in _DROP_INDEXES:
+        conn.exec_driver_sql(f"DROP INDEX IF EXISTS {name}")
     _partial_indexes(conn)
     if "kind" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")} and "published_at" in {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(news_items)")}:
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_kind_pub ON news_items (kind, published_at)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_news_items_retain ON news_items (store_focus, store_level, published_at)")      # 保持の段下げ（retention.py）
         conn.exec_driver_sql("DROP INDEX IF EXISTS ix_news_items_kind")      # (kind, published_at) の先頭が kind なので、kind 単独の索引は要らない
-    _rebuild_claims(conn)
 
 
 def _repair_split_topics(conn) -> None:
@@ -1305,7 +1321,7 @@ def _open(file: Path) -> Engine:
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
-    from noesis.searchindex import ensure as ensure_search
+    from noesis.searchindex import drain, ensure as ensure_search, has_index
     from noesis import loadlog
 
     loadlog.install_sql_hooks(engine)      # 問い合わせの時間を数える（負荷の計測。値は記録しない）
@@ -1316,8 +1332,9 @@ def _open(file: Path) -> Engine:
         from noesis import changes
 
         changes.install(conn)
-        from noesis import replication
+        from noesis import events, replication
 
+        events.ensure_keys(conn)      # 出来事のまとめで見比べる相手を探す鍵（同期の対象外）
         replication.install(conn)      # 同期する全部の表の変更の記録（repl_log）。古い DB にも冪等に足す
         from noesis import docstore
 
@@ -1326,6 +1343,11 @@ def _open(file: Path) -> Engine:
             ensure_search(conn)
         except Exception as exc:  # noqa: BLE001 - 検索は LIKE に落ちる
             logger.warning("全文検索の索引を用意できません: %s", exc)
+        indexed = has_index(conn)
+    if indexed:
+        @event.listens_for(engine, "commit")
+        def _search_drain(conn):  # noqa: ANN001 - 書き手がどこでも、確定の直前に、変わった記事の索引を 1 回だけ入れ直す
+            drain(conn.connection.dbapi_connection)
     return engine
 
 

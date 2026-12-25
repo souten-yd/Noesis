@@ -84,17 +84,17 @@ def test_every_connector_has_terms_and_new_ones_default_off():
         assert t["checked_at"] in ("2026-11-25", "2026-12-11") and t["tos_url"].startswith("https://") and t["status"] in ("confirmed", "partial", "per_site", "unconfirmed")
         assert connectors.conf(cid)["enabled"] is (spec.adapted or spec.default_on)      # default_on は利用者が入れると決めた arxiv_api だけ
     assert [c for c, sp in connectors.SPECS.items() if sp.default_on] == ["arxiv_api"] and TERMS["arxiv_api"]["status"] == "confirmed"
-    assert TERMS["hn_search"]["status"] == "unconfirmed" and connectors.needs_ack("hn_search")
+    assert TERMS["npm"]["status"] == "unconfirmed" and connectors.needs_ack("npm")
     assert not connectors.needs_ack("hn")      # 既存の取得は今までの動きを変えない
 
 
 def test_unconfirmed_connector_cannot_be_enabled_without_ack():
     """利用条件が未確認の connector は、確認の明示なしに入にできない（API は 422）。明示すれば入る。"""
     with pytest.raises(connectors.ConnectorError):
-        connectors.set_enabled("hn_search", True)
-    assert connectors.gate("hn_search")[0] is False
-    connectors.set_enabled("hn_search", True, terms_ack=True)
-    assert connectors.gate("hn_search") == (True, "")
+        connectors.set_enabled("npm", True)
+    assert connectors.gate("npm")[0] is False
+    connectors.set_enabled("npm", True, terms_ack=True)
+    assert connectors.gate("npm") == (True, "")
 
 
 def test_connector_settings_are_validated():
@@ -204,11 +204,11 @@ def test_news_documents_get_tiers_and_migration_is_idempotent():
         assert docstore.migrate(db) == 2
         db.commit()
         assert (tier_of(extracted), tier_of(bodied), tier_of(plain)) == (3, 2, 1)
-        rows = db.scalars(select(DocumentPromotion).order_by(DocumentPromotion.id)).all()
-        assert len(rows) == 2 and {r.to_tier for r in rows} == {2, 3} and all(r.reason for r in rows)
+        raised = db.scalars(select(Document).where(Document.kind == "news", Document.tier > 1)).all()
+        assert len(raised) == 2 and all(d.tier_reason and d.tier_at for d in raised)      # ニュースの理由と時刻は文書の行だけ（履歴の表には書かない）
         assert docstore.migrate(db) == 0
         db.commit()
-        assert db.scalar(select(func.count(DocumentPromotion.id))) == 2 and docstore.tier_counts(db)["news"] == {"3": 1, "2": 1, "1": 1}
+        assert db.scalar(select(func.count(DocumentPromotion.id))) == 0 and docstore.tier_counts(db)["news"] == {"3": 1, "2": 1, "1": 1}
 
 
 def test_promote_only_goes_up_and_records_reason():
@@ -547,27 +547,18 @@ def test_change_connector_conditional_get_and_document(monkeypatch):
     assert d.version != v1 and d.published_at is not None and len(docs_in_db()) == 1
 
 
-# ---- ⑪ HN の検索・L0 の検索 ----
+# ---- ⑪ L0 の検索 ----
 
-def test_hn_search_tool_saves_l0_and_l0_is_searchable(monkeypatch):
-    """HN の検索は問いに応じて 1 回: 結果を返し、save なら L0（URL・題・日付・ID だけ）の文書として保存する。L0 の文書も題で検索できる（3 文字未満は LIKE）。"""
-    data = {"hits": [{"objectID": "123", "title": "Show HN: Rocm benchmark tool", "url": "https://x.example.test/a", "points": 55, "num_comments": 9, "created_at_i": 1763000000}]}
-    calls: list = []
-    monkeypatch.setattr(connectors, "_http", fake({"https://hn.algolia.com/api/v1/search": (200, {}, data)}, calls))
-    connectors.set_enabled("hn_search", True, terms_ack=True)
-    res = run(connectors.run_one("hn_search", query="rocm benchmark", days=30, save=True))
-    assert res["ran"] and len(calls) == 1 and "numericFilters" in calls[0]["params"] and res["count"] == 1
-    assert json.loads(res["note"])[0]["points"] == 55
-    writer.flush("t")
+def test_l0_documents_are_searchable_by_title():
+    """目的: L0（URL・題だけ）の文書も題で検索できる（3 文字未満は LIKE）。根拠: 発見だけの文書を後から探せること。"""
+    with news_db.session() as db:
+        docstore.upsert(db, {"kind": "other", "ids": {"url": "https://l0.example.test/rocm"}, "title": "Show HN: Rocm benchmark tool", "tier": 0})
+        db.commit()
     with news_db.session() as db:
         d = db.scalar(select(Document))
-        assert d.tier == 0 and d.ident.startswith("url:") and "news.ycombinator.com" in d.ident
         assert [x.id for x in docstore.search(db, "Rocm bench")] == [d.id]
         assert [x.id for x in docstore.search(db, "HN")] == [d.id]
         assert docstore.search(db, "nothing here") == []
-    run(connectors.run_one("hn_search", query="again", save=False))
-    writer.flush("t")
-    assert len(docs_in_db()) == 1
 
 
 # ---- ⑫ API・まとめ書き・お休み ----
@@ -588,8 +579,8 @@ def test_api_is_admin_only_and_documents_listing(admin_client, anon_client):
     assert "github_discover" in ids and "sitemap" in ids
     gd = next(c for c in body["connectors"] if c["id"] == "github_discover")
     assert gd["terms"]["tos_url"] and gd["terms"]["checked_at"] and gd["usage"]["items"] == 0 and gd["enabled"] is False
-    assert admin_client.put("/api/v1/connectors/hn_search", json={"enabled": True}, headers=H).status_code == 422
-    assert admin_client.put("/api/v1/connectors/hn_search", json={"enabled": True, "terms_ack": True}, headers=H).json()["enabled"] is True
+    assert admin_client.put("/api/v1/connectors/npm", json={"enabled": True}, headers=H).status_code == 422
+    assert admin_client.put("/api/v1/connectors/npm", json={"enabled": True, "terms_ack": True}, headers=H).json()["enabled"] is True
     assert admin_client.put("/api/v1/connectors/github_discover", json={"settings": {"topics": ["a b"]}}, headers=H).status_code == 422
     assert admin_client.put("/api/v1/connectors/github_discover", json={"daily_items": 10, "settings": {"topics": ["llm"]}}, headers=H).json()["daily_items"] == 10
     assert admin_client.put("/api/v1/connectors/zzz", json={}, headers=H).status_code == 404

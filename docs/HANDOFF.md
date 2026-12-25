@@ -1,5 +1,14 @@
 # 引き継ぎ（HANDOFF）
 
+> 2026-12-25（処理の軽量化と統廃合・perf/overhaul・0.2.37）: 利用者「全面データ処理効率化」「処理の統廃合とルートの適正化」「無駄な処理をなくして極力軽量高効率、検索の高速化」。遅い順に実測して、**結果を変えずに**無駄を消した。
+> - **保存**: 全文索引の入れ直しは確定の直前に 1 回（`searchindex.drain`）。出来事のまとめは、相手を題の語の鍵（表 `event_fts_keys`。同期しない・トリガーが付け外し）で探す（新着のたびに中央 17 万件を読み直していた）。害のある・重複した索引 18 本を捨て、要る所だけの部分索引を足した（`db._DROP_INDEXES`・`_LATE_INDEX_SQL`）。
+> - **同期の記録（repl_log）**: 生きている写し全部が受け取った分は 1 日で消す。ただし `replication_merge.HANDLED`・設定・`_origin` は、分かれた 2 台の突き合わせが読むので墓標の保ち（90 日）まで残す（消すと負けた側の記事が黙って落ちる）。
+> - **取得**: 取った後の仕事（画像・要約・訳・取り出し）を取得から切り離した背景の 1 本へ（`service._drain`）。
+> - **検索・画面の API**: 種の検索・名前引き・文書の一覧・ホットトピック・上の一行の知らせ・取得先の管理。大きい応答は `rcache.json_response`（gzip・304）に寄せた。画面は開くときに読む形に分け、取得先の一覧は 40 行ずつ描く。
+> - **ルートマップ**: 分け方を「流れの段」1 つに（分野 `area` は廃止）。背景の仕事（`LOOPS`）と、ControlDeck が読みに来る API（`calls`）も検査の対象にした。呼び手の無い API 6 本（atlas の taxonomy・fields・suggest、hn_search の道具、diagnostics の write-status・rest）と、変更の配りの辺（rels）を削除。
+> - **気づけるように**: 保存 1 回のふだんの時間が 20 秒以上なら要対応に出す（`diagnostics.SLOW_FLUSH_MS`）。
+> - **残り（判断が要る）**: ①`measurements`（約 13.5 万行）は書くだけで、読む元はまだ numeric のまま（MEASUREMENT.md §6.3） ②呼び手の見つからない API（graph/expand・ppr・retrieve/evidence・/documents・/kg の手入力・/backup）を残すか ③表 `taxonomy`・`doc_classes` は読み書きが無い（同期の対象なので、落とすなら両方の機械の版をそろえてから） ④地図の夜の配置は 5,000 点まで・表示は 10,000 点までで、あふれた分は画面が毎回置く ⑤QNAP の実機では未計測（キャッシュ 24MB の模擬だけ） ⑥2 台とも正本のまま（下の 12/24）。
+
 > 2026-12-24（Linux の「更新する」・fix/linux-update-button・0.2.36）: Linux でもボタンで更新できるようにし、同期の切れた相手の古い版を待ち続ける不具合を直した（`docs/UPDATE.md`）。**残り**: 推論 PC（世代 7）と QNAP（世代 6）が両方とも正本のまま（12/20 から同期していない）。突き合わせが始まらない原因は調査中。
 
 > 2026-12-23（AI の設定を 1 枚に・feat/settings-overhaul・0.2.35）: 利用者「設定が分かりづらい」「LLM を使う作業の入り切りをまとめて」「メインの Noesis だけが ControlDeck の LLM を使う」「OpenRouter も選べるように」。設定 →「AI」（`features/settings/AiCard.tsx`）で、まとめて止める・行き先（ControlDeck を先に／OpenRouter を先に／ControlDeck だけ／OpenRouter だけ）・モデル・作業ごとの入切を変える。元のカードから同じ入切は消した。**値の置き場は今までの settings.json のまま**で、入口は `ai_tasks.py`（TASKS・ROUTES・view・apply）1 つ。作業を足すときは TASKS に 1 行足す。API は `GET/PUT /ai`（管理者）と `GET/PUT /link/ai`（つないだ ControlDeck。link トークン）。ゲートウェイの鍵は封じて受け取る（`link.ALLOWED_SECRETS` の gateway）。ゲートウェイが 401・403 を返したら（＝メインでない・鍵が違う）、その回は順番から外して次の行き先へ回す。「ControlDeck だけ」（`llm.gateway.only`）のときは OpenRouter へ回さない。要求には用途 `X-LLM-Usage: noesis` を付ける（#222 の内容を含む）。

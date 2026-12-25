@@ -42,14 +42,16 @@ def test_opening_old_db_adds_three_tables_and_keeps_claims(tmp_path):
         assert all(f["referred_table"] != "claims" for f in info.get_foreign_keys("measurements"))
         indexes = [set(i["column_names"]) for i in info.get_indexes("measurements")]
         assert {"entity_id", "metric_id"} in indexes
-        assert any({"doc_id"} == i for i in indexes) and any({"sensitivity"} == i for i in indexes)
-        assert any({"status"} == i for i in indexes)
+        assert any({"doc_id"} == i for i in indexes)
+        # 区分・状態はほぼ全行が同じ値。全行の索引があると SQLite がこれを選び、物で引けば数行の所を全件なめる（2026-12-25）。公開でない行だけの索引はよい
+        whole = [set(i["column_names"]) for i in info.get_indexes("measurements") if "sqlite_where" not in (i.get("dialect_options") or {})]
+        assert not any(i in ({"sensitivity"}, {"status"}) for i in whole) and "ix_measurements_restricted" in {i["name"] for i in info.get_indexes("measurements")}
         uniques = [u["column_names"] for u in info.get_unique_constraints("measurements")]
         assert ["fingerprint"] in uniques
 
         ccols = {c["name"] for c in info.get_columns("measurement_conds")}
         assert set("id measurement_id key value_text value_norm scope span_start span_end extractor confidence".split()) <= ccols
-        assert {tuple(i["column_names"]) for i in info.get_indexes("measurement_conds")} >= {("key", "value_norm"), ("measurement_id",)}
+        assert {tuple(i["column_names"]) for i in info.get_indexes("measurement_conds")} >= {("key", "value_norm")}      # measurement_id は一意の制約 (measurement_id, key) の索引で引ける
         fcols = {c["name"] for c in info.get_columns("measurement_conflicts")}
         assert set("id measurement_id key value_a value_b extractor_a extractor_b created_at".split()) <= fcols
 

@@ -39,6 +39,7 @@ SLOW_TOP = 3                # 1 点に残す、遅い問い合わせの上位の
 SQL_KEYS_MAX = 300          # 1 分の中で数える問い合わせの種類の上限（超えた分は「(その他)」）
 OPS_MAX = 40
 KEEP_DAYS_DEFAULT, MAX_MB_DEFAULT = 30, 64
+_HEAD_CACHE_CHARS = 4000
 SHARD_SIZE_EVERY = 10       # 知識の分野のフォルダの大きさは 10 点（10 分）に 1 回だけ数える
 COLS = ("t", "cpu_proc", "cpu_mach", "rss", "mem_total", "mem_avail", "load1", "io_rb", "io_wb", "io_rc", "io_wc", "disk_rb", "disk_wb", "disk_rio", "disk_wio",
         "db_bytes", "shard_bytes", "queue", "sql_n", "sql_ms", "self_ms", "hook_ms")
@@ -135,6 +136,12 @@ _LIT = re.compile(r"'[^']*'|\b\d+\b")
 
 def normalize_sql(statement: str) -> str:
     """問い合わせの種類の見出し。空白をつぶし、IN の並び・リテラルを丸める（値は記録しない）。"""
+    return _head(statement) if len(statement or "") <= _HEAD_CACHE_CHARS else _head.__wrapped__(statement)
+
+
+@functools.lru_cache(maxsize=512)
+def _head(statement: str) -> str:
+    """問い合わせの文は同じ形が何百万回も来るので、見出しは 1 回だけ作る（フックは 1 回ごとに呼ぶ）。覚えるのは 4,000 字までの文が 512 個＝最大約 2MB。"""
     s = _IN.sub("(?…)", _WS.sub(" ", statement or "").strip())
     return _LIT.sub("?", s)[:120]
 

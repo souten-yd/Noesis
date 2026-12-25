@@ -14,13 +14,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import case, func, select, text
 
 from noesis import timeutil
-from noesis import backup, board_view, analysis, filecache, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, retention, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
+from noesis import backup, board_view, analysis, connectors, filecache, jobs, loadlog, memtrim, funnel as funnel_mod, auto_resolve, bodies as bodies_mod, kg_job, searchindex, channels, entities as entities_mod, events as events_mod, fetchlog, llm, llm_models, logbuf, metrics, polling, prep, rcache, rest, retention, service, settings, sourcemgr, sources, store, translate as translate_mod, translate_flow, updater, writer
 from noesis import db as news_db
 from noesis.config import data_dir
-from noesis.db import NewsFetchLog, NewsItem
+from noesis.db import NewsBody, NewsFetchLog, NewsItem
 
 logger = logging.getLogger("noesis.diagnostics")
 
@@ -78,12 +78,12 @@ def fetch_section(db) -> dict:
     mem = {s["source_key"]: s for s in service.status()["sources"]}
     since = datetime.now(_UTC) - timedelta(days=STALE_DAYS)
     since_n = since.replace(tzinfo=None)
-    news = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.sum(NewsFetchLog.new)).where(NewsFetchLog.at >= since_n).group_by(NewsFetchLog.source_key))}
-    # 実際に取りに行った回（見送りを除く）・予算で見送った回・最初に記録のある時刻（観測の長さ）。「新着なし」は、十分に観測してから言う
-    taken = and_(NewsFetchLog.skipped == "")
-    runs = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.count(NewsFetchLog.id)).where(NewsFetchLog.at >= since_n, taken).group_by(NewsFetchLog.source_key))}
-    budget_skips = {k: int(n or 0) for k, n in db.execute(select(NewsFetchLog.source_key, func.count(NewsFetchLog.id)).where(NewsFetchLog.at >= since_n, NewsFetchLog.skipped.like("%予算%")).group_by(NewsFetchLog.source_key))}
-    first_at = {k: t for k, t in db.execute(select(NewsFetchLog.source_key, func.min(NewsFetchLog.at)).where(NewsFetchLog.at >= since_n).group_by(NewsFetchLog.source_key))}
+    # 取得の履歴は 1 回の走査で数える: 新着の数・実際に取りに行った回（見送りを除く）・予算で見送った回・最初に記録のある時刻（観測の長さ）。「新着なし」は、十分に観測してから言う
+    news, runs, budget_skips, first_at = {}, {}, {}, {}
+    log = NewsFetchLog
+    for k, new, taken, skips, first in db.execute(select(log.source_key, func.sum(log.new), func.sum(case((log.skipped == "", 1), else_=0)),
+                                                         func.sum(case((log.skipped.like("%予算%"), 1), else_=0)), func.min(log.at)).where(log.at >= since_n).group_by(log.source_key)):
+        news[k], runs[k], budget_skips[k], first_at[k] = int(new or 0), int(taken or 0), int(skips or 0), first
     streaks = _streaks(db)
     rows, stalled, blocked, hits, conds = [], 0, 0, 0, 0
     for e in sourcemgr.entries(cfg):
@@ -153,7 +153,7 @@ def analysis_diag(cfg: dict) -> dict:
             "last": dict(analysis.LAST)}
 
 
-def llm_section(db) -> dict:
+def llm_section(db, brief: bool = False) -> dict:
     cfg = settings.load()["llm"]
     st = llm.stats(cfg["daily_limit"], cfg["minute_limit"])
     models = []
@@ -164,19 +164,27 @@ def llm_section(db) -> dict:
                        "ja_pct": round(row["ja_ok"] * 100 / row["ja_total"]) if row["ja_total"] else None, "quality_fail": row.get("quality_fail", 0), "truncated": row.get("truncated", 0),
                        "paid": not llm_models.is_free(name), "provider": "gateway" if llm.is_gateway(name) else "openrouter", "last_ok_at": row.get("last_ok", "")})
     since = (datetime.now(_UTC) - timedelta(days=prep.RETRY_WINDOW_DAYS)).replace(tzinfo=None)
-    # 診断を開くたびに記事の表を数え直さない（65 ms と 48 ms。DB の版・60 秒で作り直す）。まだ書いていない分は下で足す
-    waiting, extract_waiting = rcache.memo("diag_waiting", (since.strftime("%Y-%m-%d %H"),), lambda: (
-        int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0),
-        int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.prep_tries >= prep.PREP_DONE, NewsItem.extract_v == 0, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0)), ttl=60)
-    waiting += sum(1 for p in writer.get().pending_items() if (p.prep_tries or 0) < prep.MAX_TRIES and p.kind != "event")
-    return {"day": st["day"], "calls": st["calls"], "total": st["total"], "daily_limit": st["daily_limit"], "minute_limit": st["minute_limit"], "failed": st["failed"],
+    head = {"day": st["day"], "calls": st["calls"], "total": st["total"], "daily_limit": st["daily_limit"], "minute_limit": st["minute_limit"], "failed": st["failed"],
             "last_error": logbuf.redact(st["last_error"]), "key_set": st["key_set"], "models": models, "rate_limited": sum(m["rate_limited"] for m in models),
-            "unprocessed": int(waiting), "prep_enabled": cfg["prep_enabled"], "prep_model": cfg["prep_model"],
+            "prep_enabled": cfg["prep_enabled"], "prep_model": cfg["prep_model"],
+            "gateway": {"enabled": cfg["gateway"]["enabled"], "base_set": bool(cfg["gateway"]["base_url"]), "key_set": st["gateway_key_set"], "calls": st["gateway_calls"],
+                        "model": cfg["gateway"]["model"], "batch": cfg["gateway"]["batch"]}}
+
+    def unprocessed() -> int:
+        # 診断を開くたびに記事の表を数え直さない（DB の版・60 秒で作り直す）。まだ書いていない分は下で足す
+        n = rcache.memo("diag_waiting", (since.strftime("%Y-%m-%d %H"),), lambda: int(db.scalar(select(func.count(NewsItem.id)).where(
+            NewsItem.prep_tries < prep.MAX_TRIES, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0), ttl=60)
+        return int(n + sum(1 for p in writer.get().pending_items() if (p.prep_tries or 0) < prep.MAX_TRIES and p.kind != "event"))
+
+    if brief:      # 知らせ（problems）が読む分だけ。未処理の数は、鍵もゲートウェイも無いときの知らせにしか使わない
+        stuck = cfg["prep_enabled"] and not st["key_set"] and not cfg["gateway"]["enabled"]
+        return {**head, "unprocessed": unprocessed() if stuck else 0, "chain": llm_models.status(), "cards": kg_job.diag(db)}
+    extract_waiting = rcache.memo("diag_extract_waiting", (since.strftime("%Y-%m-%d %H"),), lambda: int(db.scalar(select(func.count(NewsItem.id)).where(
+        NewsItem.prep_tries >= prep.PREP_DONE, NewsItem.extract_v == 0, NewsItem.kind != "event", NewsItem.published_at >= since)) or 0), ttl=60)
+    return {**head, "unprocessed": unprocessed(),
             # 用途ごとの今日の使い方（割り当て・使った回数・予備から借りた数・夜の後回しに使える残り）と、モデルの順番の今の状態・要素の取り出しの件数
             "quota": st["quota"], "spare_used": st["spare_used"], "leftover": st["leftover"], "night_from": st["night_from"],
             "chain": llm_models.status(), "daily_models": llm_models.load_daily(), "extract_enabled": cfg["extract_enabled"],
-            "gateway": {"enabled": cfg["gateway"]["enabled"], "base_set": bool(cfg["gateway"]["base_url"]), "key_set": st["gateway_key_set"], "calls": st["gateway_calls"],
-                        "model": cfg["gateway"]["model"], "batch": cfg["gateway"]["batch"]},
             "analysis": analysis_diag(cfg),
             "knowledge": entities_mod.summary(db), "cards": kg_job.diag(db), "resolve": auto_resolve.diag(db), "extract_waiting": int(extract_waiting), "events": events_mod.diag(db)}
 
@@ -216,7 +224,7 @@ def storage_section() -> dict:
     return {"io": {k: io.get(k, 0) for k in ("rchar", "wchar", "read_bytes", "write_bytes", "syscw")}, "series": metrics.series(),
             "last_flush": {**coord.last_flush_info} if coord.last_flush_info else None, "last_flush_at": _iso(coord.last_flush_at), "next_flush_at": nxt,
             "flush_minutes": cfg["flush_seconds"] // 60, "limits": {"items": cfg["max_items"], "mb": cfg["max_bytes"] // (1024 * 1024)},
-            "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "last_error": logbuf.redact(coord.last_error),
+            "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "flush_usual_ms": coord.usual_flush_ms(), "last_error": logbuf.redact(coord.last_error),
             "files": {"db": _size(path), "wal": _size(Path(str(path) + "-wal")), "auth_db": _size(data_dir() / "auth.sqlite3"),
                       "auth_wal": _size(data_dir() / "auth.sqlite3-wal")},
             "disk": {"free": free.free, "total": free.total}, "db_free_pct": db_free_pct(), "rest": st, "rest_writes": list(coord.rest_writes)[-30:],
@@ -238,7 +246,7 @@ def search_section(db) -> dict:
 
 def link_section(db) -> dict:
     """つないだ ControlDeck（DESIGN 3 章）: 相手・最後に来た時刻・借りている仕事・期限切れ・受け取った鍵の名前（値は出さない）。読むだけ。"""
-    from noesis import changes, jobs, link
+    from noesis import changes, link
     from noesis.db import Artifact, ResearchRecord
 
     peers = [p for p in link.list_peers() if not p["revoked"]]
@@ -253,7 +261,7 @@ def link_section(db) -> dict:
 
 def connector_section(db) -> dict:
     """connector（収集の枠組み。v0.7）: 入の数・予算で止まったもの・最後の失敗・未確認なのに入のもの・文書の段の数。読むだけ。"""
-    from noesis import connectors, docstore
+    from noesis import docstore
 
     out = connectors.diagnostics()
     out["tiers"] = docstore.tier_counts(db)
@@ -285,6 +293,9 @@ def qnap_section() -> dict:
 
     st = qnap_machine.public_status()
     return {k: st[k] for k in ("paired", "enabled", "name", "qnap_version", "last_ok", "last_attempt", "last_error")}
+
+
+SLOW_FLUSH_MS = 20_000      # 保存 1 回のふだんの時間（最近の中央値）がこれ以上なら知らせる
 
 
 def problems(section: dict) -> list[dict]:
@@ -326,6 +337,8 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "link", "level": "warn", "text": f"ControlDeck が借りた仕事の期限が切れています（{lk['jobs']['expired']} 件。次に借りるとき列に戻ります）"})
     if lk.get("jobs", {}).get("dead"):
         out.append({"area": "link", "level": "warn", "text": f"終わらなかった仕事が {lk['jobs']['dead']} 件あります（試行の上限）"})
+    if s["flush_usual_ms"] >= SLOW_FLUSH_MS:      # 2026-12-25: QNAP の 1 回が平均 66 秒になっていたのに、誰も気づけなかった
+        out.append({"area": "storage", "level": "warn", "text": f"保存 1 回に {s['flush_usual_ms'] // 1000} 秒かかっています（ふだんは数秒）。負荷の画面の「仕事」と「遅い問い合わせ」で、重い所を確かめてください"})
     if s["flush_failures"]:
         out.append({"area": "storage", "level": "error", "text": "まとめ書きに失敗しています（メモリに残しています）"})
     se = section.get("search") or {}
@@ -403,6 +416,20 @@ def build(db) -> dict:
     return section
 
 
+def notice_section(db) -> dict:
+    """知らせ（problems）が読む分だけの診断。画面の上の一行は全部の画面が定期的に呼ぶので、診断の画面の数字（索引の件数・保存の段・文書の段・知識の件数など）は数えない。
+    problems が読む項目を増やしたら、ここにも足す（tests/test_diag_notice.py が build との一致を確かめる）。"""
+    coord = writer.get()
+    body = bodies_mod.config()
+    ok, failed = (db.scalar(select(func.count()).select_from(NewsBody).where(NewsBody.state == n)) or 0 for n in (1, 2))
+    return {"fetch": fetch_section(db), "llm": llm_section(db, brief=True),
+            "storage": {"rest_app_writes": sum(1 for w in coord.rest_writes if not w["user"]), "disk": {"free": shutil.disk_usage(data_dir()).free}, "flush_failures": coord.failures, "flush_usual_ms": coord.usual_flush_ms()},
+            "machine": metrics.machine(), "update": updater.summary(),
+            "search": {"index": {"building": searchindex.progress(db.connection())["building"]}, "body": {"enabled": body["enabled"], "ok": int(ok), "failed": int(failed)}},
+            "link": {"jobs": jobs.summary(db)}, "connectors": connectors.diagnostics(), "translate": {"run": translate_mod.stats()},
+            "funnel": {"no_new": funnel_mod.flag_no_new(funnel_mod.summary())}, "peer": peer_section(), "qnap": qnap_section(), "sources": sources_section(db), "backup": backup.diagnostics_section()}
+
+
 def forget_notice() -> None:
     """60 秒の覚えを捨てる（要対応を既読にしたとき、印がすぐ消えるように）。"""
     _notice_cache.update(at=0.0, value=None)
@@ -413,7 +440,7 @@ def notice(db) -> dict:
     now = time.monotonic()
     if _notice_cache["value"] is not None and now - _notice_cache["at"] < 60 and _notice_cache.get("key") == str(data_dir()):
         return _notice_cache["value"]
-    items = build(db)["problems"]
+    items = problems(notice_section(db))
     items.sort(key=lambda p: p["level"] != "error")
     value = {"message": items[0]["text"] if items else None, "level": items[0]["level"] if items else None, "count": len(items),
              # 要対応の板（useAttention）が全部の画面で読む。文言・区分・重さだけ（診断の詳細は管理者の /diagnostics）。60 秒の覚えを共有する

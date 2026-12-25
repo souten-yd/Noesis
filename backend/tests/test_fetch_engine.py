@@ -433,7 +433,7 @@ def test_old_database_gets_dedup_columns(tmp_path, monkeypatch):
     file = tmp_path / "old" / "news" / "news.sqlite3"
     file.parent.mkdir(parents=True)
     with sqlite3.connect(file) as c:
-        c.execute("CREATE TABLE news_items (id INTEGER PRIMARY KEY, kind TEXT, fetched_at TEXT)")
+        c.execute("CREATE TABLE news_items (id INTEGER PRIMARY KEY, kind TEXT, source TEXT, source_key TEXT, title TEXT, url TEXT, image_url TEXT, published_at TEXT, fetched_at TEXT)")      # 最初の版からある列
     monkeypatch.setattr(module, "path", lambda: file)
     try:
         module.engine()

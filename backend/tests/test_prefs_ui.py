@@ -42,7 +42,8 @@ def test_notice_carries_the_problem_list_for_the_attention_board(monkeypatch):
     calls = []
     problems = [{"area": "fetch", "level": "warn", "text": "止まった取得先", "detail": "内部の詳細"},
                 {"area": "llm", "level": "error", "text": "AI の鍵が使えません", "detail": "x"}]
-    monkeypatch.setattr(diagnostics, "build", lambda db: calls.append(1) or {"problems": [dict(p) for p in problems]})
+    monkeypatch.setattr(diagnostics, "notice_section", lambda db: calls.append(1) or {})
+    monkeypatch.setattr(diagnostics, "problems", lambda section: [dict(p) for p in problems])
     monkeypatch.setitem(diagnostics._notice_cache, "value", None)  # noqa: SLF001
     first = diagnostics.notice(None)
     assert first["message"] == "AI の鍵が使えません" and first["count"] == 2

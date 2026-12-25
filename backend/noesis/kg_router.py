@@ -12,7 +12,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from noesis import auth as auth_mod
@@ -131,7 +131,13 @@ def list_documents(kind: str = Query("", max_length=12), q: str = Query("", max_
     if q.strip():
         conds.append(Document.title.contains(q.strip(), autoescape=True))
     rows = db.scalars(select(Document).where(*conds).order_by(Document.id.desc()).limit(limit).offset(offset)).all()
-    return {"items": [kg.doc_dict(d) for d in rows], "total": int(db.scalar(select(func.count(Document.id)).where(*conds)) or 0)}
+    count = select(func.count(Document.id))
+    if "public" in scopes:      # 全部の数から、見せない区分の数を引く（公開でない行だけの索引で済み、表を全部読まない）
+        hidden = [Document.sensitivity.not_in(scopes), text("documents.sensitivity <> 'public'")]
+        total = int(db.scalar(count.where(*conds[1:])) or 0) - int(db.scalar(count.where(*hidden, *conds[1:])) or 0)
+    else:
+        total = int(db.scalar(count.where(*conds)) or 0)
+    return {"items": [kg.doc_dict(d) for d in rows], "total": total}
 
 
 @router.post("/documents")

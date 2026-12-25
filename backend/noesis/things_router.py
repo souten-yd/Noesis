@@ -43,7 +43,7 @@ def lookup(q: str = Query(min_length=1, max_length=100), limit: int = Query(5, g
            user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     """名前から Things の id を引く（LLM が context を呼ぶ前の入口）。1 行の定義つき。"""
     scopes = scopes_for(user, confidential, sensitivity)
-    rows = entities.list_entities(db, q=q, limit=limit, scopes=scopes)["items"]
+    rows = entities.list_entities(db, q=q, limit=limit, scopes=scopes, with_total=False)["items"]
     mapgrav.note_search([int(r["id"]) for r in rows])
     defs = things.definitions(db, [r["id"] for r in rows])
     return {"items": [{"id": r["id"], "name": r["name"], "type": r["type"], "article_count": r["article_count"], "definition": defs.get(r["id"], "")} for r in rows]}
@@ -191,21 +191,21 @@ def moc_channel(channel_id: str, confidential: bool = False, user: User = Depend
 # ---- カード・つなぐ候補 ----
 
 @router.get("/{entity_id}/card")
-def get_card(entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
+def get_card(request: Request, entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     found = kg_view.card(db, entity_id, scopes_for(user, confidential))
     if found is None:
         raise HTTPException(status_code=404, detail="その Things は見つかりません")
     mapgrav.note_card(entity_id)
-    return found
+    return rcache.json_response(request, found)
 
 
 @router.get("/{entity_id}")
-def get_thing(entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
+def get_thing(request: Request, entity_id: int, confidential: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     found = entities.detail(db, entity_id, scopes=scopes_for(user, confidential))
     if found is None:
         raise HTTPException(status_code=404, detail="その Things は見つかりません")
     mapgrav.note_card(entity_id)
-    return found
+    return rcache.json_response(request, found)
 
 
 async def _decide(entity_id: int, article_id: int, accept: bool) -> dict:

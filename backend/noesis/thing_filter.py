@@ -81,7 +81,6 @@ _CJK = re.compile(r"[぀-ヿ一-鿿]")
 _TAIL = re.compile(r"\s*[-–—|:｜]\s*[^-–—|:｜]{1,60}$")
 
 
-_AUTHORITY = re.compile(r"(?:府|省|庁|委員会|機構|協会|銀行|取引所|大学|研究所)$|\b(?:inc|corp|ltd|llc|bank|agency|ministry|university|institute)\b", re.I)
 _MEDIA_WORD = re.compile(r"watch|news|blog|online|times|journal|today|magazine|review|report|forum|digest|tribune|post|media|network|press|room|\.(?:com|jp|net|org|io)\b|"
                          r"ニュース|ブログ|新聞|放送|通信|ウォッチ|オンライン|マガジン|フォーラム|情報|編集部|速報|テレビ", re.I)
 

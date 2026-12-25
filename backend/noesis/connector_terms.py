@@ -58,9 +58,6 @@ TERMS: dict[str, dict] = {
         "rate": "未確認（Algolia の API のページは本文を読めなかった。公式の Firebase API は「現在は制限なし」）", "tos_url": "https://hn.algolia.com/api",
         "notes": "既存の取得（トップページ・チャンネルの語の検索）を載せ替えたもの。新しく増やした取得ではないので既定は入のまま。HN の FAQ は短時間に多数のページを取ると IP が止められうると書いている。",
         "ai_use": "local_only"},
-    "hn_search": {
-        "status": "unconfirmed", "license": "未確認", "storage": "未確認（題・URL・点数の L0 だけ保存）", "redistribution": "unknown", "rate": "未確認（控えめに 1 回の問いで 1 リクエスト・1 日 100 件まで）",
-        "tos_url": "https://hn.algolia.com/api", "notes": "問いに応じて 1 回ずつ引く道具。常に全部は取らない。利用条件が未確認なので既定は切。", "ai_use": "local_only"},
     "sitemap": {
         "status": "per_site", "license": "取得先のサイトごと（sitemap は公開の意思表示だが、権利は各サイト）", "storage": "URL・日付・URL から作った題だけ（L0）。本文は取らない",
         "redistribution": "unknown", "rate": "サイトごと（既定は 1 サイト 1 日 1 回・同じホストへ 1 秒以上あける）", "tos_url": "https://www.sitemaps.org/protocol.html",
