@@ -501,6 +501,11 @@ class Coordinator:
             c[r.source_key] += 1
         return c
 
+    def usual_flush_ms(self) -> int:
+        """最近のまとめ書き（記事を保存した回だけ・10 回まで）の時間の中央値。5 回たまるまでは 0（入れ替えの直後の 1 回だけの重い片付けで知らせない）。"""
+        ms = sorted([i["ms"] for i in list(self.flush_history) if i["ok"] and i["items"] and i["reason"] != "shutdown"][-10:])
+        return int(ms[len(ms) // 2]) if len(ms) >= 5 else 0
+
     def counts(self) -> dict:
         with self.lock:
             b = self.buf

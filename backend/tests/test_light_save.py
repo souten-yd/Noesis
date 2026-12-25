@@ -220,3 +220,24 @@ def test_opening_an_older_file_drops_the_harmful_indexes_and_adds_the_new_ones(i
         c.exec_driver_sql("DROP INDEX ix_documents_kind_tier")
     news_db.forget_engines()
     assert not set(news_db._DROP_INDEXES) & names() and {"ix_documents_kind_tier", "ix_news_items_image_todo", "ix_news_items_image_url"} <= names()  # noqa: SLF001
+
+
+# ---- 遅くなったら知らせる ----
+
+def test_slow_saves_are_reported_but_one_slow_save_is_not(client):
+    """目的: 保存がふだんから遅いとき（中央値 20 秒以上）は要対応に出し、1 回だけ遅いとき・回数が足りないときは出さない。
+    根拠: 2026-12-20 の QNAP は保存 1 回が平均 66 秒だったのに、画面のどこにも出ていなかった。"""
+    from noesis import diagnostics
+
+    coord = writer.get()
+
+    def told(ms: list[int]) -> bool:
+        coord.flush_history.clear()
+        coord.flush_history.extend({"ok": True, "items": 5, "reason": "interval", "ms": m} for m in ms)
+        with news_db.session() as db:
+            full, brief = diagnostics.build(db)["problems"], diagnostics.problems(diagnostics.notice_section(db))
+        hit = [any(p["area"] == "storage" and "秒かかって" in p["text"] for p in rows) for rows in (full, brief)]
+        assert hit[0] == hit[1]
+        return hit[0]
+    assert told([30_000] * 6) and not told([90_000, 1000, 1200, 900, 1500, 1100]) and not told([90_000] * 3)
+    assert not told([60_000] * 12 + [800] * 10)      # 直ったら消える

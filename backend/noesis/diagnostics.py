@@ -224,7 +224,7 @@ def storage_section() -> dict:
     return {"io": {k: io.get(k, 0) for k in ("rchar", "wchar", "read_bytes", "write_bytes", "syscw")}, "series": metrics.series(),
             "last_flush": {**coord.last_flush_info} if coord.last_flush_info else None, "last_flush_at": _iso(coord.last_flush_at), "next_flush_at": nxt,
             "flush_minutes": cfg["flush_seconds"] // 60, "limits": {"items": cfg["max_items"], "mb": cfg["max_bytes"] // (1024 * 1024)},
-            "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "last_error": logbuf.redact(coord.last_error),
+            "unsaved": {**coord.counts(), "estimated_bytes": ws["unsaved"]["bytes"], "oldest_seconds": ws["unsaved"]["oldest_seconds"]}, "filecache": filecache.stats(), "flush_failures": coord.failures, "flush_usual_ms": coord.usual_flush_ms(), "last_error": logbuf.redact(coord.last_error),
             "files": {"db": _size(path), "wal": _size(Path(str(path) + "-wal")), "auth_db": _size(data_dir() / "auth.sqlite3"),
                       "auth_wal": _size(data_dir() / "auth.sqlite3-wal")},
             "disk": {"free": free.free, "total": free.total}, "db_free_pct": db_free_pct(), "rest": st, "rest_writes": list(coord.rest_writes)[-30:],
@@ -295,6 +295,9 @@ def qnap_section() -> dict:
     return {k: st[k] for k in ("paired", "enabled", "name", "qnap_version", "last_ok", "last_attempt", "last_error")}
 
 
+SLOW_FLUSH_MS = 20_000      # 保存 1 回のふだんの時間（最近の中央値）がこれ以上なら知らせる
+
+
 def problems(section: dict) -> list[dict]:
     """自動の判定（level: error / warn）。ホームの一行の知らせもここから。"""
     out: list[dict] = []
@@ -334,6 +337,8 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "link", "level": "warn", "text": f"ControlDeck が借りた仕事の期限が切れています（{lk['jobs']['expired']} 件。次に借りるとき列に戻ります）"})
     if lk.get("jobs", {}).get("dead"):
         out.append({"area": "link", "level": "warn", "text": f"終わらなかった仕事が {lk['jobs']['dead']} 件あります（試行の上限）"})
+    if s["flush_usual_ms"] >= SLOW_FLUSH_MS:      # 2026-12-25: QNAP の 1 回が平均 66 秒になっていたのに、誰も気づけなかった
+        out.append({"area": "storage", "level": "warn", "text": f"保存 1 回に {s['flush_usual_ms'] // 1000} 秒かかっています（ふだんは数秒）。負荷の画面の「仕事」と「遅い問い合わせ」で、重い所を確かめてください"})
     if s["flush_failures"]:
         out.append({"area": "storage", "level": "error", "text": "まとめ書きに失敗しています（メモリに残しています）"})
     se = section.get("search") or {}
@@ -418,7 +423,7 @@ def notice_section(db) -> dict:
     body = bodies_mod.config()
     ok, failed = (db.scalar(select(func.count()).select_from(NewsBody).where(NewsBody.state == n)) or 0 for n in (1, 2))
     return {"fetch": fetch_section(db), "llm": llm_section(db, brief=True),
-            "storage": {"rest_app_writes": sum(1 for w in coord.rest_writes if not w["user"]), "disk": {"free": shutil.disk_usage(data_dir()).free}, "flush_failures": coord.failures},
+            "storage": {"rest_app_writes": sum(1 for w in coord.rest_writes if not w["user"]), "disk": {"free": shutil.disk_usage(data_dir()).free}, "flush_failures": coord.failures, "flush_usual_ms": coord.usual_flush_ms()},
             "machine": metrics.machine(), "update": updater.summary(),
             "search": {"index": {"building": searchindex.progress(db.connection())["building"]}, "body": {"enabled": body["enabled"], "ok": int(ok), "failed": int(failed)}},
             "link": {"jobs": jobs.summary(db)}, "connectors": connectors.diagnostics(), "translate": {"run": translate_mod.stats()},
