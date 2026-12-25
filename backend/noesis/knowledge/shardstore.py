@@ -142,13 +142,16 @@ def vec_search(idx: sqlite3.Connection, query, limit: int = 20) -> list[tuple[in
         if not rows:
             break
         last = (rows[-1][0], rows[-1][1])
-        for r in rows:
-            if r["dim"] != q.size:
-                continue
-            v = np.frombuffer(r["vec"], dtype=np.int8).astype(np.float32)
-            n = float(np.linalg.norm(v))
-            if n:
-                best.append((float(v @ q) / n, r["doc_id"], r["ord"]))
+        rows = [r for r in rows if r["dim"] == q.size]
+        if not rows:
+            continue
+        # 1 行ずつでなく、まとめて 1 つの行列にして掛ける（行ごとの Python の往復を無くす）
+        m = np.frombuffer(b"".join([r["vec"] for r in rows]), dtype=np.int8).astype(np.float32).reshape(len(rows), q.size)
+        norms = np.sqrt(np.einsum("ij,ij->i", m, m))
+        scores = np.divide(np.einsum("ij,j->i", m, q), norms, out=np.full(len(rows), -np.inf, dtype=np.float32), where=norms > 0)
+        cut = max(0, len(rows) - limit)
+        floor = np.partition(scores, cut)[cut]      # この塊の上位 limit 件の下限（同点は全部残して、下の並べで (点, doc_id, ord) の大きい順に切る）
+        best += [(float(scores[i]), rows[i]["doc_id"], rows[i]["ord"]) for i in np.flatnonzero((scores >= floor) & (norms > 0))]
         best = sorted(best, reverse=True)[:limit]
     return [(d, o, s) for s, d, o in best]
 

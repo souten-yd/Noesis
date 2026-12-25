@@ -43,7 +43,7 @@ def lookup(q: str = Query(min_length=1, max_length=100), limit: int = Query(5, g
            user: User = Depends(read_user), db: Session = Depends(get_news_db)):
     """名前から Things の id を引く（LLM が context を呼ぶ前の入口）。1 行の定義つき。"""
     scopes = scopes_for(user, confidential, sensitivity)
-    rows = entities.list_entities(db, q=q, limit=limit, scopes=scopes)["items"]
+    rows = entities.list_entities(db, q=q, limit=limit, scopes=scopes, with_total=False)["items"]
     mapgrav.note_search([int(r["id"]) for r in rows])
     defs = things.definitions(db, [r["id"] for r in rows])
     return {"items": [{"id": r["id"], "name": r["name"], "type": r["type"], "article_count": r["article_count"], "definition": defs.get(r["id"], "")} for r in rows]}

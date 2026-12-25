@@ -6,12 +6,13 @@
 """
 from __future__ import annotations
 
+import heapq
 import json
 import re
 import unicodedata
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from noesis import docstore, kg, kg_view, searchindex, things
@@ -125,15 +126,20 @@ def _doc_seeds(db: Session, q: str, terms: list[str], *, scopes: list[str], doc_
     # ニュース以外の文書（論文・リポジトリ・特許…）: 題の部分一致（語の数が多い順）
     others = [k for k in (doc_kinds or kg.DOC_KINDS) if k != "news"]
     if others and terms and not budget.expired():
-        conds = [Document.kind.in_(others), Document.sensitivity.in_(scopes), or_(*[Document.title.contains(t, autoescape=True) for t in terms])]
+        conds = [Document.kind.in_(others), docstore.in_scopes(scopes), or_(*[Document.title.contains(t, autoescape=True) for t in terms])]
+        candidates = docstore.title_candidates(db, terms)
+        if candidates is not None:
+            conds.append(candidates)
         if since:
             conds.append(Document.published_at >= kg._naive(since))
         if until:
             conds.append(Document.published_at <= kg._naive(until))
-        scored: dict[int, tuple[float, Document, list[str], str]] = {}
-        for d in db.scalars(select(Document).where(*conds).limit(500)):      # 題の部分一致（短い語・索引が無いとき）
-            hit = [t for t in terms if t.casefold() in d.title.casefold()]
-            scored[d.id] = (0.8 * len(hit) / len(terms), d, hit, "title")
+        scored: dict[int, tuple[float, Document | None, list[str], str]] = {}
+        # 題の部分一致（短い語・索引が無いとき）。上限の 500 件は区分・id の順。ここでは id と題だけ読み、出す分の行はあとでまとめて読む
+        order = (literal_column("+documents.sensitivity"), literal_column("+documents.id"))
+        for did, title in db.execute(select(Document.id, Document.title).where(*conds).order_by(*order).limit(500)):
+            hit = [t for t in terms if t.casefold() in title.casefold()]
+            scored[did] = (0.8 * len(hit) / len(terms), None, hit, "title")
         fts = docstore.search_any(db, terms, limit=max(limit * 4, 100))      # 題・要旨の全文（doc_fts。BM25）
         if fts:
             top = fts[0][1] or 1.0
@@ -148,7 +154,11 @@ def _doc_seeds(db: Session, q: str, terms: list[str], *, scopes: list[str], doc_
                 v = 0.9 * sc[d.id] / top
                 if d.id not in scored or scored[d.id][0] < v:
                     scored[d.id] = (v, d, hit, "fulltext")
-        for sc_, d, hit, via in sorted(scored.values(), key=lambda x: (-x[0], -x[1].id))[:limit]:
+        top_docs = sorted(scored.items(), key=lambda kv: (-kv[1][0], -kv[0]))[:limit]
+        missing = [did for did, v in top_docs if v[1] is None]
+        loaded = {d.id: d for d in db.scalars(select(Document).where(Document.id.in_(missing), Document.sensitivity.in_(scopes)))} if missing else {}
+        for did, (sc_, d, hit, via) in top_docs:
+            d = d or loaded[did]
             f = _find(d.title, hit)
             out.append({"kind": "document", "id": d.id, "article_id": None, "doc_kind": d.kind, "title": d.title, "url": d.url, "source": d.source, "published_at": kg.iso(d.published_at),
                         "sensitivity": d.sensitivity, "score": round(sc_, 4), "bm25": 0.0, "match": {"via": via, "terms": hit}, "tier": d.tier,
@@ -175,7 +185,7 @@ def _claim_seeds(db: Session, terms: list[str], *, scopes: list[str], since: dat
     docs: dict[int, list[dict]] = {}
     if rows:
         for claim_id, d in db.execute(select(Evidence.claim_id, Document).join(Document, Document.id == Evidence.document_id)
-                                      .where(Evidence.claim_id.in_(list(rows)), Document.sensitivity.in_(scopes)).order_by(Evidence.confidence.desc(), Evidence.id)):
+                                      .where(Evidence.claim_id.in_(list(rows)), docstore.in_scopes(scopes)).order_by(Evidence.confidence.desc(), Evidence.id)):
             lst = docs.setdefault(claim_id, [])
             if len(lst) < 3 and all(x["id"] != d.id for x in lst):
                 lst.append({"id": d.id, "title": d.title, "source": d.source, "published_at": kg.iso(d.published_at), "label": things.doc_label(d.source, kg.iso(d.published_at), d.id)})
@@ -275,16 +285,23 @@ def _entity_seeds(db: Session, q: str, terms: list[str], *, scopes: list[str], s
             put(e.id, 1.0, "name_exact", keys.get(e.key, e.name))
         for eid, alias in db.execute(select(EntityAlias.entity_id, EntityAlias.alias).where(func.lower(EntityAlias.alias).in_([t.casefold() for t in names]))):
             put(eid, 0.9, "alias_exact", alias)
+    partial: list[str] = []
     for t in terms:
-        if budget.expired() or len(t) < 2:
+        if len(t) < 2:
             break
-        pat = Entity.name.ilike(f"%{t.replace(chr(92), chr(92) * 2).replace('%', chr(92) + '%').replace('_', chr(92) + '_')}%", escape="\\")
-        for e in db.scalars(select(Entity).where(pat, Entity.sensitivity.in_(scopes)).order_by(Entity.article_count.desc()).limit(30)):
-            nm = unicodedata.normalize("NFKC", e.name).casefold()
-            if len(nm) >= 2 and nm in qn:
-                put(e.id, 0.85, "in_query", e.name)      # 名前の全体が問いの文に出る
-            else:
-                put(e.id, 0.4 + 0.3 * min(1.0, len(t) / max(1, len(nm))), "partial", t)
+        partial.append(t)
+    if partial and not budget.expired():
+        # 部分一致は語ごとに全件なめず、1 回のなめで語ごとの当たりの印を取り、語ごとに記事の多い順（同じなら id の大きい順）の 30 件を選ぶ
+        likes = [Entity.name.like("%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", escape="\\") for t in partial]
+        found = db.execute(select(Entity.id, Entity.name, Entity.article_count, *[m.label(f"m{i}") for i, m in enumerate(likes)])
+                           .where(or_(*likes), Entity.sensitivity.in_(scopes))).all()
+        for i, t in enumerate(partial):
+            for eid, name, *_ in heapq.nlargest(30, (r for r in found if r[3 + i]), key=lambda r: (r[2] or 0, r[0])):
+                nm = unicodedata.normalize("NFKC", name).casefold()
+                if len(nm) >= 2 and nm in qn:
+                    put(eid, 0.85, "in_query", name)      # 名前の全体が問いの文に出る
+                else:
+                    put(eid, 0.4 + 0.3 * min(1.0, len(t) / max(1, len(nm))), "partial", t)
     if not cands:
         return []
     rows = {e.id: e for e in db.scalars(select(Entity).where(Entity.id.in_(list(cands)), Entity.sensitivity.in_(scopes)))}
@@ -656,7 +673,7 @@ def evidence(db: Session, *, entities: list[int], claims: list[int], relationshi
         if not ids:
             return res
         rows = db.execute(select(Evidence, Document).join(Document, Document.id == Evidence.document_id)
-                          .where(col.in_(ids), Document.sensitivity.in_(scopes)).order_by(Evidence.confidence.desc(), Evidence.grounded.desc(), Evidence.id))
+                          .where(col.in_(ids), docstore.in_scopes(scopes)).order_by(Evidence.confidence.desc(), Evidence.grounded.desc(), Evidence.id))
         for ev, d in rows:
             key = getattr(ev, col.key)
             lst = res.setdefault(key, [])
