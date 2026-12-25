@@ -97,18 +97,13 @@ def _url_key(url: str) -> str:
 
 # ---- 検索の索引（ニュース以外の文書） ----
 
-def in_scopes(scopes):
-    """区分の条件（`+` 付き）。条件は同じで、sensitivity の索引だけを使わせない: ほとんどの文書が public なので、この索引が先に選ばれると
-    全部の公開文書（約 27 万件）をなめる（根拠 → 文書の結び・題の部分一致が 1 回 40〜55ms。2026-12-25 の実測）。"""
-    return literal_column("+documents.sensitivity").in_(scopes)
-
-
 def title_candidates(db: Session, terms: list[str]):
     """題にどれかの語を含みうる文書の id（doc_fts の題の列。LIKE より広い候補なので、呼ぶ側の LIKE は残す）。3 文字未満の語がある・索引が無いなら None（絞らない）。"""
     if not terms or any(len(t) < 3 for t in terms) or db.execute(text("SELECT 1 FROM sqlite_master WHERE name = :n"), {"n": DOC_FTS}).first() is None:
         return None
     match = "title : (" + " OR ".join('"' + t.replace('"', '""') + '"' for t in terms) + ")"
     return Document.id.in_(text(f"SELECT rowid FROM {DOC_FTS} WHERE {DOC_FTS} MATCH :title_q").bindparams(title_q=match).columns(column("rowid")))
+
 
 def ensure(conn) -> None:
     """開くときに 1 回（冪等）。ニュース以外の文書の題・要旨の索引（trigram）とトリガー。作れない SQLite では何もしない（検索は LIKE）。"""

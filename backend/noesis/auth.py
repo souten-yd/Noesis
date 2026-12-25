@@ -325,9 +325,9 @@ def list_tokens() -> list[dict]:
     return [{"id": r[0], "name": r[1], "hint": r[2], "created_at": r[3], "last_used_at": staged.get(r[0]) or r[4] or "", "revoked": bool(r[5])} for r in rows]
 
 
-def active_peer_tokens() -> set[str]:
-    """取り消していない、つないだ Noesis（scope=peer）の鍵の番号。"""
-    return {str(r[0]) for r in _db().execute("SELECT id FROM api_tokens WHERE scope = 'peer' AND revoked_at IS NULL")}
+def active_peer_tokens(since: str) -> set[str]:
+    """取り消していない、つないだ Noesis（scope=peer）の鍵のうち、since（ISO の時刻）よりあとに使われた物の番号。"""
+    return {str(r[0]) for r in _db().execute("SELECT id FROM api_tokens WHERE scope = 'peer' AND revoked_at IS NULL AND COALESCE(last_used_at, created_at) >= ?", (since,))}
 
 
 def revoke_token(token_id: int) -> bool:

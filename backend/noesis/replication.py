@@ -251,11 +251,14 @@ def note_ack(who: str, since: int) -> None:
 
 def trim(db) -> int:
     """要らなくなった記録を消し、消した最大の seq を floor にする（まとめ書きの中から。コミットは呼ぶ側）。floor 未満の since の写しは全部の取り直しになる。
-    - 全部の写しが受け取り終えて 1 日たった記録は、種類を問わず消す（二度と読まれない。floor 以下の upsert の行が永久に残り、記録が DB で最大の表になっていた。2026-12-25）。
-    - 受け取っていない写しがある・写しがまだ来ていない間は、TOMBSTONE_DAYS より古い墓標だけを消す（分かれた 2 台の突き合わせが、この記録を読む）。"""
-    from sqlalchemy import text
+    - 全部の写しが受け取り終えて 1 日たった記録は消す（二度と読まれない。floor 以下の upsert の行が永久に残り、記録が DB で最大の表になっていた。2026-12-25）。
+      ただし突き合わせ（replication_merge）が読む表と設定の文書の記録は残す: 分かれた 2 台は、最後に合っていた所からあとの記録で足し合わせるので、
+      ここで消すと負けた側の書いた分が黙って落ちる。残る分は 1 行に 1 件で、表の大きさより増えない（実データで全体の 1 割）。
+    - 受け取りの分からない写しがある間は、TOMBSTONE_DAYS より古い墓標だけを消す。"""
+    from sqlalchemy import bindparam, text
 
     from noesis import auth
+    from noesis.replication_merge import HANDLED
 
     now = datetime.now(timezone.utc)
 
@@ -263,19 +266,20 @@ def trim(db) -> int:
         return (now - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.execute(text("DELETE FROM repl_applied_ops WHERE at < :cut AND state != 'applying'"), {"cut": ago(days=APPLIED_OPS_DAYS)})      # 送り箱の id の覚え（R2）
     cut = ago(days=TOMBSTONE_DAYS)
-    live = auth.active_peer_tokens()
+    live = auth.active_peer_tokens(cut)
     saved = db.execute(text("SELECT v FROM repl_meta WHERE k = 'acks'")).scalar()
-    acks = {w: a for w, a in {**{w: tuple(a) for w, a in json.loads(saved or "{}").items()}, **_acks}.items() if a[1] >= cut and w in live}      # 取り消した鍵の写しは待たない
+    acks = {w: a for w, a in {**{w: tuple(a) for w, a in json.loads(saved or "{}").items()}, **_acks}.items() if a[1] >= cut and w in live}      # 取り消した鍵・ずっと来ない写しは待たない
     if acks:
         db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('acks', :v) ON CONFLICT(k) DO UPDATE SET v = excluded.v"), {"v": json.dumps(acks)})
     settled, tomb = db.execute(text("SELECT MAX(CASE WHEN at < :day THEN seq END), MAX(CASE WHEN op = 'delete' AND at < :cut THEN seq END) FROM repl_log"),
                                {"day": ago(seconds=ACKED_KEEP_SECONDS), "cut": cut}).one()
-    done = min(int(settled or 0), min(a[0] for a in acks.values())) if acks else 0
+    done = min(int(settled or 0), min(a[0] for a in acks.values())) if acks and live <= acks.keys() else 0
     n = 0
     if tomb and int(tomb) > done:
         n += db.execute(text("DELETE FROM repl_log WHERE op = 'delete' AND at < :cut"), {"cut": cut}).rowcount or 0
     if done:
-        n += db.execute(text("DELETE FROM repl_log WHERE seq <= :s"), {"s": done}).rowcount or 0
+        n += db.execute(text("DELETE FROM repl_log WHERE seq <= :s AND tbl NOT IN :keep AND tbl NOT LIKE 'config:%'").bindparams(bindparam("keep", expanding=True)),
+                        {"s": done, "keep": [*sorted(HANDLED), "_origin"]}).rowcount or 0
     if n:
         db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('floor', :v) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))"),
                    {"v": str(max(done, int(tomb or 0)))})

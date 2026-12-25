@@ -126,7 +126,7 @@ def _doc_seeds(db: Session, q: str, terms: list[str], *, scopes: list[str], doc_
     # ニュース以外の文書（論文・リポジトリ・特許…）: 題の部分一致（語の数が多い順）
     others = [k for k in (doc_kinds or kg.DOC_KINDS) if k != "news"]
     if others and terms and not budget.expired():
-        conds = [Document.kind.in_(others), docstore.in_scopes(scopes), or_(*[Document.title.contains(t, autoescape=True) for t in terms])]
+        conds = [Document.kind.in_(others), Document.sensitivity.in_(scopes), or_(*[Document.title.contains(t, autoescape=True) for t in terms])]
         candidates = docstore.title_candidates(db, terms)
         if candidates is not None:
             conds.append(candidates)
@@ -185,7 +185,7 @@ def _claim_seeds(db: Session, terms: list[str], *, scopes: list[str], since: dat
     docs: dict[int, list[dict]] = {}
     if rows:
         for claim_id, d in db.execute(select(Evidence.claim_id, Document).join(Document, Document.id == Evidence.document_id)
-                                      .where(Evidence.claim_id.in_(list(rows)), docstore.in_scopes(scopes)).order_by(Evidence.confidence.desc(), Evidence.id)):
+                                      .where(Evidence.claim_id.in_(list(rows)), Document.sensitivity.in_(scopes)).order_by(Evidence.confidence.desc(), Evidence.id)):
             lst = docs.setdefault(claim_id, [])
             if len(lst) < 3 and all(x["id"] != d.id for x in lst):
                 lst.append({"id": d.id, "title": d.title, "source": d.source, "published_at": kg.iso(d.published_at), "label": things.doc_label(d.source, kg.iso(d.published_at), d.id)})
@@ -673,7 +673,7 @@ def evidence(db: Session, *, entities: list[int], claims: list[int], relationshi
         if not ids:
             return res
         rows = db.execute(select(Evidence, Document).join(Document, Document.id == Evidence.document_id)
-                          .where(col.in_(ids), docstore.in_scopes(scopes)).order_by(Evidence.confidence.desc(), Evidence.grounded.desc(), Evidence.id))
+                          .where(col.in_(ids), Document.sensitivity.in_(scopes)).order_by(Evidence.confidence.desc(), Evidence.grounded.desc(), Evidence.id))
         for ev, d in rows:
             key = getattr(ev, col.key)
             lst = res.setdefault(key, [])
