@@ -6,9 +6,9 @@
 
 ## 残したもの（ControlDeck の simbench・simrefs が使う）
 - **概念との結び** `POST /atlas/mentions`（連携の鍵だけ）: `shard` は **engineering か software の必須**（既定の books は無くなった）。文書の断片（`doc_ident`・`chunk_ord`）を概念（entities の type=concept）へ結ぶ。`quote` はチャンクの原文に一字一句あること（空白は無視）を確かめてから受ける。冪等・版つき。`aliases`（日英の対訳・20 まで）で名前が違う既存の概念へ寄せる。元の文書の `sensitivity`・`ai_use` は mentions と、新しく作る概念へ引き継ぐ。
-- **名前引き** `GET /atlas/concepts/lookup?name=`・`GET /atlas/suggest?q=`（旧字体を寄せる）。**概念の札** `GET /atlas/concepts/{id}`（上位・下位・関連・根拠の断片・辞書 `wiki`）。**分野の木** `GET /atlas/taxonomy`・`GET /atlas/fields/{code}/concepts`。
+- **名前引き** `GET /atlas/concepts/lookup?name=`（旧字体を寄せる）。**概念の札** `GET /atlas/concepts/{id}`（上位・下位・関連・根拠の断片・辞書 `wiki`）。
 - **概念の辞書** `ConceptDict`（Wikipedia 由来・CC BY-SA 4.0）と `POST /atlas/concepts/bulk`: ControlDeck の simbench が `/atlas/concepts/lookup` で名寄せに使うので残した（`docs/PLAN-sim-knowledge.md` §7）。
-- **表**（news DB・repl_log の対象）: `taxonomy`（分野 12・小分野 84）・`doc_classes`（読み取りだけ。書き手は無くなった）・`knowledge_mentions`（区分つきの表として同期）。`jobs.target` 列と claims・evidences に足した列（status など）は、古い DB との互換のため残してある（列を落とす移行はしない）。
+- **表**（news DB・repl_log の対象）: `taxonomy`・`doc_classes`（読み手も書き手も無い。古い DB との互換の表）・`knowledge_mentions`（区分つきの表として同期）。`jobs.target` 列と claims・evidences に足した列（status など）は、古い DB との互換のため残してある（列を落とす移行はしない）。
 - 鍵の範囲: 読み出しは既定で公開だけ。金庫の文書から来た根拠は件数にも入れない。`include_vault=true` は vault を許した連携の鍵だけ。
 
 ## 消したもの（2026-12-13）
@@ -26,4 +26,4 @@
 
 ## 運用の注意
 - ControlDeck の `atlas_worker`（`atlas.*` の仕事を借りる）と `POST /atlas/mentions` の `shard: "books"`・`/atlas/books/*`・`/atlas/claims` の呼び出しは、Noesis 側で受けなくなった。ControlDeck 側の停止・削除が要る（`news/hub_sync.py` の `atlas_worker.run_once`・`HUB_ATLAS_KINDS`）。
-- NDC の記号の範囲で定義した分野の木（`FIELDS`・`SUBS`）は、書き手が無くなったので、engineering・software の概念には分野が付かない。使い道が無ければ縮小する（次の整理）。
+- 分野の木・分野の概念・名前の提案（`GET /atlas/taxonomy`・`/atlas/fields/{code}/concepts`・`/atlas/suggest`、`FIELDS`・`SUBS`）は 2026-12-25 に削除した（画面・ControlDeck のどちらからも呼ばれていなかった）。

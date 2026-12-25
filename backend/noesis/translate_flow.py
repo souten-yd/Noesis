@@ -82,10 +82,6 @@ def _context(db) -> dict:
     return ctx
 
 
-def reset_context() -> None:
-    _ctx_cache.update(at=0.0, ctx=None)
-
-
 def importance(db, rows: list) -> dict[int, tuple[float, str]]:
     """{記事の id: (点, 理由)}。理由が空でない記事が「重要」（チャンネルに合う・ホットトピック・監視のThings）。点は並べる順番に使う。"""
     from noesis import channels

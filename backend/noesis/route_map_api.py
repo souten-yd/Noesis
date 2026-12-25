@@ -22,7 +22,7 @@ def build_routes(findings: list) -> dict:
     return {
         "nodes": [{"id": n.id, "label": n.label} for n in route_map.NODES],
         "routes": [{"id": r.id, "src": r.src, "dst": r.dst, "channel": r.channel, "carries": r.carries, "guards": list(r.guards),
-                    "owner": list(r.owner), "area": r.area, "notes": r.notes, "status": r.status, "purposes": list(r.purposes)} for r in route_map.ROUTES],
+                    "owner": list(r.owner), "area": r.area, "notes": r.notes, "status": r.status, "purposes": list(r.purposes), "stage": r.stage, "calls": list(r.calls)} for r in route_map.ROUTES],
         "channels": [{"id": c, "label": route_map.CHANNEL_LABELS.get(c, c)} for c in route_map.CHANNELS],
         "guards": [{"id": k, "label": v} for k, v in route_map.GUARDS.items()],
         "areas": [{"id": k, "label": v} for k, v in route_map.AREAS.items()],

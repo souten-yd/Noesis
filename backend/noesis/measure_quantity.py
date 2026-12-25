@@ -65,12 +65,3 @@ def scalar_tokens(text: str, *, allow_qualified: bool = False):
         if re.match(r"\s*(?:tok/s|tokens/s|tok/min|ms|s|GB|GiB|W|%|USD|円)?\s*(?:±|以上|以下|未満|超|程度|前後|くらい)", s[m.end():], re.I):
             continue
         yield m
-
-
-def is_scalar_occurrence(text: str, start: int, end: int) -> bool:
-    """Map original offsets to normalized offsets; never use them to edit source."""
-    if not 0 <= start < end <= len(text):
-        return False
-    a = len(normalized(text[:start]))
-    b = a + len(normalized(text[start:end]))
-    return any(m.span() == (a, b) for m in scalar_tokens(text))

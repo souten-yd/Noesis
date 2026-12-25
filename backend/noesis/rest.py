@@ -15,7 +15,6 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-MODES = ("keep_memory", "stop_all", "flush_at_limit")
 MODE_LABELS = {"keep_memory": "集め続けてメモリに保持", "stop_all": "集める・分析・保存をすべて休む", "flush_at_limit": "集め続けて上限のときだけ一括で保存"}
 DEFAULT = {"enabled": False, "start": "01:00", "end": "06:00", "mode": "keep_memory"}
 _TTL = 2.0

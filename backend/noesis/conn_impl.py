@@ -29,9 +29,7 @@ HF = "https://huggingface.co/api/models"
 OPENALEX = "https://api.openalex.org/works"
 CROSSREF = "https://api.crossref.org/works/"
 S2 = "https://api.semanticscholar.org/graph/v1/paper/"
-HN = "https://hn.algolia.com/api/v1/search"
 MAX_SITEMAP_BYTES = 10 * 1024 * 1024
-MAX_SITEMAP_CHILDREN = 5
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 CHANGE_MIN_GAP = 15 * 60
 
@@ -583,38 +581,6 @@ async def semanticscholar(ctx: Ctx, *, seeds: list[tuple[str, dict]] | None = No
                 for x in d2:
                     res.links.append({"src": other, "dst": x, "type": "cites"})
                 del o_ref
-    return res
-
-
-# ---- HN Algolia の検索（道具） ----
-
-def hn_hits(data: object, *, cid: str = "hn_search") -> list[dict]:
-    """HN の検索の結果を L0 の文書にする（識別子は議論のページの URL。記事の URL は meta）。"""
-    out = []
-    for hit in (data.get("hits") if isinstance(data, dict) else None) or []:
-        if not isinstance(hit, dict) or not hit.get("objectID") or not hit.get("title"):
-            continue
-        discuss = f"https://news.ycombinator.com/item?id={hit['objectID']}"
-        out.append({"kind": "other", "ids": {"url": discuss}, "title": _text(hit.get("title"), 300), "url": discuss, "source": "Hacker News", "published_at": sources.parse_time(hit.get("created_at_i") or hit.get("created_at")),
-                    "tier": 0, "reason": "HN の検索", "ai_use": _ai_use(cid), "connector": cid,
-                    "meta": {"points": hit.get("points"), "comments": hit.get("num_comments"), "story_url": sources.safe_url(hit.get("url"))}})
-    return out
-
-
-async def hn_search(ctx: Ctx, *, query: str = "", days: int | None = None, save: bool = False) -> Result:
-    res = ctx.begin()
-    q = " ".join(str(query).split())[:200]
-    if not q:
-        return res
-    params = {"query": q, "tags": "story", "hitsPerPage": ctx.settings["per_query"]}
-    if days:
-        params["numericFilters"] = f"created_at_i>{int((datetime.now(_UTC) - timedelta(days=int(days))).timestamp())}"
-    data = await ctx.json(HN, params=params)
-    docs = hn_hits(data)
-    res.note = json.dumps([{"title": d["title"], "url": d["url"], "story_url": d["meta"]["story_url"], "points": d["meta"]["points"], "comments": d["meta"]["comments"],
-                            "at": d["published_at"].strftime("%Y-%m-%d") if d["published_at"] else ""} for d in docs], ensure_ascii=False)
-    if save:
-        res.docs.extend(docs)
     return res
 
 

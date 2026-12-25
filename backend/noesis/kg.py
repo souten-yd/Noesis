@@ -38,7 +38,6 @@ SENSITIVITY = ("public", "confidential")
 AI_USE = ("allowed", "local_only", "prohibited")
 REL_TYPES = ("uses", "supports", "replaces", "competes", "part_of", "implements", "cites", "contradicts", "made_by", "develops", "co_occurs", "other")
 SYMMETRIC = frozenset({"co_occurs", "competes", "contradicts"})      # 向きの無い型。subject_id < object_id にそろえる
-STATUSES = ("extracted", "inferred", "statistical", "confirmed")
 COOC_MIN_COUNT = 3
 COOC_MIN_RATIO = 2.0
 COOC_DAYS = 180
