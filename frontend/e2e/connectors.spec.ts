@@ -88,13 +88,13 @@ for (const vp of SIZES) {
         await mockApi(page, state);
         await page.goto("/sources");
         await page.getByTestId("news-tab-connector").click();
-        const row = page.locator('[data-testid="connector-row"][data-id="hn_search"]');
+        const row = page.locator('[data-testid="connector-row"][data-id="npm"]');
         await expect(row.getByTestId("connector-enabled")).toBeDisabled();
         await expect(row.getByTestId("connector-ack")).toBeVisible();
         await shot(page, `connector-ack-${vp.name}-${scheme}`);
         await row.getByTestId("connector-ack").locator("input").check();
         await row.getByTestId("connector-enabled").click();
-        await expect.poll(() => state.calls.find((c) => c.method === "PUT" && c.path === "/connectors/hn_search")?.body).toMatchObject({ enabled: true, terms_ack: true });
+        await expect.poll(() => state.calls.find((c) => c.method === "PUT" && c.path === "/connectors/npm")?.body).toMatchObject({ enabled: true, terms_ack: true });
         await expectNoHorizontalOverflow(page);
       });
 

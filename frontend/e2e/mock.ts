@@ -373,7 +373,7 @@ const MOC_COMMUNITY = { kind: "community", id: 1, title: "llama.cpp のまとま
 /** connector の見本（backend の connectors.describe の形）。数字は見本で、実データではない。 */
 const TERMS = (status: string, over: Record<string, string> = {}) => ({ id: "x", status, license: "メタデータは CC0（本体は著作権の対象）", storage: "メタデータだけ保存（本体は保存しない）", redistribution: "allowed", rate: "3 秒に 1 回以下・同時 1 接続",
   tos_url: "https://example.test/terms/api", notes: "見本の注意。公式を装わない。", checked_at: "2026-11-25", ai_use: "allowed", ...over });
-const CONN = (id: string, label: string, kind: string, kind_label: string, over: Record<string, unknown> = {}) => ({ id, kind, kind_label, label, desc: `${label}の見本の説明。新しいものを見つけて、書誌だけ保存します。`, adapted: false, scheduled: true, enabled: false, interval_minutes: 1440,
+const CONN = (id: string, label: string, kind: string, kind_label: string, over: Record<string, unknown> = {}) => ({ id, kind, kind_label, label, desc: `${label}の見本の説明。新しいものを見つけて、書誌だけ保存します。`, adapted: false, enabled: false, interval_minutes: 1440,
   daily_items: 300, daily_mb: 10, settings: {}, has_key_option: false, has_key: false, key_required: false, terms_ack: false, needs_ack: false, terms: TERMS("confirmed"), usage: { day: "2026-11-25", items: 0, mb: 0, requests: 0 },
   budget_stop: null, last: null, last_ok_at: "", ...over });
 export const CONNECTORS = [
@@ -391,7 +391,7 @@ export const CONNECTORS = [
   CONN("edinet", "EDINET（提出書類の知らせ）", "api", "API", { has_key_option: true, key_required: true, needs_ack: true, settings: { days: 1, sec_codes: [], limit: 100 }, terms: TERMS("unconfirmed", { license: "未確認", rate: "未確認", redistribution: "unknown" }) }),
   CONN("coingecko", "CoinGecko（価格）", "market", "数値（市場）", { has_key_option: true, key_required: true, settings: { coins: ["bitcoin", "ethereum"], vs: ["usd", "jpy"] }, terms: TERMS("partial", { license: "未確認（Demo は無料でレートが限られる）", redistribution: "unknown" }) }),
   CONN("gdelt", "GDELT（語の検索）", "discovery", "発見", { settings: { queries: ["ROCm"], timespan: "1d", max_records: 50, from_interests: false, max_queries: 5 }, terms: TERMS("partial", { license: "出典の明記つきで自由", redistribution: "conditional" }) }),
-  CONN("hn_search", "HN Algolia の検索（道具）", "api", "API", { scheduled: false, needs_ack: true, terms: TERMS("unconfirmed", { license: "未確認", storage: "未確認", redistribution: "unknown", rate: "未確認" }) }),
+  CONN("npm", "npm（パッケージの新しい版）", "api", "API", { needs_ack: true, terms: TERMS("unconfirmed", { license: "未確認", storage: "未確認", redistribution: "unknown", rate: "未確認" }) }),
 ];
 
 export interface MockState {
@@ -899,18 +899,18 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("GET", "/route-map")) return json(route, {
       nodes: [{ id: "user", label: "利用者" }, { id: "backend", label: "Noesis の API" }, { id: "openrouter", label: "OpenRouter" }, { id: "noesis_peer", label: "別の Noesis" }],
       routes: [
-        { id: "ui-auth", src: "user", dst: "backend", channel: "api", carries: "ログイン・API トークン", guards: ["rate_limit", "no_secrets"], owner: ["backend/noesis/auth.py"], area: "ui", notes: "", status: "active", purposes: [] },
-        { id: "llm-openrouter", src: "backend", dst: "openrouter", channel: "egress", carries: "OpenRouter の chat completions", guards: ["ssrf_guard", "budget", "vault"], owner: ["backend/noesis/llm.py"], area: "llm", notes: "出口は egress.guarded_client", status: "active", purposes: [] },
-        { id: "peer-link", src: "backend", dst: "noesis_peer", channel: "egress", carries: "Noesis 同士のデータリンク", guards: ["approval"], owner: ["backend/noesis/peer.py"], area: "lan", notes: "作成中", status: "wip", purposes: [] }],
+        { id: "ui-auth", src: "user", dst: "backend", channel: "api", carries: "ログイン・API トークン", guards: ["rate_limit", "no_secrets"], owner: ["backend/noesis/auth.py"], stage: "screen", notes: "", status: "active", purposes: [] },
+        { id: "llm-openrouter", src: "backend", dst: "openrouter", channel: "egress", carries: "OpenRouter の chat completions", guards: ["ssrf_guard", "budget", "vault"], owner: ["backend/noesis/llm.py"], stage: "extract", notes: "出口は egress.guarded_client", status: "active", purposes: [] },
+        { id: "peer-link", src: "backend", dst: "noesis_peer", channel: "egress", carries: "Noesis 同士のデータリンク", guards: ["approval"], owner: ["backend/noesis/peer.py"], stage: "sync", notes: "作成中", status: "wip", purposes: [] }],
       channels: [{ id: "api", label: "画面・API" }, { id: "egress", label: "外部への通信" }], guards: [{ id: "ssrf_guard", label: "出口の検査" }, { id: "budget", label: "回数の上限" }],
-      areas: [{ id: "ui", label: "利用者・画面・API" }, { id: "llm", label: "LLM の呼び出し" }, { id: "lan", label: "LAN・他の Noesis" }], unguarded: [],
+      stages: [{ id: "extract", label: "抽出", note: "要素・関係・測定の取り出し" }, { id: "screen", label: "画面", note: "画面の配信と閲覧・操作" }, { id: "sync", label: "同期（横）", note: "正本→写し" }], unguarded: [],
       verify: { total: 338, ok: 337, known: 1, failed: state.diagProblems ? [{ target: "backend/noesis/x.py", check: "egress_raw_call", detail: "httpx.AsyncClient を直に呼んでいる" }] : [],
         kinds: { api_auth: { ok: 160, known: 0, failed: 0 }, egress_raw_call: { ok: 0, known: 0, failed: state.diagProblems ? 1 : 0 } },
         known_gaps: [{ target: "x", check: "subprocess_outside_proc", risk: "低", reason: "例の既知の不合格" }] } });
     if (is("GET", "/feature-map")) return json(route, {
       features: [
         { id: "news", label: "ニュース", group: "read", summary: "ニュースを読む画面", screens: [{ path: "/", file: "frontend/src/pages/News.tsx", label: "ニュース" }], api: [{ method: "GET", path: "/news/items", file: "x" }], files: ["a", "b"], tests: ["t"], e2e: ["e"], docs: [], routes: [] },
-        { id: "llm", label: "LLM の入口", group: "manage", summary: "llm.py と台帳", screens: [], api: [], files: ["c"], tests: [], e2e: [], docs: [], routes: [{ id: "llm-openrouter", area: "llm", label: "x" }] }],
+        { id: "llm", label: "LLM の入口", group: "manage", summary: "llm.py と台帳", screens: [], api: [], files: ["c"], tests: [], e2e: [], docs: [], routes: [{ id: "llm-openrouter", stage: "extract", label: "x" }] }],
       groups: [{ id: "read", label: "読む" }, { id: "manage", label: "整える" }], stats: { features: 2, api: 1, screens: 1, files: 3, docs: 0, routes: 3 },
       unassigned: { api: [], screens: [], files: [], docs: [], tests: [], e2e: [] }, problems: [] });
     if (is("GET", "/replication/state")) return json(route, state.repl.state);

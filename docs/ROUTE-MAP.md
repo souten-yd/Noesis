@@ -37,7 +37,7 @@ flowchart LR
 | 集計 | 分析の集計（ana_*）・出来事のまとめ（鍵の表で見比べる相手を絞る）・傾向・知識カード。期限の切れた集計の行は写しが自分で消し、墓標を配らない | - | `main._analytics_ready` |
 | 検索 | 全文検索・知識の分野の検索・検索の道具（読むだけ） | `ui-api-knowledge` `link-read` | - |
 | 画面 | 画面の配信と閲覧・操作 | `ui-browser` `ui-auth` `ui-api-news` | - |
-| 同期（横） | 正本→写し。同期の記録は写し全部が受け取って 1 日たつと消える（replication.trim・6 時間ごと） | `peer-link` `peer-serve` | `replica.loop` `peer.loop` `replication_switch.loop` |
+| 同期（横） | 正本→写し。同期の記録は、生きている写し全部が受け取って 1 日たつと消える（replication.trim・6 時間ごと）。分かれた 2 台の突き合わせ（replication_merge）が読む表の記録は、墓標の保ち（90 日）まで残す | `peer-link` `peer-serve` | `replica.loop` `peer.loop` `replication_switch.loop` |
 | 運用（横） | つなぎ・掲示板・更新・バックアップ・診断・負荷の計測 | `ui-api-admin` `link-pair` `link-ai` `link-board` `board-view` `link-skills` `link-secret` `update-check` `update-install` `update-auto-linux` `store-migration` `store-backup` `lan-discovery` `qnap-machine` `store-load` | `main.sampler` `loadlog.loop` `updater.loop` `autoupdate.loop` `board.reaper_loop` `qnap_machine.loop` |
 
 ## 背景の仕事

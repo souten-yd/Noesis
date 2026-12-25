@@ -32,24 +32,24 @@ function RouteRow({ r, labels, guards }: { r: MapRoute; labels: Record<string, s
   );
 }
 
-/** 全体が一目で分かる表: 分野（行）× 通り道の種類（列）の本数。行を押すと、下の一覧をその分野だけにする（もう一度で戻す）。
+/** 全体が一目で分かる表: 流れの段（行）× 通り道の種類（列）の本数。行を押すと、下の一覧をその段だけにする（もう一度で戻す）。
  *  38 本の一覧を上から読まなくても、「どこからどこへ・何の道が何本あるか」「守りの無い道・作成中がどこにあるか」が先に分かる。 */
-function RouteMatrix({ d, area, onArea }: { d: RouteMapData; area: string; onArea: (id: string) => void }) {
+function RouteMatrix({ d, stage, onStage }: { d: RouteMapData; stage: string; onStage: (id: string) => void }) {
   const channels = d.channels.filter((c) => d.routes.some((r) => r.channel === c.id));
   const cell = "num px-1.5 py-1 text-right";
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[22rem] text-xs" data-testid="routemap-matrix">
-        <caption className="pb-1 text-left text-zinc-500">分野ごと・通り道の種類ごとの本数（行を押すと、その分野だけを下に出します）</caption>
-        <thead><tr><th scope="col" className="px-1.5 py-1 text-left font-medium text-zinc-500">分野</th>{channels.map((c) => <th key={c.id} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">{c.label}</th>)}<th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">計</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">作成中</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">守りなし</th></tr></thead>
+        <caption className="pb-1 text-left text-zinc-500">情報の流れの段ごと・通り道の種類ごとの本数（行を押すと、その段だけを下に出します）</caption>
+        <thead><tr><th scope="col" className="px-1.5 py-1 text-left font-medium text-zinc-500">段</th>{channels.map((c) => <th key={c.id} scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">{c.label}</th>)}<th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">計</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">作成中</th><th scope="col" className="px-1.5 py-1 text-right font-medium text-zinc-500">守りなし</th></tr></thead>
         <tbody>
-          {d.areas.map((a) => {
-            const rs = d.routes.filter((r) => r.area === a.id), on = area === a.id;
+          {d.stages.map((a) => {
+            const rs = d.routes.filter((r) => r.stage === a.id), on = stage === a.id;
             if (rs.length === 0) return null;
             const wip = rs.filter((r) => r.status === "wip").length, bare = rs.filter((r) => r.guards.length === 0).length;
             return (
               <tr key={a.id} className={`border-t border-zinc-100 dark:border-zinc-800 ${on ? "bg-accent-600/10" : ""}`}>
-                <th scope="row" className="px-1.5 py-0 text-left font-normal"><button type="button" aria-pressed={on} onClick={() => onArea(on ? "" : a.id)} data-testid={`routemap-area-${a.id}`} className="min-h-11 text-left font-medium text-accent-700 dark:text-accent-300">{a.label}</button></th>
+                <th scope="row" className="px-1.5 py-0 text-left font-normal"><button type="button" aria-pressed={on} onClick={() => onStage(on ? "" : a.id)} data-testid={`routemap-stage-${a.id}`} className="min-h-11 text-left font-medium text-accent-700 dark:text-accent-300">{a.label}</button></th>
                 {channels.map((c) => { const n = rs.filter((r) => r.channel === c.id).length; return <td key={c.id} className={`${cell} ${n ? "" : "text-zinc-300 dark:text-zinc-600"}`}>{n || "·"}</td>; })}
                 <td className={`${cell} font-semibold`}>{rs.length}</td>
                 <td className={`${cell} ${wip ? "text-amber-700 dark:text-amber-400" : "text-zinc-300 dark:text-zinc-600"}`}>{wip || "·"}</td>
@@ -65,7 +65,7 @@ function RouteMatrix({ d, area, onArea }: { d: RouteMapData; area: string; onAre
 
 export function RouteMapCard() {
   const [open, setOpen] = useState(false);
-  const [area, setArea] = useState("");
+  const [stage, setStage] = useState("");
   const [filter, setFilter] = useState("");
   const q = useRouteMap(open);
   const d = q.data;
@@ -91,15 +91,16 @@ export function RouteMapCard() {
               {d.verify.known_gaps.length > 0 && <ul className="space-y-1" data-testid="routemap-known">{d.verify.known_gaps.map((g) => <li key={g.target + g.check} className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs break-words">既知（危険度 {g.risk}）{g.target}: {g.reason}</li>)}</ul>}
               <div className="overflow-x-auto"><table className="w-full min-w-[18rem] text-xs" data-testid="routemap-kinds"><thead><tr><th className="px-1.5 py-1 text-left font-medium text-zinc-500">検査</th><th className="px-1.5 py-1 text-right font-medium text-zinc-500">合格</th><th className="px-1.5 py-1 text-right font-medium text-zinc-500">既知</th><th className="px-1.5 py-1 text-right font-medium text-zinc-500">不合格</th></tr></thead>
                 <tbody>{Object.entries(d.verify.kinds).map(([k, v]) => <tr key={k} className="border-t border-zinc-100 dark:border-zinc-800"><th scope="row" className="px-1.5 py-1 text-left font-normal break-all">{k}</th><td className="num px-1.5 py-1 text-right">{v.ok}</td><td className="num px-1.5 py-1 text-right">{v.known}</td><td className="num px-1.5 py-1 text-right">{v.failed}</td></tr>)}</tbody></table></div>
-              <RouteMatrix d={d} area={area} onArea={setArea} />
+              <RouteMatrix d={d} stage={stage} onStage={setStage} />
               <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="ルートを絞り込む（名前・運ぶ物・守り・ファイル）" aria-label="ルートを絞り込む" className="min-h-11 w-full rounded-xl border border-zinc-200 bg-transparent px-3 text-sm dark:border-zinc-700" data-testid="routemap-filter" />
-              {d.areas.filter((a) => !area || a.id === area).map((a) => {
+              {d.stages.filter((a) => !stage || a.id === stage).map((a) => {
                 const needle = filter.trim().toLowerCase();
-                const rs = d.routes.filter((r) => r.area === a.id && (!needle || `${r.id} ${r.carries} ${r.notes} ${r.channel} ${r.guards.join(" ")} ${r.owner.join(" ")} ${labels[r.src] ?? r.src} ${labels[r.dst] ?? r.dst}`.toLowerCase().includes(needle)));
+                const rs = d.routes.filter((r) => r.stage === a.id && (!needle || `${r.id} ${r.carries} ${r.notes} ${r.channel} ${r.guards.join(" ")} ${r.owner.join(" ")} ${labels[r.src] ?? r.src} ${labels[r.dst] ?? r.dst}`.toLowerCase().includes(needle)));
                 if (rs.length === 0) return null;
                 return (
                   <div key={a.id}>
                     <h3 className="mb-1 text-xs font-semibold text-zinc-500">{a.label}（{rs.length}）</h3>
+                    <p className="mb-1.5 text-xs text-zinc-500">{a.note}</p>
                     <ul className="space-y-1.5">{rs.map((r) => <RouteRow key={r.id} r={r} labels={labels} guards={guards} />)}</ul>
                   </div>
                 );

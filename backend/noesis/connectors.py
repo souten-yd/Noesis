@@ -53,7 +53,6 @@ class Spec:
     daily_items: int = 500
     daily_mb: int = 20
     adapted: bool = False          # 既存の取得を載せ替えたもの（sources.py の取得。ここでは入・切・予算・使用の数えだけ）
-    scheduled: bool = True         # 今は全部 True（定期の取得。画面が読む）
     settings: dict = field(default_factory=dict)
     has_key: bool = False          # 鍵（任意）を受け付ける
     run: str = ""                  # conn_impl の関数名（adapted は空）
@@ -848,7 +847,7 @@ def describe(cid: str) -> dict:
     u = usage(cid)
     st = state(cid)
     t = TERMS[cid]
-    return {"id": cid, "kind": spec.kind, "kind_label": KINDS[spec.kind], "label": spec.label, "desc": spec.desc, "adapted": spec.adapted, "scheduled": spec.scheduled,
+    return {"id": cid, "kind": spec.kind, "kind_label": KINDS[spec.kind], "label": spec.label, "desc": spec.desc, "adapted": spec.adapted,
             "enabled": c["enabled"], "interval_minutes": c["interval_minutes"], "daily_items": c["daily_items"], "daily_mb": c["daily_mb"], "settings": c["settings"],
             "has_key_option": spec.has_key, "has_key": has_key(cid), "key_required": spec.key_required, "key_help": KEY_HELP.get(cid), "terms_ack": c["terms_ack"], "needs_ack": needs_ack(cid), "terms": t,
             "usage": {"day": u["day"], "items": u["items"], "mb": round(u["bytes"] / 1024 / 1024, 2), "requests": u["requests"]},

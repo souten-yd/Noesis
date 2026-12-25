@@ -197,6 +197,14 @@ def _respond(request: Request | None, data: bytes, gz: bytes | None, etag: str, 
     return Response(data, media_type="application/json", headers=h)
 
 
+def json_response(request: Request, payload: dict | list) -> Response:
+    """キャッシュしない大きな応答（数十〜数百 KB の一覧・詳細）の返し方: 素の辞書だけなので FastAPI の型の変換を通さず直列化し、gzip と ETag（変わりなければ 304）を付ける。
+    中身の JSON は同じ。日時などの物が混じっていれば TypeError で気づける（default は付けない）。"""
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    gz = gzip.compress(data, GZIP_LEVEL, mtime=0) if len(data) >= GZIP_MIN_BYTES and _wants_gzip(request) else None
+    return _respond(request, data, gz, _etag(data), {})
+
+
 def cached(tool: str, scopes: list[str], body: dict, compute: Callable[[], dict], *, max_bytes: int = MAX_RESPONSE_BYTES, request: Request | None = None) -> Response:
     """compute() の結果（JSON にできる辞書）を、(道具・区分・本文・DB の版) をキーにキャッシュして JSON で返す。
     応答のヘッダ: X-Cache（hit・miss）・X-Data-Version。本文の meta は計算したときのもの（elapsed_ms は計算にかかった時間）。

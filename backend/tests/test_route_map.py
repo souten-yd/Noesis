@@ -24,7 +24,7 @@ def run(coro):
 # ------------------------------------------------------------ 実際のコード木
 
 def test_the_route_map_data_is_well_formed():
-    # 目的: id の重複・不明な channel・area・guards・ノードが無い、を持ち込まない
+    # 目的: id の重複・不明な channel・stage・guards・ノードが無い、を持ち込まない
     assert route_map.validate() == []
 
 
@@ -112,7 +112,7 @@ def make_tree(tmp_path: Path, files: dict[str, str]) -> Path:
 
 
 def route(**kw):
-    base = dict(id="r", src="user", dst="backend", channel="api", carries="x", guards=(), owner=(), area="ui")
+    base = dict(id="r", src="user", dst="backend", channel="api", carries="x", guards=(), owner=(), stage="screen")
     base.update(kw)
     return route_map.Route(**base)
 

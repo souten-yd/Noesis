@@ -4,19 +4,19 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 277 件、資料: 17 件、ルートマップのルート: 37 本
+- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 279 件、資料: 17 件、ルートマップのルート: 37 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 9・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| ニュース（`news`） | `/`<br>`/parts` | 23 | 33 | 21 | 21 | 2 | 3 |
-| 探す（`find`） | `/find` | 0 | 2 | 0 | 4 | 0 | 0 |
-| 分析（`analytics`） | `/analytics` | 8 | 10 | 3 | 4 | 0 | 2 |
-| イベント（`events`） | `/events`<br>`/events/:id` | 5 | 6 | 5 | 3 | 0 | 2 |
+| ニュース（`news`） | `/`<br>`/parts` | 23 | 33 | 22 | 22 | 2 | 3 |
+| 探す（`find`） | `/find` | 0 | 2 | 0 | 5 | 0 | 0 |
+| 分析（`analytics`） | `/analytics` | 8 | 10 | 4 | 4 | 0 | 2 |
+| イベント（`events`） | `/events`<br>`/events/:id` | 5 | 6 | 6 | 3 | 0 | 2 |
 | ニュースステーション（`station`） | - | 5 | 5 | 2 | 0 | 0 | 2 |
-| ウォッチ（`watch`） | `/watch` | 6 | 4 | 1 | 3 | 0 | 1 |
+| ウォッチ（`watch`） | `/watch` | 6 | 4 | 1 | 4 | 0 | 1 |
 
 ## 調べる
 
@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|---|---|
 | Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 31 | 24 | 21 | 9 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 1 | 9 | 11 | 0 | 1 | 2 |
-| 検索・取得の道具（`retrieval`） | - | 7 | 7 | 15 | 0 | 0 | 1 |
+| 検索・取得の道具（`retrieval`） | - | 7 | 7 | 17 | 0 | 0 | 1 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 4 | 1 | 1 | 3 |
 | 技術の体系（Knowledge Atlas）（`atlas`） | - | 4 | 5 | 0 | 0 | 1 | 1 |
 | 翻訳（`translate`） | - | 6 | 5 | 3 | 0 | 0 | 2 |
@@ -33,10 +33,10 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 24 | 29 | 33 | 4 | 0 | 5 |
-| LLM の入口（`llm`） | - | 1 | 7 | 11 | 0 | 0 | 4 |
+| 収集と取得先の管理（`collect`） | `/sources` | 24 | 29 | 34 | 5 | 0 | 5 |
+| LLM の入口（`llm`） | - | 1 | 7 | 12 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 9 | 14 | 4 | 0 | 0 |
-| 診断（`diagnostics`） | `/diagnostics` | 8 | 12 | 12 | 9 | 0 | 2 |
+| 診断（`diagnostics`） | `/diagnostics` | 8 | 12 | 13 | 10 | 0 | 2 |
 | 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
 | データの移行（`migration`） | - | 7 | 5 | 2 | 1 | 0 | 3 |
 | 世代のバックアップ（`backup`） | - | 5 | 2 | 1 | 0 | 0 | 2 |
@@ -47,7 +47,7 @@
 |---|---|---|---|---|---|---|---|
 | ControlDeck とのつなぎ（`link`） | `/board`<br>`/pitfalls` | 33 | 17 | 9 | 2 | 0 | 10 |
 | スキルの台帳（`skills`） | `/skills` | 8 | 4 | 1 | 0 | 0 | 1 |
-| 同期（Noesis 同士のデータリンク・差分の配り）と負荷の記録（`peer-link`） | - | 40 | 21 | 15 | 0 | 1 | 5 |
+| 同期（Noesis 同士のデータリンク・差分の配り）と負荷の記録（`peer-link`） | - | 40 | 21 | 16 | 0 | 1 | 5 |
 | QNAP の機械（QnapAssistant）の操作・負荷・同期（`qnap-machine`） | - | 18 | 6 | 2 | 0 | 0 | 2 |
 
 ## 基盤
@@ -57,7 +57,7 @@
 | 認証（`auth`） | - | 9 | 4 | 2 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
 | 土台（`platform`） | - | 1 | 11 | 4 | 0 | 3 | 6 |
-| 画面の土台（`shell`） | - | 0 | 20 | 0 | 0 | 0 | 0 |
+| 画面の土台（`shell`） | - | 0 | 22 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
 ## 機能ごと
@@ -69,8 +69,8 @@
 - 画面: `/`（`frontend/src/pages/News.tsx`）、`/parts`（`frontend/src/pages/Parts.tsx`）
 - API（23 本）: `/news/archive`（1）、`/news/channels`（2）、`/news/digests`（3）、`/news/export`（1）、`/news/gateway-key`（3）、`/news/home`（1）、`/news/items`（2）、`/news/openrouter-key`（3）、`/news/prefs`（2）、`/news/presets`（1）、`/news/profile`（2）、`/news/refresh`（1）、`/news/trends`（1）
 - ファイル（33 件）: `backend/noesis/`（13）、`frontend/src/api/`（1）、`frontend/src/features/news/`（13）、`frontend/src/features/ui/`（3）、`frontend/src/pages/`（2）、`frontend/src/styles/`（1）
-- 試験（backend 21 件）: `test_ai_tasks.py`、`test_auth.py`、`test_db_speed.py`、`test_events.py`、`test_google_news_dropped.py`、`test_link.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_qnap_io.py`、`test_ranking.py`、`test_replication.py`、`test_retention.py`、`test_search_storage.py`、`test_station.py`、`test_watch_bench.py`、`test_writer.py`
-- E2E（21 件）: `analytics.spec.ts`、`app.spec.ts`、`article.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`find.spec.ts`、`freshbuild.spec.ts`、`link.spec.ts`、`look.spec.ts`、`motion.spec.ts`、`news.spec.ts`、`pc-layout.spec.ts`、`real.spec.ts`、`replication.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`、`week.spec.ts`
+- 試験（backend 22 件）: `test_ai_tasks.py`、`test_auth.py`、`test_db_speed.py`、`test_events.py`、`test_google_news_dropped.py`、`test_light_save.py`、`test_link.py`、`test_news.py`、`test_news_channels.py`、`test_news_digest_settings.py`、`test_news_images_presets.py`、`test_news_llm_prep.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_qnap_io.py`、`test_ranking.py`、`test_replication.py`、`test_retention.py`、`test_search_storage.py`、`test_station.py`、`test_watch_bench.py`、`test_writer.py`
+- E2E（22 件）: `analytics.spec.ts`、`app.spec.ts`、`article.spec.ts`、`auth.spec.ts`、`diagnostics.spec.ts`、`entities.spec.ts`、`events.spec.ts`、`find.spec.ts`、`freshbuild.spec.ts`、`link.spec.ts`、`look.spec.ts`、`motion.spec.ts`、`news.spec.ts`、`pc-layout.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`、`replication.spec.ts`、`shell.spec.ts`、`station.spec.ts`、`translate.spec.ts`、`update.spec.ts`、`week.spec.ts`
 - 資料: `docs/DESIGN.md`、`docs/research-free-llm-batch.md`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-probe`、`llm-callers`
 
@@ -80,7 +80,7 @@
 
 - 画面: `/find`（`frontend/src/pages/Find.tsx`）
 - ファイル（2 件）: `frontend/src/layouts/`（1）、`frontend/src/pages/`（1）
-- E2E（4 件）: `find.spec.ts`、`freshbuild.spec.ts`、`pc-layout.spec.ts`、`real.spec.ts`
+- E2E（5 件）: `find.spec.ts`、`freshbuild.spec.ts`、`pc-layout.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`
 
 ### 分析（`analytics`）
 
@@ -89,7 +89,7 @@
 - 画面: `/analytics`（`frontend/src/pages/Analytics.tsx`）
 - API（8 本）: `/analytics/compare`（1）、`/analytics/filters`（1）、`/analytics/hot-topics`（1）、`/analytics/overview`（1）、`/analytics/rebuild`（1）、`/analytics/series`（1）、`/analytics/sources`（1）、`/analytics/trend`（1）
 - ファイル（10 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/features/analytics/`（4）、`frontend/src/pages/`（1）
-- 試験（backend 3 件）: `test_analytics.py`、`test_events.py`、`test_watch_bench.py`
+- 試験（backend 4 件）: `test_analytics.py`、`test_events.py`、`test_light_save.py`、`test_watch_bench.py`
 - E2E（4 件）: `analytics.spec.ts`、`events.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`
 - ルートマップ（2 本）: `ui-api-news`、`llm-callers`
 
@@ -100,7 +100,7 @@
 - 画面: `/events`（`frontend/src/pages/Events.tsx`）、`/events/:id`（`frontend/src/pages/Events.tsx`）
 - API（5 本）: `/events`（1）、`/events/ranking`（1）、`/events/rebuild`（1）、`/events/seen`（1）、`/events/{event_id}`（1）
 - ファイル（6 件）: `backend/noesis/`（4）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 5 件）: `test_events.py`、`test_link_precision.py`、`test_ranking.py`、`test_ranking_memo.py`、`test_station.py`
+- 試験（backend 6 件）: `test_events.py`、`test_light_save.py`、`test_link_precision.py`、`test_ranking.py`、`test_ranking_memo.py`、`test_station.py`
 - E2E（3 件）: `events.spec.ts`、`look.spec.ts`、`pc-layout.spec.ts`
 - ルートマップ（2 本）: `ui-api-news`、`llm-callers`
 
@@ -121,7 +121,7 @@
 - API（6 本）: `/watch`（2）、`/watch/changes`（1）、`/watch/conflicts`（1）、`/watch/seen`（1）、`/watch/{entity_id}`（1）
 - ファイル（4 件）: `backend/noesis/`（2）、`frontend/src/api/`（1）、`frontend/src/pages/`（1）
 - 試験（backend 1 件）: `test_watch_bench.py`
-- E2E（3 件）: `look.spec.ts`、`shell.spec.ts`、`watch.spec.ts`
+- E2E（4 件）: `look.spec.ts`、`perf-ui.spec.ts`、`shell.spec.ts`、`watch.spec.ts`
 - ルートマップ（1 本）: `ui-api-news`
 
 ### Things と知識グラフ（`things`）
@@ -151,7 +151,7 @@
 
 - API（7 本）: `/artifacts/images`（1）、`/artifacts/items`（1）、`/items/{item_id}`（1）、`/research`（2）、`/retrieve/evidence`（1）、`/retrieve/seeds`（1）
 - ファイル（7 件）: `backend/noesis/`（7）
-- 試験（backend 15 件）: `test_db_speed.py`、`test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_item_read.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_measure_store.py`、`test_migration.py`、`test_retention.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_storage.py`、`test_translate.py`
+- 試験（backend 17 件）: `test_db_speed.py`、`test_depth_meet_cards.py`、`test_eval_extract.py`、`test_eval_measure.py`、`test_item_read.py`、`test_light_save.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_measure_store.py`、`test_migration.py`、`test_retention.py`、`test_retrieval.py`、`test_retrieval_boost.py`、`test_retrieval_density.py`、`test_search_speed.py`、`test_search_storage.py`、`test_translate.py`
 - ルートマップ（1 本）: `link-read`
 
 ### 知識の分野（`knowledge-shards`）
@@ -190,8 +190,8 @@
 - 画面: `/sources`（`frontend/src/pages/NewsSources.tsx`）
 - API（24 本）: `/connectors`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（29 件）: `backend/noesis/`（21）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
-- 試験（backend 33 件）: `test_after_save_background.py`、`test_analysis.py`、`test_arxiv.py`、`test_autoupdate.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_google_news_dropped.py`、`test_io_minimize.py`、`test_item_read.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_retention.py`、`test_search_storage.py`、`test_source_candidates.py`、`test_source_priority.py`、`test_sources_config.py`、`test_writer.py`
-- E2E（4 件）: `connectors.spec.ts`、`look.spec.ts`、`real.spec.ts`、`sources.spec.ts`
+- 試験（backend 34 件）: `test_after_save_background.py`、`test_analysis.py`、`test_arxiv.py`、`test_autoupdate.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_google_news_dropped.py`、`test_io_minimize.py`、`test_item_read.py`、`test_light_save.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_retention.py`、`test_search_storage.py`、`test_source_candidates.py`、`test_source_priority.py`、`test_sources_config.py`、`test_writer.py`
+- E2E（5 件）: `connectors.spec.ts`、`look.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`、`sources.spec.ts`
 - ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
 
 ### LLM の入口（`llm`）
@@ -200,7 +200,7 @@
 
 - API（1 本）: `/news/gateway`（1）
 - ファイル（7 件）: `backend/noesis/`（5）、`frontend/src/features/news/`（2）
-- 試験（backend 11 件）: `test_ai_tasks.py`、`test_analysis.py`、`test_diag_notice.py`、`test_events.py`、`test_news_extract_budget.py`、`test_news_llm_prep.py`、`test_numeric_pass.py`、`test_replication_files.py`、`test_secrets.py`、`test_station.py`、`test_translate.py`
+- 試験（backend 12 件）: `test_ai_tasks.py`、`test_analysis.py`、`test_diag_notice.py`、`test_events.py`、`test_light_save.py`、`test_news_extract_budget.py`、`test_news_llm_prep.py`、`test_numeric_pass.py`、`test_replication_files.py`、`test_secrets.py`、`test_station.py`、`test_translate.py`
 - ルートマップ（4 本）: `llm-callers`、`llm-openrouter`、`llm-gateway`、`llm-trial`
 
 ### 設定（`settings`）
@@ -220,8 +220,8 @@
 - 画面: `/diagnostics`（`frontend/src/pages/Diagnostics.tsx`）
 - API（8 本）: `/diagnostics`（1）、`/diagnostics/bundle`（1）、`/diagnostics/config-blocked`（2）、`/diagnostics/flush`（1）、`/diagnostics/notice`（1）、`/diagnostics/search`（1）、`/diagnostics/selfcheck`（1）
 - ファイル（12 件）: `backend/noesis/`（8）、`frontend/src/api/`（2）、`frontend/src/features/maps/`（1）、`frontend/src/pages/`（1）
-- 試験（backend 12 件）: `test_auth.py`、`test_backup.py`、`test_board_view.py`、`test_diag_notice.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_retention.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
-- E2E（9 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
+- 試験（backend 13 件）: `test_auth.py`、`test_backup.py`、`test_board_view.py`、`test_diag_notice.py`、`test_light_save.py`、`test_memtrim.py`、`test_prefs_ui.py`、`test_retention.py`、`test_search_storage.py`、`test_timeutil.py`、`test_translate.py`、`test_updater.py`、`test_writer.py`
+- E2E（10 件）: `diagnostics.spec.ts`、`entities.spec.ts`、`link.spec.ts`、`look.spec.ts`、`maps.spec.ts`、`peer.spec.ts`、`perf-ui.spec.ts`、`qnap.spec.ts`、`translate.spec.ts`、`update.spec.ts`
 - ルートマップ（2 本）: `ui-api-admin`、`board-view`
 
 ### 更新（`update`）
@@ -280,7 +280,7 @@
 
 - API（40 本）: `/changes`（1）、`/load/export`（1）、`/load/samples`（1）、`/load/summary`（1）、`/peer`（2）、`/peer/enabled`（1）、`/peer/load`（2）、`/peer/pair`（1）、`/peer/resync`（1）、`/peer/sync`（1）、`/replication/applied_ops`（1）、`/replication/banner`（1）、`/replication/changes`（1）、`/replication/configs`（1）、`/replication/demote`（1）、`/replication/diverged`（1）、`/replication/files`（3）、`/replication/hello`（1）、`/replication/info`（1）、`/replication/notice`（1）、`/replication/ops`（1）、`/replication/outbox`（2）、`/replication/prefer`（1）、`/replication/settings`（1）、`/replication/snapshot`（1）、`/replication/state`（1）、`/replication/status`（1）、`/replication/switch`（7）、`/replication/yield`（1）
 - ファイル（21 件）: `backend/noesis/`（16）、`frontend/src/api/`（2）、`frontend/src/features/news/`（3）
-- 試験（backend 15 件）: `test_autoupdate.py`、`test_board.py`、`test_board_story.py`、`test_config_guard.py`、`test_db_speed.py`、`test_loadlog.py`、`test_news_llm_prep.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
+- 試験（backend 16 件）: `test_autoupdate.py`、`test_board.py`、`test_board_story.py`、`test_config_guard.py`、`test_db_speed.py`、`test_light_save.py`、`test_loadlog.py`、`test_news_llm_prep.py`、`test_peer_link.py`、`test_qnap_machine.py`、`test_replication.py`、`test_replication_duo.py`、`test_replication_files.py`、`test_replication_state_r4.py`、`test_replication_switch.py`、`test_sync_sources_settings.py`
 - 資料: `docs/REPLICATION.md`
 - ルートマップ（5 本）: `ui-api-admin`、`link-read`、`peer-link`、`peer-serve`、`store-load`
 
@@ -322,7 +322,7 @@
 
 基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
 
-- ファイル（20 件）: `frontend/src/`（2）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（8）、`frontend/src/lib/`（1）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
+- ファイル（22 件）: `frontend/src/`（3）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（8）、`frontend/src/lib/`（2）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
 
 ### ルートマップ・機能マップ（`maps`）
 

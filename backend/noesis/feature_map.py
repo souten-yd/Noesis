@@ -376,7 +376,7 @@ def route_map_routes() -> dict[str, list[dict]]:
     for route in route_map.ROUTES:
         ids = {o.id for o in (owner_of(p) for p in route.owner) if o}
         for fid in sorted(ids):
-            out.setdefault(fid, []).append({"id": route.id, "area": route.area, "label": route.carries})
+            out.setdefault(fid, []).append({"id": route.id, "stage": route.stage, "label": route.carries})
     return out
 
 

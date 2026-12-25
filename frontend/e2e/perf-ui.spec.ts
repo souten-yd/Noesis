@@ -110,18 +110,18 @@ test.describe("画面の統廃合", () => {
     await expect(page.getByText("動きを減らす")).toHaveCount(0);
   });
 
-  test("ルートマップ: 分野 × 通り道の表で全体が見え、行を押すとその分野だけ・語で絞れる", async ({ page }) => {
+  test("ルートマップ: 流れの段 × 通り道の表で全体が見え、行を押すとその段だけ・語で絞れる", async ({ page }) => {
     await mockApi(page, newState());
     await page.goto("/diagnostics");
     await page.getByTestId("routemap-fold").locator("summary").click();
     const matrix = page.getByTestId("routemap-matrix");
-    await expect(matrix).toContainText("利用者・画面・API");
+    await expect(matrix).toContainText("抽出");
     await expect(matrix.getByRole("columnheader", { name: "外部への通信" })).toBeVisible();
-    await expect(matrix.getByRole("row", { name: /LAN・他の Noesis/ })).toContainText("1");      // 作成中 1
-    await page.getByTestId("routemap-area-llm").click();
+    await expect(matrix.getByRole("row", { name: /同期（横）/ })).toContainText("1");      // 作成中 1
+    await page.getByTestId("routemap-stage-extract").click();
     await expect(page.getByTestId("route-llm-openrouter")).toBeVisible();
     await expect(page.getByTestId("route-ui-auth")).toHaveCount(0);
-    await page.getByTestId("routemap-area-llm").click();      // もう一度で戻す
+    await page.getByTestId("routemap-stage-extract").click();      // もう一度で戻す
     await expect(page.getByTestId("route-ui-auth")).toBeVisible();
     await page.getByTestId("routemap-filter").fill("approval");      // 守りの名前で絞る
     await expect(page.getByTestId("route-peer-link")).toBeVisible();

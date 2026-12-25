@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import gzip
-import json
 import os
 from types import SimpleNamespace
 
@@ -118,16 +116,16 @@ async def refresh(user: User = Depends(get_current_user)):
 
 
 @router.get("/sources")
-def get_sources(user: User = Depends(get_current_user)):
+def get_sources(request: Request, user: User = Depends(get_current_user)):
     cfg = sources.load_config()
-    return {"config": cfg, "kinds": sources.KIND_LABELS, "reddit_key": False,
-            "limit": sources.MAX_PER_LIST, "load_problems": dict(sources.LOAD_PROBLEMS), **service.status()}
+    return rcache.json_response(request, {"config": cfg, "kinds": sources.KIND_LABELS, "reddit_key": False,
+                                          "limit": sources.MAX_PER_LIST, "load_problems": dict(sources.LOAD_PROBLEMS), **service.status()})
 
 
 @router.get("/presets")
-def get_presets(user: User = Depends(get_current_user)):
+def get_presets(request: Request, user: User = Depends(get_current_user)):
     """設定 → ニュース → ソースの「プリセット」。分野ごとの無料のフィード・Release・フォーラム（確かめた日つき）。"""
-    return presets.listing()
+    return rcache.json_response(request, presets.listing())
 
 
 @router.put("/sources")
@@ -186,13 +184,6 @@ def _iso_epoch(value: float | None) -> str:
     return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if value else ""
 
 
-def _json_response(request: Request, payload: dict) -> Response:
-    """大きな一覧（約 900KB）の応答: 素の辞書だけなので FastAPI の型の変換を通さず直列化し、gzip と ETag（変わりなければ 304）を付ける。中身の JSON は同じ。"""
-    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-    packed = gzip.compress(data, rcache.GZIP_LEVEL, mtime=0) if len(data) >= rcache.GZIP_MIN_BYTES and rcache._wants_gzip(request) else None  # noqa: SLF001
-    return rcache._respond(request, data, packed, rcache._etag(data), {})  # noqa: SLF001
-
-
 def _manage_rows(db: Session, only: str | None = None) -> list[dict]:
     cfg = sources.load_config()
     stats, bars, totals = fetchlog.summary(db), fetchlog.week_bars(db), fetchlog.article_totals(db)
@@ -217,7 +208,7 @@ def _manage_rows(db: Session, only: str | None = None) -> list[dict]:
 def manage_list(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     """「取得先の管理」の一覧: 設定にある全ソース（止めているものも）と、取得の実績（最終取得・最終成功・直近の結果・7 日の成功率・記事の累計）。"""
     cfg = sources.load_config()
-    return _json_response(request, {"items": _manage_rows(db), "groups": presets.listing()["groups"], "default_interval": channels_mod.load()["interval_minutes"],
+    return rcache.json_response(request, {"items": _manage_rows(db), "groups": presets.listing()["groups"], "default_interval": channels_mod.load()["interval_minutes"],
                                     "reddit_key": False, "limit": sources.MAX_PER_LIST, "interval_range": [sources.INTERVAL_MIN, sources.INTERVAL_MAX],
                                     "formats": sourcemgr.FORMAT_LABELS, "origins": sources.ORIGIN_LABELS, "running": service.status()["running"], "enabled": cfg["enabled"]})
 
@@ -548,9 +539,9 @@ async def test_gateway(body: GatewayTestBody, user: User = Depends(require_admin
 
 
 @router.get("/digests")
-def get_digests(user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
+def get_digests(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_news_db)):
     """/news の上のカード（日刊・週刊の最新）と、アーカイブ用の一覧。"""
-    return {"latest": digest.latest(db), "digests": digest.list_digests(db)}
+    return rcache.json_response(request, {"latest": digest.latest(db), "digests": digest.list_digests(db)})
 
 
 @router.get("/digests/{digest_id}")

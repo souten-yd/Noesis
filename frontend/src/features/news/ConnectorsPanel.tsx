@@ -187,7 +187,7 @@ function ConnectorCard({ c }: { c: Connector }) {
               {c.has_key && <button type="button" className={btn} onClick={() => m.delKey.mutate(c.id, { onError: err })}>消す</button>}
             </div>
           )}
-          {!c.adapted && c.scheduled && (
+          {!c.adapted && (
             <button type="button" className={btn} disabled={!c.enabled || m.run.isPending} data-testid="connector-run"
               onClick={() => m.run.mutate(c.id, { onSuccess: (r) => toast(r.ran ? `${r.count} 件を取りました（保存は次のまとめ書き）` : r.reason, r.ran && !r.error ? "success" : "error"), onError: err })}>{m.run.isPending ? "取っています…" : "いま取る"}</button>
           )}

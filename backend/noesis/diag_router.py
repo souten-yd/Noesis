@@ -4,11 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from noesis import diagnostics
+from noesis import diagnostics, rcache
 from noesis.auth import AuthUser as User
 from noesis.auth import current_user as get_current_user
 from noesis.auth import require_admin
@@ -18,8 +18,8 @@ router = APIRouter(prefix="/diagnostics", tags=["diagnostics"])
 
 
 @router.get("")
-def get_diagnostics(user: User = Depends(require_admin), db: Session = Depends(get_news_db)):
-    return diagnostics.build(db)
+def get_diagnostics(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_news_db)):
+    return rcache.json_response(request, diagnostics.build(db))
 
 
 @router.get("/notice")
