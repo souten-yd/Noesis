@@ -67,7 +67,7 @@ export interface SelfCheck { at: string; ok: boolean; checks: { name: string; ok
 export interface DiagNotice { message: string | null; level: "error" | "warn" | null; count: number; items?: { area: string; level: "error" | "warn"; text: string }[] }
 
 const key = ["diag"] as const;
-export const useDiagnostics = () => useQuery({ queryKey: [...key, "all"], queryFn: () => api<Diagnostics>("/diagnostics"), refetchInterval: 30_000 });
+export const useDiagnostics = () => useQuery({ queryKey: [...key, "all"], queryFn: () => api<Diagnostics>("/diagnostics"), refetchInterval: 60_000 });      // 診断の集計は重い（QNAP では秒の単位）。開いている間の取り直しは 1 分ごと（裏のタブでは止まる）
 export const useDiagNotice = () => useQuery({ queryKey: [...key, "notice"], queryFn: () => api<DiagNotice>("/diagnostics/notice"), staleTime: 60_000, refetchInterval: 120_000, retry: false });   // サーバ側も 60 秒覚える。隠れている間は読まない（react-query の既定）
 export const useSelfCheck = () => useMutation({ mutationFn: () => api<SelfCheck>("/diagnostics/selfcheck", { method: "POST" }) });
 export function useRebuildSearch() {

@@ -399,6 +399,8 @@ export interface MockState {
   noVault?: boolean;
   /** 「たずねる」の行き先（つないだ ControlDeck の画面の URL）。空・無しなら札を出さない */
   askUrl?: string;
+  /** 取得先の管理の一覧に足す数（一覧を少しずつ描くことの試験） */
+  manySources?: number;
   /** 掲示板の見本（答える・閉じるで変わる） */
   board?: BoardOverview;
   /** 権限の変更（PUT /board/machines/*）を、写しとして 409 で断る */
@@ -672,7 +674,8 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       last: { finished: ago(0.5), new: 3 }, running: false,
     });
     if (is("GET", "/news/sources/manage")) return json(route, {
-      items: [managed(1), managed(2, { name: "失敗中の取得先", last_ok: false, last_error: "接続できませんでした", last_status: null, week: [100, 80, 0, 0, null, 0, 0] }), managed(3, { enabled: false, name: "止めている取得先" })],
+      items: [managed(1), managed(2, { name: "失敗中の取得先", last_ok: false, last_error: "接続できませんでした", last_status: null, week: [100, 80, 0, 0, null, 0, 0] }), managed(3, { enabled: false, name: "止めている取得先" }),
+        ...Array.from({ length: state.manySources ?? 0 }, (_, i) => managed(100 + i, { name: `量の見本 ${i + 1}` }))],
       groups: [{ id: "ai", label: "AI・LLM", hint: "", count: 3 }], default_interval: 30, reddit_key: false, limit: 200, interval_range: [15, 1440], formats: { rss: "RSS／Atom" }, origins: { official: "公式", press: "報道", blog: "ブログ", community: "コミュニティ", paper: "論文", other: "その他" }, running: false,
     });
     if (is("POST", "/news/sources/import/preview")) return json(route, { format: "csv", rows: IMPORT_ROWS, counts: { new: 2, duplicate: 1, invalid: 1 }, room: 400, total: 4 });

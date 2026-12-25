@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useSwipe } from "../components/useSwipe";
 import { relativeTime, DEFAULT_PREFS, LEGACY_DESIGNS, useNewsAction, useNewsChannels, useNewsHome, useNewsItems, useNewsPrefs, useNewsSources, useRefreshNews, type NewsDesign, type NewsItem, type NewsView } from "../api/news";
 import { useToasts } from "../stores";
 import { HotMini } from "../features/analytics/HotMini";
-import { DesignHome } from "../features/news/DesignHomes";
-import { BroadcastHome } from "../features/news/BroadcastHome";
-import { NewsCard } from "../features/news/NewsCard";
 import { ArticleRow, ArticleSheetHost } from "../features/news/ArticleSheet";
 import { List } from "../components/ui";
 import { ArchiveDays } from "../features/news/NewsArchive";
@@ -15,6 +12,12 @@ import { NewsStation } from "../features/news/NewsStation";
 import { WeekBar, WeekHome } from "../features/news/WeekHome";
 import { chNo, newsRootProps } from "../features/news/newsTheme";
 import "../styles/news.css";
+
+// 古い 5 つのデザイン（放送局・マガジン・新聞・経済紙・テキスト）の部品は、選んでいるときだけ読む（既定の「今週」の入口を軽く）
+const DesignHome = lazy(() => import("../features/news/DesignHomes").then((m) => ({ default: m.DesignHome })));
+const BroadcastHome = lazy(() => import("../features/news/BroadcastHome").then((m) => ({ default: m.BroadcastHome })));
+const NewsCard = lazy(() => import("../features/news/NewsCard").then((m) => ({ default: m.NewsCard })));
+const skel = <div className="nw-skel" aria-busy="true" aria-label="読み込み中" style={{ minHeight: 320 }} />;
 
 type Tab = "home" | "latest" | "archive";
 const TABS = [["home", "放送"], ["latest", "新着"], ["archive", "アーカイブ"]] as const;
@@ -47,7 +50,9 @@ export default function NewsPage() {
   const showHome = tab === "home" && !searching && !topic;
   const archiveList = tab === "archive" && !date && !starred && !searching;   // 日付の一覧を見せている間は記事を取らない
   const view: NewsView = starred && tab === "archive" ? "starred" : "latest";
-  const home = useNewsHome();
+  const design = (LEGACY_DESIGNS[prefs.display.design] ?? prefs.display.design) as NewsDesign;
+  const isWeek = design === "week";      // 新しい「今週」。古い 5 デザインはエキスパートで選ぶ（設定 → 表示のデザイン）
+  const home = useNewsHome(!prefsQuery.isLoading && !isWeek);      // 放送のホームは古いデザインのときだけ読む（今週は使わない。分野は /news/channels から）
   const channels = useNewsChannels();
   const items = useNewsItems({ view, kinds, q, date: tab === "archive" ? date : "", topic, source: "", channel }, !showHome && !archiveList);
   const refresh = useRefreshNews();
@@ -71,8 +76,6 @@ export default function NewsPage() {
     onError: () => toast("取り直せませんでした", "error"),
   });
   const title = searching ? `「${q.trim()}」の検索結果` : topic ? `話題「${topic}」` : date ? `${date} の記事` : starred ? "保存した記事" : "";
-  const design = (LEGACY_DESIGNS[prefs.display.design] ?? prefs.display.design) as NewsDesign;
-  const isWeek = design === "week";      // 新しい「今週」。古い 5 デザインはエキスパートで選ぶ（設定 → 表示のデザイン）
   const root = newsRootProps(prefs.display, paused);
   // 新着・アーカイブの記事の一覧: 左右に指でずらすと前後のチャンネル（全チャンネル → CH 01 → …）
   const chOrder = ["", ...chList.map((c) => c.id)];
@@ -124,19 +127,19 @@ export default function NewsPage() {
         {showHome && !isWeek && <HotMini />}
         {showHome && !isWeek && <DigestCards onTopic={pickTopic} channels={chList} onChannel={pickChannel} />}
         {showHome && isWeek ? null : showHome ? (
-          home.isLoading ? <div className="nw-skel" aria-busy="true" aria-label="読み込み中" style={{ minHeight: 320 }} /> : home.isError || !home.data ? (
+          home.isLoading ? skel : home.isError || !home.data ? (
             <p role="alert" className="nw-note">放送を読み込めませんでした。</p>
           ) : home.data.sections.every((s) => s.items.length === 0) && !home.data.onair ? (
             <div className="nw-empty">
               <p>まだ記事がありません。</p>
               <button type="button" className="nw-btn on" onClick={runRefresh} disabled={refresh.isPending}>今すぐ取得する</button>
             </div>
-          ) : design !== "broadcast" && design !== "week" ? (
+          ) : <Suspense fallback={skel}>{design !== "broadcast" && design !== "week" ? (
             <DesignHome design={design} home={home.data} prefs={prefs} onTopic={pickTopic} onOpen={(id) => act.mutate({ id, action: "open" })} onChannel={pickChannel} onArchive={() => setTab("archive")} />
           ) : (
             <BroadcastHome home={home.data} prefs={prefs} paused={paused || prefs.display.reduce_motion} onPause={() => setPaused((p) => !p)} onTopic={pickTopic}
               onOpen={(id) => act.mutate({ id, action: "open" })} onChannel={pickChannel} onArchive={() => setTab("archive")} />
-          )
+          )}</Suspense>
         ) : (
           <div>
             {!archiveList && (
@@ -179,10 +182,10 @@ export default function NewsPage() {
                   <List testId="article-list" className="md:max-w-3xl">
                     {list.map((item: NewsItem) => <ArticleRow key={item.id} item={item} field={item.channel ? chById.get(item.channel) : undefined} dimRead={prefs.taste.dim_read} />)}
                   </List>
-                ) : <div className="nw-grid">
+                ) : <Suspense fallback={skel}><div className="nw-grid">
                   {list.map((item: NewsItem) => <NewsCard key={item.id} item={item} channel={item.channel ? chById.get(item.channel) : channel ? chById.get(channel) : null}
                     hideRemoves={hideRemoves} dimRead={prefs.taste.dim_read} onTopic={pickTopic} />)}
-                </div>}
+                </div></Suspense>}
                 {items.hasNextPage && <button type="button" className="nw-btn" style={{ width: "100%", marginTop: 12 }} onClick={() => items.fetchNextPage()} disabled={items.isFetchingNextPage}>{items.isFetchingNextPage ? "読み込み中…" : "もっと見る"}</button>}
               </>
             ))}

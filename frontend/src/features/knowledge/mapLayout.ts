@@ -114,15 +114,21 @@ export const tierRadius = (tier: number, top: number) => (top >= 0 ? RADIUS_MAX 
 /** 段の明るさ（背景との混ぜ率 0〜1。主役は 1）。 */
 export const tierDim = (tier: number, top: number) => (top >= 0 ? 1 : TIER_DIM_MIN + ((1 - TIER_DIM_MIN) * tier) / (TIERS - 1));
 
+/** 格子のマスの鍵（数。文字列の鍵「x,y」は 1 万点 × 40 回の作り直しで遅い）。マスの番号が ±2^20 の範囲なら 1 対 1。 */
+const cellKey = (gx: number, gy: number) => gx * 2097152 + gy;
+
 /** 空いた場所へ置く（夜の座標が無い点用）。置きたい位置から黄金角のらせんで外へ探し、すでにある丸（固定の丸・先に置いた点）と縁の間が gap 以上になる最初の場所に置く。
  *  同じ出発点から来た点は、前の点のつづきから探す（原点に何千点も積んでも 1 点あたり数回の比較）。格子は 1 マス＝最大の丸の直径＋gap。同じ入力は同じ結果。 */
 export function makeFreeSpace(fixed: Disc[], gap = OVERLAP_GAP, maxR = RADIUS_MAX) {
-  const cell = 2 * maxR + gap, grid = new Map<string, Disc[]>(), next = new Map<string, number>();
-  const put = (d: Disc) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(d); };
+  const cell = 2 * maxR + gap, grid = new Map<number, Disc[]>(), next = new Map<string, number>();
+  const put = (d: Disc) => { const k = cellKey(Math.floor(d.x / cell), Math.floor(d.y / cell)); const c = grid.get(k); if (c) c.push(d); else grid.set(k, [d]); };
   for (const d of fixed) put(d);
   const free = (x: number, y: number, r: number) => {
     const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
-    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const d of grid.get(`${gx},${gy}`) ?? []) { const dx = d.x - x, dy = d.y - y, need = d.r + r + gap; if (dx * dx + dy * dy < need * need) return false; }
+    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+      const c = grid.get(cellKey(gx, gy));
+      if (c) for (const d of c) { const dx = d.x - x, dy = d.y - y, need = d.r + r + gap; if (dx * dx + dy * dy < need * need) return false; }
+    }
     return true;
   };
   return (p: Pos, r: number): Pos => {
@@ -153,12 +159,15 @@ export interface Disc { x: number; y: number; r: number }
 /** 近すぎる丸の組の数（縁の間が gap 未満）。格子（1 マス＝最大の丸の直径＋gap）で近い組だけ見る。 */
 export function countOverlaps(discs: Disc[], gap = 0): number {
   if (discs.length < 2) return 0;
-  const cell = 2 * discs.reduce((m, d) => (d.r > m ? d.r : m), 0) + gap + 1e-6, grid = new Map<string, number[]>();
-  discs.forEach((d, i) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+  const cell = 2 * discs.reduce((m, d) => (d.r > m ? d.r : m), 0) + gap + 1e-6, grid = new Map<number, number[]>();
+  discs.forEach((d, i) => { const k = cellKey(Math.floor(d.x / cell), Math.floor(d.y / cell)); const c = grid.get(k); if (c) c.push(i); else grid.set(k, [i]); });
   let n = 0;
   discs.forEach((d, i) => {
     const cx = Math.floor(d.x / cell), cy = Math.floor(d.y / cell);
-    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const j of grid.get(`${gx},${gy}`) ?? []) if (j > i && Math.hypot(d.x - discs[j].x, d.y - discs[j].y) < d.r + discs[j].r + gap) n += 1;
+    for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+      const c = grid.get(cellKey(gx, gy));
+      if (c) for (const j of c) if (j > i && Math.hypot(d.x - discs[j].x, d.y - discs[j].y) < d.r + discs[j].r + gap) n += 1;
+    }
   });
   return n;
 }
@@ -169,27 +178,46 @@ export function separateCircles(discs: Disc[], gap = OVERLAP_GAP, passes = 40, r
   const n = discs.length;
   if (n < 2) return 0;
   const cell = 2 * discs.reduce((m, d) => (d.r > m ? d.r : m), 0) + gap + 1e-6;
+  // 動いた丸の周りだけを見直す: 前の回から両方とも動いていない組は、前の回に「足りている」と確かめたままなので飛ばす（結果は全部の組を毎回見るのと同じ。
+  // 1 万点で重なりが数組のとき、40 回 × 全部の組を見ていたのが、最初の 1 回と動いた所だけになる）。
+  let prev = new Uint8Array(n).fill(1), cur = new Uint8Array(n);      // prev: 前の回に動いた（最初は全部）・cur: この回に動いた
   const relax = (pn: number) => {
+    prev.fill(1);      // 広げたあと（全部が動いた）・最初は、全部の組を見る
     for (let pass = 0; pass < pn; pass += 1) {
-      const grid = new Map<string, number[]>();
-      discs.forEach((d, i) => { const k = `${Math.floor(d.x / cell)},${Math.floor(d.y / cell)}`; (grid.get(k) ?? grid.set(k, []).get(k)!).push(i); });
+      const grid = new Map<number, number[]>(), hot = new Set<number>(), keys = new Float64Array(n);      // hot: 動いた丸のいるマス
+      for (let i = 0; i < n; i += 1) {
+        const d = discs[i], k = cellKey(Math.floor(d.x / cell), Math.floor(d.y / cell));
+        keys[i] = k;
+        const c = grid.get(k); if (c) c.push(i); else grid.set(k, [i]);
+        if (prev[i]) hot.add(k);
+      }
+      cur.fill(0);
       let moved = 0;
       for (let i = 0; i < n; i += 1) {
         const a = discs[i], cx = Math.floor(a.x / cell), cy = Math.floor(a.y / cell);
-        for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) for (const j of grid.get(`${gx},${gy}`) ?? []) {
-          if (j <= i) continue;
-          const b = discs[j];
-          let dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
-          const need = a.r + b.r + gap;
-          if (d >= need) continue;
-          if (d < 1e-6) { const ang = ((i * 2654435761 + j) % 3600) / 3600 * 2 * Math.PI; dx = Math.cos(ang); dy = Math.sin(ang); d = 1; }
-          const wa = b.r * b.r, wb = a.r * a.r, mv = ((need - d) * 1.02) / (wa + wb);
-          a.x += (dx / d) * mv * wa; a.y += (dy / d) * mv * wa;
-          b.x -= (dx / d) * mv * wb; b.y -= (dy / d) * mv * wb;
-          moved += 1;
+        for (let gx = cx - 1; gx <= cx + 1; gx += 1) for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+          const ck = cellKey(gx, gy);
+          if (!(prev[i] || cur[i]) && !hot.has(ck)) continue;      // 自分も、このマスの丸も動いていない
+          const c = grid.get(ck);
+          if (!c) continue;
+          for (const j of c) {
+            if (j <= i || !(prev[i] || cur[i] || prev[j] || cur[j])) continue;
+            const b = discs[j];
+            let dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy);
+            const need = a.r + b.r + gap;
+            if (d >= need) continue;
+            if (d < 1e-6) { const ang = ((i * 2654435761 + j) % 3600) / 3600 * 2 * Math.PI; dx = Math.cos(ang); dy = Math.sin(ang); d = 1; }
+            const wa = b.r * b.r, wb = a.r * a.r, mv = ((need - d) * 1.02) / (wa + wb);
+            a.x += (dx / d) * mv * wa; a.y += (dy / d) * mv * wa;
+            b.x -= (dx / d) * mv * wb; b.y -= (dy / d) * mv * wb;
+            if (!cur[i]) { cur[i] = 1; hot.add(keys[i]); }
+            if (!cur[j]) { cur[j] = 1; hot.add(keys[j]); }
+            moved += 1;
+          }
         }
       }
       if (!moved) break;
+      const t = prev; prev = cur; cur = t;
     }
   };
   let grown = 0;

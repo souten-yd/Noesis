@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "./client";
 
 /** 知識の分野（backend/noesis/knowledge_router.py）。画面は本人のログインなので、守る資料の分野（金庫）も include_vault=true で読む。 */
@@ -14,7 +14,7 @@ export interface ShardList { shards: Shard[]; options: { max_open_bodies: number
 const KEY = ["knowledge-shards"] as const;
 
 export const useShards = (detail: boolean) =>
-  useQuery({ queryKey: [...KEY, detail], queryFn: () => api<ShardList>(`/knowledge/shards?include_vault=true${detail ? "&detail=true" : ""}`) });
+  useQuery({ queryKey: [...KEY, detail], queryFn: () => api<ShardList>(`/knowledge/shards?include_vault=true${detail ? "&detail=true" : ""}`), staleTime: detail ? 5_000 : 60_000 });
 
 export function useSetShardState() {
   const qc = useQueryClient();
@@ -48,9 +48,10 @@ export const useKnowledgeSearch = (q: string, limit = 8) =>
     queryKey: ["knowledge-search", q, limit],
     enabled: q.trim() !== "",
     // 金庫（守る資料）は読む権限のある人だけ。権限が無ければ 403 になるので、公開の資料だけで探し直す（資料のまとまりを丸ごと失敗にしない）
-    queryFn: async () => {
+    placeholderData: keepPreviousData,      // 語を打ち直しても、次の結果が届くまで前の結果を出したまま
+    queryFn: async ({ signal }) => {
       type Out = { hits: KnowledgeHit[]; skipped: unknown[]; shards: string[] };
-      const run = (include_vault: boolean) => api<Out>("/knowledge/search", { method: "POST", json: { q: q.trim(), limit, include_vault } });
+      const run = (include_vault: boolean) => api<Out>("/knowledge/search", { method: "POST", json: { q: q.trim(), limit, include_vault }, signal });
       try {
         return await run(true);
       } catch (e) {

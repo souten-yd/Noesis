@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useLogout } from "../api/auth";
 import { useUpdateNotice } from "../api/update";
@@ -14,6 +14,10 @@ import { SPLIT, isSplitPath } from "./SplitView";
 import { useDrawerDrag } from "./useDrawerDrag";
 import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
 import { useShellMetrics } from "./useShellMetrics";
+import { prefetchPath, prefetchWhenIdle } from "../routes";
+
+/** メニューの行に指・ポインタ・フォーカスが乗ったら、その行き先の画面を先に読む。 */
+const warm = (to: string) => ({ onPointerEnter: () => prefetchPath(to), onTouchStart: () => prefetchPath(to), onFocus: () => prefetchPath(to) });
 
 /** 画面の殻（docs/UI-REDESIGN.md 2.2・7 章 1）。
  *  案 A（nav_style="menu"・既定）: 上の行（☰・題・要対応の印）＋主の領域＋下の入力欄「探す」。メニューは左から指に付いて出る。下のタブは置かない。
@@ -47,12 +51,12 @@ function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavig
           <div key={n.to}>
             {n.group && (compact ? i > 0 && <div aria-hidden className="mx-3 my-1.5 h-px bg-zinc-200 dark:bg-zinc-800" />
               : <p className="px-3 pb-1 pt-3 text-[10px] font-bold tracking-[0.18em] text-zinc-400 dark:text-zinc-500">{n.group}</p>)}
-            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label} className={({ isActive }) => row(isActive)}>
+            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label} {...warm(n.to)} className={({ isActive }) => row(isActive)}>
               {({ isActive }) => (<>{bar(isActive)}{n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>{marks(n.to)}</>)}
             </NavLink>
           </div>
         )) : DESTINATIONS.map((d) => (
-          <Link key={d.id} to={d.to} onClick={onNavigate} title={d.label} aria-current={here === d.id ? "page" : undefined} className={row(here === d.id)}>
+          <Link key={d.id} to={d.to} onClick={onNavigate} title={d.label} {...warm(d.to)} aria-current={here === d.id ? "page" : undefined} className={row(here === d.id)}>
             {bar(here === d.id)}{d.icon}<span className={compact ? "sr-only" : ""}>{d.label}</span>{marks(d.to)}
           </Link>
         ))}
@@ -80,6 +84,7 @@ export function AppLayout({ username }: { username: string }) {
   const drawerRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   useShellMetrics();
+  useEffect(() => prefetchWhenIdle(DESTINATIONS.map((d) => d.to)), []);      // 行き先 5 つの画面を、手が空いたら先に読む
   const findInput = useRef<HTMLInputElement>(null);
   useEffect(() => {      // Ctrl+K / ⌘K で探す欄へ
     const onKey = (e: KeyboardEvent) => {
@@ -146,7 +151,9 @@ export function AppLayout({ username }: { username: string }) {
         <ReplicaBanner />
         <main data-shell-main data-fill={fill || undefined} style={panY} className={`@container min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
           <SectionSwitch compact={fill} />
-          <ErrorBoundary resetKey={location.pathname}><Outlet /></ErrorBoundary>
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={<div role="status" aria-label="読み込み中" className="grid min-h-40 place-items-center text-sm text-zinc-500"><span className="nh-live text-accent-500" /></div>}><Outlet /></Suspense>
+          </ErrorBoundary>
         </main>
         {/* 携帯: 下の入力欄「探す」。flex の最後の段（fixed にしない）。案 A は下の Safe Area を自分で持つ。案 B ではタブの上の段 */}
         {!desktop && <div data-shell-dock className={tabs ? "" : "safe-bottom"}><FindBox variant="dock" inputRef={findInput} /></div>}
@@ -154,7 +161,7 @@ export function AppLayout({ username }: { username: string }) {
         {tabs && (
           <nav aria-label="行き先" data-testid="bottom-tabs" className="safe-bottom flex shrink-0 border-t border-zinc-200/80 bg-zinc-50 dark:border-zinc-800/80 dark:bg-zinc-950 md:hidden">
             {DESTINATIONS.map((d) => (
-              <Link key={d.id} to={d.to} aria-current={here === d.id ? "page" : undefined} data-testid={`tab-${d.id}`}
+              <Link key={d.id} to={d.to} {...warm(d.to)} aria-current={here === d.id ? "page" : undefined} data-testid={`tab-${d.id}`}
                 className={`nh-press relative flex min-h-[54px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${here === d.id ? "font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-600 dark:text-zinc-400"}`}>
                 {d.icon}<span className="truncate">{d.label}</span>
                 {d.id === "settings" && attention.count > 0 && <span aria-hidden className="absolute right-[calc(50%-18px)] top-1.5 h-2 w-2 rounded-full bg-red-600 dark:bg-red-400" />}
