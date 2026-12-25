@@ -114,7 +114,8 @@ def _create_tables(conn) -> None:
         conn.execute(text(f"CREATE VIRTUAL TABLE IF NOT EXISTS {name} USING fts5({COLUMNS}, content='', contentless_delete=1, tokenize='{tok}')"))
 
 
-TRIGGER_V = "4"      # 3: 機械翻訳（news_translation）の題・概要・本文を索引に入れる（トリガーの中身が変わったので、古いトリガーは作り直す）
+TRIGGER_V = "5"      # 5: その場で入れ直さず、直す記事を DIRTY に控える（確定の直前に drain が 1 回だけ入れ直す）
+DIRTY = "news_fts_dirty"      # 索引を入れ直す記事の id。確定した後はいつも空（同期の対象外: 名前が _FTS に合う）
 
 
 def _create_triggers(conn) -> None:
@@ -122,18 +123,33 @@ def _create_triggers(conn) -> None:
         for name in ("news_items_ai", "news_items_ad", "news_items_au", "news_tr_ai", "news_tr_au", "news_tr_ad"):
             conn.execute(text(f"DROP TRIGGER IF EXISTS {name}"))
         _set_meta(conn, "search_trg_v", TRIGGER_V)
-    both_ins = " ".join(f"INSERT INTO {t}(rowid, {COLUMNS}) VALUES (new.id, {_row('new')});" for t in (TRI, WORD))
-    both_del = " ".join(f"DELETE FROM {t} WHERE rowid = old.id;" for t in (TRI, WORD))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_ai AFTER INSERT ON news_items BEGIN {both_ins} END"))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_ad AFTER DELETE ON news_items BEGIN {both_del} END"))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_au AFTER UPDATE OF title, summary, summary_ja, source ON news_items BEGIN {both_del} {both_ins} END"))
+    conn.execute(text(f"CREATE TABLE IF NOT EXISTS {DIRTY} (id INTEGER PRIMARY KEY)"))
+    gone = " ".join(f"DELETE FROM {t} WHERE rowid = old.id;" for t in (TRI, WORD))
 
-    def redo(ref: str) -> str:
-        return " ".join(f"DELETE FROM {t} WHERE rowid = {ref}.item_id; INSERT INTO {t}(rowid, {COLUMNS}) SELECT n.id, {_row('n')} FROM news_items n WHERE n.id = {ref}.item_id;"
-                        for t in (TRI, WORD))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_ai AFTER INSERT ON news_translation BEGIN {redo('new')} END"))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_au AFTER UPDATE ON news_translation BEGIN {redo('new')} END"))
-    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_ad AFTER DELETE ON news_translation BEGIN {redo('old')} END"))
+    def mark(ref: str) -> str:      # 消してから入れる（OR IGNORE は、引き金の文の OR 句に上書きされて効かないことがある）
+        return f"DELETE FROM {DIRTY} WHERE id = {ref}; INSERT INTO {DIRTY}(id) VALUES ({ref});"
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_ai AFTER INSERT ON news_items BEGIN {mark('new.id')} END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_ad AFTER DELETE ON news_items BEGIN {gone} DELETE FROM {DIRTY} WHERE id = old.id; END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_items_au AFTER UPDATE OF title, summary, summary_ja, source ON news_items BEGIN {mark('new.id')} END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_ai AFTER INSERT ON news_translation BEGIN {mark('new.item_id')} END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_au AFTER UPDATE OF title_ja, summary_ja, body_ja ON news_translation BEGIN {mark('new.item_id')} END"))
+    conn.execute(text(f"CREATE TRIGGER IF NOT EXISTS news_tr_ad AFTER DELETE ON news_translation BEGIN {mark('old.item_id')} END"))
+
+
+def drain(con) -> int:
+    """控えた記事の索引を、いまの中身で 1 回だけ入れ直す（同じトランザクションの確定の直前に呼ぶ。直した件数）。
+    1 回の保存で、記事の挿入・訳・概要・物の名前のたびに入れ直していた（同じ記事を最大 4 回）のを 1 回にする。con は生の sqlite3 の接続。
+    SQLAlchemy の書き手は db._open が確定のたびに呼ぶ。生の接続で書く所（replica.apply_rows）は自分で呼ぶ。"""
+    cur = con.cursor()
+    try:
+        if cur.execute(f"SELECT 1 FROM {DIRTY} LIMIT 1").fetchone() is None:
+            return 0
+        for t in (TRI, WORD):
+            cur.execute(f"DELETE FROM {t} WHERE rowid IN (SELECT id FROM {DIRTY})")
+            cur.execute(f"INSERT INTO {t}(rowid, {COLUMNS}) SELECT n.id, {_row('n')} FROM {DIRTY} d JOIN news_items n ON n.id = d.id ORDER BY d.id")
+        return cur.execute(f"DELETE FROM {DIRTY}").rowcount
+    finally:
+        cur.close()
 
 
 def _drop_legacy(conn) -> bool:
@@ -254,16 +270,11 @@ def backfill_batch(conn, rows: int = BATCH_ROWS) -> dict:
 
 
 def reindex_ids(conn, ids: list[int]) -> None:
-    """記事（id）の索引を、いまの列と物の名前で入れ直す（物の取り出しのあと）。存在しない id は飛ばす。"""
+    """記事（id）の索引を入れ直すよう控える（物の取り出し・名前の直しのあと）。入れ直すのは確定の直前の drain。"""
     if not ids or not has_index(conn):
         return
     for i in range(0, len(ids), 400):
-        chunk = ids[i:i + 400]
-        marks = ",".join(f":i{n}" for n in range(len(chunk)))
-        args = {f"i{n}": v for n, v in enumerate(chunk)}
-        for t in (TRI, WORD):
-            conn.execute(text(f"DELETE FROM {t} WHERE rowid IN ({marks})"), args)
-            conn.execute(text(f"INSERT INTO {t}(rowid, {COLUMNS}) SELECT n.id, {_row('n')} FROM news_items n WHERE n.id IN ({marks})"), args)
+        conn.exec_driver_sql(f"INSERT OR IGNORE INTO {DIRTY}(id) VALUES {', '.join('(?)' for _ in ids[i:i + 400])}", tuple(int(v) for v in ids[i:i + 400]))
 
 
 def counts(conn) -> dict:

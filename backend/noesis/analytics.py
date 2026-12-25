@@ -330,17 +330,32 @@ _last_prune = {"at": 0.0}
 
 
 def _prune(db: Session, now: datetime, tz, *, force: bool = False) -> None:
-    """持つ期間を過ぎた時間ごと・語の行を消す（1 時間に 1 回まで。同じトランザクション）。"""
+    """持つ期間を過ぎた時間ごと・語の行を消す（1 時間に 1 回まで。同じトランザクション）。写しも同じ決まりで自分で消すので、墓標は残さない（replication.expire）。"""
     if not force and time.monotonic() - _last_prune["at"] < 3600:
         return
     _last_prune["at"] = time.monotonic()
     hourly_from, topic_day_from, topic_hour_from = _cutoffs(now, tz)
-    db.execute(delete(AnaCount).where(AnaCount.grain == "h", AnaCount.t < hourly_from))
-    db.execute(delete(AnaTopic).where(AnaTopic.grain == "d", AnaTopic.t < topic_day_from))
-    db.execute(delete(AnaTopic).where(AnaTopic.grain == "h", AnaTopic.t < topic_hour_from))
-    db.execute(delete(AnaTopicSrc).where(AnaTopicSrc.t < topic_hour_from))
-    db.execute(delete(AnaEntity).where(AnaEntity.grain == "d", AnaEntity.t < topic_day_from))
-    db.execute(delete(AnaEntity).where(AnaEntity.grain == "h", AnaEntity.t < topic_hour_from))
+    from noesis import replication
+
+    replication.expire(db, "ana_count", "grain = 'h' AND t < :h", {"h": hourly_from}, [(f'["h","{dim}","', f'["h","{dim}","{hourly_from}') for dim in DIMS])
+    cut = {"d": topic_day_from, "h": topic_hour_from}
+    spans = [(f'["{g}","', f'["{g}","{c}') for g, c in cut.items()]
+    for table in ("ana_topic", "ana_entity"):
+        replication.expire(db, table, "(grain = 'd' AND t < :d) OR (grain = 'h' AND t < :h)", cut, spans)
+    replication.expire(db, "ana_topic_src", "t < :h", {"h": topic_hour_from}, [('["', f'["{topic_hour_from}')])
+
+
+def expire_replica() -> None:
+    """写しの側の期限切れの掃除（1 時間に 1 回）。正本は期限で消した行を知らせない（replication.expire）。"""
+    if time.monotonic() - _last_prune["at"] < 3600:
+        return
+    from noesis import writer
+
+    def do() -> None:
+        with news_db.session() as db:
+            _prune(db, datetime.now(_UTC), Resolver().tz)
+            db.commit()
+    writer.run("news.analytics:expire", do, user=False)
 
 
 # ---- 物の集計（ana_entity） ----

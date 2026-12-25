@@ -67,7 +67,7 @@ async def status(user: AuthUser = Depends(status_user)):
 
 @router.get("/changes")
 async def changes(since: int = 0, limit: int = replication.PAGE_DEFAULT, user: AuthUser = Depends(peer_user)):
-    return await _run(replication.changes, since, limit, auth.allowed_sensitivities(user))
+    return await _run(replication.changes, since, limit, auth.allowed_sensitivities(user), str(user.token_id))
 
 
 @router.get("/configs")

@@ -34,6 +34,7 @@ logger = logging.getLogger("noesis.replication")
 CONFIG_NAME = "replication.json"
 ROLES = ("none", "primary", "replica")
 TOMBSTONE_DAYS = 90
+ACKED_KEEP_SECONDS = 86400      # 写しが受け取り終えた記録も、この間は残す（写しが少し前の状態へ戻っても、取り直しにしない）
 APPLIED_OPS_DAYS = 180      # 正本が受けた写しの操作の id を覚えておく日数（同じ id を 2 回当てない）
 PAGE_DEFAULT, PAGE_MAX = 500, 2000
 PAGE_BYTES = 8 * 1024 * 1024      # 1 ページの中身の大きさの目安（記事の本文が大きいとき件数より先にここで切る）
@@ -240,18 +241,56 @@ def install(conn) -> None:
             conn.exec_driver_sql(f"CREATE TRIGGER trg_repl_{name}_d AFTER DELETE ON {t} WHEN {_MUTE} BEGIN {put('delete', 'OLD')} END")
 
 
+_acks: dict[str, tuple[int, str]] = {}      # 写し（鍵の番号）→（取り込み終えた seq, 最後に来た時刻）。trim が repl_meta の acks へ残す
+
+
+def note_ack(who: str, since: int) -> None:
+    """写しが since を付けて続きを取りに来た＝そこまでは取り込み終えている（メモリに覚えるだけ）。"""
+    _acks[str(who)] = (int(since), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
 def trim(db) -> int:
-    """TOMBSTONE_DAYS より古い墓標を消し、消した最大の seq を floor にする（まとめ書きの中から。コミットは呼ぶ側）。floor 未満の since の写しは全部の取り直しになる。"""
+    """要らなくなった記録を消し、消した最大の seq を floor にする（まとめ書きの中から。コミットは呼ぶ側）。floor 未満の since の写しは全部の取り直しになる。
+    - 全部の写しが受け取り終えて 1 日たった記録は、種類を問わず消す（二度と読まれない。floor 以下の upsert の行が永久に残り、記録が DB で最大の表になっていた。2026-12-25）。
+    - 受け取っていない写しがある・写しがまだ来ていない間は、TOMBSTONE_DAYS より古い墓標だけを消す（分かれた 2 台の突き合わせが、この記録を読む）。"""
     from sqlalchemy import text
 
-    cut = (datetime.now(timezone.utc) - timedelta(days=TOMBSTONE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    db.execute(text("DELETE FROM repl_applied_ops WHERE at < :cut AND state != 'applying'"), {"cut": (datetime.now(timezone.utc) - timedelta(days=APPLIED_OPS_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")})      # 送り箱の id の覚え（R2）。写しが 180 日より古い操作を送ることは無い
-    top = db.execute(text("SELECT MAX(seq) FROM repl_log WHERE op = 'delete' AND at < :cut"), {"cut": cut}).scalar()
-    if not top:
-        return 0
-    n = db.execute(text("DELETE FROM repl_log WHERE op = 'delete' AND at < :cut"), {"cut": cut}).rowcount or 0
-    db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('floor', :v) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))"), {"v": str(int(top))})
+    from noesis import auth
+
+    now = datetime.now(timezone.utc)
+
+    def ago(**kw) -> str:
+        return (now - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    db.execute(text("DELETE FROM repl_applied_ops WHERE at < :cut AND state != 'applying'"), {"cut": ago(days=APPLIED_OPS_DAYS)})      # 送り箱の id の覚え（R2）
+    cut = ago(days=TOMBSTONE_DAYS)
+    live = auth.active_peer_tokens()
+    saved = db.execute(text("SELECT v FROM repl_meta WHERE k = 'acks'")).scalar()
+    acks = {w: a for w, a in {**{w: tuple(a) for w, a in json.loads(saved or "{}").items()}, **_acks}.items() if a[1] >= cut and w in live}      # 取り消した鍵の写しは待たない
+    if acks:
+        db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('acks', :v) ON CONFLICT(k) DO UPDATE SET v = excluded.v"), {"v": json.dumps(acks)})
+    settled, tomb = db.execute(text("SELECT MAX(CASE WHEN at < :day THEN seq END), MAX(CASE WHEN op = 'delete' AND at < :cut THEN seq END) FROM repl_log"),
+                               {"day": ago(seconds=ACKED_KEEP_SECONDS), "cut": cut}).one()
+    done = min(int(settled or 0), min(a[0] for a in acks.values())) if acks else 0
+    n = 0
+    if tomb and int(tomb) > done:
+        n += db.execute(text("DELETE FROM repl_log WHERE op = 'delete' AND at < :cut"), {"cut": cut}).rowcount or 0
+    if done:
+        n += db.execute(text("DELETE FROM repl_log WHERE seq <= :s"), {"s": done}).rowcount or 0
+    if n:
+        db.execute(text("INSERT INTO repl_meta (k, v) VALUES ('floor', :v) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))"),
+                   {"v": str(max(done, int(tomb or 0)))})
     return n
+
+
+def expire(db, table: str, where: str, args: dict, spans: list[tuple[str, str]]) -> None:
+    """期限で消える行（写しも同じ決まりで自分で消すもの）を、墓標を残さずに消す。spans は消える行の pk（JSON）の範囲で、残っている記録もここで消す。"""
+    from sqlalchemy import text
+
+    db.execute(text("INSERT OR REPLACE INTO repl_meta (k, v) VALUES ('mute', '1')"))
+    db.execute(text(f"DELETE FROM {_qi(table)} WHERE {where}"), args)
+    db.execute(text("DELETE FROM repl_meta WHERE k = 'mute'"))
+    for lo, hi in spans:
+        db.execute(text("DELETE FROM repl_log WHERE tbl = :t AND pk >= :lo AND pk < :hi"), {"t": table, "lo": lo, "hi": hi})
 
 
 # ---- 読み取り ----
@@ -401,7 +440,7 @@ def status_readonly() -> dict:
     return out
 
 
-def changes(since: int, limit: int, allowed: frozenset[str]) -> dict:
+def changes(since: int, limit: int, allowed: frozenset[str], who: str = "") -> dict:
     """設計 3 章の形: {epoch, cluster_id, since, until, latest, has_more, reset, rows:[{seq, tbl, pk, op, row}]}。"""
     cfg = ensure_primary()
     refresh_configs()
@@ -413,6 +452,8 @@ def changes(since: int, limit: int, allowed: frozenset[str]) -> dict:
         head = {"epoch": cfg["epoch"], "cluster_id": cfg["cluster_id"], "since": since, "latest": latest}
         if since < floor or since > latest:
             return {**head, "until": since, "has_more": False, "reset": True, "rows": []}
+        if who:
+            note_ack(who, since)
         tabs = sync_tables(q_sqlite(con))
         bad = _forbidden(con, tabs, allowed)
         log = con.execute("SELECT seq, tbl, pk, op FROM repl_log WHERE seq > ? ORDER BY seq LIMIT ?", (since, limit + 1)).fetchall()

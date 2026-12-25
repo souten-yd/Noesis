@@ -1305,7 +1305,7 @@ def _open(file: Path) -> Engine:
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
-    from noesis.searchindex import ensure as ensure_search
+    from noesis.searchindex import drain, ensure as ensure_search, has_index
     from noesis import loadlog
 
     loadlog.install_sql_hooks(engine)      # 問い合わせの時間を数える（負荷の計測。値は記録しない）
@@ -1326,6 +1326,11 @@ def _open(file: Path) -> Engine:
             ensure_search(conn)
         except Exception as exc:  # noqa: BLE001 - 検索は LIKE に落ちる
             logger.warning("全文検索の索引を用意できません: %s", exc)
+        indexed = has_index(conn)
+    if indexed:
+        @event.listens_for(engine, "commit")
+        def _search_drain(conn):  # noqa: ANN001 - 書き手がどこでも、確定の直前に、変わった記事の索引を 1 回だけ入れ直す
+            drain(conn.connection.dbapi_connection)
     return engine
 
 

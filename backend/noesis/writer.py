@@ -40,6 +40,7 @@ WAL_TRUNCATE_BYTES = 32 * 1024 * 1024
 # WAL に積まれたまま 1 回の checkpoint でまとまり、本体へのページの書き込みが 1 時間あたり半分以下になる。QNAP 以外は従来どおり毎回。
 QNAP_CKPT_WAL_BYTES = 64 * 1024 * 1024
 QNAP_CKPT_MAX_SECONDS = 6 * 3600
+TRIM_SECONDS = 6 * 3600      # 変更の記録（change_log・repl_log）の整理の間隔
 DB_WRITE_PREFIXES = ("news.", "auth.", "digest.", "fetchlog.")      # 即時の書き込みのうち、DB（WAL）を動かす処理名
 _STOP = object()
 _UTC = timezone.utc
@@ -136,6 +137,7 @@ class Coordinator:
         self._dirty_wal = False
         self._was_rest = False
         self._last_assigned = 0
+        self._last_trim = float("-inf")
         self._last_ckpt = time.monotonic()      # 最後に checkpoint した時刻（QNAP の間引き用。起動の時点を起点にする）
         self.last_flush_at: datetime | None = None
         self.last_flush_mono: float | None = None
@@ -635,12 +637,12 @@ class Coordinator:
                         from noesis import channels
 
                         store.prune(db, channels.load()["archive_keep"], commit=False)
-                        from noesis import changes
+                        if time.monotonic() - self._last_trim > TRIM_SECONDS:      # 記録の表の全件を見るので、まとめ書きのたびには行わない
+                            from noesis import changes, replication
 
-                        changes.trim(db)      # 古い削除の印（同期の tombstone）を片付ける
-                        from noesis import replication
-
-                        replication.trim(db)      # 正本の変更の記録の墓標（90 日）。floor より古い写しは全部の取り直し
+                            changes.trim(db)      # 古い削除の印（同期の tombstone）を片付ける
+                            replication.trim(db)      # 写しが受け取り終えた記録と、古い墓標。floor より古い写しは全部の取り直し
+                            self._last_trim = time.monotonic()
                         from noesis import jobs
 
                         jobs.trim(db)      # 終わって 30 日たった仕事
