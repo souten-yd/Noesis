@@ -2,7 +2,7 @@
 
 - **段**（documents.tier）: 0 発見（URL・題・日付・ID だけ）／1 概要・書誌・語／2 本文／3 物・主張・数値・関係・根拠／4 詳しい分析。
   今のニュースの記事は 1〜3 に当てはめる（本文を取り出せた→2、要素の取り出しが済んだ→3、それ以外 1。`news_tiers`・`migrate`。何度流しても同じ）。
-  **上げるだけで下げない**。上げるたびに document_promotions へ（理由・時刻）。documents には最後の 1 回（tier_reason・tier_at）。
+  **上げるだけで下げない**。ニュース以外は、上げるたびに document_promotions へ（理由・時刻）。documents には最後の 1 回（tier_reason・tier_at）。
 - **昇格の規則**（`apply_rules`。L0・L1 → L2）: チャンネルの語に合う／ホットトピックの語を含む／監視の物（監視のリポジトリ・モデル・利用者が足した語）を含む／
   スターの急増／監視のモデルの派生版。規則は connector の設定の promotion で 1 つずつ切れる。L3・L4 へは自動では上げない（人が API で、または知識化が済んだとき）。
   L2 に上がった文書の本文の取り出しは、ニュースの記事は既存の bodies が行い、ニュース以外はこの版では**段の印だけ**（本文の取り出しは次の段）。
@@ -185,7 +185,8 @@ def promotions(db: Session, doc_id: int, limit: int = 20) -> list[dict]:
 
 
 def news_tiers(db: Session, article_ids: list[int] | None = None) -> int:
-    """ニュースの文書を、いまの状態の段へ上げる（本文を取り出せた→L2・要素の取り出しが済んだ→L3）。冪等。article_ids を渡せばその記事だけ。上げた文書の数を返す。コミットは呼ぶ側。"""
+    """ニュースの文書を、いまの状態の段へ上げる（本文を取り出せた→L2・要素の取り出しが済んだ→L3）。冪等。article_ids を渡せばその記事だけ。
+    理由と時刻は文書の行（tier_reason・tier_at）にだけ残す（決まった順に上がるだけなので、上がるたびの履歴 document_promotions は書かない）。上げた文書の数を返す。コミットは呼ぶ側。"""
     now = _now().strftime("%Y-%m-%d %H:%M:%S.%f")      # text() の束縛に datetime を直接渡さない（Python 3.12 の非推奨）
     scope = ""
     if article_ids is not None:
@@ -194,10 +195,8 @@ def news_tiers(db: Session, article_ids: list[int] | None = None) -> int:
         scope = f" AND n.id IN ({','.join(str(int(i)) for i in article_ids[:2000])})"
     done = 0
     for to, cond, reason in ((3, "n.extract_v > 0", "要素の取り出しが済んだ（L3）"), (2, "n.body_state = 1", "本文を取り出せた（L2）")):
-        base = (f"FROM documents d WHERE d.kind = 'news' AND d.tier < {to} AND d.id IN "
-                f"(SELECT nd.document_id FROM news_documents nd JOIN news_items n ON n.id = nd.news_item_id WHERE {cond}{scope})")
-        db.execute(text(f"INSERT INTO document_promotions (document_id, from_tier, to_tier, reason, at) SELECT d.id, d.tier, {to}, :r, :now {base}"), {"r": reason, "now": now})
-        done += db.execute(text(f"UPDATE documents SET tier = {to}, tier_reason = :r, tier_at = :now WHERE kind = 'news' AND tier < {to} AND id IN "
+        # +kind・+tier は、種類と段の索引（ニュースの 25 万件）でなく、記事 → 文書の id で引かせるため
+        done += db.execute(text(f"UPDATE documents SET tier = {to}, tier_reason = :r, tier_at = :now WHERE +kind = 'news' AND +tier < {to} AND id IN "
                                 f"(SELECT nd.document_id FROM news_documents nd JOIN news_items n ON n.id = nd.news_item_id WHERE {cond}{scope})"),
                            {"r": reason, "now": now}).rowcount or 0
     return done

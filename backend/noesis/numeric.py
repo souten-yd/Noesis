@@ -29,7 +29,7 @@ from sqlalchemy import select
 from noesis import bench, extract, llm, llm_task, rest, settings, writer
 from noesis import db as news_db
 from noesis import measure_quantity as mq
-from noesis.db import Claim, NewsBody, NewsItem
+from noesis.db import EXTRACTED, Claim, NewsBody, NewsItem
 
 logger = logging.getLogger("noesis.numeric")
 
@@ -540,7 +540,7 @@ def pick(limit: int, *, newer_than: datetime | None = None, older_than: datetime
     from noesis import store
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    q = select(NewsItem).where(NewsItem.extract_v >= extract.EXTRACT_VERSION, NewsItem.kind != "event", NewsItem.dup_of.is_(None),
+    q = select(NewsItem).where(EXTRACTED, NewsItem.extract_v >= extract.EXTRACT_VERSION, NewsItem.kind != "event", NewsItem.dup_of.is_(None),
                                (NewsItem.num_v == 0) | ((NewsItem.num_v == NUM_DONE_EXCERPT) & (NewsItem.body_state == 1)))
     if newer_than is not None:
         q = q.where(NewsItem.published_at >= newer_than)

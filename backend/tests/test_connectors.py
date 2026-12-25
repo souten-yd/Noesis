@@ -204,11 +204,11 @@ def test_news_documents_get_tiers_and_migration_is_idempotent():
         assert docstore.migrate(db) == 2
         db.commit()
         assert (tier_of(extracted), tier_of(bodied), tier_of(plain)) == (3, 2, 1)
-        rows = db.scalars(select(DocumentPromotion).order_by(DocumentPromotion.id)).all()
-        assert len(rows) == 2 and {r.to_tier for r in rows} == {2, 3} and all(r.reason for r in rows)
+        raised = db.scalars(select(Document).where(Document.kind == "news", Document.tier > 1)).all()
+        assert len(raised) == 2 and all(d.tier_reason and d.tier_at for d in raised)      # ニュースの理由と時刻は文書の行だけ（履歴の表には書かない）
         assert docstore.migrate(db) == 0
         db.commit()
-        assert db.scalar(select(func.count(DocumentPromotion.id))) == 2 and docstore.tier_counts(db)["news"] == {"3": 1, "2": 1, "1": 1}
+        assert db.scalar(select(func.count(DocumentPromotion.id))) == 0 and docstore.tier_counts(db)["news"] == {"3": 1, "2": 1, "1": 1}
 
 
 def test_promote_only_goes_up_and_records_reason():

@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from noesis import extract, kg, measure_extract, measure_store, rest, settings, writer
 from noesis import db as news_db
-from noesis.db import NewsBody, NewsItem
+from noesis.db import EXTRACTED, NewsBody, NewsItem
 
 logger = logging.getLogger("noesis.measure")
 
@@ -66,7 +66,7 @@ def pick(limit: int, *, newer_than: datetime | None = None, skip: set[int] | Non
     """対象の記事を最大 limit 件: {"id", "text", "level", "hash"}。"""
     from noesis import store
 
-    q = select(NewsItem).where(NewsItem.extract_v >= extract.EXTRACT_VERSION, NewsItem.kind != "event", NewsItem.dup_of.is_(None),
+    q = select(NewsItem).where(EXTRACTED, NewsItem.extract_v >= extract.EXTRACT_VERSION, NewsItem.kind != "event", NewsItem.dup_of.is_(None),
                                (NewsItem.meas_v == 0) | NewsItem.meas_v.in_(LEGACY_DONE) | ((NewsItem.meas_v == DONE_EXCERPT) & (NewsItem.body_state == 1)))
     if newer_than is not None:
         q = q.where(NewsItem.published_at >= newer_than)
