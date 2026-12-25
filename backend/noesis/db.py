@@ -1168,7 +1168,10 @@ _LATE_INDEX_SQL = ["CREATE INDEX IF NOT EXISTS ix_rel_subj_deg ON relationships 
                    "CREATE INDEX IF NOT EXISTS ix_news_items_image_todo ON news_items (published_at, id) WHERE image_url IS NULL AND image_tried IS 0",
                    "CREATE INDEX IF NOT EXISTS ix_news_items_image_url ON news_items (image_url) WHERE image_url IS NOT NULL",
                    # 要素を取り出した記事だけ（測定・数値の取り出しの候補。取得のたびに、30 日分の記事の表を全部読んでいた）
-                   "CREATE INDEX IF NOT EXISTS ix_news_items_extracted ON news_items (published_at, meas_v, num_v, body_state, dup_of, kind) WHERE extract_v > 0"]
+                   "CREATE INDEX IF NOT EXISTS ix_news_items_extracted ON news_items (published_at, meas_v, num_v, body_state, dup_of, kind) WHERE extract_v > 0",
+                   # 公開でない行だけ（写しへ渡してはいけない行を、同期の 1 ページごとに探す。replication._forbidden）
+                   *(f"CREATE INDEX IF NOT EXISTS ix_{t}_restricted ON {t} (sensitivity) WHERE sensitivity <> 'public'"
+                     for t in ("entities", "claims", "measurements", "documents", "knowledge_mentions"))]
 EXTRACTED = text("news_items.extract_v > 0")      # ix_news_items_extracted の条件と同じ文字（束縛の値だと SQLite がこの索引を選べない）
 # 捨てた索引（既にあるファイルからも消す）。前の 5 つは、ほとんどの行が同じ値の列や引く所の無い列で、SQLite がこれを選ぶとかえって遅い。
 # 残りは、一意の制約の索引の先頭と同じ列なので二重

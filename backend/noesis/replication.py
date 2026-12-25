@@ -332,11 +332,12 @@ def dec(v):
 
 
 def _forbidden(con: sqlite3.Connection, tabs: dict, allowed: frozenset[str]) -> dict[str, set]:
-    """許された区分の外の行の id（表ごと）。"""
+    """許された区分の外の行の id（表ごと）。public が許されているときは「公開でない」を条件に足す（結果は同じ。公開でない行だけの索引 ix_*_restricted が使え、表を全部見ない）。"""
     marks = ",".join("?" * len(allowed))
+    narrow = " AND sensitivity <> 'public'" if "public" in allowed else ""
     out: dict[str, set] = {}
     for t in SENS_TABLES:
-        out[t] = {r[0] for r in con.execute(f"SELECT id FROM {t} WHERE sensitivity NOT IN ({marks})", tuple(allowed))} if t in tabs and tabs[t]["sens"] else set()
+        out[t] = {r[0] for r in con.execute(f"SELECT id FROM {t} WHERE sensitivity NOT IN ({marks}){narrow}", tuple(allowed))} if t in tabs and tabs[t]["sens"] else set()
     return out
 
 
