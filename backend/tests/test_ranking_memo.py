@@ -8,6 +8,7 @@ from noesis import ranking
 
 def test_field_memo_survives_while_settings_do_not_change():
     """目的: 設定が同じなら覚えを捨てない。根拠: 上の冒頭。"""
+    ranking._memo.update(cfg=None, fields={})  # noqa: SLF001 - 前の試験の覚えを持ち込まない
     ranking._classifier()  # noqa: SLF001
     ranking._memo["fields"][(1, 2)] = "x"  # noqa: SLF001
     ranking._classifier()  # noqa: SLF001

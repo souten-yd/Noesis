@@ -186,13 +186,15 @@ def ensure_keys(conn) -> None:
     fresh = conn.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE name = ?", (KEYS,)).first() is None
     if not fresh:
         return
-    conn.exec_driver_sql(f"CREATE TABLE {KEYS} (article_id INTEGER PRIMARY KEY REFERENCES news_items(id) ON DELETE CASCADE, ts INTEGER, n_title INTEGER NOT NULL DEFAULT 0, "
+    conn.exec_driver_sql(f"CREATE TABLE {KEYS} (article_id INTEGER PRIMARY KEY, ts INTEGER, n_title INTEGER NOT NULL DEFAULT 0, "
                          "n_latin INTEGER NOT NULL DEFAULT 0, keys BLOB)")
     conn.exec_driver_sql(f"CREATE INDEX ix_{KEYS}_todo ON {KEYS}(article_id) WHERE ts IS NULL")
     mark = f"DELETE FROM {KEYS} WHERE article_id = new.id; INSERT INTO {KEYS}(article_id) VALUES (new.id);"
     conn.exec_driver_sql(f"CREATE TRIGGER {KEYS}_ai AFTER INSERT ON news_items WHEN new.kind != 'event' BEGIN {mark} END")
     conn.exec_driver_sql(f"CREATE TRIGGER {KEYS}_au AFTER UPDATE OF title, published_at, simhash, source_key, kind ON news_items WHEN new.title IS NOT old.title OR new.published_at IS NOT old.published_at "
                          f"OR new.simhash IS NOT old.simhash OR new.source_key IS NOT old.source_key OR new.kind IS NOT old.kind BEGIN {mark} END")
+    # 外部キーではなくトリガーで消す（写しは外部キーを切って取り込むので、ON DELETE CASCADE では行が残る）
+    conn.exec_driver_sql(f"CREATE TRIGGER {KEYS}_ad AFTER DELETE ON news_items BEGIN DELETE FROM {KEYS} WHERE article_id = old.id; END")
     conn.exec_driver_sql(f"INSERT INTO {KEYS}(article_id) SELECT id FROM news_items WHERE published_at >= ? AND kind != 'event'", (_db_time(datetime.now(_UTC) - timedelta(days=_KEY_DAYS)),))
 
 

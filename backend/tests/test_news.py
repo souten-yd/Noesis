@@ -316,9 +316,9 @@ def test_late_columns_are_added_to_an_existing_file(tmp_path, monkeypatch):
     file = tmp_path / "old" / "news" / "news.sqlite3"
     file.parent.mkdir(parents=True)
     with sqlite3.connect(file) as c:
-        c.execute("CREATE TABLE news_items (id INTEGER PRIMARY KEY, kind TEXT)")
+        c.execute("CREATE TABLE news_items (id INTEGER PRIMARY KEY, kind TEXT, source TEXT, source_key TEXT, title TEXT, url TEXT, image_url TEXT, published_at TEXT, fetched_at TEXT)")      # 最初の版からある列
     monkeypatch.setattr(module, "path", lambda: file)
-    monkeypatch.setattr(module, "_LATE_COLUMNS", [("news_items", "extra_note", "TEXT NOT NULL DEFAULT ''")])
+    monkeypatch.setattr(module, "_LATE_COLUMNS", [*module._LATE_COLUMNS, ("news_items", "extra_note", "TEXT NOT NULL DEFAULT ''")])
     try:
         module.engine()
         with sqlite3.connect(file) as c:
