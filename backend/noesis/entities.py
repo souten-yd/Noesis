@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from noesis.db import ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, NewsItem, Relationship
+from noesis.db import EXTRACTED, ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, NewsItem, Relationship
 from noesis import bench, thing_filter
 from noesis.extract import ENTITY_TYPES, normalize_key, relation_ok
 
@@ -328,7 +328,7 @@ def _summary(db: Session) -> dict:
     from noesis.db import Community, EntityCard, EntityMerge, MentionCandidate, MergeCandidate
 
     return {"entities": int(db.scalar(select(func.count(Entity.id))) or 0), "claims": int(db.scalar(select(func.count(Claim.id))) or 0),
-            "extracted_articles": int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.extract_v > 0)) or 0),
+            "extracted_articles": int(db.scalar(select(func.count(NewsItem.id)).where(EXTRACTED)) or 0),
             # Things の脳（2026-11-25）: 定義を持つカード・主題のまとまり・つなぐ候補（夜の計算が動いているかを見る）
             "cards": int(db.scalar(select(func.count(EntityCard.entity_id)).where(EntityCard.definition != "")) or 0), "communities": int(db.scalar(select(func.count(Community.id))) or 0),
             "mention_candidates": int(db.scalar(select(func.count(MentionCandidate.id)).where(MentionCandidate.status == "candidate")) or 0),
@@ -337,6 +337,6 @@ def _summary(db: Session) -> dict:
             "merge_candidates": int(db.scalar(select(func.count(MergeCandidate.id)).where(MergeCandidate.status == "candidate")) or 0),
             # 取り出しの精度（2026-11-25）: 機械の除外で外した物・版の寄せ・取りこぼしの問い直しが済んだ記事・関係の根拠の段階（原文に一致／推測）
             "retired": thing_filter.summary(db)["retired"], "variant_merged": int(db.scalar(select(func.count(EntityMerge.id)).where(EntityMerge.reason == "variant", EntityMerge.undone_at.is_(None))) or 0),
-            "gleaned_articles": int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.extract_v >= 2)) or 0),
+            "gleaned_articles": int(db.scalar(select(func.count(NewsItem.id)).where(EXTRACTED, NewsItem.extract_v >= 2)) or 0),
             "relations_exact": int(db.scalar(select(func.count(Relationship.id)).where(Relationship.type != "co_occurs", Relationship.status.in_(("extracted", "confirmed")))) or 0),
             "relations_inferred": int(db.scalar(select(func.count(Relationship.id)).where(Relationship.type != "co_occurs", Relationship.status == "inferred")) or 0)}

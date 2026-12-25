@@ -322,11 +322,16 @@ def _candidates(limit: int) -> list[dict]:
 
 
 def waiting() -> int:
-    """診断用: 取り出しが済んでいない記事の数。"""
+    """診断用: 取り出しが済んでいない記事の数。「全部 − 済み − 催し」で数える（済んでいない記事を直に数えると、記事の表を全部読む）。"""
     from sqlalchemy import func
 
+    from noesis.db import EXTRACTED
+
+    def n(*cond) -> int:
+        return int(db.scalar(select(func.count()).select_from(NewsItem).where(*cond)) or 0)
+
     with news_db.session() as db:
-        return int(db.scalar(select(func.count(NewsItem.id)).where(NewsItem.extract_v == 0, NewsItem.kind != "event")) or 0)
+        return n() - n(EXTRACTED, NewsItem.kind != "event") - n(NewsItem.kind == "event")
 
 
 async def _extract_part(a: dict, part: list[dict], res: dict) -> None:

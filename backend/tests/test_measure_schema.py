@@ -43,7 +43,9 @@ def test_opening_old_db_adds_three_tables_and_keeps_claims(tmp_path):
         indexes = [set(i["column_names"]) for i in info.get_indexes("measurements")]
         assert {"entity_id", "metric_id"} in indexes
         assert any({"doc_id"} == i for i in indexes)
-        assert not any(i in ({"sensitivity"}, {"status"}) for i in indexes)      # ほぼ全行が同じ値の列。SQLite がこれを選ぶと、物で引けば数行の所を全件なめる（2026-12-25）
+        # 区分・状態はほぼ全行が同じ値。全行の索引があると SQLite がこれを選び、物で引けば数行の所を全件なめる（2026-12-25）。公開でない行だけの索引はよい
+        whole = [set(i["column_names"]) for i in info.get_indexes("measurements") if "sqlite_where" not in (i.get("dialect_options") or {})]
+        assert not any(i in ({"sensitivity"}, {"status"}) for i in whole) and "ix_measurements_restricted" in {i["name"] for i in info.get_indexes("measurements")}
         uniques = [u["column_names"] for u in info.get_unique_constraints("measurements")]
         assert ["fingerprint"] in uniques
 

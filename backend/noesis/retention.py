@@ -204,8 +204,11 @@ def status(db) -> dict:
     cfg = config()
     used = used_bytes(db.connection())
     counts: dict = {}
-    for focus, level, n in db.execute(select(NewsItem.store_focus, NewsItem.store_level, func.count()).where(NewsItem.kind != "event").group_by(NewsItem.store_focus, NewsItem.store_level)):
-        counts.setdefault({0: "unclassified", GENERAL: "general", FOCUS: "focus"}.get(focus, str(focus)), {})[str(level)] = int(n)
+    by = select(NewsItem.store_focus, NewsItem.store_level, func.count()).group_by(NewsItem.store_focus, NewsItem.store_level)
+    events = {(f, lv): n for f, lv, n in db.execute(by.where(NewsItem.kind == "event"))}      # 催しは引き算で除く（kind の条件を付けて数えると、記事の表を全部読む）
+    for focus, level, n in db.execute(by):
+        if n := int(n) - events.get((focus, level), 0):
+            counts.setdefault({0: "unclassified", GENERAL: "general", FOCUS: "focus"}.get(focus, str(focus)), {})[str(level)] = n
     row = db.execute(text("SELECT value FROM news_meta WHERE key = :k"), {"k": META_KEY}).first()
     try:
         last = json.loads(row[0]) if row else None

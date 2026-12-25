@@ -241,3 +241,23 @@ def test_slow_saves_are_reported_but_one_slow_save_is_not(client):
         return hit[0]
     assert told([30_000] * 6) and not told([90_000, 1000, 1200, 900, 1500, 1100]) and not told([90_000] * 3)
     assert not told([60_000] * 12 + [800] * 10)      # 直ったら消える
+
+
+# ---- 診断の数え方 ----
+
+def test_counts_by_subtraction_match_counting_directly(isolated_data):
+    """目的: 診断の「取り出し待ち」と「分野×段」は引き算で数える（17 万件の表を 30 秒ごとに読まない）。直に数えた値と同じで、催し（event）は入らない。
+    根拠: 12/25 の実測で、条件 kind != 'event' を付けた数え方は索引だけで済まず、診断の SQL の半分以上を占めた。"""
+    from noesis import analysis, retention
+
+    ids = _save([_item(n) for n in range(12)])
+    with news_db.session() as db:
+        for i, aid in enumerate(ids):
+            db.execute(text("UPDATE news_items SET kind = :k, extract_v = :v, store_focus = :f, store_level = :l WHERE id = :i"),
+                       {"k": "event" if i % 4 == 0 else "news", "v": i % 3, "f": i % 3, "l": i % 2, "i": aid})
+        db.commit()
+        direct = db.execute(text("SELECT COUNT(*) FROM news_items WHERE extract_v = 0 AND kind <> 'event'")).scalar()
+        groups = db.execute(text("SELECT store_focus, store_level, COUNT(*) FROM news_items WHERE kind <> 'event' GROUP BY 1, 2")).all()
+        got = retention.status(db)["counts"]
+    assert analysis.waiting() == direct > 0
+    assert sorted(n for by in got.values() for n in by.values()) == sorted(n for _f, _l, n in groups) and sum(n for *_g, n in groups) == 9

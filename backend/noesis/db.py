@@ -1159,7 +1159,6 @@ _LATE_COLUMNS: list[tuple[str, str, str]] = [("news_items", "image_tried", "BOOL
                                         ("evidences", "ref", "VARCHAR(200) NOT NULL DEFAULT ''"), ("evidences", "quote_modern", "VARCHAR(300) NOT NULL DEFAULT ''")]
 # 後から足した索引（既にあるファイルにも足す）
 _LATE_INDEXES = [("news_items", "canon_url"), ("news_items", "fetched_at"), ("claims", "document_id"), ("documents", "tier"), ("research_records", "theme")]
-# 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）
 # 複数の列の索引で、あとから足したもの（既にあるファイルにも足す）。news_items の user_id・dup_of の部分索引は _partial_indexes
 _LATE_INDEX_SQL = ["CREATE INDEX IF NOT EXISTS ix_rel_subj_deg ON relationships (subject_id, sensitivity, last_at)",
                    "CREATE INDEX IF NOT EXISTS ix_rel_obj_deg ON relationships (object_id, sensitivity, last_at)",
@@ -1168,7 +1167,7 @@ _LATE_INDEX_SQL = ["CREATE INDEX IF NOT EXISTS ix_rel_subj_deg ON relationships 
                    "CREATE INDEX IF NOT EXISTS ix_news_items_image_todo ON news_items (published_at, id) WHERE image_url IS NULL AND image_tried IS 0",
                    "CREATE INDEX IF NOT EXISTS ix_news_items_image_url ON news_items (image_url) WHERE image_url IS NOT NULL",
                    # 要素を取り出した記事だけ（測定・数値の取り出しの候補。取得のたびに、30 日分の記事の表を全部読んでいた）
-                   "CREATE INDEX IF NOT EXISTS ix_news_items_extracted ON news_items (published_at, meas_v, num_v, body_state, dup_of, kind) WHERE extract_v > 0",
+                   "CREATE INDEX IF NOT EXISTS ix_news_items_extracted ON news_items (published_at, extract_v, meas_v, num_v, body_state, dup_of, kind) WHERE extract_v > 0",
                    # 公開でない行だけ（写しへ渡してはいけない行を、同期の 1 ページごとに探す。replication._forbidden）
                    *(f"CREATE INDEX IF NOT EXISTS ix_{t}_restricted ON {t} (sensitivity) WHERE sensitivity <> 'public'"
                      for t in ("entities", "claims", "measurements", "documents", "knowledge_mentions"))]
