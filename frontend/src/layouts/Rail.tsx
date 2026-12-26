@@ -105,6 +105,7 @@ export function Rail({ collapsed, onToggle, username }: { collapsed: boolean; on
       <div className="flex h-14 shrink-0 items-center gap-1.5 px-3">
         <button type="button" onClick={onToggle} aria-label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} aria-expanded={!collapsed}
           className="grid h-10 w-10 shrink-0 place-items-center rounded-[9px] text-zinc-500 hover:bg-zinc-900/5 hover:text-zinc-900 dark:hover:bg-white/5 dark:hover:text-zinc-100"><IconMenu /></button>
+        {!collapsed && <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={22} height={22} className="nh-mark" />}
         {!collapsed && <span className="lx-wordmark truncate uppercase" data-testid="brand">Noesis</span>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-3 pb-2">

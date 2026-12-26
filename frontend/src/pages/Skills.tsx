@@ -17,8 +17,16 @@ export default function SkillsPage() {
   if (q.isError) return <div className="mx-auto max-w-3xl p-4"><ErrorNote onRetry={() => void q.refetch()}>スキルの台帳を読めません。</ErrorNote></div>;
   const data = q.data;
   return (
-    <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-7" data-testid="skills-page">
+    <div className="nh-ledger nh-skills mx-auto max-w-3xl space-y-5 p-4 md:p-7" data-testid="skills-page">
       <PageHeader title="スキルの台帳" lead={data ? `${data.skills.length} 件・印のあるもの ${data.flagged} 件（直近 ${data.window_days} 日の使用から）` : "読み込み中…"} />
+      {data && data.skills.length > 0 && (
+        <dl className="nh-statstrip nh-pc-only" aria-hidden>
+          <div><dt>台帳のスキル</dt><dd className="num">{data.skills.length}</dd></div>
+          <div><dt>印のあるもの</dt><dd className="num">{data.flagged}</dd></div>
+          <div><dt>よく失敗する</dt><dd className="num">{data.skills.filter((s) => s.flags.some((f) => f.kind === "often_fails")).length}</dd></div>
+          <div><dt>無効</dt><dd className="num">{data.skills.filter((s) => !s.enabled).length}</dd></div>
+        </dl>
+      )}
       {data && !data.migrated && data.skills.length === 0 && <p className="text-sm text-zinc-500" data-testid="skills-empty">まだ台帳に写していません（AONEXIS からの移行が済むと並びます）。</p>}
       {data && data.skills.length > 0 && (
         <List testId="skills-list">

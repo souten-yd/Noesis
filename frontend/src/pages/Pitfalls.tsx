@@ -42,10 +42,10 @@ export default function PitfallsPage() {
   const q = usePitfalls(sort, status);
   const t = q.data?.totals;
   return (
-    <div className="space-y-4" data-testid="pitfalls-page">
+    <div className="nh-ledger space-y-4" data-testid="pitfalls-page">
       <PageHeader title="つまずき" lead="AI が失敗した出来事（関門・試験・訂正・マージ後の直し）を、同じ原因ごとに束ねています。再発の多いものから、効いた直しを見られます。" />
       {t && (
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="pitfall-totals">
+        <dl className="nh-statstrip grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="pitfall-totals">
           {[["束ねた件数", t.pitfalls], ["未解決", t.unresolved], ["再発の合計", t.repeats], ["直したのに再発", t.after_fix]].map(([k, v]) => (
             <div key={String(k)} className="rounded-2xl border border-zinc-200 px-3 py-2 dark:border-zinc-800"><dt className="text-[11px] text-zinc-500">{k}</dt><dd className="num text-lg font-bold">{v}</dd></div>
           ))}
@@ -60,7 +60,7 @@ export default function PitfallsPage() {
       {q.isLoading && <LoadingRows />}
       {q.isError && <ErrorNote onRetry={() => q.refetch()}>つまずきの一覧を読めませんでした</ErrorNote>}
       {q.data && q.data.items.length === 0 && <EmptyState testId="pitfalls-empty" title="まだ記録がありません" hint="開発側（AONEXIS）が関門の不合格などを送ると、ここに束ねて出ます。" />}
-      {q.data && q.data.items.length > 0 && <Card id="pitfall-list" title="つまずきの一覧"><ul className="space-y-2">{q.data.items.map((p) => <Item key={p.fingerprint} p={p} />)}</ul></Card>}
+      {q.data && q.data.items.length > 0 && <Card id="pitfall-list" title="つまずきの一覧"><ul className="nh-tiles space-y-2" style={{ ["--tile" as string]: "460px" }}>{q.data.items.map((p) => <Item key={p.fingerprint} p={p} />)}</ul></Card>}
     </div>
   );
 }

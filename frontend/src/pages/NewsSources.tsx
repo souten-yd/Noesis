@@ -241,7 +241,7 @@ export default function NewsSourcesPage() {
         actions={<Link to="/settings" className="nh-press inline-flex min-h-11 items-center rounded-full border border-zinc-300 px-4 text-xs font-medium dark:border-zinc-700">ニュースの設定</Link>}
         lead={<span data-testid="news-sources-summary">全 {items.length} 件。間隔は取得先ごとに決められます（既定 {intervalLabel(data.default_interval)}）。{!data.reddit_key && " Reddit は API キーが無いので取得しません。"}</span>} />
       {/* 状態ごとの数。押すと一覧をその状態で絞る（もう一度押すと外す） */}
-      <div role="group" aria-label="状態ごとの数" className="nh-stagger grid grid-cols-3 gap-2 sm:grid-cols-5" data-testid="news-src-health">
+      <div role="group" aria-label="状態ごとの数" className="nh-statstrip nh-stagger grid grid-cols-3 gap-2 sm:grid-cols-5" data-testid="news-src-health">
         {(["ok", "failing", "stalled", "disabled", "waiting"] as const).map((k) => (
           <button key={k} type="button" aria-pressed={status === k} data-testid={`news-src-health-${k}`} onClick={() => { setStatus(status === k ? "" : k); setTab("list"); }}
             className={`nh-press min-h-14 min-w-0 rounded-2xl border bg-white px-2 py-2 text-left dark:bg-zinc-900 ${status === k ? "border-accent-600 ring-1 ring-accent-600" : "border-zinc-200 dark:border-zinc-800"}`}>
@@ -253,7 +253,7 @@ export default function NewsSourcesPage() {
       <div role="tablist" aria-label="表示" className="flex flex-wrap gap-1.5">
         {TABS.filter((t) => !("expert" in t) || expert || tab === t.id).map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`news-tab-${id}`}
-            className={`nh-press min-h-11 whitespace-nowrap rounded-full border px-3.5 text-sm transition-colors sm:px-4 ${tab === id ? "border-accent-600 bg-accent-600 font-semibold text-white dark:border-accent-500 dark:bg-accent-500" : "border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900"}`}>{label}</button>
+            className={`nh-press nh-pick min-h-11 whitespace-nowrap rounded-full border px-3.5 text-sm transition-colors sm:px-4 ${tab === id ? "border-accent-600 bg-accent-600 font-semibold text-white dark:border-accent-500 dark:bg-accent-500" : "border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900"}`}>{label}</button>
         ))}
       </div>
       {tab === "list" && (
@@ -283,12 +283,12 @@ export default function NewsSourcesPage() {
             </div>
           )}
           <p className="text-[11px] text-zinc-500" data-testid="news-src-count">{rows.length} 件{rows.length > limit && `（先頭の ${limit} 件を表示中）`}</p>
-          <ul className="space-y-2" data-testid="news-src-list">
+          <ul className="nh-src-list space-y-2" data-testid="news-src-list">
             {rows.slice(0, limit).map((s) => {
               const st = stateOf(s, now);
               const c = checks[s.key];
               return (
-                <li key={s.key} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700" data-testid="news-src-row" data-state={st}>
+                <li key={s.key} className="nh-src-row rounded-xl border border-zinc-200 p-3 dark:border-zinc-700" data-testid="news-src-row" data-state={st}>
                   <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
                     {canEdit && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0" aria-label={`${s.name} を選ぶ`} checked={picked.has(s.key)} data-testid="news-pick"
                       onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(s.key); else n.delete(s.key); return n; })} />}

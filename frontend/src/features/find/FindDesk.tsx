@@ -1,3 +1,4 @@
+import { useState } from "react";
 /** 探す前の机（PC・1024px〜。docs/design-lux-desktop.md 4.3）。語を入れる前から、探す手がかりを並べる:
  *  最近探した語（この端末だけに覚える）・分野の入口・急に増えた語・この 7 日によく出た物・この 2 日の大きな出来事。
  *  読むのは今ある API を 3 つ（開いたとき 1 回ずつ）: GET /analytics/hot-topics・GET /entities?days=7&sort=count・GET /events?sort=size&days=2。
@@ -22,7 +23,7 @@ export function rememberRecent(q: string): void {
 const find = (q: string) => `/find?q=${encodeURIComponent(q)}`;
 
 export function FindDesk() {
-  const recent = readRecent();
+  const [recent, setRecent] = useState(readRecent);
   const big = useMediaQuery("(min-width: 2200px)") ? 2 : 1;      // 2 列に組む幅では、読み込んだ分から倍の件数を出す（問い合わせは同じ）
   const channels = useNewsChannels().data?.channels ?? [];
   const hot = useHotTopics({ kind: "", lang: "" });
@@ -44,7 +45,8 @@ export function FindDesk() {
         <div className="nh-desk-side">
           {recent.length > 0 && (
             <div className="nh-desk-row" data-testid="find-recent"><span className="lx-eyebrow">最近探した語</span>
-              {recent.map((r) => <Link key={r} to={find(r)} className="nh-word">{r}</Link>)}</div>
+              {recent.map((r) => <Link key={r} to={find(r)} className="nh-word">{r}</Link>)}
+              <button type="button" className="nh-word-clear" data-testid="find-recent-clear" onClick={() => { try { localStorage.removeItem(KEY); } catch { /* 消せなくても動く */ } setRecent([]); }}>消す</button></div>
           )}
           {channels.length > 0 && (
             <div className="nh-desk-row"><span className="lx-eyebrow">分野の入口</span>

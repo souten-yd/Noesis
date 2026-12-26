@@ -26,9 +26,13 @@
   :root:not(.dark) { --color-zinc-400: #878379; }
 
   /* 共通の部品（components/ui.tsx）の PC の姿。押せる高さ（44px）は変えない */
-  .nh-pick { border-radius: var(--lx-r-ctl) !important; border-color: var(--lx-line-2) !important; background: transparent !important; color: var(--lx-ink-2) !important; box-shadow: none !important; transition: background var(--lx-t1), color var(--lx-t1), border-color var(--lx-t1); }
-  .nh-pick:hover { color: var(--lx-ink) !important; border-color: color-mix(in srgb, var(--lx-ink) 32%, transparent) !important; }
-  .nh-pick[aria-checked="true"] { background: var(--lx-accent-soft) !important; color: var(--lx-accent-ink) !important; border-color: color-mix(in srgb, var(--lx-accent) 60%, transparent) !important; font-weight: 650; }
+  .nh-pick { border-radius: var(--lx-r-ctl) !important; border-color: transparent !important; background: transparent !important; position: relative; z-index: 0; padding-inline: 12px !important; color: var(--lx-ink-2) !important; box-shadow: none !important; transition: background var(--lx-t1), color var(--lx-t1), border-color var(--lx-t1); }
+  /* 押せる高さ（44px）は保ち、見える面は中の 30px だけにする（選ぶ並びが主役にならないように） */
+  .nh-pick::before { content: ""; position: absolute; inset: 7px 0; border-radius: 8px; z-index: -1; background: transparent; transition: background var(--lx-t1); }
+  .nh-pick:hover { color: var(--lx-ink) !important; } .nh-pick:hover::before { background: color-mix(in srgb, var(--lx-ink) 7%, transparent); }
+  .nh-pick[aria-checked="true"] { color: var(--lx-accent-ink) !important; font-weight: 650; }
+  .nh-pick[aria-checked="true"]::before { background: var(--lx-accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lx-accent) 45%, transparent); }
+  [role="radiogroup"]:has(> .nh-pick) { gap: 2px; }
   .nh-chip { border-radius: var(--lx-r-ctl) !important; border-color: var(--lx-line-2) !important; background: transparent !important; }
   .nh-chip:hover { border-color: var(--lx-accent) !important; }
   .nh-list { border-radius: var(--lx-r-panel); border-color: var(--lx-line); box-shadow: var(--lx-shadow-1); }
@@ -293,9 +297,9 @@
 }
 
 
-/* ============ 7. 知識の地図: 脇の案内（1500px〜。地図の上に載せるだけで、舞台の大きさは変えない） ============ */
+/* ============ 7. 知識の地図: 脇の案内（1700px〜。地図の上に載せるだけで、舞台の大きさは変えない） ============ */
 .nh-map-side { display: none; }
-@media (min-width: 1500px) {
+@media (min-width: 1700px) {
   .nh-map-side { display: grid; gap: 18px; align-content: start; position: absolute; z-index: 5; top: 60px; right: 16px; bottom: 16px; width: clamp(280px, 19vw, 400px); overflow-y: auto; padding: 22px 22px 18px;
     border: 1px solid var(--lx-line); border-radius: var(--lx-r-panel); background: color-mix(in srgb, var(--lx-bg-2) 90%, transparent); box-shadow: var(--lx-shadow-2); animation: nh-fade .26s ease-out both; }
   .nh-map-side-t { font-size: var(--st-fs-title); font-weight: 700; line-height: 1.45; color: var(--lx-ink); }
@@ -369,3 +373,98 @@
   .nh-set-main > .nh-page > * { max-width: 52rem; }
 }
 @media (min-width: 2000px) { .nh-set-main > .nh-page { columns: 2 34rem; column-gap: 2rem; } .nh-set-main > .nh-page > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; } .nh-set-main > .nh-page > header { column-span: all; } }
+
+/* ============ 11. 話題の動き（PC）: 主役は数字と図。絞り込みは 1 行の静かな帯 ============ */
+@media (min-width: 1024px) {
+  .nh-an { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lx-gap) calc(var(--lx-gap) * 1.5); align-items: start; }
+  .nh-an > * { margin: 0 !important; grid-column: 1 / -1; min-width: 0; }
+  .nh-anbar { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 0 18px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; border-bottom: 1px solid var(--lx-line) !important; margin-top: -8px !important; }
+  .nh-anbar > [role="radiogroup"] { margin: 0; padding: 0; overflow: visible; } .nh-anbar > [role="radiogroup"] + [role="radiogroup"] { padding-left: 18px; box-shadow: -1px 0 0 var(--lx-line); }
+  /* 数字: 1 枚の主役の盤に 5 つ。区切りは罫 */
+  .nh-an-stats { gap: 0 !important; border: 1px solid var(--lx-line-2); border-radius: var(--lx-r-panel); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2); position: relative; }
+  .nh-an-stats::before { content: ""; position: absolute; inset: -1px 18% auto; height: 1px; background: linear-gradient(90deg, transparent, var(--lx-metal), transparent); opacity: .55; }
+  .nh-an-stat { border: 0 !important; border-radius: 0 !important; background: none !important; padding: clamp(18px, 1.6vw, 30px) clamp(18px, 1.6vw, 32px) !important; box-shadow: none !important; transform: none !important; }
+  .nh-an-stat + .nh-an-stat { box-shadow: -1px 0 0 var(--lx-line) !important; }
+  .nh-an-stat > :first-child { font-size: 11px; letter-spacing: .12em; color: var(--lx-metal); }
+  .nh-an-stat .num.text-\[1\.75rem\] { font-size: clamp(34px, 2.7vw, 60px); font-weight: 250; letter-spacing: -.025em; }
+  /* 区画: 面を持たず、罫と小見出しで分ける */
+  .nh-an-sec { border: 0 !important; border-radius: 0 !important; background: none !important; padding: 16px 0 0 !important; border-top: 1px solid var(--lx-line-2) !important; }
+  .nh-an-sec > h2 { font-size: var(--st-fs-title); font-weight: 700; } .nh-an-sec > h2 > span[aria-hidden] { display: none; }
+  .nh-an-sec > h2 + p { max-width: var(--lx-read); color: var(--lx-ink-3); }
+}
+@media (min-width: 1500px) {
+  .nh-an > [data-testid="sec-trend"] { grid-column: 1 / span 2; } .nh-an > [data-testid="sec-hot"] { grid-column: 3; }
+  .nh-an > [data-testid="sec-compare"] { grid-column: 1 / span 2; } .nh-an > .nh-an-links { grid-column: 3; grid-template-columns: 1fr !important; }
+}
+
+/* ============ 12. 盤の部品（PC）: 数字の帯・静かな行・台帳 ============ */
+.nh-pc-only { display: none; }
+@media (min-width: 1024px) {
+  .nh-pc-only { display: revert; }
+  /* 数字の帯: 1 枚の盤に並べ、区切りは罫。数字は大きく細く */
+  .nh-statstrip { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)) !important; gap: 0 !important; border: 1px solid var(--lx-line-2); border-radius: var(--lx-r-panel); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2); position: relative; overflow: hidden; }
+  .nh-statstrip > * { border: 0 !important; border-radius: 0 !important; background: none !important; padding: clamp(14px, 1.3vw, 24px) clamp(16px, 1.5vw, 28px) !important; text-align: left; box-shadow: none; min-width: 0; }
+  .nh-statstrip > * + * { box-shadow: -1px 0 0 var(--lx-line) !important; }
+  .nh-statstrip dt, .nh-statstrip > button > span:last-child { font-size: 11px !important; letter-spacing: .1em; color: var(--lx-metal); margin: 0; }
+  .nh-statstrip dd, .nh-statstrip > button > span:first-child { font-size: clamp(30px, 2.3vw, 50px) !important; font-weight: 250 !important; letter-spacing: -.025em; line-height: 1.1 !important; margin-top: 6px; }
+  .nh-statstrip > button { display: flex; flex-direction: column-reverse; justify-content: flex-end; cursor: pointer; transition: background var(--lx-t1); }
+  .nh-statstrip > button:hover { background: color-mix(in srgb, var(--lx-ink) 4%, transparent) !important; }
+  .nh-statstrip > button[aria-pressed="true"] { background: var(--lx-accent-soft) !important; box-shadow: inset 0 -2px 0 var(--lx-accent), -1px 0 0 var(--lx-line) !important; outline: none; --tw-ring-shadow: 0 0 #0000; }
+  .nh-statstrip[data-alert] > :first-child dd { color: var(--color-amber-500); }
+  .nh-pick[aria-selected="true"] { color: var(--lx-accent-ink) !important; font-weight: 650; } .nh-pick[aria-selected="true"]::before { background: var(--lx-accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lx-accent) 45%, transparent); }
+  [role="tablist"]:has(> .nh-pick) { gap: 2px; border-bottom: 1px solid var(--lx-line); }
+  .nh-tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile, 300px)), 1fr)); }
+  /* 取得先: 箱を並べず、罫で分けた静かな行 */
+  .nh-src-list > * { margin: 0 !important; }
+  .nh-src-row { border: 0 !important; border-radius: 0 !important; border-top: 1px solid var(--lx-line) !important; padding: 14px 8px !important; transition: background var(--lx-t1); }
+  .nh-src-row:hover { background: color-mix(in srgb, var(--lx-ink) 3%, transparent); }
+  .nh-src-row[data-state="failing"], .nh-src-row[data-state="stalled"] { box-shadow: inset 2px 0 0 var(--color-amber-500); }
+  /* 台帳（つまずき・スキル） */
+  .nh-ledger { max-width: none !important; }
+  .nh-ledger { padding: clamp(20px, 2vw, 40px) clamp(24px, 2.6vw, 56px) 48px !important; }
+  .nh-skills .nh-list { columns: 2 34rem; column-gap: 0; } .nh-skills .nh-list > * { break-inside: avoid; }
+  /* 掲示板: 数字の帯 → 要対応と仕事を横に → 会話は幅いっぱい */
+  .nh-boardpage { columns: auto !important; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lx-gap) calc(var(--lx-gap) * 1.4); align-items: start; }
+  .nh-boardpage > * { margin: 0 !important; min-width: 0; } .nh-boardpage > header, .nh-boardpage > [data-span], .nh-boardpage > [role="status"], .nh-boardpage > [data-testid="board-expert"] { grid-column: 1 / -1; }
+}
+
+/* ============ 13. 一覧の行（PC）: 静かな行。色は小さな点、数は数字と細い線だけ ============ */
+@media (min-width: 1024px) {
+  a.nh-item { min-height: 54px !important; padding: 9px 10px 9px 12px !important; border-radius: 10px !important; }
+  a.nh-item > span[aria-hidden].absolute { display: none; }                         /* 太い色の棒は出さない（種類は札の点で分かる） */
+  a.nh-item .line-clamp-2 { -webkit-line-clamp: 1; font-size: 13.5px; font-weight: 600; }
+  a.nh-item .mt-1\.5 > span { height: 2px; background: transparent; } a.nh-item .mt-1\.5 > span > span { opacity: .55; }
+  a.nh-item .mt-1\.5 { margin-top: 5px; }
+  a.nh-item > .num .text-xl { font-size: 15px; font-weight: 500; color: var(--lx-ink-2); }
+  li.nh-item { padding: 10px 10px !important; border-radius: 10px !important; }
+  li.nh-item [data-testid="event-count"] { width: 40px; height: 40px; background: none; color: var(--lx-ink-2); border-right: 1px solid var(--lx-line); border-radius: 0; }
+  li.nh-item [data-testid="event-count"] .text-xl { font-size: 18px; font-weight: 300; letter-spacing: -.02em; color: var(--lx-ink); }
+  li.nh-item h2 { font-size: 13.5px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  li.nh-item p.num { margin-top: 4px; }
+  /* 題字の印 */
+  .nh-mark { border-radius: 6px; flex: none; margin-left: 2px; box-shadow: 0 0 0 1px var(--lx-line-2); }
+  /* 最近探した語を消す */
+  .nh-word-clear { font-size: 11px; color: var(--lx-ink-3); padding: 4px 8px; border-radius: 6px; margin-left: 4px; } .nh-word-clear:hover { color: var(--lx-ink); background: color-mix(in srgb, var(--lx-ink) 6%, transparent); }
+
+  /* ---- 触って嬉しい所（待機中は止まっている。触れたときに 1 回だけ動く） ---- */
+  /* (1) 急に増えた語: 線に触れると、その日の数 */
+  .nh-hot .sw { position: relative; display: block; } .nh-hot .sw > i { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--lx-metal); transform: translateX(-.5px); pointer-events: none; }
+  .nh-hot .sw > i::after { content: ""; position: absolute; left: -2.5px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--lx-metal); }
+  .nh-hot .g[data-at] { color: var(--lx-ink); font-weight: 600; white-space: nowrap; }
+  /* (3) 物から物へ: たどった道のり。着いたときに 1 回だけ、右へ伸びる */
+  .nh-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; font-size: 12px; color: var(--lx-ink-3); margin-bottom: -4px !important; animation: nh-trail-in var(--lx-t3, 260ms) var(--lx-ease, ease-out) both; }
+  .nh-trail a { color: var(--lx-ink-2); padding: 2px 0; border-bottom: 1px solid transparent; } .nh-trail a:hover { color: var(--lx-accent-ink); border-bottom-color: currentColor; }
+  .nh-trail a::after, .nh-trail a + b::before { content: ""; }
+  .nh-trail a::after { content: ""; display: inline-block; width: 22px; height: 1px; margin: 0 8px; vertical-align: middle; background: linear-gradient(90deg, var(--lx-line-2), var(--lx-metal)); }
+  .nh-trail b { font-weight: 600; color: var(--lx-metal); }
+  :root[data-motion="reduce"] .nh-trail { animation: none; }
+}
+@keyframes nh-trail-in { from { opacity: 0; transform: translateX(-10px); } }
+/* (2) 要点の出典: 触れる（か Tab で合わせる）と、記事の題が浮く。ポインタのある端末だけ */
+@media (min-width: 1024px) and (hover: hover) {
+  .nw-cite[data-tip] { position: relative; }
+  .nw-cite[data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 40; width: max-content; max-width: min(26em, 40vw); padding: 8px 12px; border-radius: 9px; border: 1px solid var(--lx-line-2); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2), 0 14px 32px -14px rgb(0 0 0 / .5);
+    color: var(--lx-ink); font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: 0; white-space: normal; text-align: left; pointer-events: none; opacity: 0; transform: translate(-50%, 4px); transition: opacity var(--lx-t1), transform var(--lx-t1); }
+  .nw-cite[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
+  :root[data-motion="reduce"] .nw-cite[data-tip]::after { transition: none; }
+}

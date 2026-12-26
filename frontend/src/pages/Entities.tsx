@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SPLIT, SplitView } from "../layouts/SplitView";
 import { useMediaQuery } from "../layouts/useShellHooks";
 import { useDebounced } from "../lib/useDebounced";
-import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityRow, type EntityType } from "../api/news";
+import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityDetail, type EntityRow, type EntityType } from "../api/news";
 import { hoursSince } from "../api/events";
 import { mergeStage, useMergeAction, useMergeCandidates } from "../api/things";
 import { ChipLink, EmptyState, ErrorNote, LoadingRows, Meter, PageHeader, Segmented, TypeBadge, typeColorVars } from "../components/ui";
@@ -133,8 +133,31 @@ export function EntityPage() {
   if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={4} className="h-24" /></div>;
   if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>そのThingsは見つかりません。<Link to="/entities" className="ml-2 font-semibold underline">Thingsの一覧へ</Link></ErrorNote></div>;
   const d = q.data;
+  return <EntityView d={d} id={id} split={split} />;
+}
+
+/** 物から物へたどった道のり（この画面を開いている間だけ覚える・6 個まで）。PC の 1 件の題の上に、どこから来たかを出す。 */
+const trail: { id: number; name: string }[] = [];
+function useTrail(id: number, name: string) {
+  useEffect(() => {
+    const at = trail.findIndex((t) => t.id === id);
+    if (at >= 0) trail.splice(at);      // 戻ったときは、そこから先を捨てる
+    trail.push({ id, name });
+    if (trail.length > 6) trail.shift();
+  }, [id, name]);
+  const at = trail.findIndex((t) => t.id === id);
+  return at >= 0 ? trail.slice(0, at) : trail.slice(-5);
+}
+
+function EntityView({ d, id, split }: { d: EntityDetail; id: number; split: boolean }) {
+  const came = useTrail(id, d.name);
   return (
     <div className="nh-page nh-detail pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
+      {came.length > 0 && (
+        <nav className="nh-trail nh-pc-only" aria-label="たどった道のり" data-span data-testid="entity-trail" key={id}>
+          {came.map((t) => <Link key={t.id} to={`/entities/${t.id}`}>{t.name}</Link>)}<b aria-current="page">{d.name}</b>
+        </nav>
+      )}
       <PageHeader back={split ? undefined : { to: "/entities", label: "Thingsの一覧" }} title={d.name} titleTestId="entity-name">
         <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
           <TypeBadge type={d.type} />{hoursSince(d.last_seen) < 24 && <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><span className="nh-live" />24 時間以内に動き</span>}
