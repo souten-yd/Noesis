@@ -383,7 +383,7 @@ def _refuse_paused() -> None:
     from noesis import settings
 
     if settings.load()["llm"]["paused"]:
-        raise LlmNotAllowed("AI を使う作業をまとめて止めています（設定 → AI）")
+        raise LlmNotAllowed("AI を使う作業をまとめて止めています（設定 › AI）")
 
 
 async def complete(model: str, messages: list[dict], *, max_tokens: int = 2048, temperature: float = 0.3, purpose: str = "prep", abandon=None, response_format: dict | None = None) -> str:

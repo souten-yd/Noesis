@@ -77,13 +77,13 @@ for (const vp of SIZES) {
         await expect(budget.getByTestId("quota-prep")).toHaveValue("300");
         await budget.getByTestId("quota-prep").fill("350");
         await expect(budget.getByTestId("quota-sum")).toContainText("保存できません");
-        await expect(budget.getByRole("button", { name: "保存" })).toBeDisabled();
+        await expect(page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" })).toBeDisabled();
         await budget.getByTestId("quota-spare").fill("20");
-        await expect(budget.getByRole("button", { name: "保存" })).toBeEnabled();
+        await expect(page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" })).toBeEnabled();
         await budget.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-budget-${vp.name}-${scheme}`);
-        await budget.getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.quota.prep).toBe(350);
         const chain = page.getByTestId("model-chain");
         await chain.getByRole("button", { name: "モデルを足す" }).click();
@@ -94,7 +94,7 @@ for (const vp of SIZES) {
         await chain.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-model-chain-${vp.name}-${scheme}`);
-        await page.locator("section", { has: page.locator("#news-llm") }).getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.fallback_models).toEqual(["vendor/second:free"]);
         expect(state.settings.llm.quota.prep).toBe(350);
         expect(state.unhandled).toEqual([]);
@@ -123,7 +123,7 @@ for (const vp of SIZES) {
         await card.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-gateway-${vp.name}-${scheme}`);
-        await card.getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.gateway.base_url).toContain("gateway.example.test");
         state.gatewayDown = true;
         await card.getByTestId("gateway-test").click();

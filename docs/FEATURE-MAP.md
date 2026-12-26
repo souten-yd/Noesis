@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 279 件、資料: 17 件、ルートマップのルート: 37 本
+- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 283 件、資料: 17 件、ルートマップのルート: 37 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 9・E2E 1 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -35,11 +35,11 @@
 |---|---|---|---|---|---|---|---|
 | 収集と取得先の管理（`collect`） | `/sources` | 24 | 29 | 35 | 7 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 7 | 12 | 0 | 0 | 4 |
-| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 9 | 14 | 4 | 0 | 0 |
+| 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 11 | 14 | 5 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 8 | 12 | 13 | 10 | 0 | 2 |
 | 更新（`update`） | - | 7 | 7 | 2 | 0 | 2 | 4 |
 | データの移行（`migration`） | - | 7 | 5 | 2 | 1 | 0 | 3 |
-| 世代のバックアップ（`backup`） | - | 5 | 2 | 1 | 0 | 0 | 2 |
+| 世代のバックアップ（`backup`） | - | 5 | 4 | 1 | 0 | 0 | 2 |
 
 ## つなぐ
 
@@ -209,9 +209,9 @@
 
 - 画面: `/settings`（`frontend/src/pages/Settings.tsx`）、`/settings/:item`（`frontend/src/pages/SettingsItem.tsx`）
 - API（2 本）: `/news/settings`（2）
-- ファイル（9 件）: `backend/noesis/`（1）、`frontend/src/api/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（2）、`frontend/src/pages/`（2）
+- ファイル（11 件）: `backend/noesis/`（1）、`frontend/src/api/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（4）、`frontend/src/pages/`（2）
 - 試験（backend 14 件）: `test_ai_tasks.py`、`test_backup.py`、`test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
-- E2E（4 件）: `diagnostics.spec.ts`、`perf-ui.spec.ts`、`settings-list.spec.ts`、`shell.spec.ts`
+- E2E（5 件）: `diagnostics.spec.ts`、`perf-ui.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`shell.spec.ts`
 
 ### 診断（`diagnostics`）
 
@@ -249,7 +249,7 @@
 整える。日ごと・週ごとの世代を別のディスクへ（sqlite backup API）・戻す（今の状態も 1 世代残す）・月 1 回の戻す試験・診断
 
 - API（5 本）: `/backup`（1）、`/backup/config`（1）、`/backup/restore`（1）、`/backup/restore-test`（1）、`/backup/run`（1）
-- ファイル（2 件）: `backend/noesis/`（2）
+- ファイル（4 件）: `backend/noesis/`（2）、`frontend/src/api/`（1）、`frontend/src/features/news/`（1）
 - 試験（backend 1 件）: `test_backup.py`
 - ルートマップ（2 本）: `ui-api-admin`、`store-backup`
 

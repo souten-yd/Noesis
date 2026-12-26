@@ -258,6 +258,7 @@ def test_api_admin_only_and_flow(tmp_path, anon_client, client):
     assert client.post("/api/v1/backup/run", headers=CSRF_HEADERS).status_code == 200
     listing = client.get("/api/v1/backup").json()
     assert len(listing["generations"]) == 1 and listing["diagnostics"]["last_ok"]
+    assert listing["dir"] == backup.load()["dir"] != ""      # 画面がいまの置き場を出せる
     assert client.post("/api/v1/backup/restore-test", headers=CSRF_HEADERS).status_code == 200
     assert client.post("/api/v1/backup/restore", json={"name": "../x"}, headers=CSRF_HEADERS).status_code == 422
     client.cookies.clear()

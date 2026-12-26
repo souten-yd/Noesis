@@ -410,7 +410,7 @@ def problems(sec: dict) -> list[dict]:
     if not sec["enabled"]:
         return out
     if not sec["configured"]:
-        out.append({"area": "backup", "level": "warn", "text": "世代のバックアップの置き場が未設定です（設定 → バックアップ。別のディスクを指定するまで、バックアップは作りません）"})
+        out.append({"area": "backup", "level": "warn", "text": "世代のバックアップの置き場が未設定です（設定 › 時間と保存 › バックアップ。別のディスクを指定するまで、バックアップは作りません）"})
         return out
     if sec["last_ok"] is False:
         out.append({"area": "backup", "level": "error", "text": f"世代のバックアップに失敗しています（{sec['last_error'][:100]}）"})

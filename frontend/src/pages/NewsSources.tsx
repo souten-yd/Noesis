@@ -14,6 +14,7 @@ import { ConnectorsPanel } from "../features/news/ConnectorsPanel";
 import { NewsRuntimeCards } from "../features/news/NewsRuntimeSettings";
 import { KindsCard } from "../features/news/NewsSourcesSettings";
 import { useExpertOn } from "../features/ui/useUiPrefs";
+import { SaveBar } from "../features/settings/saveBar";
 import { INTERVAL_CHOICES, STATE_LABEL, failRate, intervalLabel, nextLabel, pollLabel, stateOf, type SourceState } from "../features/news/sourceUtil";
 
 /** 取得先の管理（/news/sources）。ニュースの取得先（RSS・Atom・一覧の巡回・GitHub・Steam・arXiv・Reddit など）の一覧・実績・通信確認・有効/無効・間隔・追加と削除。
@@ -346,6 +347,7 @@ export default function NewsSourcesPage() {
       {tab === "schedule" && <NewsRuntimeCards show={["news-update"]} />}
       {tab === "body" && <NewsRuntimeCards show={["news-body"]} />}
       {tab === "io" && <SourceImport origins={data.origins} onDone={() => undefined} />}
+      <SaveBar />
     </div>
   );
 }

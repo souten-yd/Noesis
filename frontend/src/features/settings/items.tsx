@@ -10,6 +10,7 @@ import { QnapBenchCard } from "../news/QnapBenchCard";
 import { TranslateCard } from "../news/TranslateCard";
 import { UpdateCard } from "../news/UpdateCard";
 import { MigrationCard } from "../news/MigrationCard";
+import { BackupCard } from "../news/BackupCard";
 import { AiPage } from "./AiCard";
 import { LookGroup, ShellCard } from "../ui/ShellSettings";
 
@@ -46,8 +47,9 @@ export const ITEMS: SettingItem[] = [
   { id: "peer", title: "同期（QNAP の Noesis）", hint: "正本と写し・切り替え", group: "connect", render: () => <><ReplicationCard /><PeerCard /></> },
   { id: "listen", title: "待ち受け", hint: "ほかの機器からの接続を受ける場所", group: "connect", expert: true, render: () => <HubCard /> },
   { id: "qnap", title: "QNAP の機械", hint: "更新・ベンチマーク", group: "connect", expert: true, render: () => <><QnapMachineCard /><QnapBenchCard /></> },
-  { id: "rest", title: "動く時間", hint: "取得しない時間帯・ディスクを休ませる時間", group: "time", render: runtime("news-quiet", "news-rest") },
+  { id: "rest", title: "動く時間", hint: "取得しない時間帯・まとめの時刻・ディスクを休ませる時間", group: "time", render: runtime("news-quiet", "news-digest", "news-rest") },
   { id: "archive", title: "保存", hint: "残す件数・書き出し・まとめ書き", group: "time", render: () => <><ArchiveCard /><NewsRuntimeCards show={["news-storage"]} /></> },
+  { id: "backup", title: "バックアップ", hint: "別のディスクへの世代の控え・戻す", group: "time", render: () => <BackupCard /> },
   { id: "shards", title: "知識の置き場の分け方", hint: "資料を分けて置く・開き方", group: "time", expert: true, render: () => <KnowledgeCard /> },
   { id: "migration", title: "データの移行", group: "time", expert: true, render: () => <MigrationCard /> },
   { id: "update", title: "更新", group: "app", render: () => <UpdateCard /> },

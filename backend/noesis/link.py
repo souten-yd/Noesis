@@ -215,10 +215,10 @@ def normalize_ui_url(value: object) -> str:
         host = parts.hostname
         parts.port  # noqa: B018  範囲外のポートは ValueError
     except ValueError:
-        raise LinkError(422, "ControlDeck の画面の URL の形が正しくありません") from None
+        raise LinkError(422, "AONEXIS の画面の URL の形が正しくありません") from None
     if (len(text) > UI_URL_MAX or parts.scheme not in ("http", "https") or not host or parts.username is not None or parts.password is not None
             or parts.query or parts.fragment or any(ord(c) < 33 or ord(c) == 127 for c in text)):
-        raise LinkError(422, "ControlDeck の画面の URL の形が正しくありません")
+        raise LinkError(422, "AONEXIS の画面の URL の形が正しくありません")
     return f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
 
 

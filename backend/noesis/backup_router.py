@@ -1,6 +1,6 @@
 """世代のバックアップの API（/api/v1/backup）。**管理者（session）だけ**。ARCHITECTURE 9 章「世代のバックアップ」。
 
-GET /（設定・状態・世代の一覧。置き場を読む）・PUT /config・POST /run（いま作る。利用者の操作なのでお休み中でも動く）・POST /restore-test・
+GET /（設定・置き場・状態・世代の一覧。置き場を読む）・PUT /config・POST /run（いま作る。利用者の操作なのでお休み中でも動く）・POST /restore-test・
 POST /restore（世代の名前。今の状態を 1 世代残してから戻しを予約。適用は再起動のとき）。
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _list() -> dict:
                     for g in backup.generations(backup.resolve_dir(cfg["dir"]) / backup.FOLDER)]
         except backup.BackupError:
             gens = []
-    return {"diagnostics": backup.diagnostics_section(), "generations": gens}
+    return {"dir": cfg["dir"], "diagnostics": backup.diagnostics_section(), "generations": gens}
 
 
 @router.get("")

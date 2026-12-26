@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { AI_ROUTES, useAi } from "../api/ai";
 import { useLink } from "../api/link";
-import { DEFAULT_PREFS, useNewsChannels, useNewsPrefs, useNewsSettings, useNewsSources } from "../api/news";
+import { DEFAULT_PREFS, useManageList, useNewsChannels, useNewsPrefs, useNewsSettings } from "../api/news";
 import { usePeer } from "../api/peer";
 import { useUpdate } from "../api/update";
 import { List, ListRow, PageHeader } from "../components/ui";
@@ -25,7 +25,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function useValues(): Record<string, ReactNode> {
   const prefs = useNewsPrefs().data ?? DEFAULT_PREFS;
   const channels = useNewsChannels().data;
-  const sources = useNewsSources().data?.sources;
+  const sources = useManageList().data?.items;      // 取得先の管理と同じ数（status の sources は起動後に取りに行った分だけ）
   const settings = useNewsSettings().data?.settings;
   const link = useLink(false).data;
   const peer = usePeer().data;

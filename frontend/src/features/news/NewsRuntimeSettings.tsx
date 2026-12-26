@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { mergeDraft, same } from "../settings/draft";
+import { useSaveEntry } from "../settings/saveBar";
 import { Toggle } from "../models/formControls";
 import { useDeleteOpenRouterKey, useNewsChannels, useNewsSettings, useOpenRouterKey, useRunDigest, useSaveChannels, useSaveNewsSettings, useSaveOpenRouterKey, type NewsRuntimeSettings } from "../../api/news";
 import { useToasts } from "../../stores";
@@ -69,28 +72,43 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
   const [split, setSplit] = useState(false);
   const toast = useToasts((s) => s.show);
   const canEdit = true;      // Noesisの利用者はすべて管理者
-  const [draft, setDraft] = useState<NewsRuntimeSettings | null>(null);
-  const [interval, setInterval] = useState("");
-  useEffect(() => { if (data) setDraft(data.settings); }, [data]);
-  useEffect(() => { if (channels.data) setInterval(String(channels.data.interval_minutes)); }, [channels.data]);
-  if (!data || !draft || !channels.data) return null;
-  const weekdays = data.weekdays;
-  const set = (patch: Partial<NewsRuntimeSettings>) => setDraft({ ...draft, ...patch });
-  const dirty = JSON.stringify(draft) !== JSON.stringify(data.settings) || interval !== String(channels.data.interval_minutes);
+  // 下書き（draft）と、それを作った元のサーバーの値（base）。サーバーの値が変わっても、触った欄はそのまま（上の入切で下の入力が消えないように）
+  const [form, setForm] = useState<{ base: NewsRuntimeSettings; draft: NewsRuntimeSettings } | null>(null);
+  const [every, setEvery] = useState<{ base: string; draft: string } | null>(null);
+  useEffect(() => { if (data) setForm((f) => ({ base: data.settings, draft: f ? mergeDraft(f.base, f.draft, data.settings) : data.settings })); }, [data]);
+  useEffect(() => {
+    if (!channels.data) return;
+    const next = String(channels.data.interval_minutes);
+    setEvery((f) => ({ base: next, draft: f ? mergeDraft(f.base, f.draft, next) : next }));
+  }, [channels.data]);
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "保存できませんでした", "error");
-  const commit = () => {
-    save.mutate(draft, { onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["ai"] });      // 同じ settings.json を見ている「AI」の画面も追いつかせる
-      if (interval !== String(channels.data!.interval_minutes))
-        saveChannels.mutate({ channels: channels.data!.channels, archive_keep: channels.data!.archive_keep, interval_minutes: Number(interval) }, { onSuccess: () => toast("保存しました", "success"), onError: fail });
-      else toast("保存しました", "success");
-    }, onError: fail });
-  };
+  const draft = form?.draft;
+  const dirty = !!form && !!every && (!same(form.base, form.draft) || every.base !== every.draft);
+  useSaveEntry("news-runtime", 0, {
+    dirty, busy: save.isPending || saveChannels.isPending,
+    blocked: draft && Object.values(draft.llm.quota).reduce((a, b) => a + b, 0) > draft.llm.daily_limit ? "割り当ての合計が 1 日の上限を超えているので保存できません" : "",
+    save: async () => {
+      if (!form || !every || !channels.data) return;
+      if (!same(form.base, form.draft)) {
+        const r = await save.mutateAsync(form.draft);
+        setForm({ base: r.settings, draft: r.settings });
+        void qc.invalidateQueries({ queryKey: ["ai"] });      // 同じ settings.json を見ている「AI」の画面も追いつかせる
+      }
+      if (every.base !== every.draft) {
+        await saveChannels.mutateAsync({ channels: channels.data.channels, archive_keep: channels.data.archive_keep, interval_minutes: Number(every.draft) });
+        setEvery({ base: every.draft, draft: every.draft });
+      }
+    },
+    reset: () => { setForm((f) => f && { base: f.base, draft: f.base }); setEvery((f) => f && { base: f.base, draft: f.base }); setSplit(false); },
+  });
+  if (!data || !draft || !every || !channels.data) return null;
+  const weekdays = data.weekdays;
+  const set = (patch: Partial<NewsRuntimeSettings>) => setForm((f) => f && { base: f.base, draft: { ...f.draft, ...patch } });
+  const interval = every.draft;
   const make = (period: "daily" | "weekly") => runDigest.mutate(period, {
     onSuccess: (r) => toast(r.error && !r.body ? `まとめを作りませんでした: ${r.error}` : r.fallback ? "LLM が使えなかったので、見出しの一覧のまとめを作りました" : "まとめを作りました", r.error && !r.body ? "error" : "success"),
     onError: fail,
   });
-  const saveButton = <button type="button" onClick={commit} disabled={!dirty || save.isPending || saveChannels.isPending} className={primary}>保存</button>;
   const dis = !canEdit;
   const stats = data.llm_stats;
   // 3 つの用途のモデルが違う・利用者が分けると決めた・代表の欄が出ない（AONEXIS だけ）ときは、用途ごとの欄を出す。保存済みの値で見る（打つ途中で欄が消えないように）
@@ -100,9 +118,30 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
   return (
     <>
       {on("news-update") && (
-      <Card id="news-update" title="更新のタイミング" hint="ニュースのページの取得と、日刊・週刊のまとめを作る時刻を決めます。時刻はサーバーの地域の時刻です。まとめを作るかどうかは「AI」で、取得しない時間帯は「動く時間」で決めます。">
+      <Card id="news-update" title="更新のタイミング" hint="ニュースのページを取りに行く間隔を決めます。まとめを作る時刻と取得しない時間帯は「動く時間」で決めます。">
         <label className={label}>ニュースのページの取得の間隔（分。15〜360）
-          <input type="number" aria-label="取得の間隔" min={15} max={360} value={interval} disabled={dis} onChange={(e) => setInterval(e.target.value)} className={`${field} mt-1 w-full sm:w-40`} /></label>
+          <input type="number" aria-label="取得の間隔" min={15} max={360} value={interval} disabled={dis} onChange={(e) => setEvery((f) => f && { base: f.base, draft: e.target.value })} className={`${field} mt-1 w-full sm:w-40`} /></label>
+        <p className="text-xs text-zinc-500" data-testid="digest-times">まとめを作る時刻: 日刊 {data.settings.digest_daily.time}・週刊 {weekdays[data.settings.digest_weekly.weekday]}曜 {data.settings.digest_weekly.time}
+          <Link to="/settings/rest#news-digest" className={`${ghost} mt-2 flex w-fit items-center`}>動く時間で変える ›</Link></p>
+      </Card>
+      )}
+
+      {on("news-quiet") && (
+      <Card id="news-quiet" title="取得しない時間帯" hint="この間は記事を取りに行きません。時刻はサーバーの地域の時刻です。">
+        <div className="space-y-2">
+          <Toggle label="取得しない時間帯を決める" hint="この間は記事を取りに行きません（まとめの時刻には影響しません）" value={draft.quiet.enabled} disabled={dis} onChange={(on) => set({ quiet: { ...draft.quiet, enabled: on } })} />
+          {draft.quiet.enabled && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className={label}>開始<input type="time" aria-label="取得しない時間帯の開始" value={draft.quiet.start} disabled={dis} onChange={(e) => set({ quiet: { ...draft.quiet, start: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
+              <label className={label}>終わり<input type="time" aria-label="取得しない時間帯の終わり" value={draft.quiet.end} disabled={dis} onChange={(e) => set({ quiet: { ...draft.quiet, end: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
+            </div>
+          )}
+        </div>
+      </Card>
+      )}
+
+      {on("news-digest") && (
+      <Card id="news-digest" title="日刊・週刊のまとめ" hint="まとめを作る時刻です。時刻はサーバーの地域の時刻です。まとめを作るかどうかは「AI」で決めます。">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2">
             <label className={label}>日刊の時刻
@@ -119,28 +158,10 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {saveButton}
-          {<>
-            <button type="button" onClick={() => make("daily")} disabled={runDigest.isPending} className={ghost}>今すぐ日刊のまとめを作る</button>
-            <button type="button" onClick={() => make("weekly")} disabled={runDigest.isPending} className={ghost}>今すぐ週刊のまとめを作る</button>
-          </>}
+          <button type="button" onClick={() => make("daily")} disabled={runDigest.isPending} className={ghost}>今すぐ日刊のまとめを作る</button>
+          <button type="button" onClick={() => make("weekly")} disabled={runDigest.isPending} className={ghost}>今すぐ週刊のまとめを作る</button>
           {runDigest.isPending && <span role="status" className="text-xs text-zinc-500">作っています…</span>}
         </div>
-      </Card>
-      )}
-
-      {on("news-quiet") && (
-      <Card id="news-quiet" title="取得しない時間帯" hint="この間は記事を取りに行きません。時刻はサーバーの地域の時刻です。">
-        <div className="space-y-2">
-          <Toggle label="取得しない時間帯を決める" hint="この間は記事を取りに行きません（まとめの時刻には影響しません）" value={draft.quiet.enabled} disabled={dis} onChange={(on) => set({ quiet: { ...draft.quiet, enabled: on } })} />
-          {draft.quiet.enabled && (
-            <div className="grid grid-cols-2 gap-2">
-              <label className={label}>開始<input type="time" aria-label="取得しない時間帯の開始" value={draft.quiet.start} disabled={dis} onChange={(e) => set({ quiet: { ...draft.quiet, start: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
-              <label className={label}>終わり<input type="time" aria-label="取得しない時間帯の終わり" value={draft.quiet.end} disabled={dis} onChange={(e) => set({ quiet: { ...draft.quiet, end: e.target.value } })} className={`${field} mt-1 w-full`} /></label>
-            </div>
-          )}
-        </div>
-        {saveButton}
       </Card>
       )}
 
@@ -166,7 +187,6 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
             <b>停電などで電源が切れると、メモリにだけある分は消えます。</b>「メモリに保持」「上限のときだけ保存」では、休ませている間に集めた記事が保存されるのは、休みが明けたとき（または上限に達したとき）です。消えても、取得元に残っている記事は次の取得で取り直せます。休ませている間も、設定の保存やログインなど、あなたの操作は書き込みます。
           </p>
         </>}
-        {saveButton}
       </Card>
       )}
 
@@ -199,8 +219,7 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
             onChange={(e) => set({ storage: { ...draft.storage, import_max_mb: num(e.target.value, 16, 1048576, 2048) } })} className={`${field} mt-1 w-full sm:w-1/2`} /></label>
         <Toggle label="ログをファイルにも書く（再起動で効く）" hint="既定は切（ログはメモリだけ）。書くと書き込みが増えます" value={draft.storage.log_file} disabled={dis} onChange={(on) => set({ storage: { ...draft.storage, log_file: on } })} />
         <Toggle label="アクセスのログを出す（再起動で効く）" hint="既定は切" value={draft.storage.access_log} disabled={dis} onChange={(on) => set({ storage: { ...draft.storage, access_log: on } })} />
-          {saveButton}
-        </ExpertBlock>
+          </ExpertBlock>
       </Card>
       )}
 
@@ -222,7 +241,6 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">既定は 1 日 600 件（新着は 1 日 約 800 件で、重要なものから先に取ります）・1 分 6 件（同じサイトへは 3 秒あけます）。増やすほど取得先のサイトへの通信が増えます。</p>
         </ExpertBlock>
-        {saveButton}
       </Card>
       )}
 
@@ -239,7 +257,6 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           </div>
           <p className="mt-2 text-xs leading-relaxed text-zinc-500">数が多いほど、読み込み・描画・操作が重くなります。目安は <code>./hub.sh map-bench</code> の実測（docs/ARCHITECTURE.md「地図の上限」）。点が 4,000 を超えると、動かしている間は線と名前を省きます。</p>
         </ExpertBlock>
-        {saveButton}
       </Card>}
 
       {on("news-measure") && draft.measure && <Card id="news-measure" title="数値の取り出し（規則）と読む元" hint="本文の中の数値（性能・価格・日付つきの値）を拾う仕組みは 2 つあります。この欄はこの機械の設定です（PC の写しと QNAP は別々で、同期では写りません）。">
@@ -262,7 +279,6 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           ))}
           <p className="text-xs leading-relaxed text-zinc-500" data-testid="measure-note">測定の表は条件が多く付きます。物への結び付けを誤ることがまれにあります。いつでも「今まで」へ戻せます（戻しても測定の表は消えません）。</p>
         </ExpertBlock>
-        {saveButton}
       </Card>}
 
       {on("news-llm") && (
@@ -322,7 +338,6 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
           <p className="mt-1 text-zinc-500">失敗 {stats.failed} 回{stats.last_error ? ` · 直近の理由: ${stats.last_error}` : ""}。上限に近づくと止めて、次の日に回します。</p>
         </div>
         <p className="text-[11px] text-zinc-500">LLM が使えないときは、まとめを作りません（鍵が未設定のときも同じです）。</p>
-        {saveButton}
       </Card>
       )}
 
@@ -348,16 +363,15 @@ export function NewsRuntimeCards({ show }: { show: string[] }) {
         </div>
         <p className="text-xs text-zinc-500">余った枠を夜に使うかどうかは、上の「AI を使う作業」の「夜の取り出し直し」で決めます（いまは{draft.llm.backfill_enabled ? "入" : "切"}）。</p>
         <p className="num text-xs text-zinc-500" data-testid="budget-leftover">今日使える後回しの残り {stats.leftover} 回（{stats.night_from} 時以降に使います。今日はすでに {stats.calls.backfill ?? 0} 回）</p>
-        <button type="button" onClick={commit} disabled={!dirty || save.isPending || saveChannels.isPending || Object.values(draft.llm.quota).reduce((a, b) => a + b, 0) > draft.llm.daily_limit} className={primary}>保存</button>
       </Card>
       )}
 
       {on("news-gateway") && (
-      <GatewayCard value={draft.llm.gateway} onChange={(g) => set({ llm: { ...draft.llm, gateway: g } })} chain={data.model_chain} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
+      <GatewayCard value={draft.llm.gateway} onChange={(g) => set({ llm: { ...draft.llm, gateway: g } })} chain={data.model_chain} disabled={dis} />
       )}
 
       {on("news-analysis") && (
-      <AnalysisCard value={draft.llm.analysis} onChange={(a) => set({ llm: { ...draft.llm, analysis: a } })} gatewayReady={draft.llm.gateway.enabled && draft.llm.gateway.base_url.trim() !== ""} disabled={dis} onSave={commit} canSave={dirty && !save.isPending && !saveChannels.isPending} />
+      <AnalysisCard value={draft.llm.analysis} onChange={(a) => set({ llm: { ...draft.llm, analysis: a } })} gatewayReady={draft.llm.gateway.enabled && draft.llm.gateway.base_url.trim() !== ""} disabled={dis} />
       )}
 
     </>

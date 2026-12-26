@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
 import { SCHEMES, VIEWPORTS, expectNoHorizontalOverflow, expertOn, openSetting, shot } from "./helpers";
 
-const NORMAL_ROWS = ["channels", "sources", "taste", "translate", "display", "ai", "link", "peer", "rest", "archive", "update", "diagnostics"];
+const NORMAL_ROWS = ["channels", "sources", "taste", "translate", "display", "ai", "link", "peer", "rest", "archive", "backup", "update", "diagnostics"];
 const EXPERT_ROWS = ["listen", "qnap", "shards", "migration", "map"];
 
 for (const vp of VIEWPORTS) {
@@ -90,6 +90,7 @@ test.describe("設定の道", () => {
       ["/settings/peer", /\/settings\/peer$/, "#peer-follow"],
       ["/settings/listen", /\/settings\/listen$/, "#news-listen"],
       ["/settings/qnap", /\/settings\/qnap$/, "[data-testid=setting-page-qnap]"],
+      ["/settings/backup", /\/settings\/backup$/, "[data-testid=setting-page-backup]"],
       ["/settings/schedule", /\/sources\?tab=schedule$/, "#news-update"],
       ["/settings/body", /\/sources\?tab=body$/, "#news-body"],
       ["/settings/kinds", /\/sources\?tab=kinds$/, "#news-kinds"],
@@ -124,8 +125,13 @@ test.describe("設定の道", () => {
     await page.goto("/sources?tab=schedule");
     await expect(page.getByLabel("取得の間隔")).toBeVisible();
     await expect(page.getByLabel("ホームのフィードの更新の間隔")).toHaveCount(0);
+    // まとめの時刻は「動く時間」へ移した。取得先の画面には値と行き先だけ
+    await expect(page.getByTestId("digest-times")).toContainText("日刊");
+    await expect(page.getByLabel("日刊の時刻")).toHaveCount(0);
+    await page.getByRole("link", { name: "動く時間で変える" }).click();
+    await expect(page).toHaveURL(/\/settings\/rest#news-digest$/);
     await page.getByLabel("日刊の時刻").fill("07:45");
-    await page.getByRole("button", { name: "保存" }).click();
+    await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
     await expect(page.getByText("保存しました").first()).toBeVisible();
     const put = state.calls.find((c) => c.method === "PUT" && c.path === "/news/settings")!.body as { feed_refresh_minutes?: number };
     expect(put.feed_refresh_minutes).toBe(state.settings.feed_refresh_minutes);
@@ -158,7 +164,7 @@ test.describe("設定の道", () => {
     await expect(page.getByTestId("ai-route-aonexis_first")).toBeChecked();
     await expect.poll(() => state.ai.route).toBe("aonexis_first");
     await page.getByTestId("ai-openrouter-model").fill("vendor/other:free");
-    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
     await expect.poll(() => state.ai.openrouter.model).toBe("vendor/other:free");
     await page.getByTestId("ai-task-prep").click();
     await expect.poll(() => state.ai.tasks.find((t) => t.id === "prep")!.enabled).toBe(false);

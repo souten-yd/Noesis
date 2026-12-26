@@ -96,7 +96,7 @@ def dismiss(op_id: str) -> bool:
 
 def attention() -> str:
     n = counts()["failed"]
-    return f"正本へ送れなかった操作が {n} 件あります（正本で消えた記事への操作や、権限の無い操作です）。設定 → 同期で確かめてください" if n else ""
+    return f"正本へ送れなかった操作が {n} 件あります（正本で消えた記事への操作や、権限の無い操作です）。設定 › つなぐ › 同期で確かめてください" if n else ""
 
 
 def _mark_failed(c, op_id: str, status: int, detail: str) -> None:

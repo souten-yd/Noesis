@@ -11,8 +11,8 @@ const clock = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { mo
 
 /** AONEXIS のゲートウェイ（OpenAI 互換のローカル LLM）。行き先の順番・鍵・接続の確認・行き先ごとの成績。
  *  鍵は OpenRouter の鍵と同じく暗号化して保存し、入れたら入力欄を空にする（本文は返らない）。 */
-export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave }: {
-  value: GatewaySettings; onChange: (g: GatewaySettings) => void; chain?: ModelChainStatus; disabled: boolean; onSave: () => void; canSave: boolean;
+export function GatewayCard({ value, onChange, chain, disabled }: {
+  value: GatewaySettings; onChange: (g: GatewaySettings) => void; chain?: ModelChainStatus; disabled: boolean;
 }) {
   const toast = useToasts((s) => s.show);
   const qc = useQueryClient();
@@ -76,7 +76,6 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
           </ul>
         )}
       </div>
-      <button type="button" onClick={onSave} disabled={!canSave} className={primary}>保存</button>
     </Card>
   );
 }

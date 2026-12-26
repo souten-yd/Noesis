@@ -346,7 +346,7 @@ def normalize(raw: object) -> dict:
     rest_in = _table(raw, "rest")
     mode = str(rest_in.get("mode", "keep_memory"))
     if mode not in ("keep_memory", "stop_all", "flush_at_limit"):
-        raise ConfigError("お休みモードの動きは keep_memory・stop_all・flush_at_limit のどれかです")
+        raise ConfigError("ディスクを休ませる時間の動きは keep_memory・stop_all・flush_at_limit のどれかです")
     out["rest"] = {"enabled": _bool(rest_in, "enabled", False), "start": _clock(rest_in.get("start", "01:00"), "お休みの開始"),
                    "end": _clock(rest_in.get("end", "06:00"), "お休みの終わり"), "mode": mode}
     st = _table(raw, "storage")

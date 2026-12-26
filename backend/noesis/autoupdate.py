@@ -250,7 +250,7 @@ def blockers(*, target: str = "", at: datetime | None = None, window: bool = Fal
     if updater._S["job"]["phase"] in _BUSY_PHASES or _lock_state["running"]:
         return ["更新の途中です"]
     if rest.active():
-        out.append("お休みモードの間です")
+        out.append("ディスクを休ませる時間の間です")
     if time.monotonic() - _lock_state["last_activity"] < idle_minutes() * 60:
         out.append(f"画面の操作から {idle_minutes()} 分たっていません")
     if not window and _in_night(at or rest.now()):
@@ -267,7 +267,7 @@ def blockers(*, target: str = "", at: datetime | None = None, window: bool = Fal
     if not out:      # DB を読むのは、ほかが全部空いているときだけ
         try:
             if _leased_jobs():
-                out.append("ControlDeck が借りている仕事があります")
+                out.append("AONEXIS が借りている仕事があります")
         except Exception:  # noqa: BLE001 - 読めなければ待つ（入れる側に倒さない）
             logger.exception("仕事の列を読めませんでした")
             out.append("仕事の状態を確かめられません")
