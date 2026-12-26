@@ -4,10 +4,12 @@ import { useLogout } from "../api/auth";
 import { useUpdateNotice } from "../api/update";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Attention, Menu } from "../components/ui";
+import { useNewsPrefs } from "../api/news";
 import { useAttention } from "../features/ui/useAttention";
 import { useNavStyle } from "../features/ui/useUiPrefs";
 import { DESTINATIONS, IconMenu, destinationOf } from "./nav";
 import { FindBox } from "./FindBox";
+import { Rail } from "./Rail";
 import { ReplicaBanner } from "./ReplicaBanner";
 import { SectionSwitch } from "./SectionSwitch";
 import { SPLIT, isSplitPath } from "./SplitView";
@@ -75,6 +77,8 @@ export function AppLayout({ username }: { username: string }) {
   const drawerRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   useShellMetrics();
+  const calm = useNewsPrefs().data?.display.reduce_motion === true;      // 設定「動きを減らす」は、PC の土台（lux.css の data-motion）にも伝える
+  useEffect(() => { if (calm) document.documentElement.dataset.motion = "reduce"; else delete document.documentElement.dataset.motion; }, [calm]);
   useEffect(() => prefetchWhenIdle(DESTINATIONS.map((d) => d.to)), []);      // 行き先 5 つの画面を、手が空いたら先に読む
   const findInput = useRef<HTMLInputElement>(null);
   useEffect(() => {      // Ctrl+K / ⌘K で探す欄へ
@@ -105,25 +109,19 @@ export function AppLayout({ username }: { username: string }) {
   useEffect(() => { if (desktop) setDrawer(false); }, [desktop]);
 
   const iconBtn = "grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-600 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800";
-  const here = destinationOf(location.pathname).id;
+  const dest = destinationOf(location.pathname);
+  const here = dest.id;
   const tabs = navStyle === "tabs";
   const split = useMediaQuery(SPLIT) && isSplitPath(location.pathname);      // PC の一覧と詳細の 2 列（出来事・物）。欄ごとにスクロールする
   const fill = location.pathname === "/map" || split;      // 知識の地図は主の領域いっぱい（余白なし・スクロールしない。段 5）
   // 横の動きは自分で受ける（メニューを引く）。縦のスクロールだけブラウザに任せる。
   const panY = { touchAction: "pan-y pinch-zoom" } as const;
   return (
-    <div className="flex h-full overflow-hidden" data-nav-style={navStyle}>
-      {/* PC: 折りたためる左の帯（☰ で開閉。状態は端末に覚える。案 A・B に関係なく同じ） */}
-      <aside data-shell-sidebar data-collapsed={collapsed}
-        className={`hidden shrink-0 flex-col border-r border-zinc-200/80 bg-zinc-100/60 transition-[width] duration-200 ease-out motion-reduce:transition-none dark:border-zinc-800/80 dark:bg-zinc-900/60 md:flex ${collapsed ? "w-[60px]" : "w-64"}`}>
-        <div className="safe-top flex h-14 items-center gap-1 px-2">
-          <button type="button" onClick={toggleSidebar} aria-label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} aria-expanded={!collapsed} className={iconBtn}><IconMenu /></button>
-          {!collapsed && <span className="truncate text-base font-bold tracking-tight" data-testid="brand">Noesis</span>}
-        </div>
-        <div className="min-h-0 flex-1"><NavPanel compact={collapsed} username={username} /></div>
-      </aside>
+    <div className="lx-shell flex h-full overflow-hidden" data-nav-style={navStyle}>
+      {/* PC: 折りたためる左の棒（☰ で開閉。状態は端末に覚える。案 A・B に関係なく同じ） */}
+      {desktop && <Rail collapsed={collapsed} onToggle={toggleSidebar} username={username} />}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="lx-stage flex min-w-0 flex-1 flex-col">
         {/* 携帯の上の行: ☰・名前・要対応の印。PC では左の帯が担うので出さない */}
         <header data-shell-topbar style={panY} className="safe-top sticky top-0 z-30 shrink-0 border-b border-zinc-200/80 bg-zinc-50/85 backdrop-blur dark:border-zinc-800/80 dark:bg-zinc-950/85 md:hidden">
           <div className="flex h-14 items-center gap-1 px-3">
@@ -134,14 +132,17 @@ export function AppLayout({ username }: { username: string }) {
         </header>
         {/* PC: 上の検索欄（Ctrl+K）と要対応の印 */}
         {desktop && (
-          <div data-shell-pcbar className="flex h-14 shrink-0 items-center gap-4 border-b border-zinc-200/80 px-7 dark:border-zinc-800/80">
+          <div data-shell-pcbar data-shell-topbar-pc className="nh-bar flex h-14 shrink-0 items-center gap-4 px-[var(--lx-pad)]">
+            <span className="lx-eyebrow shrink-0" aria-hidden>{dest.label}</span>
+            <SectionSwitch bar />
+            <span className="min-w-0 flex-1" />
             <FindBox variant="top" inputRef={findInput} />
             <Attention items={attention.items} />
           </div>
         )}
         <ReplicaBanner />
         <main data-shell-main data-fill={fill || undefined} style={panY} className={`@container min-h-0 flex-1 overflow-x-hidden ${fill ? "flex flex-col overflow-y-hidden" : "overflow-y-auto overscroll-contain"}`}>
-          <SectionSwitch compact={fill} />
+          {!desktop && <SectionSwitch compact={fill} />}
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<div role="status" aria-label="読み込み中" className="grid min-h-40 place-items-center text-sm text-zinc-500"><span className="nh-live text-accent-500" /></div>}><Outlet /></Suspense>
           </ErrorBoundary>

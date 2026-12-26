@@ -1,0 +1,53 @@
+/* ===========================================================================
+   書斎 — Noesis の PC（幅 768px〜）の性格。docs/design-lux-desktop.md が使い方の正本。
+   土台（面の段・線・角・影・動き・文字の段）は姉妹アプリ AONEXIS と同じ lux.css（写し。そちらは書き換えない）。
+   ここには Noesis だけの物を書く: 読む幅と行間・見出しの大きな字・紙面の罫・地図の夜空・棒の中の「書斎の今」。
+   - 携帯（〜767px）には効かせない（変数は全幅で読めるが、型と殻は 768px〜 だけ）。
+   - ぼかし・常時の動きは使わない。
+   =========================================================================== */
+
+/* ---- 1. 変数（Noesis の分） ---- */
+:root {
+  --st-read: 38em;                                   /* 本文の 1 行（およそ 38〜40 字） */
+  --st-lh: 1.9;                                      /* 本文の行間 */
+  --st-fs-lede: clamp(15px, .86vw, 17px);            /* 読む本文 */
+  --st-fs-head: clamp(26px, 1.9vw, 40px);            /* 一面の見出し */
+  --st-fs-title: clamp(19px, 1.15vw, 24px);          /* 2 番手の見出し */
+  --st-sky-0: #05060d; --st-sky-1: #0a0d1c; --st-sky-2: #131a36;   /* 地図の夜空（暗い側） */
+  --st-star: #f5c518;                                /* 星: AI が書いた物・地図の光。構造には使わない */
+  --lx-read: 40em;
+}
+:root:not(.dark) { --st-star: #a8780a; }
+
+@media (min-width: 768px) {
+  /* 要対応・入力などが使う色の段を、殻と同じ面へ（Tailwind の zinc は lux.css が染め直す） */
+  :root.dark { --color-zinc-500: #918f88; }
+  :root:not(.dark) { --color-zinc-400: #878379; }
+
+  /* ---- 2. 殻 ---- */
+  /* 題名の帯: 左に行き先の名前（真鍮の小さな字）と中の切り替え、右に探す欄と要対応 */
+  .nh-bar { border-bottom: 1px solid var(--lx-line); background: var(--lx-bg-1); }
+  .nh-bar .lx-eyebrow { font-size: 11px; }
+  .nh-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--lx-ink) 6%, transparent); box-shadow: inset 0 0 0 1px var(--lx-line); }
+  .nh-seg > a { display: grid; place-items: center; min-height: 30px; padding: 0 14px; border-radius: 7px; font-size: 12.5px; letter-spacing: .02em; white-space: nowrap; color: var(--lx-ink-2); transition: color var(--lx-t1), background var(--lx-t1); }
+  .nh-seg > a:hover { color: var(--lx-ink); }
+  .nh-seg > a[aria-current="page"] { background: var(--lx-bg-2); color: var(--lx-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--lx-line), 0 1px 2px rgba(0, 0, 0, .18); }
+  /* 探す欄（帯の右）。押すと広がる */
+  .nh-bar [data-testid="find-top"] { flex: 0 1 clamp(260px, 26vw, 460px); }
+  .nh-bar [data-testid="find-top"] > label { height: 36px; max-width: none; border-radius: var(--lx-r-ctl); border-color: var(--lx-line); background: color-mix(in srgb, var(--lx-bg-2) 60%, transparent); padding-inline: 10px; transition: border-color var(--lx-t1), background var(--lx-t1); }
+  .nh-bar [data-testid="find-top"] > label:hover { border-color: var(--lx-line-2); }
+  .nh-bar [data-testid="find-top"] > label:focus-within { border-color: var(--lx-accent); background: var(--lx-bg-2); }
+  .nh-bar [data-testid="find-top"] input { font-size: 13.5px; }
+
+  /* 棒の中の「書斎の今」 */
+  .lx-rail .lx-nav-row[aria-current="true"] { color: var(--lx-ink); } .lx-rail .lx-nav-row[aria-current="true"] > svg { color: var(--lx-accent); }
+  .lx-rail .nh-rail-field > i { width: 8px; height: 8px; margin-inline: 4px; flex: none; border-radius: 50%; }
+  .lx-rail[data-collapsed="true"] .nh-rail-field { min-height: 28px; }
+  .lx-rail .nh-rail-note { display: block; padding: 4px 10px 6px; font-size: 12px; line-height: 1.6; color: var(--lx-ink-3); border-radius: var(--lx-r-ctl); }
+  .lx-rail .nh-rail-note:hover { color: var(--lx-ink-2); }
+  .lx-rail .nh-rail-move { display: grid; gap: 1px; padding: 6px 10px; border-radius: var(--lx-r-ctl); font-size: 12px; color: var(--lx-ink-3); transition: background var(--lx-t1); }
+  .lx-rail .nh-rail-move:hover { background: color-mix(in srgb, var(--lx-ink) 6%, transparent); }
+  .lx-rail .nh-rail-move b { font-size: 13px; font-weight: 550; color: var(--lx-ink); }
+  .lx-rail .lx-pulse { margin-top: 8px; }
+  .lx-rail .lx-pulse > span { overflow: hidden; text-overflow: ellipsis; }
+}

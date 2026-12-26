@@ -5,6 +5,8 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./styles/index.css";
+import "./styles/lux.css";
+import "./styles/study.css";
 import "./stores";
 import { installFreshBuild } from "./lib/freshBuild";
 
