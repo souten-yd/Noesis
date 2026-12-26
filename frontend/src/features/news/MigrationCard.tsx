@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useRef, useState } from "react";
 import { Toggle } from "../models/formControls";
 import { useCancelPending, useMakeExport, useMigration, useStage, useUploadArchive, type MigrationInspect, type MigrationUpload } from "../../api/migration";
@@ -62,7 +63,7 @@ export function MigrationCard() {
           <>
             <input ref={file} type="file" accept=".gz,.tgz,application/gzip" aria-label="書き出したファイル" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
             <button type="button" data-testid="migration-pick" className={ghost} disabled={upload.isPending} onClick={() => file.current?.click()}>{upload.isPending ? "送って検査しています…" : "ファイルを選ぶ"}</button>
-            {s && <p className="text-xs text-zinc-500">大きさの上限 {mb(s.max_upload_bytes)}（下の「保存」の設定で変えられます）。</p>}
+            {s && <p className="text-xs text-zinc-500">大きさの上限 {mb(s.max_upload_bytes)}。<Link to="/settings/archive" className="text-accent-700 underline dark:text-accent-300">「保存」で変える ›</Link>（エキスパート）</p>}
           </>
         )}
         {checked && (
