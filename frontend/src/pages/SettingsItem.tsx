@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { PageHeader } from "../components/ui";
-<<<<<<< HEAD
 import { GROUPS, ITEMS, MOVED, itemById, itemPath } from "../features/settings/items";
 import { useExpertOn } from "../features/ui/useUiPrefs";
 import { useMediaQuery } from "../layouts/useShellHooks";
@@ -25,10 +24,7 @@ function useToc(root: React.RefObject<HTMLElement>, on: boolean, key: string) {
   }, [root, on, key]);
   return toc;
 }
-=======
-import { GROUPS, MOVED, itemById } from "../features/settings/items";
 import { SaveBar } from "../features/settings/saveBar";
->>>>>>> feat/lux-ui
 
 /** 道の # のカードまで送る（前の道・「〜で変える」から来たとき）。カードは読み込みのあとに現れるので、出るまで少し待つ。 */
 function useScrollToHash() {
