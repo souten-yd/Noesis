@@ -462,7 +462,7 @@
 /* (2) 要点の出典: 触れる（か Tab で合わせる）と、記事の題が浮く。ポインタのある端末だけ */
 @media (min-width: 1024px) and (hover: hover) {
   .nw-cite[data-tip] { position: relative; }
-  .nw-cite[data-tip]::after { content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 40; width: max-content; max-width: min(26em, 40vw); padding: 8px 12px; border-radius: 9px; border: 1px solid var(--lx-line-2); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2), 0 14px 32px -14px rgb(0 0 0 / .5);
+  .nw-cite[data-tip]::after { content: attr(data-tip) / ""; position: absolute; left: 50%; bottom: calc(100% + 2px); z-index: 40; width: max-content; max-width: min(26em, 40vw); padding: 8px 12px; border-radius: 9px; border: 1px solid var(--lx-line-2); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2), 0 14px 32px -14px rgb(0 0 0 / .5);
     color: var(--lx-ink); font-size: 12.5px; font-weight: 500; line-height: 1.5; letter-spacing: 0; white-space: normal; text-align: left; pointer-events: none; opacity: 0; transform: translate(-50%, 4px); transition: opacity var(--lx-t1), transform var(--lx-t1); }
   .nw-cite[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
   :root[data-motion="reduce"] .nw-cite[data-tip]::after { transition: none; }

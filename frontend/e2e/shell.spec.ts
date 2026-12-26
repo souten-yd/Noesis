@@ -17,7 +17,9 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("news-root")).toBeVisible();
         await expect(page.locator('[data-testid="brand"]:visible').first()).toHaveText("Noesis");
         expect(await isDark(page)).toBe(scheme === "dark");
-        await expect(page.locator("img[alt='Noesis'], header img, aside img")).toHaveCount(0);      // ロゴは文字だけ
+        // 名前は文字で出す（名前の代わりの絵は置かない）。PC の左の棒だけ、名前の前に小さな印（飾り・alt なし）を 1 つ添える（2026-12-26・姉妹アプリと並べたときの見え方）
+        await expect(page.locator("img[alt='Noesis'], header img, aside img:not(.nh-mark)")).toHaveCount(0);
+        await expect(page.locator("aside img.nh-mark:visible")).toHaveCount(vp.width >= 768 ? 1 : 0);
         await expectNoHorizontalOverflow(page);
         await shot(page, `shell-${vp.name}-${scheme}`);
         expect(state.unhandled).toEqual([]);
