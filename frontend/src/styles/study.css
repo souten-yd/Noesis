@@ -48,7 +48,7 @@
   .nh-seg > a[aria-current="page"] { background: var(--lx-bg-2); color: var(--lx-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--lx-line), 0 1px 2px rgba(0, 0, 0, .18); }
   /* 探す欄（帯の右）。押すと広がる */
   .nh-bar [data-testid="find-top"] { flex: 0 1 clamp(260px, 26vw, 460px); }
-  .nh-bar [data-testid="find-top"] > label { height: 36px; max-width: none; border-radius: var(--lx-r-ctl); border-color: var(--lx-line); background: color-mix(in srgb, var(--lx-bg-2) 60%, transparent); padding-inline: 10px; transition: border-color var(--lx-t1), background var(--lx-t1); }
+  .nh-bar [data-testid="find-top"] > label { height: 42px; max-width: none; border-radius: var(--lx-r-ctl); border-color: var(--lx-line); background: color-mix(in srgb, var(--lx-bg-2) 60%, transparent); padding-inline: 10px; transition: border-color var(--lx-t1), background var(--lx-t1); }
   .nh-bar [data-testid="find-top"] > label:hover { border-color: var(--lx-line-2); }
   .nh-bar [data-testid="find-top"] > label:focus-within { border-color: var(--lx-accent); background: var(--lx-bg-2); }
   .nh-bar [data-testid="find-top"] input { font-size: 13.5px; }

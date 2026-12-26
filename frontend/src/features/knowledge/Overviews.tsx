@@ -37,7 +37,7 @@ export function EntitiesOverview() {
           )}
         </section>
         <section className="lx-section" aria-labelledby="ov-types">
-          <div className="lx-section-h"><h2 id="ov-types">記事の多い {top.length} 件の種類</h2></div>
+          <div className="lx-section-h"><h2 id="ov-types">記事の多い {top.length} 件の内訳</h2></div>
           <ul className="nh-ov-bars">{types.map(([t, n]) => (
             <li key={t} style={{ "--tc": ENTITY_TYPE_COLOR[t] ?? ENTITY_TYPE_COLOR.other, "--tcd": ENTITY_TYPE_COLOR_DARK[t] ?? ENTITY_TYPE_COLOR_DARK.other } as React.CSSProperties}>
               <span>{ENTITY_TYPE_LABEL[t] ?? t}</span><span className="lx-bar"><i style={{ "--p": n / Math.max(1, top.length) } as React.CSSProperties} /></span><span className="num">{n}</span>

@@ -44,12 +44,20 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByRole("button", { name: "取り直す", exact: true })).toHaveCount(0);      // 取り直すは「今週 ▾」の中
         await expect(page.getByText("今すぐ作り直す")).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
-        // 色: 殻の地（zinc-50 / zinc-950）をそのまま見せ、カードは殻の面（white / zinc-900）と同じ
-        const bg = await toRgba(page, await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
-        near(bg, scheme === "light" ? [250, 250, 250, 255] : [9, 9, 11, 255]);
-        expect((await rgb(page, "news-root"))[3]).toBe(0);      // 今週の地は透明（殻の地がそのまま見える）
-        near(await rgb(page, "station-flow"), scheme === "light" ? [255, 255, 255, 255] : [24, 24, 27, 255]);
-        near(await rgb(page, "station-flow", "color"), scheme === "light" ? [24, 24, 27, 255] : [244, 244, 245, 255]);
+        // 色: 地（zinc-50 / zinc-950）をそのまま見せる。携帯は殻の地（body）で、値は素の zinc。
+        // PC（768px〜・Lux）は舞台（.lx-stage）がその地で、zinc は Lux が染め直した値（lux.css）なので、同じ変数を解いた色と比べる
+        const pc = vp.width >= 768;
+        const token = async (v: string) => toRgba(page, await page.evaluate((val) => { const d = document.createElement("i"); d.style.color = val; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, v));
+        if (pc) {
+          near(await toRgba(page, await page.locator(".lx-stage").evaluate((el) => getComputedStyle(el).backgroundColor)), await token(scheme === "light" ? "var(--color-zinc-50)" : "var(--color-zinc-950)"));
+          expect((await rgb(page, "station-flow"))[3]).toBe(0);      // PC の一面では分野のカードは面を持たない（面を持つ主役は要点だけ）。地が透ける
+          near(await rgb(page, "station-flow", "color"), await token(scheme === "light" ? "var(--color-zinc-900)" : "var(--color-zinc-100)"));
+        } else {
+          near(await toRgba(page, await page.evaluate(() => getComputedStyle(document.body).backgroundColor)), scheme === "light" ? [250, 250, 250, 255] : [9, 9, 11, 255]);
+          near(await rgb(page, "station-flow"), scheme === "light" ? [255, 255, 255, 255] : [24, 24, 27, 255]);      // カードは殻の面（white / zinc-900）と同じ
+          near(await rgb(page, "station-flow", "color"), scheme === "light" ? [24, 24, 27, 255] : [244, 244, 245, 255]);
+        }
+        expect((await rgb(page, "news-root"))[3]).toBe(0);      // 今週の地は透明（地がそのまま見える）
         await shot(page, `week-${vp.name}-${scheme}-expert-off`);
         expect(state.unhandled).toEqual([]);
       });

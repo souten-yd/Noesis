@@ -77,7 +77,7 @@ export function AppLayout({ username }: { username: string }) {
   const drawerRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   useShellMetrics();
-  const calm = useNewsPrefs().data?.display.reduce_motion === true;      // 設定「動きを減らす」は、PC の土台（lux.css の data-motion）にも伝える
+  const calm = useNewsPrefs().data?.display?.reduce_motion === true;      // 設定「動きを減らす」は、PC の土台（lux.css の data-motion）にも伝える
   useEffect(() => { if (calm) document.documentElement.dataset.motion = "reduce"; else delete document.documentElement.dataset.motion; }, [calm]);
   useEffect(() => prefetchWhenIdle(DESTINATIONS.map((d) => d.to)), []);      // 行き先 5 つの画面を、手が空いたら先に読む
   const findInput = useRef<HTMLInputElement>(null);

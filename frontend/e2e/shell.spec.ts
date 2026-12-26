@@ -268,8 +268,8 @@ test.describe("PC のサイドバー", () => {
     await expect.poll(async () => (await side.boundingBox())!.width).toBeLessThan(80);
     await page.getByRole("button", { name: "サイドバーを開く" }).click();
     await expect.poll(async () => (await side.boundingBox())!.width).toBeGreaterThan(200);
-    await expect(side.getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
-    await side.getByRole("link", { name: "設定" }).click();
+    await expect(side.locator("[data-primary]").getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);      // 行き先は 5 つ（棒の下の「知識の入口・分野」は近道で、行き先ではない）
+    await side.locator("[data-primary]").getByRole("link", { name: "設定" }).click();
     await page.getByTestId("section-switch").getByRole("link", { name: "取得先の管理" }).click();
     await expect(page).toHaveURL(/\/sources$/);
   });
