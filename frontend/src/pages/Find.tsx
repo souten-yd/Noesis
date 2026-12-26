@@ -3,23 +3,28 @@
  *  使う既存の API: 記事＝GET /news/items?q=（アーカイブ全体）・物＝GET /entities?q=・資料＝POST /knowledge/search。新しい API は作らない。
  *  出来事は backend に語の条件が無いので出さない。
  *  「たずねる」は AONEXIS の AI アシスタントへ渡す（二重に作らない）。つないだ AONEXIS が画面の URL を知らせているときだけ札を出し、押すと新しいタブで <URL>/assistant?ask=<問い> を開く（自動では送らない）。 */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ENTITY_TYPE_LABEL, useEntities, useNewsChannels, useNewsItems, useNewsPrefs, DEFAULT_PREFS, type EntityRow, type NewsItem } from "../api/news";
 import { useAskTarget } from "../api/link";
 import { useKnowledgeSearch, useShards, type KnowledgeHit } from "../api/knowledge";
 import { ArticleRow, ArticleSheetHost } from "../features/news/ArticleSheet";
 import { EmptyState, ErrorNote, List, ListRow, LoadingRows, PageHeader, Segmented } from "../components/ui";
+import { FindDesk, rememberRecent } from "../features/find/FindDesk";
+import { useMediaQuery } from "../layouts/useShellHooks";
 import "../styles/news.css";
 
 type Kind = "all" | "articles" | "things" | "docs";
 const KINDS: readonly (readonly [Kind, string])[] = [["all", "すべて"], ["articles", "記事"], ["things", "物"], ["docs", "資料"]];
-const SHOW = { articles: 5, things: 12, docs: 5 } as const;      // 「すべて」のとき種類ごとに出す数。1 つの種類を選ぶと全部（読み込んだ分）
+const SHOW = { articles: 5, things: 12, docs: 5 };      // 「すべて」のとき種類ごとに出す数。1 つの種類を選ぶと全部（読み込んだ分）
+/** 広い PC（1360px〜）は縦が余るので、読み込んだ分の中から多めに出す（問い合わせは増やさない）。 */
+const SHOW_WIDE = { articles: 12, things: 30, docs: 8 };
+const useShow = () => (useMediaQuery("(min-width: 1360px)") ? SHOW_WIDE : SHOW);
 
 /** 種類ごとのまとまり。stale＝いま見えているのは前の語の結果（次の結果を待っている）。薄くして残し、届いたら入れ替える（骨組みに戻して揺らさない）。 */
 function Group({ id, title, count, children, more, stale = false }: { id: string; title: string; count?: string; children: React.ReactNode; more?: React.ReactNode; stale?: boolean }) {
   return (
-    <section data-testid={`find-group-${id}`} data-stale={stale || undefined} aria-busy={stale || undefined} aria-labelledby={`fg-${id}`} className={`mt-6 min-w-0 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-55" : ""}`}>
+    <section data-testid={`find-group-${id}`} data-stale={stale || undefined} aria-busy={stale || undefined} aria-labelledby={`fg-${id}`} className={`nh-find-group mt-6 min-w-0 transition-opacity duration-150 motion-reduce:transition-none ${stale ? "opacity-55" : ""}`}>
       <div className="mb-2 flex items-baseline gap-2"><h2 id={`fg-${id}`} className="text-lg font-bold">{title}</h2>{count && <span className="num text-xs text-zinc-500">{count}</span>}{stale && <span aria-hidden className="nh-live text-accent-500" />}</div>
       {children}
       {more && <div className="mt-2">{more}</div>}
@@ -34,6 +39,7 @@ function Articles({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: 
   const items = useNewsItems({ view: "latest", kinds: "", q, date: "", topic: "", source: "", channel: "" }, true, 0, true);
   const list: NewsItem[] = useMemo(() => items.data?.pages.flatMap((p) => p.items) ?? [], [items.data]);
   const fields = channels.map((c) => ({ id: c.id, name: c.name, color: c.color }));
+  const SHOW = useShow();
   const shown = all ? list.slice(0, SHOW.articles) : list;
   const hasMore = items.hasNextPage || shown.length < list.length;
   return (
@@ -43,7 +49,7 @@ function Articles({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: 
         : <button type="button" className={moreBtn} disabled={items.isFetchingNextPage || !items.hasNextPage} onClick={() => items.fetchNextPage()}>{items.isFetchingNextPage ? "読み込み中" : "もっと見る"}</button>)}>
       {items.isLoading ? <LoadingRows rows={3} /> : items.isError ? <ErrorNote onRetry={() => void items.refetch()}>記事を探せませんでした。</ErrorNote>
         : list.length === 0 ? <p className="rounded-2xl border border-dashed border-zinc-300 px-4 py-5 text-center text-sm text-zinc-500 dark:border-zinc-700">この語の記事は見つかりませんでした。</p>
-        : <List testId="find-articles">{shown.map((item) => <ArticleRow key={item.id} item={item} field={fields.find((f) => f.id === item.channel)} dimRead={prefs.taste.dim_read} />)}</List>}
+        : <List testId="find-articles">{shown.map((item) => <ArticleRow key={item.id} item={item} field={fields.find((f) => f.id === item.channel)} dimRead={prefs.taste.dim_read} thumb={prefs.display.images} />)}</List>}
     </Group>
   );
 }
@@ -61,6 +67,7 @@ function ThingChip({ e }: { e: EntityRow }) {
 function Things({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
   const found = useEntities({ q, type: "", days: 0, sort: "count" }, true);
   const rows = found.data?.items ?? [];
+  const SHOW = useShow();
   const shown = all ? rows.slice(0, SHOW.things) : rows;
   return (
     <Group id="things" title="物" stale={found.isPlaceholderData} count={found.isSuccess ? `${found.data.total} 件` : undefined}
@@ -75,6 +82,7 @@ function Things({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Ki
 }
 
 function Docs({ q, all, onPick }: { q: string; all: boolean; onPick: (kind: Kind) => void }) {
+  const SHOW = useShow();
   const found = useKnowledgeSearch(q, all ? SHOW.docs + 1 : 30);
   const shards = useShards(false).data?.shards ?? [];
   const label = (id: string) => shards.find((s) => s.id === id);
@@ -105,9 +113,16 @@ export default function FindPage() {
   const all = kind === "all";
   const askUrl = useAskTarget().data?.url ?? "";
   const askQ = (params.get("q") ?? "").trim().slice(0, 500);
+  const wide = useMediaQuery("(min-width: 1024px)");
+  useEffect(() => {      // 2 秒とどまった語を「最近探した語」に覚える（打っている途中の語は覚えない）
+    if (q === "") return;
+    const t = setTimeout(() => rememberRecent(q), 2000);
+    return () => clearTimeout(t);
+  }, [q]);
+  const desk = wide && q === "";      // PC で語がまだ無い: 探す前の机
   return (
-    <div data-testid="find-page" className={`mx-auto px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6 ${q !== "" && all ? "max-w-3xl lg:max-w-[1400px]" : "max-w-3xl"}`}>
-      <PageHeader title="探す" lead="記事・物・資料を、アーカイブ全体からまとめて探します。" />
+    <div data-testid="find-page" data-desk={desk || undefined} className={`nh-find mx-auto px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6 ${q !== "" && all ? "max-w-3xl lg:max-w-[1400px]" : "max-w-3xl"}`}>
+      <PageHeader title="探す" lead={desk ? undefined : "記事・物・資料を、アーカイブ全体からまとめて探します。"} />
       {/* 探し方の切り替えは、たずねる先（AONEXIS）があるときだけ出す。1 つしか無い切り替えは置かない */}
       {askUrl !== "" && (
         <div data-testid="find-mode" role="group" aria-label="探し方" className="mt-3 flex gap-1.5">
@@ -118,11 +133,11 @@ export default function FindPage() {
                 className="nh-press grid min-h-11 place-items-center rounded-full border border-zinc-300 px-4 text-[13px] font-semibold text-accent-700 dark:border-zinc-700 dark:text-accent-300">たずねる</a>}
         </div>
       )}
-      {q === "" ? (
+      {desk ? <FindDesk /> : q === "" ? (
         <div className="mt-6"><EmptyState testId="find-empty" title="探す語を入れてください" hint="入力欄に語を入れると、記事・物・資料をまとめて探します。" /></div>
       ) : (
         <>
-          <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="find-title">「{q}」の検索結果</p>
+          <p className="nh-find-q mt-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="find-title"><b>「{q}」</b>の検索結果</p>
           <div className="mt-2"><Segmented value={kind} onChange={setKind} items={KINDS} label="種類" testId="find-kind" rail /></div>
           {/* PC（1024px 以上）の「すべて」: 左に記事（主）・右に物と資料。1 つの種類を選ぶと読みやすい幅の 1 列 */}
           <div data-testid="find-results" className={all ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,2fr)] lg:items-start lg:gap-x-10 xl:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)]" : ""}>

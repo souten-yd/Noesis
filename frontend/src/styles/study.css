@@ -25,6 +25,19 @@
   :root.dark { --color-zinc-500: #918f88; }
   :root:not(.dark) { --color-zinc-400: #878379; }
 
+  /* 共通の部品（components/ui.tsx）の PC の姿。押せる高さ（44px）は変えない */
+  .nh-pick { border-radius: var(--lx-r-ctl) !important; border-color: var(--lx-line-2) !important; background: transparent !important; color: var(--lx-ink-2) !important; box-shadow: none !important; transition: background var(--lx-t1), color var(--lx-t1), border-color var(--lx-t1); }
+  .nh-pick:hover { color: var(--lx-ink) !important; border-color: color-mix(in srgb, var(--lx-ink) 32%, transparent) !important; }
+  .nh-pick[aria-checked="true"] { background: var(--lx-accent-soft) !important; color: var(--lx-accent-ink) !important; border-color: color-mix(in srgb, var(--lx-accent) 60%, transparent) !important; font-weight: 650; }
+  .nh-chip { border-radius: var(--lx-r-ctl) !important; border-color: var(--lx-line-2) !important; background: transparent !important; }
+  .nh-chip:hover { border-color: var(--lx-accent) !important; }
+  .nh-list { border-radius: var(--lx-r-panel); border-color: var(--lx-line); box-shadow: var(--lx-shadow-1); }
+  .nh-row + .nh-row::before, .dark .nh-row + .nh-row::before { background: var(--lx-line); }
+  .nh-empty { border: 0; border-radius: 0; padding: clamp(20px, 2.4vw, 44px) 12px; }
+  .nh-ph > div > :is(h1, h2) { letter-spacing: .005em; }
+  .nh-ph > div > h1 { font-size: var(--st-fs-title); }
+  .nh-ph > p { font-size: var(--lx-fs-small); line-height: 1.7; color: var(--lx-ink-3); max-width: var(--lx-read); }
+
   /* ---- 2. 殻 ---- */
   /* 題名の帯: 左に行き先の名前（真鍮の小さな字）と中の切り替え、右に探す欄と要対応 */
   .nh-bar { border-bottom: 1px solid var(--lx-line); background: var(--lx-bg-1); }
@@ -177,3 +190,44 @@
   .wk-front { grid-template-columns: minmax(0, 6fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto auto auto; grid-template-areas: "brief latest aside" "fields fields fields" "foot foot foot"; }
   .wk-area-aside .nh-hot { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- 4. 探す ---- */
+@media (min-width: 1024px) {
+  .nh-find { max-width: none; padding: clamp(18px, 1.6vw, 34px) var(--lx-pad) 48px; }
+  .nh-find > header h1 { font-size: var(--lx-fs-h1); }
+  /* 結果: 語を大きく。記事（主）の右に物と資料。面を持つのは記事の一覧だけ */
+  .nh-find-q { margin-top: 10px; font-size: var(--lx-fs-body); color: var(--lx-ink-3); }
+  .nh-find-q > b { font-size: var(--st-fs-head); font-weight: 700; letter-spacing: -.01em; color: var(--lx-ink); margin-right: 6px; }
+  .nh-find:not([data-desk]) > header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .nh-find-group > div:first-child { align-items: center; gap: 12px; }
+  .nh-find-group > div:first-child::after { content: ""; flex: 1; border-top: 1px solid var(--lx-line); }
+  .nh-find-group > div:first-child > h2 { font-size: var(--lx-fs-micro); font-weight: 600; letter-spacing: .16em; color: var(--lx-metal); }
+  /* 探す前の机: 大きな見出しと、探す手がかりの 3 列 */
+  .nh-find[data-desk] > header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .nh-desk.lx-board { padding: 0; }
+  .nh-desk-hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--lx-gap) calc(var(--lx-gap) * 2); align-items: end; padding: clamp(8px, 2vh, 28px) 0 clamp(8px, 1.4vh, 20px); }
+  .nh-desk-hero > div:first-child { display: grid; gap: 16px; justify-items: start; }
+  .nh-desk-side { display: grid; gap: 14px; }
+  .nh-desk-ask { display: flex; align-items: center; gap: 12px; width: min(100%, 640px); min-height: 52px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--lx-line-2); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2); color: var(--lx-ink-3); font-size: 14.5px; text-align: left; cursor: text; transition: border-color var(--lx-t1), transform var(--lx-t1) var(--lx-ease); }
+  .nh-desk-ask:hover { border-color: var(--lx-accent); transform: translateY(-1px); }
+  .nh-desk-ask > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nh-desk-ask > svg { color: var(--lx-accent); flex: none; }
+  .nh-desk-t { font-size: clamp(30px, 2.5vw, 52px); font-weight: 700; line-height: 1.2; letter-spacing: -.01em; color: var(--lx-ink); }
+  .nh-desk-d { font-size: var(--lx-fs-body); line-height: 1.8; color: var(--lx-ink-2); max-width: var(--lx-read); }
+  .nh-desk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+  .nh-desk-row > .lx-eyebrow { flex-basis: 100%; margin-bottom: 2px; }
+  .nh-word { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border-radius: var(--lx-r-ctl); font-size: 13px; color: var(--lx-ink); box-shadow: inset 0 0 0 1px var(--lx-line-2); transition: box-shadow var(--lx-t1), color var(--lx-t1), transform var(--lx-t1) var(--lx-ease); }
+  .nh-word:hover { box-shadow: inset 0 0 0 1px var(--lx-accent); color: var(--lx-accent-ink); transform: translateY(-1px); }
+  .nh-word > i { width: 7px; height: 7px; border-radius: 50%; }
+  .nh-desk-none { font-size: var(--lx-fs-body); line-height: 1.8; color: var(--lx-ink-3); }
+  .nh-hot[data-cols="thing"] a { grid-template-columns: 22px minmax(0, 1fr) auto auto; }
+  .nh-evs { list-style: none; margin: 0; padding: 0; display: grid; }
+  .nh-evs a { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: center; padding: 9px 6px; border-radius: 8px; transition: background var(--lx-t1); }
+  .nh-evs li + li a { box-shadow: 0 -1px 0 var(--lx-line); }
+  .nh-evs a:hover { background: color-mix(in srgb, var(--lx-ink) 5%, transparent); }
+  .nh-evs b { display: grid; justify-items: center; font-size: 22px; font-weight: 300; line-height: 1; letter-spacing: -.02em; color: var(--lx-ink); }
+  .nh-evs b small { font-size: 10px; font-weight: 500; letter-spacing: .08em; color: var(--lx-ink-3); margin-top: 3px; }
+  .nh-evs .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13.5px; font-weight: 550; line-height: 1.5; }
+  .nh-evs .m { display: block; margin-top: 2px; font-size: 11px; color: var(--lx-ink-3); }
+}
+@media (min-width: 2200px) { .nh-desk > .lx-span-4 .nh-hot, .nh-desk > .lx-span-4 .nh-evs { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--lx-gap); } }

@@ -94,7 +94,7 @@ export function PageHeader({ title, lead, back, actions, children, titleTestId, 
 }) {
   const H = level === 1 ? "h1" : "h2";
   return (
-    <header className="min-w-0">
+    <header className="nh-ph min-w-0">
       {back && <Link to={back.to} className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-xs font-medium text-accent-700 hover:bg-accent-600/10 dark:text-accent-300"><span aria-hidden>←</span>{back.label}</Link>}
       <div className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2">
         <H className={`min-w-0 flex-1 break-words font-bold leading-tight tracking-tight ${level === 1 ? "text-2xl" : "text-lg"}`} data-testid={titleTestId}>{title}</H>
@@ -145,7 +145,7 @@ export function Segmented<T extends string | number>({ value, onChange, items, l
     <div role="radiogroup" aria-label={label} data-testid={testId} className={`flex gap-1.5 ${rail ? "nh-rail -m-1 overflow-x-auto p-1" : "flex-wrap"} ${className}`}>
       {items.map(([id, text]) => (
         <button key={String(id)} type="button" role="radio" aria-checked={value === id} onClick={() => onChange(id)}
-          className={`nh-press min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-xs transition-colors ${stretch ? "flex-1" : ""} ${value === id
+          className={`nh-press nh-pick min-h-11 shrink-0 whitespace-nowrap rounded-full border px-3.5 text-xs transition-colors ${stretch ? "flex-1" : ""} ${value === id
             ? "border-accent-600 bg-accent-600 font-semibold text-white shadow-sm shadow-accent-600/30 dark:border-accent-500 dark:bg-accent-500"
             : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-500"}`}>{text}</button>
       ))}
@@ -154,7 +154,7 @@ export function Segmented<T extends string | number>({ value, onChange, items, l
 }
 
 // ---- 札（押すと別のページへ） ----
-export const chip = "nh-press inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-3.5 text-xs font-medium hover:border-accent-600 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-accent-400 dark:hover:text-accent-300";
+export const chip = "nh-press nh-chip inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-zinc-300 bg-white px-3.5 text-xs font-medium hover:border-accent-600 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-accent-400 dark:hover:text-accent-300";
 export function ChipLink({ to, children, count, color, testId, title }: { to: string; children: ReactNode; count?: ReactNode; color?: string; testId?: string; title?: string }) {
   return (
     <Link to={to} data-testid={testId} title={title} className={chip}>
@@ -210,7 +210,7 @@ function Constellation() {
 /** まだ何も無いときの表示。何が起きると埋まるか・次に何をすればよいかを 1〜2 行で。 */
 export function EmptyState({ title, hint, action, testId }: { title: ReactNode; hint?: ReactNode; action?: ReactNode; testId?: string }) {
   return (
-    <div data-testid={testId} className="rounded-3xl border border-dashed border-zinc-300 px-5 py-8 text-center dark:border-zinc-700">
+    <div data-testid={testId} className="nh-empty rounded-3xl border border-dashed border-zinc-300 px-5 py-8 text-center dark:border-zinc-700">
       <Constellation />
       <p className="mt-3 text-sm font-semibold text-zinc-800 dark:text-zinc-100">{title}</p>
       {hint && <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">{hint}</p>}
@@ -222,7 +222,7 @@ export function EmptyState({ title, hint, action, testId }: { title: ReactNode; 
 // ---- 一覧（行）----
 /** 1 つの枠の中に ListRow を積む（カード 16・影なし・1px の線）。行の間の線は index.css の .nh-row が引く。 */
 export function List({ children, className = "", testId }: { children: ReactNode; className?: string; testId?: string }) {
-  return <div data-testid={testId} className={`overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>{children}</div>;
+  return <div data-testid={testId} className={`nh-list overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>{children}</div>;
 }
 /** 一覧の 1 行（52px 以上）。左に絵（任意）・題・ひとこと・右に値・矢印。to なら Link（onClick は押したときの追加の処理）、onClick だけなら button、どちらも無ければ表示だけ。
  *  tone: alert＝失敗（赤い題）・caution＝注意（橙の題）。色だけに頼らないよう、意味は題の言葉で書く。
