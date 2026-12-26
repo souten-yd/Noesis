@@ -95,19 +95,21 @@ test.describe("画面の軽量化", () => {
 test.describe("画面の統廃合", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("設定の表示: 「動きを減らす」は一覧の 1 か所だけ。古いデザイン専用の項目はエキスパートのときだけ出す", async ({ page }) => {
+  test("設定の表示: 「動きを減らす」は表示の画面の 1 か所だけ。古いデザイン専用の項目はエキスパートのときだけ出す", async ({ page }) => {
     await mockApi(page, newState());
+    await page.goto("/settings");
+    await expect(page.getByTestId("reduce-motion")).toHaveCount(0);
     await openSetting(page, "display");
     await expect(page.getByLabel("文字の大きさ")).toBeVisible();
     await expect(page.getByText("画像を出す")).toBeVisible();
-    await expect(page.getByText("動きを減らす")).toHaveCount(0);
+    await expect(page.getByTestId("reduce-motion")).toHaveCount(1);
     await expect(page.getByText("テロップを出す")).toHaveCount(0);
     await expect(page.getByLabel("アクセント色")).toHaveCount(0);
     await expertOn(page);
     await openSetting(page, "display");
     await expect(page.getByText("テロップを出す")).toBeVisible();
     await expect(page.getByLabel("アクセント色")).toBeVisible();
-    await expect(page.getByText("動きを減らす")).toHaveCount(0);
+    await expect(page.getByTestId("reduce-motion")).toHaveCount(1);
   });
 
   test("ルートマップ: 流れの段 × 通り道の表で全体が見え、行を押すとその段だけ・語で絞れる", async ({ page }) => {

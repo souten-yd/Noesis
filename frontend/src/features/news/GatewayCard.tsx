@@ -38,7 +38,7 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
           onClick={() => test.mutate(value.base_url.trim(), { onSuccess: (r) => { setResult(r); qc.setQueryData(["gateway-models"], r.models); }, onError: fail })} className={ghost}>{test.isPending ? "試しています…" : "接続を試す"}</button>
         {result && (
           <p role="status" data-testid="gateway-result" className={`num text-xs font-medium ${result.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
-            {result.ok ? `つながりました（${result.ms} ms・モデル ${result.models.length} 件。使うモデルは上の「AONEXIS のモデル」で選びます）` : `つながりません: ${result.error}`}
+            {result.ok ? `つながりました（${result.ms} ms・モデル ${result.models.length} 件。使うモデルは上の「AONEXIS のモデル」で選びます${value.enabled ? "" : "（「どの AI を使うか」で AONEXIS を使う行き先にすると欄が出ます）"}）` : `つながりません: ${result.error}`}
           </p>
         )}
       </div>

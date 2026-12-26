@@ -45,7 +45,7 @@ for (const vp of SIZES) {
         await expect(page.getByTestId("peer-howto-lead")).toContainText("この機械は「受け取る」側");
         await expect(page.getByTestId("peer-howto-give")).toHaveCount(0);
         await expect(page.getByTestId("peer-howto-where")).toContainText("つなぐ番号を出す");
-        await expect(page.getByTestId("peer-howto-where")).toContainText("機密・金庫");
+        await expect(page.getByTestId("peer-howto-where")).toContainText("機密・守る資料の金庫");
         await expect(page.getByTestId("peer-pair-form")).toBeVisible();
         await expectNoHorizontalOverflow(page);
         await shot(page, `peer-howto-empty-${vp.name}-${scheme}`);

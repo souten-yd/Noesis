@@ -33,7 +33,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| 収集と取得先の管理（`collect`） | `/sources` | 24 | 29 | 35 | 5 | 0 | 5 |
+| 収集と取得先の管理（`collect`） | `/sources` | 24 | 29 | 35 | 7 | 0 | 5 |
 | LLM の入口（`llm`） | - | 1 | 7 | 12 | 0 | 0 | 4 |
 | 設定（`settings`） | `/settings`<br>`/settings/:item` | 2 | 9 | 14 | 4 | 0 | 0 |
 | 診断（`diagnostics`） | `/diagnostics` | 8 | 12 | 13 | 10 | 0 | 2 |
@@ -191,7 +191,7 @@
 - API（24 本）: `/connectors`（1）、`/connectors/promotion`（1）、`/connectors/sitemap`（2）、`/connectors/{cid}`（4）、`/documents`（1）、`/documents/metrics`（1）、`/documents/{doc_id}`（2）、`/news/sources`（12）
 - ファイル（29 件）: `backend/noesis/`（21）、`frontend/src/api/`（1）、`frontend/src/features/news/`（6）、`frontend/src/pages/`（1）
 - 試験（backend 35 件）: `test_after_save_background.py`、`test_analysis.py`、`test_arxiv.py`、`test_autoupdate.py`、`test_collect_s1s2.py`、`test_connectors.py`、`test_connectors_v08.py`、`test_db_speed.py`、`test_discovery.py`、`test_events.py`、`test_feed_redirect.py`、`test_fetch_budget.py`、`test_fetch_engine.py`、`test_google_news_dropped.py`、`test_io_minimize.py`、`test_item_read.py`、`test_less_writes.py`、`test_light_save.py`、`test_map_limits.py`、`test_migration.py`、`test_net_pace.py`、`test_news.py`、`test_news_catalog.py`、`test_news_channels.py`、`test_news_images_presets.py`、`test_news_prep_gnews_rank.py`、`test_news_probe.py`、`test_replication.py`、`test_replication_files.py`、`test_retention.py`、`test_search_storage.py`、`test_source_candidates.py`、`test_source_priority.py`、`test_sources_config.py`、`test_writer.py`
-- E2E（5 件）: `connectors.spec.ts`、`look.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`、`sources.spec.ts`
+- E2E（7 件）: `connectors.spec.ts`、`look.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`sources.spec.ts`
 - ルートマップ（5 本）: `ui-api-admin`、`fetch-feeds`、`fetch-bodies`、`fetch-images`、`fetch-probe`
 
 ### LLM の入口（`llm`）
@@ -211,7 +211,7 @@
 - API（2 本）: `/news/settings`（2）
 - ファイル（9 件）: `backend/noesis/`（1）、`frontend/src/api/`（1）、`frontend/src/features/news/`（3）、`frontend/src/features/settings/`（2）、`frontend/src/pages/`（2）
 - 試験（backend 14 件）: `test_ai_tasks.py`、`test_backup.py`、`test_events.py`、`test_item_read.py`、`test_map_limits.py`、`test_measure_connect.py`、`test_migration.py`、`test_news_llm_prep.py`、`test_retention.py`、`test_retrieval.py`、`test_search_storage.py`、`test_station.py`、`test_translate.py`、`test_writer.py`
-- E2E（4 件）: `diagnostics.spec.ts`、`settings-list.spec.ts`、`settings.spec.ts`、`shell.spec.ts`
+- E2E（4 件）: `diagnostics.spec.ts`、`perf-ui.spec.ts`、`settings-list.spec.ts`、`shell.spec.ts`
 
 ### 診断（`diagnostics`）
 

@@ -105,6 +105,7 @@ for (const vp of SIZES) {
         state.prefs.ui.expert = true;
         await mockApi(page, state);
         await openSetting(page, "ai");
+        await page.getByTestId("ai-route-aonexis_first").click();      // AONEXIS を使う行き先のときに、上に「AONEXIS のモデル」の欄が出る
         const card = page.locator("section", { has: page.locator("#news-gateway") });
         await card.getByTestId("gateway-url").fill("http://gateway.example.test:8765/api/v1/llm/v1");
         await card.getByTestId("gateway-test").click();
