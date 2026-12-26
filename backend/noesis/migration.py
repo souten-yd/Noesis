@@ -58,12 +58,12 @@ SECRET_FILES = ("secret.key", "secrets.json")
 
 # data_dir 直下の名前の表: 名前 → (移すか, 理由)。docs/ARCHITECTURE.md 14.5 の表と同じ（試験が突き合わせる）。
 TOP: dict[str, tuple[bool, str]] = {
-    "auth.sqlite3": (True, "利用者・API トークン・つないだ ControlDeck の記録（sessions は写しから消す）"),
+    "auth.sqlite3": (True, "利用者・API トークン・つないだ AONEXIS の記録（sessions は写しから消す）"),
     "secret.key": (True, "暗号化の鍵（秘密。「鍵を含めない」では外す）"),
     "secrets.json": (True, "暗号化した秘密（OpenRouter の鍵など。鍵が無いと読めない。「鍵を含めない」では外す）"),
     "update-settings.json": (True, "更新の確認の設定（利用者の設定）"),
     "news": (True, "記事 DB（news.sqlite3）と設定・取得先・取得の状態などの JSON"),
-    "artifacts": (True, "ControlDeck から受け取った画像"),
+    "artifacts": (True, "AONEXIS から受け取った画像"),
     "knowledge": (True, "知識の分野の DB（分野ごとの index.sqlite3・body.sqlite3。金庫の分野を含む）と分野の設定（shards.json）。世代のバックアップの対象（2026-12-04 から。それまで移行・書き出しから漏れていた）"),
     "hub.json": (False, "待ち受けの host・port（機械ごとに違う）"),
     "setup-token.txt": (False, "最初の管理者を作る一回限りの番号（その機械だけのもの）"),

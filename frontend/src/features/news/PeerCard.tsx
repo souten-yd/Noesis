@@ -60,7 +60,7 @@ export function PeerCard() {
             </section>
           )}
           {!hasData && items !== undefined && (
-            <p className="text-xs text-zinc-500" data-testid="peer-howto-where">番号の出し方: データのある機械の Noesis で、設定の「同期（QNAP の Noesis）」を開き、「つなぐ番号を出す」を押します（「ControlDeck とつなぐ」の画面でも同じです）。つなぐ相手に許す範囲（機密・金庫）も、その機械の同じ欄にあります。</p>
+            <p className="text-xs text-zinc-500" data-testid="peer-howto-where">番号の出し方: データのある機械の Noesis で、設定の「同期（QNAP の Noesis）」を開き、「つなぐ番号を出す」を押します（「AONEXIS とつなぐ」の画面でも同じです）。つなぐ相手に許す範囲（機密・守る資料の金庫）も、その機械の同じ欄にあります。</p>
           )}
           <h3 className="text-xs font-semibold" data-testid="peer-howto-take">{hasData || items === undefined ? "2. 受け取る機械で URL と番号を入れる（もう片方の機械の画面）" : "受け取る機械で URL と番号を入れる（この機械）"}</h3>
           {pairForm}
@@ -89,7 +89,7 @@ export function PeerCard() {
               <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={ps.sync_load} onChange={(e) => patch({ sync_load: e.target.checked })} />相手の負荷の記録を写す</label>
               <label className="block font-medium">同期の間隔（分）<input type="number" min={1} max={1440} className={`${field} ml-2 w-24`} defaultValue={ps.interval_minutes} onBlur={(e) => { const v = Number(e.target.value); if (v >= 1 && v <= 1440 && v !== ps.interval_minutes) patch({ interval_minutes: v }); }} /></label>
               <div>
-                <p className="font-medium">写す知識の分野（金庫の分野は、相手が許した接続だけで届きます）</p>
+                <p className="font-medium">写す知識の置き場（守る資料（金庫）は、相手が許した接続だけで届きます）</p>
                 <ul className="mt-1 grid gap-x-4 sm:grid-cols-2" data-testid="peer-shards">
                   {shards.map((s) => (
                     <li key={s.id}><label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={ps.shards.includes(s.id)} onChange={(e) => patch({ shards: e.target.checked ? [...ps.shards, s.id] : ps.shards.filter((x) => x !== s.id) })} />{s.label}{s.vault ? "（金庫）" : ""}</label></li>
@@ -109,8 +109,8 @@ export function PeerCard() {
         <div role="dialog" aria-modal="true" aria-label="つなぎを解く" data-testid="peer-confirm" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
           <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
             <p className="text-sm font-semibold">相手とのつなぎを解きますか</p>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-500">この Noesis のトークンを消します（相手側のトークンの取り消しは、相手の「ControlDeck とつなぐ」の一覧で）。知識の分野へ写した文書は残ります。</p>
-            <label className="mt-2 flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />写した記事・物・負荷の記録も消す</label>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-500">この Noesis のトークンを消します（相手側のトークンの取り消しは、相手の「AONEXIS とつなぐ」の一覧で）。知識の置き場へ写した文書は残ります。</p>
+            <label className="mt-2 flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-check checked={purge} onChange={(e) => setPurge(e.target.checked)} />写した記事・物・負荷の記録も消す</label>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={ghost} onClick={() => setConfirm(false)}>やめる</button>
               <button type="button" className={primary} disabled={unpair.isPending} onClick={() => unpair.mutate(purge, { onSuccess: () => { setConfirm(false); toast("つなぎを解きました", "success"); }, onError: fail })}>解く</button>

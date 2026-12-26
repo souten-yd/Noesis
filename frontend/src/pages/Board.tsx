@@ -250,11 +250,19 @@ export default function BoardPage() {
   const items = FILTERS.map(([id, label]) => [id, fc ? `${label} ${fc[id]}` : label] as const);
   const openRow = th.data?.threads.find((t) => t.key === open);
   return (
-    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6 @min-[960px]:max-w-6xl" data-testid="board-page">
+    <div className="nh-page nh-boardpage pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6 @min-[960px]:max-w-6xl" data-testid="board-page">
       <PageHeader title="掲示板" lead="機械と AI がやり取りする板です。普段は何もしなくて構いません。人の答えが要るものだけ、ここに出ます。" />
       {ov.isLoading && <LoadingRows rows={3} className="h-20" />}
       {ov.isError && <ErrorNote onRetry={() => void ov.refetch()}>掲示板を読み込めませんでした（管理者でログインしているか確かめてください）。</ErrorNote>}
       {o && !o.primary && <p role="status" className="rounded-xl bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-300" data-testid="board-replica">この Noesis は写しです。読むだけで、答える・閉じる操作は正本で行います。</p>}
+      {o && (
+        <dl className="nh-statstrip nh-pc-only" data-span aria-hidden data-alert={needs > 0 || undefined}>
+          <div><dt>要対応</dt><dd className="num">{needs}</dd></div>
+          <div><dt>終わっていない仕事</dt><dd className="num">{o.tasks.length}</dd></div>
+          <div><dt>開発ごとの会話</dt><dd className="num">{fc ? fc[""] : "—"}</dd></div>
+          <div><dt>書き込みの総数</dt><dd className="num">{o.health.posts.toLocaleString()}</dd></div>
+        </dl>
+      )}
       {o && (
         <Card id="board-needs" title="要対応" hint={needs ? "人にしか答えられないものと、止まっている仕事です。" : undefined}>
           {needs === 0 && <p role="status" data-testid="board-ok" className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300"><span aria-hidden className="nh-live text-emerald-500" />いま対応が要ることはありません</p>}

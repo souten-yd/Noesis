@@ -14,7 +14,7 @@ const pct = (n: number | null | undefined) => (n == null ? "—" : `${n.toFixed(
 
 function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section id={id} data-testid={id} className="min-w-0 scroll-mt-4 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-5">
+    <section id={id} data-testid={id} className="nh-an-sec min-w-0 scroll-mt-4 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-5">
       <h2 className="flex items-center gap-2 text-base font-bold"><span aria-hidden className="h-4 w-1 rounded-full bg-accent-500" />{title}</h2>
       {hint && <p className="mb-2 mt-0.5 text-xs text-zinc-500">{hint}</p>}
       <div className="mt-2 min-w-0">{children}</div>
@@ -25,7 +25,7 @@ function Section({ id, title, hint, children }: { id: string; title: string; hin
 /** 数字の札。大きな数字・単位は小さく・右上に変化（矢印と色）。 */
 function Stat({ label, value, unit, sub, id, delta }: { label: string; value: string; unit?: string; sub?: string; id: string; delta?: React.ReactNode }) {
   return (
-    <div data-testid={id} className="nh-lift min-w-0 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-4">
+    <div data-testid={id} className="nh-an-stat nh-lift min-w-0 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900 md:p-4">
       <div className="text-xs text-zinc-500">{label}</div>
       <div className="mt-1.5 flex min-w-0 flex-wrap items-end justify-between gap-x-2 gap-y-1">
         <div className="num text-[1.75rem] font-bold leading-none tracking-tight">{value}{unit && <span className="ml-1 text-sm font-semibold text-zinc-500"> {unit}</span>}</div>
@@ -43,7 +43,7 @@ function Cards({ f }: { f: Filters }) {
   const d = o.data;
   const ratio = d.ratio_24h;
   return (
-    <div className="nh-stagger grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="cards">
+    <div className="nh-an-stats nh-stagger grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="cards">
       <Stat id="card-today" label="今日の記事" value={num(d.today)} unit="件" sub={d.unsaved > 0 ? `ほか未保存 ${d.unsaved} 件（数えていません）` : `直近 24 時間 ${num(d.last24h)} 件`} />
       <Stat id="card-indep" label="独立した記事" value={num(d.today_indep)} unit="件" sub="近い重複を除いた今日の数" />
       <Stat id="card-events" label="独立した出来事" value={d.independent_events_24h == null ? "—" : num(d.independent_events_24h)} unit={d.independent_events_24h == null ? undefined : "件"}
@@ -326,9 +326,9 @@ export default function AnalyticsPage() {
   }, [hash]);
   const f: Filters = { kind, lang };
   return (
-    <div className="nh-page mx-auto min-w-0 max-w-[1400px] space-y-4 p-2 md:p-6" data-testid="analytics-page">
+    <div className="nh-page nh-an mx-auto min-w-0 max-w-[1400px] space-y-4 p-2 md:p-6" data-testid="analytics-page">
       <PageHeader title="話題の動き" lead="1 日に集まる記事を、数字とグラフで見ます（LLM は使いません。保存した記事の集計だけ）。" />
-      <div className="flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" data-testid="filters">
+      <div className="nh-anbar flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900" data-testid="filters">
         <Seg label="期間" value={range} onChange={setRange} items={RANGES} testId="filter-range" rail />
         <Seg label="分類" value={kind} onChange={setKind} items={[["", "すべての分類"], ...((flt.data?.kinds ?? []).map((k) => [k.id, k.label] as [string, string]))]} testId="filter-kind" rail />
         <Seg label="言語" value={lang} onChange={setLang} items={[["", "すべての言語"], ["ja", "日本語"], ["en", "英語"]]} testId="filter-lang" rail />
@@ -339,7 +339,7 @@ export default function AnalyticsPage() {
       <Hot f={f} />
       <ExpertBlock testId="sources-expert"><SourcesPanel f={f} range={range} /></ExpertBlock>
       <ComparePanel f={f} />
-      <div className="grid gap-2 md:grid-cols-2">
+      <div className="nh-an-links grid gap-2 md:grid-cols-2">
         <Link to="/map" data-testid="map-link" className="nh-lift block min-w-0 rounded-3xl border border-zinc-200 bg-white p-4 hover:border-accent-600 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-sm font-bold">知識の地図 →</h2>
           <p className="mt-1 text-xs text-zinc-500">物（モデル・会社・技術）のつながりを地図で見る。点を選ぶとカード、周りから段階的に広げる</p>

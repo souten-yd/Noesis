@@ -64,7 +64,7 @@ async def sitemap_probe(body: SitemapProbeIn, user: User = Depends(require_admin
     except sources.ConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if rest.blocks_fetch():
-        raise HTTPException(status_code=409, detail="お休みモードのため調べません")
+        raise HTTPException(status_code=409, detail="ディスクを休ませる時間のため調べません")
     try:
         rules = await _robots_rules(url)
     except RobotsUnavailable:

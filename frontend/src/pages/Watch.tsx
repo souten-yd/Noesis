@@ -60,7 +60,7 @@ export default function WatchPage() {
   const found = useEntities({ q: dq, type: "", days: 0, sort: "count" }, true, dq.trim() !== "");
   const watched = new Set((watch.data?.items ?? []).map((w) => w.entity.id));
   return (
-    <div className="nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="watch-page">
+    <div className="nh-page nh-watch mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="watch-page">
       <PageHeader title="見張り" lead="見張る物を足すと、前に見てから新しくなった主張・数値・関係・版・出来事・変化点を集めます（AI の解説は付けません。主張は AI の取り出しです）。「見た」を押すと、そこから先の差になります。" />
       <Card id="watch-add" title="見張る物を足す">
         <label className="block text-xs text-zinc-500" htmlFor="watch-q">物の名前</label>

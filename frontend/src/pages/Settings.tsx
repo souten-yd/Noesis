@@ -1,23 +1,21 @@
-import type { ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { AI_ROUTES, useAi } from "../api/ai";
 import { useLink } from "../api/link";
-import { DEFAULT_PREFS, useNewsChannels, useNewsPrefs, useNewsSettings, useNewsSources, useSavePrefs, type NewsPrefs } from "../api/news";
+import { DEFAULT_PREFS, useManageList, useNewsChannels, useNewsPrefs, useNewsSettings, useNewsSources } from "../api/news";
 import { usePeer } from "../api/peer";
 import { useUpdate } from "../api/update";
-import { List, ListRow, PageHeader, Segmented } from "../components/ui";
+import { List, ListRow, PageHeader } from "../components/ui";
 import { GROUPS, ITEMS, itemPath, type SettingItem } from "../features/settings/items";
-import { AttentionCard, ExpertCard } from "../features/ui/ShellSettings";
+import { AttentionCard, ExpertRow, ThemeRow } from "../features/ui/ShellSettings";
 import { useExpert } from "../features/ui/useUiPrefs";
-import { useTheme, type Theme } from "../stores";
 
-const THEMES: [Theme, string][] = [["system", "自動"], ["light", "ライト"], ["dark", "ダーク"]];
 const FONT_SIZE = { s: "小", m: "ふつう", l: "大" } as const;
 
-function Group({ title, expert = false, children }: { title: string; expert?: boolean; children: ReactNode }) {
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} data-testid={`settings-group-${title}`} className="space-y-1.5">
-      <h2 className="flex items-center gap-2 px-1 text-[13px] font-semibold text-zinc-500">{title}{expert && <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[10px] font-medium dark:border-zinc-700">エキスパート</span>}</h2>
+      <h2 className="px-1 text-[13px] font-semibold text-zinc-500">{title}</h2>
       <List>{children}</List>
     </section>
   );
@@ -27,7 +25,7 @@ function Group({ title, expert = false, children }: { title: string; expert?: bo
 function useValues(): Record<string, ReactNode> {
   const prefs = useNewsPrefs().data ?? DEFAULT_PREFS;
   const channels = useNewsChannels().data;
-  const sources = useNewsSources().data?.sources;
+  const sources = useManageList().data?.items;      // 取得先の管理と同じ数（status の sources は起動後に取りに行った分だけ）
   const settings = useNewsSettings().data?.settings;
   const link = useLink(false).data;
   const peer = usePeer().data;
@@ -46,40 +44,64 @@ function useValues(): Record<string, ReactNode> {
   };
 }
 
-/** 設定の一覧。「普段」の 5 つのまとまり（表示・読むもの・AI・つなぐ・アプリ）、エキスパートの入・切、エキスパートのまとまり（集める・ためる・調べる）。
+/** PC の入口の「今の様子」: 使っている AI・今日の呼び出し・次の取得・取得先・残す件数・版。押すと、その設定へ。
+ *  どれも、この画面（と殻）がすでに読んでいる query から作る（問い合わせは足さない）。携帯には出さない。 */
+function Now() {
+  const ai = useAi().data;
+  const channels = useNewsChannels().data;
+  const sources = useManageList().data?.items;
+  const status = useNewsSources().data;
+  const update = useUpdate(false).data;
+  const calls = ai ? ai.today.openrouter + ai.today.aonexis : null;
+  const last = status?.last.finished ? new Date(status.last.finished) : null;
+  const next = last && channels ? new Date(last.getTime() + channels.interval_minutes * 60000) : null;
+  const hm = (d: Date) => d.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  const cells: [string, string, ReactNode, string][] = [
+    ["/settings/ai", "使っている AI", ai ? (ai.paused ? "止めています" : AI_ROUTES.find((r) => r.id === ai.route)?.title ?? "—") : "—", ai && !ai.paused ? (ai.route.startsWith("openrouter") ? ai.openrouter.model : ai.aonexis.model) || "" : ""],
+    ["/settings/ai", "今日の呼び出し", calls == null ? "—" : calls.toLocaleString(), ai ? `OpenRouter ${ai.today.openrouter} / ${ai.today.openrouter_limit}・失敗 ${ai.today.failed}` : ""],
+    ["/settings/rest", "次の取得", status?.running ? "取得中" : next ? hm(next) : "—", last ? `前回 ${hm(last)}・${channels?.interval_minutes ?? "—"} 分ごと` : "まだ取得していません"],
+    ["/sources", "取得先", sources ? sources.length.toLocaleString() : "—", channels ? `分野 ${channels.channels.length}` : ""],
+    ["/settings/archive", "残す件数", channels ? channels.archive_keep.toLocaleString() : "—", "上限を超えたら古い順に消します"],
+    ["/settings/update", "版", update ? `v${update.version}` : "—", update?.update_available && update.latest ? `新しい版 v${update.latest.version}` : "最新です"],
+  ];
+  return (
+    <div className="nh-statstrip nh-now nh-pc-only" data-span data-testid="settings-now" aria-label="今の様子" role="group">
+      {cells.map(([to, k, v, sub]) => <Link key={k} to={to}><dl><dt>{k}</dt><dd className="num">{v}</dd></dl>{sub && <small>{sub}</small>}</Link>)}
+    </div>
+  );
+}
+
+/** 設定の一覧。よく変える物（色・エキスパート）と、用事で分けた 5 つのまとまり（読む・AI・つなぐ・時間と保存・このアプリ）。
  *  行を押すと、その項目の画面（/settings/<項目>）か、別のページ（取得先の管理・診断）。 */
 export default function SettingsPage() {
   const { hash } = useLocation();
   const [expert] = useExpert();
   const values = useValues();
-  const prefsQ = useNewsPrefs();
-  const savePrefs = useSavePrefs();
-  const theme = useTheme((s) => s.theme);
-  const setTheme = useTheme((s) => s.setTheme);
   if (hash === "#app-update") return <Navigate to="/settings/update" replace />;      // 前の道（#付き）は新しい道へ
-  const prefs: NewsPrefs = prefsQ.data ?? DEFAULT_PREFS;
-  const setReduceMotion = (on: boolean) => { if (prefsQ.data) savePrefs.mutate({ ...prefs, display: { ...prefs.display, reduce_motion: on } }); };
-  const row = (i: SettingItem) => {
-    const soon = i.id === "assistant";
-    return <ListRow key={i.id} testId={`setting-${i.id}`} title={i.title} hint={i.hint} to={soon ? undefined : itemPath(i)} chevron={!soon}
-      value={soon ? <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[11px] dark:border-zinc-700">準備中</span> : values[i.id]} />;
-  };
-  const groupRows = (id: string) => ITEMS.filter((i) => i.group === id && (expert || !i.expert)).map(row);
-  const display = ITEMS.find((i) => i.id === "display")!;
+  const [find, setFind] = useState("");      // PC の入口だけ: 項目の名前と説明から探す（手元の一覧を絞るだけ。問い合わせはしない）
+  const needle = find.trim().toLowerCase();
+  const shown = ITEMS.filter((i) => expert || !i.expert);
+  const found = needle ? shown.filter((i) => `${i.title} ${i.hint ?? ""}`.toLowerCase().includes(needle)) : [];
+  const row = (i: SettingItem) => <ListRow key={i.id} testId={`setting-${i.id}`} title={i.title} hint={i.hint} to={itemPath(i)} chevron value={values[i.id]} />;
   return (
-    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
+    <div className="nh-page nh-setboard pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
       <PageHeader title="設定" />
+      <label className="nh-set-search" data-span>
+        <span className="sr-only">設定を探す</span>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="設定を探す（例: 翻訳・保存・更新）" data-testid="settings-find" />
+      </label>
+      <Now />
       <AttentionCard />
-      <Group title="表示">
-        <ListRow title="色" value={<Segmented label="テーマ" value={theme} onChange={setTheme} items={THEMES} className="flex-nowrap" />} />
-        {row(display)}
-        <ListRow title="動きを減らす" hint="テロップ・点滅を止めます" value={
-          <input type="checkbox" role="switch" aria-label="動きを減らす" data-testid="reduce-motion" checked={prefs.display.reduce_motion} disabled={!prefsQ.data}
-            onChange={(e) => setReduceMotion(e.target.checked)} className="h-6 w-6" />} />
-      </Group>
-      {GROUPS.filter((g) => !g.expert).map((g) => <Group key={g.id} title={g.title}>{groupRows(g.id)}</Group>)}
-      <ExpertCard />
-      {expert && GROUPS.filter((g) => g.expert).map((g) => <Group key={g.id} title={g.title} expert>{groupRows(g.id)}</Group>)}
+      <section aria-label="すぐ変える" data-testid="settings-quick" className="space-y-1.5">
+        <h2 className="px-1 text-[13px] font-semibold text-zinc-500">すぐ変える</h2>
+        <List><ThemeRow /><ExpertRow /></List>
+      </section>
+      {needle
+        ? <section aria-label="見つかった設定" data-testid="settings-found" data-span className="space-y-1.5">
+            <h2 className="px-1 text-[13px] font-semibold text-zinc-500">見つかった設定（{found.length}）</h2>
+            {found.length > 0 ? <List>{found.map(row)}</List> : <p className="px-1 text-xs text-zinc-500">その語の設定は見つかりません。</p>}
+          </section>
+        : GROUPS.map((g) => <Group key={g.id} title={g.title}>{shown.filter((i) => i.group === g.id).map(row)}</Group>)}
     </div>
   );
 }

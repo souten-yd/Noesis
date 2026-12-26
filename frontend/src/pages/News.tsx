@@ -84,7 +84,7 @@ export default function NewsPage() {
 
   if (oldQ.trim()) return <Navigate to={`/find?q=${encodeURIComponent(oldQ.trim())}`} replace />;
   return (
-    <div className={isWeek ? "mx-auto max-w-[1400px] px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
+    <div className={isWeek ? "wk-page mx-auto max-w-[1400px] px-4 pb-8 pt-3 max-[359px]:px-3 md:px-7 md:pt-6" : "mx-auto max-w-6xl p-2 md:p-6"}>
       <div {...root} data-testid="news-root" data-news-root>
         {isWeek && (
           <WeekBar tab={tab} week={stWeek} onWeek={setStWeek} onRefresh={runRefresh} refreshing={refresh.isPending}
@@ -163,11 +163,11 @@ export default function NewsPage() {
               </div>
             )}
             {archiveList && (
-              <>
-                <button type="button" className="nw-btn" style={{ width: "100%", marginBottom: 8 }} onClick={() => setStarred(true)}>☆ 保存した記事を見る</button>
-                <DigestArchive />
+              <div className="wk-archive">
+                <div><button type="button" className="nw-btn wk-saved" style={{ width: "100%", marginBottom: 8 }} onClick={() => setStarred(true)}>☆ 保存した記事を見る</button>
+                  <DigestArchive /></div>
                 <ArchiveDays onPick={setDate} />
-              </>
+              </div>
             )}
             {!archiveList && (listLoading ? <div className="nw-skel" aria-busy="true" aria-label="読み込み中" /> : listError ? (
               <p role="alert" className="nw-note">記事を読み込めませんでした。</p>
@@ -179,8 +179,8 @@ export default function NewsPage() {
             ) : (
               <>
                 {isWeek ? (
-                  <List testId="article-list" className="md:max-w-3xl">
-                    {list.map((item: NewsItem) => <ArticleRow key={item.id} item={item} field={item.channel ? chById.get(item.channel) : undefined} dimRead={prefs.taste.dim_read} />)}
+                  <List testId="article-list" className="wk-list">
+                    {list.map((item: NewsItem) => <ArticleRow key={item.id} item={item} field={item.channel ? chById.get(item.channel) : undefined} dimRead={prefs.taste.dim_read} thumb={prefs.display.images} />)}
                   </List>
                 ) : <Suspense fallback={skel}><div className="nw-grid">
                   {list.map((item: NewsItem) => <NewsCard key={item.id} item={item} channel={item.channel ? chById.get(item.channel) : channel ? chById.get(channel) : null}

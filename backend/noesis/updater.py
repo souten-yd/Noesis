@@ -626,7 +626,7 @@ def _guard_start(kind: str) -> None:
         raise UpdateError("前の版に戻せるのは QNAP の QPKG だけです")
     if rest.active():
         ends = rest.state().get("ends_at") or ""
-        raise UpdateError("お休みモードの間は更新しません。明けてからにしてください" + (f"（{ends[11:16]} に明けます）" if ends else ""))
+        raise UpdateError("ディスクを休ませる時間の間は更新しません。明けてからにしてください" + (f"（{ends[11:16]} に明けます）" if ends else ""))
     if _S["job"]["phase"] in ("downloading", "verifying", "flushing", "installing"):
         raise UpdateError("いま更新の途中です")
 

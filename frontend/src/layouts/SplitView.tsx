@@ -12,7 +12,7 @@ export const isSplitPath = (path: string) => /^\/(events|entities)(\/|$)/.test(p
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
-export function SplitView({ list, detail, label, emptyTitle, emptyHint }: { list: ReactNode; detail: ReactNode | null; label: string; emptyTitle: string; emptyHint: string }) {
+export function SplitView({ list, detail, label, emptyTitle, emptyHint, overview }: { list: ReactNode; detail: ReactNode | null; label: string; emptyTitle: string; emptyHint: string; /** 何も選んでいないときに右へ出す「まとめ」（無ければ案内だけ） */ overview?: ReactNode }) {
   const listRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
   useEffect(() => {
@@ -33,11 +33,11 @@ export function SplitView({ list, detail, label, emptyTitle, emptyHint }: { list
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div data-testid="split-view" className="flex min-h-0 flex-1 border-t border-zinc-200/80 dark:border-zinc-800/80">
+    <div data-testid="split-view" className="nh-split flex min-h-0 flex-1 border-t border-zinc-200/80 dark:border-zinc-800/80">
       <div ref={listRef} data-testid="split-list" role="region" aria-label={label} title="j / k で前後の行を開けます"
-        className="@container w-[400px] shrink-0 overflow-y-auto overscroll-contain border-r border-zinc-200/80 dark:border-zinc-800/80 min-[1600px]:w-[460px]">{list}</div>
-      <div key={pathname} data-testid="split-detail" className="@container min-w-0 flex-1 overflow-y-auto overscroll-contain">
-        {detail ?? <div className="mx-auto max-w-md p-10"><EmptyState testId="split-empty" title={emptyTitle} hint={emptyHint} /></div>}
+        className="nh-split-list @container w-[400px] shrink-0 overflow-y-auto overscroll-contain border-r border-zinc-200/80 dark:border-zinc-800/80 min-[1600px]:w-[460px]">{list}</div>
+      <div key={pathname} data-testid="split-detail" className="nh-split-detail @container min-w-0 flex-1 overflow-y-auto overscroll-contain">
+        {detail ?? overview ?? <div className="mx-auto max-w-md p-10"><EmptyState testId="split-empty" title={emptyTitle} hint={emptyHint} /></div>}
       </div>
     </div>
   );

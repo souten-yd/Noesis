@@ -52,7 +52,7 @@ async def status_user(request: Request) -> AuthUser:
     if user is None:
         raise HTTPException(status_code=401, detail="トークンが正しくありません（無い・取り消された）")
     if user.scope not in ("peer", "link"):
-        raise HTTPException(status_code=403, detail="つないだ Noesis か ControlDeck のトークンが要ります")
+        raise HTTPException(status_code=403, detail="つないだ Noesis か AONEXIS のトークンが要ります")
     v = request.headers.get("x-noesis-version")
     if v and user.scope == "peer":
         await asyncio.to_thread(sw.note_peer_version, v)

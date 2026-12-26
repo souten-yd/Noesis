@@ -67,7 +67,7 @@ FEATURES: tuple[Feature, ...] = (
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
     _f("find", "探す", "read", "記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う",
-       code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx"]),
+       code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx", _F + "features/find/FindDesk.tsx"]),
     _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics"],
        code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py")]
              + [_F + "pages/Analytics.tsx", _F + "api/analytics.ts", _F + "features/analytics/**"]),
@@ -107,7 +107,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("llm", "LLM の入口", "manage", "LLM の呼び出しの入口（llm.py）・回数の台帳・モデルの順番・ゲートウェイ・ゲートウェイでの取り出し（analysis.py）・評価の CLI", api=["/news/gateway"],
        code=[_B + n for n in ("llm.py", "llm_models.py", "llm_task.py", "llm_try.py", "analysis.py")] + [_N + "GatewayCard.tsx", _N + "AnalysisCard.tsx"]),
     _f("settings", "設定", "manage", "設定の画面・設定の保存（更新・LLM・RAG・お休み・測定値の読む元）", api=["/news/settings"],
-       code=[_B + "settings.py", _F + "pages/Settings.tsx", _F + "pages/SettingsItem.tsx", _F + "features/settings/items.tsx", _F + "features/settings/AiCard.tsx", _F + "api/ai.ts", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
+       code=[_B + "settings.py", _F + "pages/Settings.tsx", _F + "pages/SettingsItem.tsx", _F + "features/settings/items.tsx", _F + "features/settings/AiCard.tsx", _F + "features/settings/saveBar.tsx", _F + "features/settings/draft.ts", _F + "api/ai.ts", _N + "NewsSettings.tsx", _N + "NewsRuntimeSettings.tsx", _N + "settingsUi.tsx"]),
     _f("diagnostics", "診断", "manage", "診断（取得・LLM・保存・検索・更新）・自己点検・診断の束・お休みモード・保守の仕事・ルートマップと機能マップの画面", api=["/diagnostics"],
        code=[_B + n for n in ("diagnostics.py", "diag_router.py", "metrics.py", "logbuf.py", "rest.py", "maintenance.py", "retention.py", "route_map_api.py")]
              + [_F + "pages/Diagnostics.tsx", _F + "api/diag.ts", _F + "features/maps/**", _F + "api/maps.ts"]),
@@ -116,7 +116,7 @@ FEATURES: tuple[Feature, ...] = (
     _f("migration", "データの移行", "manage", "データの書き出し・取り込み（別の機械へ）", api=["/migration"],
        code=[_B + n for n in ("migration.py", "migration_router.py", "portability.py")] + [_F + "api/migration.ts", _N + "MigrationCard.tsx"]),
     _f("backup", "世代のバックアップ", "manage", "日ごと・週ごとの世代を別のディスクへ（sqlite backup API）・戻す（今の状態も 1 世代残す）・月 1 回の戻す試験・診断", api=["/backup"],
-       code=[_B + n for n in ("backup.py", "backup_router.py")]),
+       code=[_B + n for n in ("backup.py", "backup_router.py")] + [_F + "api/backup.ts", _N + "BackupCard.tsx"]),
     # ---------------------------------------------------------------- つなぐ
     _f("link", "ControlDeck とのつなぎ", "link", "つなぐ番号・連携トークン・仕事の列・LAN の発見", api=["/link", "/jobs", "/board", "/ai"],
        code=[_B + n for n in ("link.py", "link_router.py", "ai_tasks.py", "jobs.py", "discovery.py", "board.py", "board_router.py", "board_guard.py", "board_view.py", "board_story.py", "pitfalls.py")] + [_F + "api/link.ts", _F + "api/pitfalls.ts", _F + "pages/Pitfalls.tsx", _N + "LinkCard.tsx", _F + "pages/Board.tsx", _F + "api/board.ts"]),
@@ -134,7 +134,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "memtrim.py", "filecache.py", "timeutil.py", "secretbox.py", "hubconf.py", "cli.py")],
        docs=["ARCHITECTURE.md", "PLAN.md", "HANDOFF.md"]),
     _f("shell", "画面の土台", "core", "画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）",
-       code=[_F + "App.tsx", _F + "routes.ts", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "api/client.ts",
+       code=[_F + "App.tsx", _F + "routes.ts", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "styles/lux.css", _F + "styles/lux-noesis.css", _F + "styles/study.css", _F + "api/client.ts",
              _F + "features/models/**"]),
     _f("maps", "ルートマップ・機能マップ", "core", "情報の伝達ルートと機能の置き場の地図と、関所の検査", api=["/route-map", "/feature-map"],
        code=[_B + n for n in ("route_map.py", "route_verify.py", "feature_map.py")], docs=["ROUTE-MAP.md", "FEATURE-MAP.md"]),

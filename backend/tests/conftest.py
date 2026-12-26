@@ -43,7 +43,9 @@ def isolated_data(tmp_path, monkeypatch):
     from noesis import metrics, rest, store, writer
 
     store.forget_seen()
+    from noesis.knowledge import guard
 
+    guard.clear()      # 「金庫を読んだ」印（この処理の中だけの印）を次の試験へ残さない。残ると、並びしだいで後の試験の LLM の呼び出しが断られる
     rest.invalidate()
     metrics.reset()
     from noesis import politeness

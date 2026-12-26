@@ -173,7 +173,7 @@ export function ChannelSections({ home, prefs, onTopic, onChannel }: { home: New
                 <h2 id={`ch-${section.id}`} className="nw-head nw-sec-title">{section.name}<span className="nw-muted" style={{ fontSize: ".9rem", marginLeft: 10, fontWeight: 400, textTransform: "none", letterSpacing: 0 }}>今週 {section.week} 件</span></h2></div>
               <button type="button" className="nw-more" onClick={() => onChannel(section.id)} aria-label={`${section.name} をすべて見る`}>すべて見る →</button>
             </div>
-            {items.length === 0 ? <p className="nw-empty">語に合う記事がまだありません。設定 → ニュース で語を足せます。</p> : (
+            {items.length === 0 ? <p className="nw-empty">語に合う記事がまだありません。設定の「分野」で語を足せます。</p> : (
               <div className="nw-grid">{items.map((item) => <NewsCard key={item.id} item={item} channel={byId.get(section.id)} hideRemoves dimRead={prefs.taste.dim_read} onTopic={onTopic} />)}</div>
             )}
           </section>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useSaveEntry } from "../settings/saveBar";
 import { Toggle } from "../models/formControls";
 import { useHubSettings, useSaveHubSettings, type HubSettings } from "../../api/auth";
 import { DEFAULT_PREFS, LEGACY_DESIGNS, useNewsChannels, useNewsPrefs, useSaveChannels, useSavePrefs, type ChannelsConfig, type NewsChannel, type NewsDesign, type NewsDisplay, type NewsPrefs, type NewsTaste } from "../../api/news";
@@ -177,7 +178,7 @@ export function DisplayCard() {
         </div>
         <Toggle label="画像を出す" value={d.images} onChange={(v) => display({ images: v })} />
         {/* ここから下は古い 5 つのデザインにだけ効く（新しい「今週」は使わない）。デザインを選べるエキスパートのときだけ出す。
-            「動きを減らす」は設定の一覧の行 1 か所にした（同じスイッチを 2 か所に置かない） */}
+            「動きを減らす」は上の「色と動き」（LookGroup） */}
         {expert && <>
           <div className="grid gap-3 sm:grid-cols-2">
             {SELECT("列数（PC）", d.columns, [["auto", "自動"], ["1", "1 列"], ["2", "2 列"], ["3", "3 列"]], (v) => display({ columns: v }))}
@@ -187,9 +188,6 @@ export function DisplayCard() {
               <button type="button" onClick={() => display({ accent: "" })} disabled={!d.accent} className={ghost}>デザインの色に戻す</button>
             </div>
           </div>
-          <label className="block text-xs text-zinc-500">ホームに出す記事の数（1〜10）
-            <input type="number" aria-label="ホームに出す記事の数" min={1} max={10} value={d.home_items ?? 5}
-              onChange={(e) => { const n = Math.round(Number(e.target.value)); if (n >= 1 && n <= 10) display({ home_items: n }); }} className={`${field} mt-1 w-32`} /></label>
           <div className="grid gap-2 sm:grid-cols-2">
             <Toggle label="ON AIR（モニター）を出す" value={d.onair} onChange={(v) => display({ onair: v })} />
             <Toggle label="テロップを出す" value={d.ticker} onChange={(v) => display({ ticker: v })} />
@@ -228,20 +226,22 @@ export function TasteCard() {
 export function ArchiveCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
-  const toast = useToasts((s) => s.show);
   const canEdit = true;      // Noesisの利用者はすべて管理者
   const [keep, setKeep] = useState("");
   useEffect(() => { if (data) setKeep(String(data.archive_keep)); }, [data]);
+  // 保存は画面の下の帯にまとめる（変えたときだけ帯が出る。自分の「保存」ボタンは持たない）
+  useSaveEntry("news-archive", 0, {
+    dirty: !!data && canEdit && keep !== "" && keep !== String(data.archive_keep), busy: save.isPending,
+    save: async () => { if (data) await save.mutateAsync({ channels: data.channels, archive_keep: Number(keep), interval_minutes: data.interval_minutes }); },
+    reset: () => { if (data) setKeep(String(data.archive_keep)); },
+  });
   if (!data) return null;
-  const commit = () => save.mutate({ channels: data.channels, archive_keep: Number(keep), interval_minutes: data.interval_minutes },
-    { onSuccess: () => toast("保存しました", "success"), onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });
   return (
     <Card id="news-archive" title="アーカイブ" hint="古い記事は消えずに残ります。上限を超えたときだけ、古いものから消します（☆ 保存した記事は消しません）。">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-xs text-zinc-500">残す件数（1,000〜200,000）
           <input type="number" aria-label="残す件数" min={1000} max={200000} step={1000} value={keep} disabled={!canEdit} onChange={(e) => setKeep(e.target.value)} className={`${field} mt-1 w-full`} /></label>
       </div>
-      {canEdit && <button type="button" onClick={commit} disabled={save.isPending} className={primary}>保存</button>}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-500">書き出し</span>
         <a href="/api/v1/news/export?format=json" download className={`${ghost} inline-flex items-center`}>JSON</a>
@@ -266,7 +266,7 @@ export function HubCard() {
     onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error"),
   });
   return (
-    <Card id="news-listen" title="待ち受け" hint="Noesisがつなぎを受ける場所です。変えたあとは再起動で効きます。外のネットワークへ出すときは、逆プロキシと TLS（https）を通してください。">
+    <Card id="news-listen" title="待ち受け" hint="ほかの機器からの接続を受ける場所です。変えたあとは再起動で効きます。外のネットワークへ出すときは、逆プロキシと TLS（https）を通してください。">
       <div className="grid gap-3 sm:grid-cols-2">
         {SELECT("待ち受けるアドレス", draft.host, [["127.0.0.1", "この機器だけ（127.0.0.1）"], ["0.0.0.0", "同じネットワークの機器から（0.0.0.0）"]], (v) => setDraft({ ...draft, host: v }))}
         <label className="block text-xs text-zinc-500">ポート（1024〜65535）
@@ -274,7 +274,7 @@ export function HubCard() {
       </div>
       <label className="block text-xs text-zinc-500">発見の応答の UDP ポート（0 で切。1024〜65535）
         <input type="number" aria-label="発見のポート" min={0} max={65535} value={draft.discovery_port} onChange={(e) => setDraft({ ...draft, discovery_port: Number(e.target.value) })} className={`${field} mt-1 w-40`} /></label>
-      <p className="text-[11px] text-zinc-500">LAN に出しているときだけ、ControlDeck の「探す」に URL を教えます（秘密は出しません）。127.0.0.1 のときは動きません。</p>
+      <p className="text-[11px] text-zinc-500">LAN に出しているときだけ、AONEXIS の「探す」に URL を教えます（秘密は出しません）。127.0.0.1 のときは動きません。</p>
       <Toggle label="https のときだけ cookie を送る（secure）" hint="TLS の後ろで使うときに入れます" value={draft.cookie_secure} onChange={(v) => setDraft({ ...draft, cookie_secure: v })} />
       <button type="button" onClick={commit} disabled={!dirty || save.isPending} className={primary}>保存</button>
     </Card>

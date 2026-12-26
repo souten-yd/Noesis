@@ -79,7 +79,7 @@ export function TranslateCard() {
           <input type="number" min={1000} max={60000} aria-label="本文の翻訳の最大の文字数" value={draft.body_max_chars} onChange={(e) => set({ body_max_chars: num(e.target.value, 1000, 60000, 20000) })} className={`${field} mt-1 w-full`} /></label>
       </div>
       <Toggle label="記事を開いたとき本文を訳せる" value={draft.ondemand} onChange={(on) => set({ ondemand: on })} />
-      <Toggle label="重要な記事の高品質の翻訳を ControlDeck に頼む" hint="仕事（translate_hq）を作ります。ControlDeck が借りたときだけ動きます" value={draft.hq_jobs} onChange={(on) => set({ hq_jobs: on })} />
+      <Toggle label="重要な記事の高品質の翻訳を AONEXIS に頼む" hint="仕事（translate_hq）を作ります。AONEXIS が借りたときだけ動きます" value={draft.hq_jobs} onChange={(on) => set({ hq_jobs: on })} />
       <label className={label}>対訳表（1 行に「英語 = 日本語」。既定: {Object.entries(status.data?.default_glossary ?? {}).slice(0, 4).map(([k, v]) => `${k}→${v}`).join("・")} ほか）
         <textarea aria-label="対訳表" data-testid="tr-glossary" rows={4} value={glossary} onChange={(e) => setGlossary(e.target.value)} spellCheck={false} className={`${field} mt-1 h-auto w-full py-2 font-mono text-xs`} placeholder="prefill = プリフィル" /></label>
       <label className={label}>訳さずそのまま残す語（1 行に 1 語）

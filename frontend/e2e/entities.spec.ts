@@ -69,20 +69,21 @@ for (const vp of SIZES) {
 
       test("設定: 予算と割り当て（合計の検査）・次のモデルと有料の注意", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;
         await mockApi(page, state);
-        await openSetting(page, "llm");
+        await openSetting(page, "ai");
         const budget = page.locator("section", { has: page.locator("#news-budget") });
         await expect(budget.getByTestId("quota-sum")).toContainText("合計 800 / 1 日の上限 800");
         await expect(budget.getByTestId("quota-prep")).toHaveValue("300");
         await budget.getByTestId("quota-prep").fill("350");
         await expect(budget.getByTestId("quota-sum")).toContainText("保存できません");
-        await expect(budget.getByRole("button", { name: "保存" })).toBeDisabled();
+        await expect(page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" })).toBeDisabled();
         await budget.getByTestId("quota-spare").fill("20");
-        await expect(budget.getByRole("button", { name: "保存" })).toBeEnabled();
+        await expect(page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" })).toBeEnabled();
         await budget.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-budget-${vp.name}-${scheme}`);
-        await budget.getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.quota.prep).toBe(350);
         const chain = page.getByTestId("model-chain");
         await chain.getByRole("button", { name: "モデルを足す" }).click();
@@ -93,7 +94,7 @@ for (const vp of SIZES) {
         await chain.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-model-chain-${vp.name}-${scheme}`);
-        await page.locator("section", { has: page.locator("#news-llm") }).getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.fallback_models).toEqual(["vendor/second:free"]);
         expect(state.settings.llm.quota.prep).toBe(350);
         expect(state.unhandled).toEqual([]);
@@ -101,14 +102,16 @@ for (const vp of SIZES) {
 
       test("ゲートウェイ: 接続を試してモデルを選べ、鍵は伏せ字で値が画面に残らない。順番と行き先ごとの成績が出る", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;
         await mockApi(page, state);
-        await openSetting(page, "llm");
+        await openSetting(page, "ai");
+        await page.getByTestId("ai-route-aonexis_first").click();      // AONEXIS を使う行き先のときに、上に「AONEXIS のモデル」の欄が出る
         const card = page.locator("section", { has: page.locator("#news-gateway") });
         await card.getByTestId("gateway-url").fill("http://gateway.example.test:8765/api/v1/llm/v1");
         await card.getByTestId("gateway-test").click();
         await expect(card.getByTestId("gateway-result")).toContainText("つながりました");
         await expect(card.getByTestId("gateway-result")).toContainText("モデル 3 件");
-        await expect(card.locator("#gateway-models option")).toHaveCount(3);
+        await expect(page.locator("#ai-aonexis-model-list option")).toHaveCount(3);      // 候補は「AONEXIS のモデル」の欄に出る
         const keyInput = card.locator('input[name="gateway-key"]');
         await expect(keyInput).toHaveAttribute("type", "password");
         await keyInput.fill("gw-e2e-0123456789");
@@ -120,7 +123,7 @@ for (const vp of SIZES) {
         await card.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-gateway-${vp.name}-${scheme}`);
-        await card.getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect.poll(() => state.settings.llm.gateway.base_url).toContain("gateway.example.test");
         state.gatewayDown = true;
         await card.getByTestId("gateway-test").click();

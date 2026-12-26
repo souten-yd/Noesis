@@ -621,7 +621,7 @@ async def fetch_reddit(sub: str) -> list[dict]:
 
     data = await net.reddit_oauth(f"/r/{quote(sub)}/hot", {"limit": MAX_PER_SOURCE})
     if data is None:
-        raise SkippedSource("Reddit のキーが未設定のため取得しません（設定 → API キー）")
+        raise SkippedSource("Reddit の API キーが無いので取得しません")
     return reddit_items(data, sub)
 
 
@@ -667,7 +667,7 @@ async def fetch_reddit_search(channel: dict) -> list[dict]:
 
     data = await net.reddit_oauth("/search", {"q": " OR ".join(channel["include"][:ch.SEARCH_TERMS]), "sort": "new", "limit": MAX_PER_SOURCE, "type": "link"})
     if data is None:
-        raise SkippedSource("Reddit のキーが未設定のため検索しません（設定 → API キー）")
+        raise SkippedSource("Reddit の API キーが無いので検索しません")
     return tag_search(reddit_items(data, "all"), channel, "reddit")
 
 

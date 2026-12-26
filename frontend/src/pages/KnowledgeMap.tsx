@@ -983,6 +983,7 @@ export default function KnowledgeMapPage() {
   const sameCfg = (a: MapCfg, b: MapCfg) => (Object.keys(a) as (keyof MapCfg)[]).every((k) => a[k] === b[k]);
   const curName = [...BUILTIN, ...presets].find(([, c]) => sameCfg(cfg, c))?.[0];
   const knob = "grid size-9 place-items-center rounded-full border border-zinc-300 bg-white/90 text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
+  const sideTop = useMemo(() => (overview.data ? [...overview.data.nodes].sort((a, b) => b.degree - a.degree).slice(0, 7) : []), [overview.data]);
   const pill = "pointer-events-auto max-w-full rounded-xl border border-zinc-300 bg-white/90 px-2.5 py-1.5 text-[11px] leading-snug text-zinc-700 backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90 dark:text-zinc-200";
 
   return (
@@ -1131,6 +1132,28 @@ export default function KnowledgeMapPage() {
         <p className={`num ${pill}`} data-testid="map-count" role="status">{curName && <span data-testid="map-preset-current" className="font-semibold text-zinc-500 dark:text-zinc-400">{curName} · </span>}点 {counts.n} · 線 {counts.e}{counts.hidden ? `（絞り込みで ${counts.hidden} 本を隠しています）` : ""}
           {view === "overview" && o ? ` · 関係のある物 ${o.totals.with_relations} 件のうち、主要な ${o.totals.shown_nodes} 点${o.truncated ? "（上限で切っています。まとまり・検索で中を開けます）" : ""}` : ""}</p>
       </div>
+
+      {/* PC の広い幅だけ: 何も選んでいないときの脇の案内（すでに読んだ全体の地図から作る。問い合わせは足さない）。地図の大きさは変えず、上に載せる */}
+      {o && o.nodes.length > 0 && view === "overview" && !(sheet && selected) && !panel && (
+        <aside className="nh-map-side" data-testid="map-side" aria-label="地図の案内">
+          <p className="lx-eyebrow">知識の地図</p>
+          <p className="nh-map-side-t">物と物のつながりを、夜空として眺める。</p>
+          <dl className="nh-map-side-stats num">
+            <div><dt>関係のある物</dt><dd>{o.totals.with_relations.toLocaleString()}</dd></div>
+            <div><dt>関係</dt><dd>{o.totals.edges.toLocaleString()}</dd></div>
+            <div><dt>まとまり</dt><dd>{o.communities.length.toLocaleString()}</dd></div>
+          </dl>
+          {o.communities.length > 0 && <section><h2 className="lx-section-h">大きなまとまり</h2>
+            <ul>{o.communities.slice(0, 7).map((c) => (
+              <li key={c.id}><button type="button" data-testid="map-side-group" onClick={() => void openGroup(c.id)}><span>{c.name}</span><span className="num">{c.size}</span></button></li>
+            ))}</ul></section>}
+          <section><h2 className="lx-section-h">つながりの多い物</h2>
+            <ul>{sideTop.map((n) => (
+              <li key={n.id}><button type="button" data-testid="map-side-node" onClick={() => void enterLocal(n.id, 1)}><span>{n.name}</span><span className="num">{n.degree}</span></button></li>
+            ))}</ul></section>
+          <p className="nh-map-side-note">点を押すと、ここにその物の詳細が出ます。</p>
+        </aside>
+      )}
 
       {/* 選んだ物の板（携帯は下・PC は右）。地図を操作できるよう、背景で覆わない */}
       <Sheet open={sheet && !!selected} onClose={() => setSheet(false)} modal={false} testId="map-sheet" title={selected?.name ?? ""}>

@@ -460,7 +460,7 @@ async def link_user(request: Request) -> AuthUser:
     if user is None:
         raise HTTPException(status_code=401, detail="トークンが正しくありません（取り消されたかもしれません）")
     if user.scope != "link":
-        raise HTTPException(status_code=403, detail="つないだ ControlDeck のトークンではありません")
+        raise HTTPException(status_code=403, detail="つないだ AONEXIS のトークンではありません")
     return user
 
 

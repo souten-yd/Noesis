@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useRef, useState } from "react";
 import { Toggle } from "../models/formControls";
 import { useCancelPending, useMakeExport, useMigration, useStage, useUploadArchive, type MigrationInspect, type MigrationUpload } from "../../api/migration";
@@ -44,7 +45,7 @@ export function MigrationCard() {
     <Card id="data-migration" title="データの移行" hint="記事・Things・イベント・地図・分析・知識・翻訳・画像・取得先・設定・利用者を、1 つのファイルにして別の機械へ移します（デスクトップ → QNAP）。待ち受けの設定（host・port）は移しません。">
       <section className="space-y-2" aria-label="書き出し">
         <h3 className="text-xs font-semibold">書き出し</h3>
-        <Toggle label="暗号化の鍵・秘密・API トークンを含める" hint="含めると OpenRouter の鍵や ControlDeck とのつなぎも移ります。ファイルの扱いに注意してください。切にすると、移した先で鍵とつなぎをもう一度設定します" value={secrets} onChange={setSecrets} disabled={make.isPending} />
+        <Toggle label="暗号化の鍵・秘密・API トークンを含める" hint="含めると OpenRouter の鍵や AONEXIS とのつなぎも移ります。ファイルの扱いに注意してください。切にすると、移した先で鍵とつなぎをもう一度設定します" value={secrets} onChange={setSecrets} disabled={make.isPending} />
         <button type="button" data-testid="migration-export" className={primary} disabled={make.isPending} onClick={exportNow}>{make.isPending ? "作っています…（データが大きいと数分かかります）" : "書き出す"}</button>
         <p className="text-xs text-zinc-500">ログインの状態は移しません。翻訳モデル（models/）は大きいので移しません。移した先の設定の「翻訳」で取得し直してください。</p>
       </section>
@@ -62,7 +63,7 @@ export function MigrationCard() {
           <>
             <input ref={file} type="file" accept=".gz,.tgz,application/gzip" aria-label="書き出したファイル" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
             <button type="button" data-testid="migration-pick" className={ghost} disabled={upload.isPending} onClick={() => file.current?.click()}>{upload.isPending ? "送って検査しています…" : "ファイルを選ぶ"}</button>
-            {s && <p className="text-xs text-zinc-500">大きさの上限 {mb(s.max_upload_bytes)}（下の「保存」の設定で変えられます）。</p>}
+            {s && <p className="text-xs text-zinc-500">大きさの上限 {mb(s.max_upload_bytes)}。<Link to="/settings/archive" className="text-accent-700 underline dark:text-accent-300">「保存」で変える ›</Link>（エキスパート）</p>}
           </>
         )}
         {checked && (
@@ -70,7 +71,7 @@ export function MigrationCard() {
             <p className="text-xs font-semibold">検査に通りました。中身は次のとおりです。</p>
             <Contents info={checked.inspect} />
             <p role="alert" className="rounded-lg border border-red-500/40 px-3 py-2 text-xs"><b>いまのデータは退避して、このファイルの中身に置き換わります。</b>置き換えはアプリの再起動のときに行います。</p>
-            <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-4 w-4" />上の内容を確かめました</label>
+            <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-check checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-4 w-4" />上の内容を確かめました</label>
             <div className="flex gap-2">
               <button type="button" data-testid="migration-stage" className={primary} disabled={!agree || stage.isPending} onClick={confirm}>取り込みを予約する</button>
               <button type="button" className={ghost} onClick={() => { setChecked(null); setAgree(false); }}>やめる</button>

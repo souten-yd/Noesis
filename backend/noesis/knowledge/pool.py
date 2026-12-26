@@ -119,14 +119,14 @@ def acquire(shard_id: str, scope: Scope, *, body: bool = False):
     sh = registry.get(shard_id)
     if sh.vault:
         if not scope.vault:
-            raise ShardError("守る資料の分野です。本人のログインか、ControlDeck の連携の鍵（vault）が要ります", 403)
+            raise ShardError("守る資料の分野です。本人のログインか、AONEXIS の連携の鍵（vault）が要ります", 403)
         guard.mark_read()
     if sh.state == "dormant":
-        raise ShardError("その分野は休止中です。設定の「知識の分野」で状態を切り替えてください", 409)
+        raise ShardError("その分野は休止中です。設定 › 時間と保存 › 知識の置き場の分け方で状態を切り替えてください", 409)
     e = _entry(shard_id)
     with e.lock:
         if registry.get(shard_id).state == "dormant":      # 鍵を待つ間に休止にされた
-            raise ShardError("その分野は休止中です。設定の「知識の分野」で状態を切り替えてください", 409)
+            raise ShardError("その分野は休止中です。設定 › 時間と保存 › 知識の置き場の分け方で状態を切り替えてください", 409)
         d = registry.shard_dir(shard_id)
         if e.index is None:
             e.index = shardstore.connect(d / shardstore.INDEX_FILE, shardstore.INDEX_SCHEMA)

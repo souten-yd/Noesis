@@ -1,21 +1,21 @@
 import { Toggle } from "../models/formControls";
 import { useDiagnostics } from "../../api/diag";
 import type { AnalysisSettings } from "../../api/news";
-import { Card, field, primary, ExpertBlock } from "./settingsUi";
+import { Card, field, ExpertBlock } from "./settingsUi";
 
 const label = "block text-xs text-zinc-500";
 const num = (v: string, low: number, high: number, fallback: number) => Math.max(low, Math.min(high, Number(v) || fallback));
 
 /** 分析用の取り出し。普段は入／切と状態だけ見せ、数値の調整はエキスパートの中に畳む（UI は普段使うものだけ）。
  *  ゲートウェイが使えない環境（QNAP など）では働かない。ゲートウェイの前景（チャット・開発）が動いている間は走らず、来たら譲る。 */
-export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, canSave }: {
-  value: AnalysisSettings; onChange: (a: AnalysisSettings) => void; gatewayReady: boolean; disabled: boolean; onSave: () => void; canSave: boolean;
+export function AnalysisCard({ value, onChange, gatewayReady, disabled }: {
+  value: AnalysisSettings; onChange: (a: AnalysisSettings) => void; gatewayReady: boolean; disabled: boolean;
 }) {
   const diag = useDiagnostics();
   const info = diag.data?.llm.analysis;
   const set = (patch: Partial<AnalysisSettings>) => onChange({ ...value, ...patch });
   return (
-    <Card id="news-analysis" title="くわしい分析" hint="ControlDeck のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。ControlDeck のチャット・開発が動いている間は走らず、始まったら譲ります。">
+    <Card id="news-analysis" title="くわしい分析" hint="AONEXIS のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。AONEXIS のチャット・開発が動いている間は走らず、始まったら譲ります。">
       {!gatewayReady && <p className="text-xs text-zinc-500">AONEXIS を使う設定のときだけ働きます（いまは働きません）</p>}
       {info && (
         <p className="num text-xs text-zinc-500" role="status" data-testid="analysis-status">
@@ -46,7 +46,6 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
           <Toggle label="モデルの思考を使う" hint="切（既定）が実測で最良です" value={value.thinking} disabled={disabled} onChange={(on) => set({ thinking: on })} />
         </div>
       </ExpertBlock>
-      <button type="button" onClick={onSave} disabled={!canSave} className={primary}>保存</button>
     </Card>
   );
 }

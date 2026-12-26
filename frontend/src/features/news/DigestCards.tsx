@@ -11,7 +11,7 @@ export function withCitations(text: string, sources: Digest["sources"]): ReactNo
     const m = /^\[(\d{1,3})\]$/.exec(part);
     const src = m ? sources?.find((s) => s.n === Number(m[1])) : undefined;
     if (!src?.url) return <Fragment key={i}>{part}</Fragment>;
-    return <a key={i} href={src.url} title={src.title} {...(external(src.url) ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="nw-cite">{part}</a>;
+    return <a key={i} href={src.url} aria-description={src.title} data-tip={src.title} {...(external(src.url) ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="nw-cite">{part}</a>;
   });
 }
 

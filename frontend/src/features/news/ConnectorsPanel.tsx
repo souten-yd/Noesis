@@ -197,25 +197,25 @@ function ConnectorCard({ c }: { c: Connector }) {
   );
 }
 
-/** 取得先の管理 → connector。収集の種類ごとの入・切・予算・今日の使用・利用条件・鍵、保存の段（L0〜L4）の数、昇格の規則。 */
+/** 取得先の管理 → コネクタ。収集の種類ごとの入・切・予算・今日の使用・利用条件・鍵、保存の段（L0〜L4）の数、昇格の規則。 */
 export function ConnectorsPanel() {
   const q = useConnectors();
   const m = useConnectorMutations();
   const toast = useToasts((s) => s.show);
-  if (q.isError) return <p role="alert" className="text-xs">connector を読み込めませんでした。</p>;
+  if (q.isError) return <p role="alert" className="text-xs">コネクタを読み込めませんでした。</p>;
   if (!q.data) return <p className="text-xs text-zinc-500">読み込んでいます…</p>;
   const d = q.data;
   const total = (tier: string) => Object.values(d.tiers).reduce((n, row) => n + (row[tier] ?? 0), 0);
   const rules: [string, string][] = [["channel", "チャンネルに合う"], ["hot", "ホットトピックを含む"], ["watch", "監視のThingsを含む"], ["surge", "スターの急増"], ["derivative", "監視のモデルの派生版"]];
   return (
-    <section aria-label="connector" className="space-y-3" data-testid="connectors-panel">
+    <section aria-label="コネクタ" className="space-y-3" data-testid="connectors-panel">
       <p className="text-xs leading-relaxed text-zinc-500">
-        収集の種類ごとに、取得の間隔・1 日の件数・1 日の通信量（予算）・鍵・利用条件を持ちます。予算を超えると止まり、診断に出ます。新しい connector は切で始まり、利用条件が未確認のものは確認の明示が要ります。{d.rest && " いまはお休みモードです。"}
+        収集の種類ごとに、取得の間隔・1 日の件数・1 日の通信量（予算）・鍵・利用条件を持ちます。予算を超えると止まり、診断に出ます。新しいコネクタは切で始まり、利用条件が未確認のものは確認の明示が要ります。{d.rest && " いまはディスクを休ませる時間です。"}
       </p>
       <div className="rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-700" data-testid="connector-tiers">
-        <p className="font-semibold">保存の段</p>
+        <p className="font-semibold">保存の段（数が大きいほど、長く・くわしく残します）</p>
         <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">{Object.entries(d.tier_labels).map(([t, l]) => <li key={t}><span className="text-zinc-500">{l}</span> <span className="num font-medium" data-testid={`connector-tier-${t}`}>{total(t).toLocaleString()}</span></li>)}</ul>
-        <p className="mt-2 font-semibold">昇格の規則（L0・L1 → L2。理由と時刻を残します）</p>
+        <p className="mt-2 font-semibold">くわしく残す条件（当てはまった記事を L0・L1 から L2 へ移します。理由と時刻を残します）</p>
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{rules.map(([k, l]) => (
           <label key={k} className="flex min-h-11 items-center gap-1 text-[11px]"><input type="checkbox" checked={Boolean(d.promotion[k])} data-testid={`connector-rule-${k}`}
             onChange={(e) => m.promotion.mutate({ [k]: e.target.checked }, { onError: (er) => toast(er instanceof Error ? er.message : "できませんでした", "error") })} />{l}</label>))}</div>

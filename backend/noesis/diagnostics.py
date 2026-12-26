@@ -122,7 +122,7 @@ def fetch_section(db) -> dict:
                      "conditional": snap["conditional"],
                      "new_7d": news.get(e["key"], 0), "fail_streak": streak, "stalled": bool(problems), "problems": problems,
                      "budget_blocked": bool(budget_problems) and not problems, "budget_problems": budget_problems, "budget_skips_7d": skipped_by_budget,
-                     "fix": "取得先の管理で URL を確かめるか、無効にしてください" if problems else ("設定の connector で 1 日の予算を上げてください" if budget_problems else "")})
+                     "fix": "取得先の管理で URL を確かめるか、無効にしてください" if problems else ("取得先 › コネクタで 1 日の予算を上げてください" if budget_problems else "")})
     rows.sort(key=lambda r: (not r["stalled"], not r["budget_blocked"], r["name"]))
     return {"total": len(rows), "stalled": stalled, "budget_blocked": blocked, "hit_rate": round(hits * 100 / conds) if conds else None, "hits_304": hits, "conditional": conds,
             "backoff": sum(1 for r in rows if r["backoff"]), "sources": rows[:300]}
@@ -305,11 +305,11 @@ def problems(section: dict) -> list[dict]:
     if f["stalled"]:
         out.append({"area": "fetch", "level": "warn", "text": f"取得が止まった可能性のある取得先が {f['stalled']} 件あります"})
     if f.get("budget_blocked"):
-        out.append({"area": "fetch", "level": "warn", "text": f"1 日の予算の上限で見送ったため、新着が取れていない取得先が {f['budget_blocked']} 件あります（取得先の不具合ではありません。設定の connector で予算を上げてください）"})
+        out.append({"area": "connectors", "level": "warn", "text": f"1 日の予算の上限で見送ったため、新着が取れていない取得先が {f['budget_blocked']} 件あります（取得先の不具合ではありません。取得先 › コネクタで予算を上げてください）"})
     if l["prep_enabled"] and not l["key_set"] and not l["gateway"]["enabled"] and l["unprocessed"]:
         out.append({"area": "llm", "level": "warn", "text": "OpenRouter の鍵が未設定のため、下ごしらえが進みません"})
     if l["gateway"]["enabled"] and l["chain"].get("gateway_down_in_seconds") is not None:
-        out.append({"area": "llm", "level": "warn", "text": f"ControlDeck のゲートウェイにつながらないため、あと約 {l['chain']['gateway_down_in_seconds'] // 60 + 1} 分は OpenRouter を使います"})
+        out.append({"area": "llm", "level": "warn", "text": f"AONEXIS のゲートウェイにつながらないため、あと約 {l['chain']['gateway_down_in_seconds'] // 60 + 1} 分は OpenRouter を使います"})
     if l["total"] >= l["daily_limit"]:
         out.append({"area": "llm", "level": "warn", "text": "LLM の 1 日の回数の上限に達しました"})
     for mod in l["models"]:
@@ -334,7 +334,7 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "storage", "level": "error", "text": "ディスクの空きが 1GB を切りました"})
     lk = section.get("link") or {}
     if lk.get("jobs", {}).get("expired"):
-        out.append({"area": "link", "level": "warn", "text": f"ControlDeck が借りた仕事の期限が切れています（{lk['jobs']['expired']} 件。次に借りるとき列に戻ります）"})
+        out.append({"area": "link", "level": "warn", "text": f"AONEXIS が借りた仕事の期限が切れています（{lk['jobs']['expired']} 件。次に借りるとき列に戻ります）"})
     if lk.get("jobs", {}).get("dead"):
         out.append({"area": "link", "level": "warn", "text": f"終わらなかった仕事が {lk['jobs']['dead']} 件あります（試行の上限）"})
     if s["flush_usual_ms"] >= SLOW_FLUSH_MS:      # 2026-12-25: QNAP の 1 回が平均 66 秒になっていたのに、誰も気づけなかった
@@ -379,7 +379,7 @@ def problems(section: dict) -> list[dict]:
         out.append({"area": "peer", "level": "warn", "text": f"正本の Noesis の写しを取り込めません: {p['attention'][:110]}"})
     ob = (p.get("replication") or {}).get("outbox") or {}
     if ob.get("failed"):      # 正本が断った操作（消えた記事への操作・権限の無い操作）。捨てずに残してある
-        out.append({"area": "peer", "level": "warn", "text": f"正本へ送れなかった操作が {ob['failed']} 件あります（捨てずに残しています。設定 → 同期で確かめて消せます）"})
+        out.append({"area": "peer", "level": "warn", "text": f"正本へ送れなかった操作が {ob['failed']} 件あります（捨てずに残しています。設定 › つなぐ › 同期で確かめて消せます）"})
     for line in ((p.get("replication") or {}).get("switch") or {}).get("attention", []):      # 自動の昇格・切り替え・突き合わせの結果の知らせ（段 R3）
         out.append({"area": "peer", "level": "warn", "text": line})
     if p.get("enabled") and p.get("last_error"):

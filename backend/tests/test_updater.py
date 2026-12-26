@@ -319,7 +319,7 @@ def test_rest_mode_blocks_install(client, monkeypatch):
     monkeypatch.setattr(rest, "active", lambda: True)
     monkeypatch.setattr(rest, "state", lambda at=None: {"enabled": True, "active": True, "mode": "stop_all", "start": "01:00", "end": "06:00", "ends_at": "2026-11-25T06:00:00"})
     r = client.post("/api/v1/update/install", json={"version": "0.1.1"})
-    assert r.status_code == 409 and "お休みモード" in r.json()["detail"] and "06:00" in r.json()["detail"]
+    assert r.status_code == 409 and "ディスクを休ませる時間" in r.json()["detail"] and "06:00" in r.json()["detail"]
     assert not (updater.data_dir() / "updates").exists()
 
 

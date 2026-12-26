@@ -9,7 +9,7 @@ const STATE_ITEMS = [["resident", "常駐"], ["index_only", "索引のみ"], ["d
 const num = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("ja-JP"));
 const mb = (b: number | undefined) => (b == null ? "—" : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 
-/** 設定 → 知識の分野。ニュース以外の資料の置き場（分野ごとの DB）を一覧し、状態（常駐・索引のみ・休止）を切り替える。普段は件数と状態だけ。大きさ・開いているか・分野の追加は「詳細（エキスパート）」。
+/** 設定 → 知識の置き場の分け方。ニュース以外の資料の置き場（分野ごとの DB）を一覧し、状態（常駐・索引のみ・休止）を切り替える。普段は件数と状態だけ。大きさ・開いているか・分野の追加は「詳細（エキスパート）」。
  *  守る資料の分野（金庫）には印を付ける（Noesis の外部 LLM に触れない・本人と連携の鍵 vault だけが読める）。 */
 export function KnowledgeCard() {
   const toast = useToasts((s) => s.show);
@@ -21,7 +21,7 @@ export function KnowledgeCard() {
   const s = q.data;
   const change = (sh: Shard, state: ShardState) => { if (state !== sh.state) setState.mutate({ id: sh.id, state }, { onError: fail }); };
   return (
-    <Card id="knowledge-shards" title="知識の分野" hint="ニュース以外の資料（論文・特許・規格・自分のアイデアなど）を、分野ごとの DB に分けて置きます。常駐は常に開き、索引のみは使うときだけ本文を開き、休止は閉じて読み書きを止めます（中身は残ります）。">
+    <Card id="knowledge-shards" title="知識の置き場の分け方" hint="ニュース以外の資料（論文・特許・規格・自分のアイデアなど）を、種類（分野）ごとに別のデータベースに分けて置きます。常駐は常に開き、索引のみは使うときだけ本文を開き、休止は閉じて読み書きを止めます（中身は残ります）。">
       {!s && !q.isError && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {q.isError && <p className="text-xs text-red-600" role="alert">分野の一覧を読めませんでした。</p>}
       {s && (

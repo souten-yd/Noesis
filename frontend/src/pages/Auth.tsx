@@ -4,8 +4,14 @@ import { field, primary } from "../features/news/settingsUi";
 
 function Shell({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
-    <main className="nh-glow safe-top safe-bottom mx-auto flex min-h-full max-w-sm flex-col justify-center p-6">
-      <div className="nh-page">
+    <main className="nh-auth nh-glow safe-top safe-bottom mx-auto flex min-h-full max-w-sm flex-col justify-center p-6">
+      {/* PC だけ: 左に書斎の扉（飾り。読み上げには出さない）。携帯は前のまま */}
+      <aside className="nh-auth-side" aria-hidden>
+        <p className="nh-auth-mark">Noesis</p>
+        <p className="nh-auth-t">集めて、ためて、<br />静かに読む。</p>
+        <ul><li>今週の要点を、一面で</li><li>物と出来事を、つながりで</li><li>手元の機械だけで動く書斎</li></ul>
+      </aside>
+      <div className="nh-page nh-auth-form">
         <p className="text-center text-3xl font-bold tracking-tight" data-testid="brand">Noesis</p>
         <p className="mt-1 text-center text-xs text-zinc-500">集める・ためる・読む</p>
         <div className="mt-6 rounded-3xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">

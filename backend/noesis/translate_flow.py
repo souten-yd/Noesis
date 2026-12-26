@@ -411,7 +411,7 @@ def ondemand(item_id: int) -> dict:
     if cfg["engine"] == "off" or not cfg["ondemand"]:
         raise NotReady("翻訳は切になっています（設定の「翻訳」）")
     if rest.blocks_analysis():
-        raise NotReady("お休みモードの間は翻訳しません")
+        raise NotReady("ディスクを休ませる時間の間は翻訳しません")
     engine = translate.get_engine(cfg)
     if engine is None:
         raise NotReady("翻訳のモデルが入っていません（設定の「翻訳」で取得します）")

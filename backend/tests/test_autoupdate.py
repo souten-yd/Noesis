@@ -67,7 +67,7 @@ def test_blockers_each_reason(monkeypatch):
     assert any("夜" in r for r in autoupdate.blockers())
     idle_everything(monkeypatch)
     monkeypatch.setattr(rest, "active", lambda: True)
-    assert any("お休み" in r for r in autoupdate.blockers())
+    assert any("休ませる時間" in r for r in autoupdate.blockers())
     monkeypatch.undo()
     idle_everything(monkeypatch)
     monkeypatch.setattr(updater, "current_version", lambda: "0.1.0")
@@ -82,7 +82,7 @@ def test_blockers_each_reason(monkeypatch):
     finally:
         analysis._running[0] = False
     monkeypatch.setattr(autoupdate, "_leased_jobs", lambda: 2)
-    assert any("ControlDeck" in r for r in autoupdate.blockers())
+    assert any("AONEXIS" in r for r in autoupdate.blockers())
     monkeypatch.setattr(autoupdate, "_leased_jobs", lambda: 0)
     monkeypatch.setattr(autoupdate, "peer_info", lambda: {"role": "replica", "switching": True, "peer_version": None, "peer_silent_hours": None})
     assert any("同期" in r for r in autoupdate.blockers())

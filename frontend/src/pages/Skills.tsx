@@ -10,16 +10,24 @@ function rate(s: SkillRow) {
   return s.stats.uses === 0 ? "未使用" : r == null ? `${s.stats.uses} 回（結果待ち）` : `${s.stats.uses} 回・失敗 ${Math.round(r * 100)}%`;
 }
 
-/** スキルの台帳の一覧（段 3）。ナビには出さず /skills を直接開く。正本は Noesis の台帳。ここは読むだけ（承認は日々要らない・戻す操作は ControlDeck 側）。 */
+/** スキルの台帳の一覧（段 3）。ナビには出さず /skills を直接開く。正本は Noesis の台帳。ここは読むだけ（承認は日々要らない・戻す操作は AONEXIS 側）。 */
 export default function SkillsPage() {
   const q = useSkills();
   const [open, setOpen] = useState("");
   if (q.isError) return <div className="mx-auto max-w-3xl p-4"><ErrorNote onRetry={() => void q.refetch()}>スキルの台帳を読めません。</ErrorNote></div>;
   const data = q.data;
   return (
-    <div className="mx-auto max-w-3xl space-y-5 p-4 md:p-7" data-testid="skills-page">
+    <div className="nh-ledger nh-skills mx-auto max-w-3xl space-y-5 p-4 md:p-7" data-testid="skills-page">
       <PageHeader title="スキルの台帳" lead={data ? `${data.skills.length} 件・印のあるもの ${data.flagged} 件（直近 ${data.window_days} 日の使用から）` : "読み込み中…"} />
-      {data && !data.migrated && data.skills.length === 0 && <p className="text-sm text-zinc-500" data-testid="skills-empty">まだ台帳に写していません（ControlDeck からの移行が済むと並びます）。</p>}
+      {data && data.skills.length > 0 && (
+        <dl className="nh-statstrip nh-pc-only" aria-hidden>
+          <div><dt>台帳のスキル</dt><dd className="num">{data.skills.length}</dd></div>
+          <div><dt>印のあるもの</dt><dd className="num">{data.flagged}</dd></div>
+          <div><dt>よく失敗する</dt><dd className="num">{data.skills.filter((s) => s.flags.some((f) => f.kind === "often_fails")).length}</dd></div>
+          <div><dt>無効</dt><dd className="num">{data.skills.filter((s) => !s.enabled).length}</dd></div>
+        </dl>
+      )}
+      {data && !data.migrated && data.skills.length === 0 && <p className="text-sm text-zinc-500" data-testid="skills-empty">まだ台帳に写していません（AONEXIS からの移行が済むと並びます）。</p>}
       {data && data.skills.length > 0 && (
         <List testId="skills-list">
           {data.skills.map((s) => (

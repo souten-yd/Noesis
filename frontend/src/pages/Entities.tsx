@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SPLIT, SplitView } from "../layouts/SplitView";
 import { useMediaQuery } from "../layouts/useShellHooks";
 import { useDebounced } from "../lib/useDebounced";
-import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityRow, type EntityType } from "../api/news";
+import { ENTITY_TYPE_LABEL, relativeTime, useEntities, useEntity, type EntityDetail, type EntityRow, type EntityType } from "../api/news";
 import { hoursSince } from "../api/events";
 import { mergeStage, useMergeAction, useMergeCandidates } from "../api/things";
 import { ChipLink, EmptyState, ErrorNote, LoadingRows, Meter, PageHeader, Segmented, TypeBadge, typeColorVars } from "../components/ui";
+import { EntitiesOverview } from "../features/knowledge/Overviews";
 import KnowledgeCard from "../features/knowledge/KnowledgeCard";
 import { Card, field } from "../features/news/settingsUi";
 
@@ -27,7 +28,7 @@ function Row({ e, days, max }: { e: EntityRow; days: number; max: number }) {
   return (
     <li className="min-w-0">
       <Link to={`/entities/${e.id}`} data-testid="entity-row" style={typeColorVars(e.type)} data-kb-row aria-current={cur ? "page" : undefined}
-        className={`nh-lift relative flex h-full min-h-[4.5rem] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border bg-white py-2.5 pl-4 pr-3 hover:border-accent-600 dark:bg-zinc-900 dark:hover:border-accent-400 ${cur ? "border-accent-600 ring-1 ring-accent-600 dark:border-accent-400 dark:ring-accent-400" : "border-zinc-200 dark:border-zinc-800"}`}>
+        className={`nh-lift nh-item relative flex h-full min-h-[4.5rem] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border bg-white py-2.5 pl-4 pr-3 hover:border-accent-600 dark:bg-zinc-900 dark:hover:border-accent-400 ${cur ? "border-accent-600 ring-1 ring-accent-600 dark:border-accent-400 dark:ring-accent-400" : "border-zinc-200 dark:border-zinc-800"}`}>
         <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-[var(--tc)] dark:bg-[var(--tcd)]" />
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 break-words text-sm font-semibold leading-snug">{e.name}</span>
@@ -74,7 +75,7 @@ export default function EntitiesPage() {
   const split = useMediaQuery(SPLIT);
   const { id } = useParams();
   if (!split) return id ? <EntityPage /> : <EntitiesList />;
-  return <SplitView label="物の一覧" list={<EntitiesList pane level={id ? 2 : 1} />} detail={id ? <EntityPage /> : null} emptyTitle="物を選んでください" emptyHint="左の一覧から選ぶと、概要・関係・記事の年表がここに出ます。j / k キーで前後へ移れます。" />;
+  return <SplitView label="物の一覧" list={<EntitiesList pane level={id ? 2 : 1} />} detail={id ? <EntityPage /> : null} overview={<EntitiesOverview />} emptyTitle="物を選んでください" emptyHint="左の一覧から選ぶと、概要・関係・記事の年表がここに出ます。j / k キーで前後へ移れます。" />;
 }
 
 function EntitiesList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 | 2 }) {
@@ -95,7 +96,7 @@ function EntitiesList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 |
           <ChipLink to="/map" testId="things-map-link">知識の地図</ChipLink>
         </p>
       </PageHeader>
-      <div className="space-y-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="nh-filters space-y-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="grid gap-2 sm:grid-cols-3">
           <input type="search" aria-label="Thingsを探す" placeholder="名前で探す" value={q} onChange={(e) => setQ(e.target.value)} className={`${field} h-11 sm:col-span-2`} />
           <select aria-label="種類" value={type} onChange={(e) => setType(e.target.value)} className={`${field} h-11`}>
@@ -132,8 +133,31 @@ export function EntityPage() {
   if (q.isLoading) return <div className="mx-auto max-w-3xl p-3 md:p-6"><LoadingRows rows={4} className="h-24" /></div>;
   if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>そのThingsは見つかりません。<Link to="/entities" className="ml-2 font-semibold underline">Thingsの一覧へ</Link></ErrorNote></div>;
   const d = q.data;
+  return <EntityView d={d} id={id} split={split} />;
+}
+
+/** 物から物へたどった道のり（この画面を開いている間だけ覚える・6 個まで）。PC の 1 件の題の上に、どこから来たかを出す。 */
+const trail: { id: number; name: string }[] = [];
+function useTrail(id: number, name: string) {
+  useEffect(() => {
+    const at = trail.findIndex((t) => t.id === id);
+    if (at >= 0) trail.splice(at);      // 戻ったときは、そこから先を捨てる
+    trail.push({ id, name });
+    if (trail.length > 6) trail.shift();
+  }, [id, name]);
+  const at = trail.findIndex((t) => t.id === id);
+  return at >= 0 ? trail.slice(0, at) : trail.slice(-5);
+}
+
+function EntityView({ d, id, split }: { d: EntityDetail; id: number; split: boolean }) {
+  const came = useTrail(id, d.name);
   return (
-    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
+    <div className="nh-page nh-detail pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="entity-page">
+      {came.length > 0 && (
+        <nav className="nh-trail nh-pc-only" aria-label="たどった道のり" data-span data-testid="entity-trail" key={id}>
+          {came.map((t) => <Link key={t.id} to={`/entities/${t.id}`}>{t.name}</Link>)}<b aria-current="page">{d.name}</b>
+        </nav>
+      )}
       <PageHeader back={split ? undefined : { to: "/entities", label: "Thingsの一覧" }} title={d.name} titleTestId="entity-name">
         <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
           <TypeBadge type={d.type} />{hoursSince(d.last_seen) < 24 && <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><span className="nh-live" />24 時間以内に動き</span>}

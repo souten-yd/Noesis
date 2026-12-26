@@ -732,7 +732,7 @@ Noesis。QPKG（x86_64）・Linux・レスポンシブな画面・iPhone と iPa
 - **API**（`/api/v1/knowledge`）: `GET /shards`（`include_vault`・`detail`）・`POST /search`（読むだけの POST。q・shards・deep〔本体のチャンクも〕・vector〔INT8 の総当たり〕・include_vault）・`GET /documents/{分野}/{id}`・`POST /documents`・`DELETE /documents/{分野}/{id}`（本人のログインか連携の鍵）・`POST /shards`・`PUT /shards/{id}/state`・`PUT /options`（管理者のみ）。**`GET /changes?shard=<分野>`**: 既存の `/changes` と同じ形（cursor・latest・has_more・reset・changes。cursor は分野ごと）で分野の変更を配る。`kind` は `docs`、本体つき、削除は墓標。金庫の分野は include_vault か vault の鍵が要る。
 - **目録 `GET /knowledge/manifest/{分野}`（N4・2026-11-30）**: 文書ごとの id・識別子・中身の指紋 `fp`（種類・題・URL・出どころ・本文・チャンクの sha256。作りは `shardstore.doc_fingerprint`。ControlDeck の `noesis_migrate.fingerprint` と同じ固定値で縛る）・meta の指紋・埋め込みの数・区分を、id の順にページで返す。ControlDeck の移行が件数と中身を照らし合わせ、再開（同じ指紋は送らない）に使う。金庫はスコープが要る。**識別子の落とし穴**: 入口の `kg.normalize_ident` は識別子の中の URL・DOI・arXiv を見つけて別の形へ正規化するので、移行の識別子は `/ : @` を符号化して渡す（実データの写しで 4 件が衝突した）。
 - **N3（PC の写しの ON/OFF と分野の選択）へ渡す口**: ①`GET /knowledge/shards`（分野の一覧・件数・`latest_seq`）で写す分野を選ぶ ②`GET /changes?shard=<分野>&cursor=`（分野ごとに追いつく。`reset` なら全件を取り直す）③書き込みは `POST /knowledge/documents`（同じ内容の再送は `unchanged`。送り待ちの再送に使える）④金庫の分野の写しは連携の鍵に `vault` が要る（`link.allow_vault`）。
-- **画面**: 設定の「知識の分野」（`KnowledgeCard.tsx`）。普段は分野の名前・件数・状態の切り替え・守る資料の印だけ。大きさ・開閉・埋め込みの数・開く数の上限・分野の追加は「詳細（エキスパート）」。
+- **画面**: 設定の「知識の置き場の分け方」（`KnowledgeCard.tsx`）。普段は分野の名前・件数・状態の切り替え・守る資料の印だけ。大きさ・開閉・埋め込みの数・開く数の上限・分野の追加は「詳細（エキスパート）」。
 - **確かめたこと**: 試験 `tests/test_knowledge_shards.py`（18 件）・E2E `knowledge-shards.spec.ts`・backend 全体 888 件合格。**確かめていないこと**: 大量（数百万件）の性能・QNAP 実機・ControlDeck 側の読み書き（N7）・分野ごとの埋め込みの検索の速さ（総当たりは INT8 を戻して比べるので、数十万チャンクで秒の単位になる見込み。測っていない）。
 
 ### 14.7 Noesis 同士のデータリンクと負荷の計測（2026-11-30・feat/peer-link）
