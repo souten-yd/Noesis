@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import Integer, bindparam, column, delete, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from noesis.db import EXTRACTED, ArticleEntity, Claim, Entity, EntityAlias, EntityMerge, Evidence, NewsItem, Relationship
@@ -279,16 +279,24 @@ def list_entities(db: Session, *, q: str = "", kind: str = "", days: int = 0, so
         conds.append(or_(*parts))
     if days and days > 0:
         since = datetime.now(_UTC).replace(tzinfo=None) - timedelta(days=days)
-        period = (select(ArticleEntity.entity_id, func.count().label("n")).join(NewsItem, NewsItem.id == ArticleEntity.article_id)
-                  .where(NewsItem.published_at >= since).group_by(ArticleEntity.entity_id).subquery())
+        # 期間の記事から引く（CROSS JOIN は SQLite への「この順で」の指示）。任せると全期間の結び付きをなめる（7 日で約 10 倍遅い）
+        period = (text("SELECT ae.entity_id AS entity_id, count(*) AS n FROM news_items i CROSS JOIN article_entities ae ON ae.article_id = i.id "
+                       "WHERE i.published_at >= :since GROUP BY +ae.entity_id").bindparams(bindparam("since", since, type_=NewsItem.published_at.type))
+                  .columns(ArticleEntity.entity_id, column("n", Integer)).subquery("period"))
         base = select(Entity, period.c.n).join(period, period.c.entity_id == Entity.id).where(*conds)
         order = [period.c.n.desc(), Entity.id] if sort != "recent" else [Entity.last_seen.desc(), Entity.id]
     else:
         base = select(Entity, Entity.article_count).where(*conds)
         order = [Entity.article_count.desc(), Entity.id] if sort != "recent" else [Entity.last_seen.desc(), Entity.id]
-    total = (db.scalar(select(func.count()).select_from(base.subquery())) or 0) if with_total else 0
-    items = [{"id": e.id, "name": e.name, "type": e.type, "first_seen": _iso(e.first_seen), "last_seen": _iso(e.last_seen),
-              "article_count": e.article_count, "period_count": int(n)} for e, n in db.execute(base.order_by(*order).limit(limit).offset(offset))]
+    page = base.order_by(*order).limit(limit).offset(offset)
+    if with_total and days and days > 0:      # 期間の集計は重いので、件数も同じ 1 回で数える
+        rows = db.execute(page.add_columns(func.count().over())).all()
+        total = rows[0][2] if rows else (db.scalar(select(func.count()).select_from(base.subquery())) or 0) if offset else 0
+    else:
+        total = (db.scalar(select(func.count()).select_from(base.subquery())) or 0) if with_total else 0
+        rows = db.execute(page).all()
+    items = [{"id": r[0].id, "name": r[0].name, "type": r[0].type, "first_seen": _iso(r[0].first_seen), "last_seen": _iso(r[0].last_seen),
+              "article_count": r[0].article_count, "period_count": int(r[1])} for r in rows]
     return {"items": items, "total": int(total), "types": list(ENTITY_TYPES)}
 
 
