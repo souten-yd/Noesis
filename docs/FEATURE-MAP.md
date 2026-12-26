@@ -4,7 +4,7 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 288 件、資料: 18 件、ルートマップのルート: 37 本
+- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 289 件、資料: 18 件、ルートマップのルート: 37 本
 - どの機能にも属さない: API 0・画面 0・ファイル 0（資料 5・backend の試験 9・E2E 2 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
@@ -57,7 +57,7 @@
 | 認証（`auth`） | - | 9 | 4 | 2 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
 | 土台（`platform`） | - | 1 | 11 | 4 | 0 | 3 | 6 |
-| 画面の土台（`shell`） | - | 0 | 25 | 0 | 0 | 0 | 0 |
+| 画面の土台（`shell`） | - | 0 | 26 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
 ## 機能ごと
@@ -322,7 +322,7 @@
 
 基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
 
-- ファイル（25 件）: `frontend/src/`（3）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（9）、`frontend/src/lib/`（2）、`frontend/src/stores/`（1）、`frontend/src/styles/`（3）
+- ファイル（26 件）: `frontend/src/`（3）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（9）、`frontend/src/lib/`（2）、`frontend/src/stores/`（1）、`frontend/src/styles/`（4）
 
 ### ルートマップ・機能マップ（`maps`）
 
