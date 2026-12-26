@@ -5,6 +5,7 @@ import { useMediaQuery } from "../layouts/useShellHooks";
 import { hoursSince, sinceLabel, useEvent, useEvents, type EventRow, type EventSort } from "../api/events";
 import { ENTITY_TYPE_LABEL } from "../api/news";
 import { ChipLink, EmptyState, ErrorNote, LoadingRows, PageHeader, Segmented } from "../components/ui";
+import { EventsOverview } from "../features/knowledge/Overviews";
 import { Card } from "../features/news/settingsUi";
 
 /** イベント（/events）: 同じ出来事を報じる記事のまとまり（SimHash・題の語・取り出したThingsの重なりで、言語をまたいで粗くまとめる）。
@@ -23,7 +24,7 @@ function Row({ e }: { e: EventRow }) {
   const live = hoursSince(e.last_at) < 6;
   const cur = useParams().id === String(e.id);      // PC の 2 列で、右に出している 1 件
   return (
-    <li className={`nh-lift min-w-0 rounded-2xl border bg-white p-3 dark:bg-zinc-900 ${cur ? "border-accent-600 ring-1 ring-accent-600 dark:border-accent-400 dark:ring-accent-400" : "border-zinc-200 dark:border-zinc-800"}`} data-testid="event-row">
+    <li data-cur={cur || undefined} className={`nh-lift nh-item min-w-0 rounded-2xl border bg-white p-3 dark:bg-zinc-900 ${cur ? "border-accent-600 ring-1 ring-accent-600 dark:border-accent-400 dark:ring-accent-400" : "border-zinc-200 dark:border-zinc-800"}`} data-testid="event-row">
       <div className="flex min-w-0 gap-3">
         <div className="num grid h-14 w-14 shrink-0 place-content-center rounded-2xl bg-accent-600/10 text-center text-accent-700 dark:text-accent-300" data-testid="event-count">
           <span className="text-xl font-bold leading-none"><span className="sr-only">記事 </span>{e.n_articles}<span className="sr-only"> 件</span></span><span aria-hidden className="mt-0.5 text-[10px] leading-none">記事</span>
@@ -54,7 +55,7 @@ export default function EventsPage() {
   const split = useMediaQuery(SPLIT);
   const { id } = useParams();
   if (!split) return id ? <EventPage /> : <EventsList />;
-  return <SplitView label="出来事の一覧" list={<EventsList pane level={id ? 2 : 1} />} detail={id ? <EventPage /> : null} emptyTitle="出来事を選んでください" emptyHint="左の一覧から選ぶと、関わる記事の年表がここに出ます。j / k キーで前後へ移れます。" />;
+  return <SplitView label="出来事の一覧" list={<EventsList pane level={id ? 2 : 1} />} detail={id ? <EventPage /> : null} overview={<EventsOverview />} emptyTitle="出来事を選んでください" emptyHint="左の一覧から選ぶと、関わる記事の年表がここに出ます。j / k キーで前後へ移れます。" />;
 }
 
 function EventsList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 | 2 }) {
@@ -65,7 +66,7 @@ function EventsList({ pane = false, level = 1 }: { pane?: boolean; level?: 1 | 2
   return (
     <div className={pane ? "space-y-3 p-4" : "nh-page mx-auto max-w-3xl space-y-4 p-3 md:p-6"} data-testid="events-page">
       <PageHeader level={level} title="出来事" lead={pane && level === 2 ? undefined : "同じ出来事を報じる記事のまとまりです（言語をまたいで、題の近さ・取り出したThingsの重なりで粗くまとめます。別の出来事が混ざることも、同じ出来事が分かれることもあります）。"} />
-      <div className="flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+      <div className="nh-filters flex flex-col gap-2 rounded-3xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
         <Segmented label="期間" value={days} onChange={setDays} items={DAYS} testId="event-days" rail />
         <Segmented label="並び" value={sort} onChange={setSort} items={SORTS} testId="event-sort" rail />
         <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" className="h-5 w-5" checked={primary} onChange={(e) => setPrimary(e.target.checked)} data-testid="event-primary" />一次情報（公式の発表）があるものだけ</label>
@@ -96,7 +97,7 @@ export function EventPage() {
   const shown = d.articles.filter((a) => !origin || a.origin === origin);
   const origins: [string, string][] = [["", `すべて ${d.n_articles}`], ...d.origins.map((o) => [o.origin, `${o.label} ${o.n}`] as [string, string])];
   return (
-    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="event-page">
+    <div className="nh-page nh-detail pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="event-page">
       <PageHeader back={split ? undefined : { to: "/events", label: "イベントの一覧" }} title={d.title} titleTestId="event-title">
         <p className="num mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <span className="rounded-full bg-accent-600/10 px-2 py-0.5 font-semibold text-accent-700 dark:text-accent-300">記事 {d.n_articles} 件</span><span>出どころ {d.n_sources}</span>{d.has_primary && <PrimaryMark />}

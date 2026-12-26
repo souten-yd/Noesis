@@ -10,7 +10,7 @@ const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("ja-JP", { 
 export function MocIndexPage() {
   const q = useMocIndex();
   return (
-    <div className="nh-page pc-cols mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-index">
+    <div className="nh-page nh-cols mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-lead="side" data-testid="moc-index">
       <PageHeader back={{ to: "/entities", label: "Things の一覧" }} title="主題の入口" lead="調べ始める入口です。まとまりは関係（一緒に出る・型つき）から夜に自動で作ります。チャンネルは設定の検索テーマです。" />
       {q.isLoading && <LoadingRows rows={2} className="h-32" />}
       {q.isError && <ErrorNote onRetry={() => void q.refetch()}>入口を読み込めませんでした。</ErrorNote>}
@@ -41,7 +41,7 @@ export function MocPage() {
   if (q.isError || !q.data) return <div className="mx-auto max-w-3xl p-3 md:p-6"><ErrorNote>その入口は見つかりません。<Link to="/moc" className="ml-2 font-semibold underline">入口の一覧へ</Link></ErrorNote></div>;
   const m = q.data;
   return (
-    <div className="nh-page mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-page">
+    <div className="nh-page nh-cols mx-auto min-w-0 max-w-3xl space-y-4 p-3 md:p-6" data-testid="moc-page">
       <PageHeader back={{ to: "/moc", label: "主題の入口" }} title={m.title} titleTestId="moc-title"
         lead={<span className="num">{m.kind === "community" ? `${m.size} 件の Things のまとまり` : `最近 30 日の記事 ${m.size} 件`}</span>}>
         {m.kind === "community" && <p className="mt-2"><ChipLink to={`/map?community=${m.id}`} testId="moc-open-map">知識の地図で見る</ChipLink></p>}

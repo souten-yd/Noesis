@@ -231,3 +231,80 @@
   .nh-evs .m { display: block; margin-top: 2px; font-size: 11px; color: var(--lx-ink-3); }
 }
 @media (min-width: 2200px) { .nh-desk > .lx-span-4 .nh-hot, .nh-desk > .lx-span-4 .nh-evs { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--lx-gap); } }
+
+/* ---- 5. 一覧＋詳細（物・出来事。layouts/SplitView.tsx は 1280px〜） ---- */
+@media (min-width: 768px) {
+  /* カード（設定・詳細の区画）: 角と線を土台へ。題は真鍮の小さな字 */
+  .nh-card { border-radius: var(--lx-r-panel); border-color: var(--lx-line); box-shadow: var(--lx-shadow-1); }
+  .nh-card > h2 { font-size: var(--lx-fs-micro); font-weight: 600; letter-spacing: .14em; color: var(--lx-metal); }
+  .nh-card > h2 + p { color: var(--lx-ink-3); max-width: var(--lx-read); }
+  .nh-filters { border-radius: var(--lx-r-panel) !important; border-color: var(--lx-line) !important; background: color-mix(in srgb, var(--lx-bg-2) 55%, transparent) !important; }
+}
+@media (min-width: 1280px) {
+  .nh-split { border-top: 0; }
+  .nh-split-list { width: clamp(380px, 27vw, 540px); border-right-color: var(--lx-line); }
+  .nh-split-list > div { padding: calc(var(--lx-pad) * .7) calc(var(--lx-pad) * .6); }
+  .nh-split-detail { background: color-mix(in srgb, var(--lx-bg-2) 45%, var(--lx-bg-1)); }
+  /* 一覧の行: 面を持たず、細い線で分ける。選んだ行だけ面と宝石の棒 */
+  .nh-split-list .nh-item { border: 0; border-radius: 10px; background: transparent; box-shadow: 0 1px 0 var(--lx-line); transform: none !important; transition: background var(--lx-t1); }
+  .nh-split-list .nh-item:hover { background: color-mix(in srgb, var(--lx-ink) 5%, transparent); box-shadow: 0 1px 0 var(--lx-line); }
+  .nh-split-list .nh-item:is([aria-current="page"], [data-cur]) { background: var(--lx-bg-2); box-shadow: 0 0 0 1px var(--lx-line), var(--lx-shadow-1); --tw-ring-shadow: 0 0 #0000; }
+  .nh-split-list li.nh-item[data-cur] { position: relative; }
+  .nh-split-list li.nh-item[data-cur]::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lx-accent); }
+  .nh-split-list ul.grid, .nh-split-list ul.space-y-2 { gap: 0; } .nh-split-list ul.space-y-2 > * { margin-top: 0 !important; }
+
+  /* まとめ（何も選んでいないときの右） */
+  .nh-ov { display: grid; gap: clamp(18px, 1.6vw, 30px); padding: clamp(24px, 2.4vw, 52px) clamp(24px, 3vw, 64px); align-content: start; }
+  .nh-ov-t { font-size: var(--st-fs-head); font-weight: 700; line-height: 1.3; letter-spacing: -.005em; color: var(--lx-ink); max-width: 26em; }
+  .nh-ov-lead { display: grid; gap: 12px; border-radius: 12px; margin: -6px -10px; padding: 6px 10px; transition: background var(--lx-t1); }
+  .nh-ov-lead:hover { background: color-mix(in srgb, var(--lx-ink) 4%, transparent); } .nh-ov-lead:hover .nh-ov-t { color: var(--lx-accent-ink); }
+  .nh-ov-sum { font-size: var(--st-fs-lede); line-height: var(--st-lh); color: var(--lx-ink); max-width: var(--st-read); }
+  .nh-ov-meta { font-size: var(--lx-fs-small); color: var(--lx-ink-3); }
+  .nh-ov-stats { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px clamp(28px, 3vw, 64px); padding-bottom: 4px; }
+  .nh-ov-cols { display: grid; gap: var(--lx-gap) calc(var(--lx-gap) * 1.6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  .nh-ov-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .nh-ov-bars li { display: grid; grid-template-columns: 5em minmax(0, 1fr) 2.5em; align-items: center; gap: 12px; font-size: var(--lx-fs-small); color: var(--lx-ink-2); }
+  .nh-ov-bars li > .num { text-align: right; color: var(--lx-ink); }
+  .nh-ov-bars .lx-bar > i { background: var(--tc); } :root.dark .nh-ov-bars .lx-bar > i { background: var(--tcd); }
+  .nh-ov-note { margin-top: 18px; font-size: var(--lx-fs-small); line-height: 1.8; color: var(--lx-ink-3); max-width: var(--lx-read); }
+  .nh-ov-links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; }
+  .nh-ov-keys { font-size: var(--lx-fs-small); color: var(--lx-ink-3); padding-top: 14px; border-top: 1px solid var(--lx-line); }
+  .nh-evs[data-cols="2"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); column-gap: var(--lx-gap); }
+  .nh-evs[data-cols="2"] li a { box-shadow: 0 -1px 0 var(--lx-line); }
+
+  /* 1 件の詳細: 題は大きく。区画は入れ物の幅で 2〜3 段 */
+  .nh-detail { max-width: none !important; padding: clamp(20px, 2vw, 40px) clamp(24px, 2.6vw, 56px) 48px !important; }
+  .nh-detail > header h1 { font-size: var(--st-fs-head); line-height: 1.25; letter-spacing: -.005em; max-width: 24em; }
+}
+@container (min-width: 960px) { .pc-cols { max-width: none; column-gap: 1.5rem; } }
+@container (min-width: 1500px) { .pc-cols { column-count: 3; } }
+@container (min-width: 2150px) { .pc-cols { column-count: 4; } }
+
+/* ============ 6. ページの幅（PC）: 中央で止めない。幅が広がったら列を増やす ============ */
+@media (min-width: 1024px) {
+  .lx-stage .nh-page { max-width: none !important; padding: clamp(20px, 2vw, 40px) clamp(24px, 2.6vw, 56px) 48px !important; }
+  .lx-stage .nh-page > header h1 { font-size: var(--st-fs-title); line-height: 1.3; letter-spacing: -.005em; }
+  .lx-stage .nh-page > header p { max-width: var(--lx-read); }
+  /* 区画を横に並べるページ（主題の入口など） */
+  .nh-cols { display: grid; gap: var(--lx-gap); align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
+  .nh-cols > * { margin: 0 !important; min-width: 0; } .nh-cols > header, .nh-cols > [data-span] { grid-column: 1 / -1; }
+  .nh-cols[data-lead="side"] { grid-template-columns: minmax(280px, 1fr) minmax(0, 3fr); }
+  .nh-tiles { display: grid !important; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); } .nh-tiles > * { margin: 0 !important; }
+}
+
+
+/* ============ 7. 知識の地図: 脇の案内（1500px〜。地図の上に載せるだけで、舞台の大きさは変えない） ============ */
+.nh-map-side { display: none; }
+@media (min-width: 1500px) {
+  .nh-map-side { display: grid; gap: 18px; align-content: start; position: absolute; z-index: 5; top: 60px; right: 16px; bottom: 16px; width: clamp(280px, 19vw, 400px); overflow-y: auto; padding: 22px 22px 18px;
+    border: 1px solid var(--lx-line); border-radius: var(--lx-r-panel); background: color-mix(in srgb, var(--lx-bg-2) 90%, transparent); box-shadow: var(--lx-shadow-2); animation: nh-fade .26s ease-out both; }
+  .nh-map-side-t { font-size: var(--st-fs-title); font-weight: 700; line-height: 1.45; color: var(--lx-ink); }
+  .nh-map-side-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 0; border-block: 1px solid var(--lx-line); }
+  .nh-map-side-stats dt { font-size: 10.5px; color: var(--lx-ink-3); } .nh-map-side-stats dd { font-size: 20px; font-weight: 300; color: var(--lx-ink); letter-spacing: -.01em; }
+  .nh-map-side ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  .nh-map-side li button { display: flex; width: 100%; min-height: 36px; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; text-align: left; font-size: var(--lx-fs-small); color: var(--lx-ink-2); transition: background var(--lx-t1), color var(--lx-t1); }
+  .nh-map-side li button:hover { background: color-mix(in srgb, var(--lx-ink) 6%, transparent); color: var(--lx-ink); }
+  .nh-map-side li button > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nh-map-side li button > .num { color: var(--lx-ink-3); font-size: 11px; }
+  .nh-map-side-note { font-size: 11px; color: var(--lx-ink-3); padding-top: 10px; border-top: 1px solid var(--lx-line); }
+}
