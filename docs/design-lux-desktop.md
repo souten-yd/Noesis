@@ -16,11 +16,12 @@ Noesis は「知を読む書斎」。PC（768px〜）の画面を、姉妹アプ
 
 | ファイル | 中身 | 決まり |
 |---|---|---|
-| `frontend/src/styles/lux.css` | 姉妹と共通の土台 | **写し。ここでは書き換えない。** 元は AONEXIS の `frontend/src/styles/lux.css`（コミット c2801643 の後の作業ツリーを 2026-12-26 に写した）。土台を変えたいときは AONEXIS の側で変え、ファイルごと写し直す。AONEXIS だけが使う部品（計器・Ctrl+K の板）も入ったままにする（差分を 0 に保つため） |
+| `frontend/src/styles/lux.css` | 姉妹と共通の土台（変数・画面の型・部品・計器） | **写し。ここでは書き換えない。** 元は AONEXIS の `frontend/src/styles/lux.css`。土台を変えたいときは AONEXIS の側で変え、ファイルごと写し直す（差分は 0 に保つ） |
+| `frontend/src/styles/lux-noesis.css` | Noesis だけの部分（zinc の染め直し・左の棒と舞台の殻） | AONEXIS の `lux-aonexis.css` を元にしたが、写しではない。殻を変えるときはここ |
 | `frontend/src/styles/study.css` | Noesis の書斎の層 | **Noesis の見た目はここで変える。** `--st-*`（読む幅・行間・見出しの大きさ・夜空）と、`nh-*`・`wk-*` の PC の姿。土台の変数の上書きは冒頭の 1 か所だけ（`--lx-read`・`--lx-board-max: none`） |
 | `frontend/src/styles/index.css` | 携帯の殻・Safe Area・共通の動き | 前のまま。PC の見た目を足さない |
 
-読み込む順は `index.css` → `lux.css` → `study.css`（`main.tsx`）。新しいフォント・CDN・npm の部品は足していない。
+読み込む順は `index.css` → `lux.css` → `lux-noesis.css` → `study.css`（`main.tsx`）。新しいフォント・CDN・npm の部品は足していない。
 
 ## 3. 広い幅の決まり（1440／1920／2560）
 
