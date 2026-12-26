@@ -110,7 +110,7 @@ export function PeerCard() {
           <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
             <p className="text-sm font-semibold">相手とのつなぎを解きますか</p>
             <p className="mt-2 text-xs leading-relaxed text-zinc-500">この Noesis のトークンを消します（相手側のトークンの取り消しは、相手の「AONEXIS とつなぐ」の一覧で）。知識の置き場へ写した文書は残ります。</p>
-            <label className="mt-2 flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />写した記事・物・負荷の記録も消す</label>
+            <label className="mt-2 flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-check checked={purge} onChange={(e) => setPurge(e.target.checked)} />写した記事・物・負荷の記録も消す</label>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={ghost} onClick={() => setConfirm(false)}>やめる</button>
               <button type="button" className={primary} disabled={unpair.isPending} onClick={() => unpair.mutate(purge, { onSuccess: () => { setConfirm(false); toast("つなぎを解きました", "success"); }, onError: fail })}>解く</button>

@@ -71,7 +71,7 @@ export function MigrationCard() {
             <p className="text-xs font-semibold">検査に通りました。中身は次のとおりです。</p>
             <Contents info={checked.inspect} />
             <p role="alert" className="rounded-lg border border-red-500/40 px-3 py-2 text-xs"><b>いまのデータは退避して、このファイルの中身に置き換わります。</b>置き換えはアプリの再起動のときに行います。</p>
-            <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-4 w-4" />上の内容を確かめました</label>
+            <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" data-check checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-4 w-4" />上の内容を確かめました</label>
             <div className="flex gap-2">
               <button type="button" data-testid="migration-stage" className={primary} disabled={!agree || stage.isPending} onClick={confirm}>取り込みを予約する</button>
               <button type="button" className={ghost} onClick={() => { setChecked(null); setAgree(false); }}>やめる</button>
