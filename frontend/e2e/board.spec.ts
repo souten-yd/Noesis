@@ -91,7 +91,8 @@ for (const vp of VIEWPORTS) {
         await expectNoHorizontalOverflow(page);
         await shot(page, `board-roles-confirm-${vp.name}-${scheme}`);
         await page.getByTestId("board-role-apply").click();
-        expect(state.calls.some((x) => x.method === "PUT" && x.path === "/board/machines/mac-b" && (x.body as { roles: string[] }).roles.includes("gate"))).toBe(true);
+        // 押した直後は、まだ問い合わせが届いていないことがある（機械が重いときに 1 度落ちた）。届くまで待つ
+        await expect.poll(() => state.calls.some((x) => x.method === "PUT" && x.path === "/board/machines/mac-b" && (x.body as { roles: string[] }).roles.includes("gate"))).toBe(true);
         await expect(page.getByTestId("board-role-mac-b-gate")).toHaveAttribute("aria-pressed", "true");
         await expect(page.getByTestId("board-role-confirm")).toHaveCount(0);
       });
