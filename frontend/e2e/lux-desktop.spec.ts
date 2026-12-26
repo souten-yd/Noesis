@@ -99,6 +99,48 @@ test.describe("Lux の殻と、空にしない画面（1920px）", () => {
   });
 });
 
+test.describe("Lux の仕上げ（1920px）", () => {
+  test.use({ viewport: { width: 1920, height: 1080 } });
+
+  test("設定の入口に今の様子が出て、押すとその設定へ。保存は下の帯 1 つにまとまる（残す件数も）", async ({ page }) => {
+    const { state } = await open(page, "/settings");
+    const now = page.getByTestId("settings-now");
+    await expect(now).toBeVisible();
+    await expect(now.getByRole("link")).toHaveCount(6);
+    await now.getByRole("link", { name: /残す件数/ }).click();
+    await expect(page).toHaveURL(/\/settings\/archive$/);
+    await expect(page.getByTestId("save-bar")).toHaveCount(0);      // 変えるまで帯は出ない
+    await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);      // 自分の保存ボタンは持たない
+    await page.getByLabel("残す件数").fill("30000");
+    const bar = page.getByTestId("save-bar");
+    await expect(bar).toBeVisible();
+    await bar.getByRole("button", { name: "元に戻す" }).click();
+    await expect(page.getByLabel("残す件数")).toHaveValue("20000");
+    await expect(bar).toHaveCount(0);
+    await page.getByLabel("残す件数").fill("30000");
+    await bar.getByRole("button", { name: "変更を保存" }).click();
+    await expect.poll(() => state.calls.some((c) => c.method === "PUT" && (c.body as { archive_keep?: number } | undefined)?.archive_keep === 30000)).toBe(true);
+  });
+
+  test("入切は切り替えの形（checkbox のまま）。地図の脇の案内は 1700px〜、最近探した語は消せる", async ({ page }) => {
+    await open(page, "/settings/ai");
+    const sw = page.getByTestId("ai-power");
+    await expect(sw).toBeVisible();
+    const box = (await sw.boundingBox())!;
+    expect(box.width).toBeGreaterThan(box.height * 1.4);      // 四角い印ではなく、横長の切り替え
+    await page.addInitScript(() => localStorage.setItem("nh-find-recent", JSON.stringify(["llama", "radeon"])));
+    await open(page, "/find");
+    await expect(page.getByTestId("find-recent").getByRole("link")).toHaveCount(2);
+    await page.getByTestId("find-recent-clear").click();
+    await expect(page.getByTestId("find-recent")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("nh-find-recent"))).toBeNull();
+    await open(page, "/map");
+    await expect(page.getByTestId("map-side")).toBeVisible();
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await expect(page.getByTestId("map-side")).toBeHidden();
+  });
+});
+
 test.describe("携帯には PC の部品が出ない（390px）", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("棒・机・設定の探す欄・設定の 3 列が無い", async ({ page }) => {

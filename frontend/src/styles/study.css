@@ -372,7 +372,6 @@
   .nh-set-main > .nh-page { max-width: none !important; }
   .nh-set-main > .nh-page > * { max-width: 52rem; }
 }
-@media (min-width: 2000px) { .nh-set-main > .nh-page { columns: 2 34rem; column-gap: 2rem; } .nh-set-main > .nh-page > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; } .nh-set-main > .nh-page > header { column-span: all; } }
 
 /* ============ 11. 話題の動き（PC）: 主役は数字と図。絞り込みは 1 行の静かな帯 ============ */
 @media (min-width: 1024px) {
@@ -468,3 +467,28 @@
   .nw-cite[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(-50%, 0); }
   :root[data-motion="reduce"] .nw-cite[data-tip]::after { transition: none; }
 }
+
+/* ============ 14. 設定の仕上げ（PC）: 切り替え・今の様子・保存の帯・項目の 2 列 ============ */
+@media (min-width: 1024px) {
+  /* 切り替え（スイッチ）: checkbox のまま見た目だけ。設定の中の入切すべてと、role="switch" の物に効く。選ぶための印（取得先の一覧など）には使わない */
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only), input[type="checkbox"][role="switch"], input[type="checkbox"].nh-switch {
+    appearance: none; -webkit-appearance: none; flex: none; width: 40px !important; height: 24px !important; margin: 0; border-radius: 999px; border: 1px solid var(--lx-line-2); background: color-mix(in srgb, var(--lx-ink) 12%, transparent); position: relative; cursor: pointer; vertical-align: middle;
+    transition: background var(--lx-t2), border-color var(--lx-t2); }
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only)::before, input[type="checkbox"][role="switch"]::before, input[type="checkbox"].nh-switch::before {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 0 0 .5px rgb(0 0 0 / .08); transition: transform var(--lx-t2) var(--lx-ease); }
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only):checked, input[type="checkbox"][role="switch"]:checked, input[type="checkbox"].nh-switch:checked { background: var(--lx-accent); border-color: var(--lx-accent); }
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only):checked::before, input[type="checkbox"][role="switch"]:checked::before, input[type="checkbox"].nh-switch:checked::before { transform: translateX(16px); }
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only):disabled, input[type="checkbox"][role="switch"]:disabled { opacity: .45; cursor: not-allowed; }
+  :is(.nh-set-main, .nh-setboard, .nh-page[data-testid^="setting-page-"]) input[type="checkbox"]:not(.sr-only):focus-visible, input[type="checkbox"][role="switch"]:focus-visible { outline: 2px solid var(--lx-accent); outline-offset: 2px; }
+  :root[data-motion="reduce"] input[type="checkbox"], :root[data-motion="reduce"] input[type="checkbox"]::before { transition: none !important; }
+  /* 今の様子: 押せる数字の帯 */
+  .nh-now > a { display: grid; align-content: start; gap: 4px; transition: background var(--lx-t1); } .nh-now > a:hover { background: color-mix(in srgb, var(--lx-ink) 4%, transparent) !important; }
+  .nh-now dl { margin: 0; } .nh-now dd { font-size: clamp(22px, 1.55vw, 34px) !important; font-weight: 300 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nh-now small { font-size: 11px; line-height: 1.5; color: var(--lx-ink-3); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  /* 保存の帯 */
+  .nh-savebar { border-color: var(--lx-line-2) !important; border-radius: var(--lx-r-panel) !important; background: var(--lx-bg-2) !important; box-shadow: var(--lx-shadow-2), 0 18px 40px -18px rgb(0 0 0 / .55) !important; padding: 10px 12px 10px 18px !important; column-span: all; animation: nh-rise .22s var(--lx-ease, ease-out) both; }
+  .nh-savebar::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--color-amber-500); flex: none; }
+  :root[data-motion="reduce"] .nh-savebar { animation: none; }
+}
+/* 項目の画面は 1700px〜 で 2 列（区画が 2 つ以上あるとき） */
+@media (min-width: 1700px) { .nh-set-main > .nh-page { columns: 2 24rem; column-gap: 1.75rem; } .nh-set-main > .nh-page > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; max-width: none; } .nh-set-main > .nh-page > header, .nh-set-main > .nh-page > .nh-savebar { column-span: all; } }

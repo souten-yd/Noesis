@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useSaveEntry } from "../settings/saveBar";
 import { Toggle } from "../models/formControls";
 import { useHubSettings, useSaveHubSettings, type HubSettings } from "../../api/auth";
 import { DEFAULT_PREFS, LEGACY_DESIGNS, useNewsChannels, useNewsPrefs, useSaveChannels, useSavePrefs, type ChannelsConfig, type NewsChannel, type NewsDesign, type NewsDisplay, type NewsPrefs, type NewsTaste } from "../../api/news";
@@ -225,20 +226,22 @@ export function TasteCard() {
 export function ArchiveCard() {
   const { data } = useNewsChannels();
   const save = useSaveChannels();
-  const toast = useToasts((s) => s.show);
   const canEdit = true;      // Noesisの利用者はすべて管理者
   const [keep, setKeep] = useState("");
   useEffect(() => { if (data) setKeep(String(data.archive_keep)); }, [data]);
+  // 保存は画面の下の帯にまとめる（変えたときだけ帯が出る。自分の「保存」ボタンは持たない）
+  useSaveEntry("news-archive", 0, {
+    dirty: !!data && canEdit && keep !== "" && keep !== String(data.archive_keep), busy: save.isPending,
+    save: async () => { if (data) await save.mutateAsync({ channels: data.channels, archive_keep: Number(keep), interval_minutes: data.interval_minutes }); },
+    reset: () => { if (data) setKeep(String(data.archive_keep)); },
+  });
   if (!data) return null;
-  const commit = () => save.mutate({ channels: data.channels, archive_keep: Number(keep), interval_minutes: data.interval_minutes },
-    { onSuccess: () => toast("保存しました", "success"), onError: (e) => toast(e instanceof Error ? e.message : "保存できませんでした", "error") });
   return (
     <Card id="news-archive" title="アーカイブ" hint="古い記事は消えずに残ります。上限を超えたときだけ、古いものから消します（☆ 保存した記事は消しません）。">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-xs text-zinc-500">残す件数（1,000〜200,000）
           <input type="number" aria-label="残す件数" min={1000} max={200000} step={1000} value={keep} disabled={!canEdit} onChange={(e) => setKeep(e.target.value)} className={`${field} mt-1 w-full`} /></label>
       </div>
-      {canEdit && <button type="button" onClick={commit} disabled={save.isPending} className={primary}>保存</button>}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-500">書き出し</span>
         <a href="/api/v1/news/export?format=json" download className={`${ghost} inline-flex items-center`}>JSON</a>

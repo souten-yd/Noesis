@@ -4,15 +4,15 @@
 機能を足す・探すときは、先にここで「同じ仕事をするものが既にあるか」を引く（`AGENTS.md` の「ルートマップ・機能マップを必ず参照」）。
 画面・API・ファイルがどの機能にも属さない、2 つの機能が同じパスを持つ、などは `./hub.sh feature-map --check` が落とす。
 
-- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 283 件、資料: 17 件、ルートマップのルート: 37 本
-- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 4・backend の試験 9・E2E 1 は持ち主が決まらないだけで不合格にしない）
+- 機能: 28 件、画面: 19 本、API: 270 本、ファイル: 288 件、資料: 18 件、ルートマップのルート: 37 本
+- どの機能にも属さない: API 0・画面 0・ファイル 0（資料 5・backend の試験 9・E2E 2 は持ち主が決まらないだけで不合格にしない）
 
 ## 読む
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
 | ニュース（`news`） | `/`<br>`/parts` | 23 | 33 | 23 | 22 | 2 | 3 |
-| 探す（`find`） | `/find` | 0 | 2 | 0 | 5 | 0 | 0 |
+| 探す（`find`） | `/find` | 0 | 3 | 0 | 5 | 0 | 0 |
 | 分析（`analytics`） | `/analytics` | 8 | 10 | 4 | 4 | 0 | 2 |
 | イベント（`events`） | `/events`<br>`/events/:id` | 5 | 6 | 6 | 3 | 0 | 2 |
 | ニュースステーション（`station`） | - | 5 | 5 | 2 | 0 | 0 | 2 |
@@ -22,7 +22,7 @@
 
 | 機能 | 画面 | API | ファイル | 試験 | E2E | 資料 | ルート |
 |---|---|---|---|---|---|---|---|
-| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 31 | 24 | 21 | 9 | 0 | 3 |
+| Things と知識グラフ（`things`） | `/entities`<br>`/entities/:id`<br>`/map`<br>`/moc`<br>`/moc/:kind/:id` | 31 | 25 | 21 | 9 | 0 | 3 |
 | 測定の取り出し（`measure`） | - | 1 | 9 | 11 | 0 | 1 | 2 |
 | 検索・取得の道具（`retrieval`） | - | 7 | 7 | 17 | 0 | 0 | 1 |
 | 知識の分野（`knowledge-shards`） | - | 9 | 9 | 4 | 1 | 1 | 3 |
@@ -57,7 +57,7 @@
 | 認証（`auth`） | - | 9 | 4 | 2 | 0 | 0 | 1 |
 | 外への通信の関所（`web-egress`） | - | 0 | 1 | 0 | 0 | 0 | 0 |
 | 土台（`platform`） | - | 1 | 11 | 4 | 0 | 3 | 6 |
-| 画面の土台（`shell`） | - | 0 | 22 | 0 | 0 | 0 | 0 |
+| 画面の土台（`shell`） | - | 0 | 25 | 0 | 0 | 0 | 0 |
 | ルートマップ・機能マップ（`maps`） | - | 2 | 3 | 1 | 0 | 2 | 0 |
 
 ## 機能ごと
@@ -79,7 +79,7 @@
 読む。記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う
 
 - 画面: `/find`（`frontend/src/pages/Find.tsx`）
-- ファイル（2 件）: `frontend/src/layouts/`（1）、`frontend/src/pages/`（1）
+- ファイル（3 件）: `frontend/src/features/find/`（1）、`frontend/src/layouts/`（1）、`frontend/src/pages/`（1）
 - E2E（5 件）: `find.spec.ts`、`freshbuild.spec.ts`、`pc-layout.spec.ts`、`perf-ui.spec.ts`、`real.spec.ts`
 
 ### 分析（`analytics`）
@@ -130,7 +130,7 @@
 
 - 画面: `/entities`（`frontend/src/pages/Entities.tsx`）、`/entities/:id`（`frontend/src/pages/Entities.tsx`）、`/map`（`frontend/src/pages/KnowledgeMap.tsx`）、`/moc`（`frontend/src/pages/Moc.tsx`）、`/moc/:kind/:id`（`frontend/src/pages/Moc.tsx`）
 - API（31 本）: `/entities`（1）、`/entities/{entity_id}`（1）、`/graph/expand`（1）、`/graph/neighbors`（1）、`/graph/ppr`（1）、`/graph/seeds`（1）、`/kg/claims`（1）、`/kg/documents`（2）、`/kg/entities`（1）、`/kg/export`（1）、`/kg/rebuild`（1）、`/kg/relationships`（1）、`/kg/stats`（1）、`/things`（1）、`/things/context`（1）、`/things/lookup`（1）、`/things/map`（2）、`/things/merge-candidates`（3）、`/things/merges`（1）、`/things/moc`（3）、`/things/{entity_id}`（5）
-- ファイル（24 件）: `backend/noesis/`（16）、`frontend/src/api/`（2）、`frontend/src/features/knowledge/`（2）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（3）
+- ファイル（25 件）: `backend/noesis/`（16）、`frontend/src/api/`（2）、`frontend/src/features/knowledge/`（3）、`frontend/src/features/news/`（1）、`frontend/src/pages/`（3）
 - 試験（backend 21 件）: `test_analysis.py`、`test_atlas.py`、`test_auto_resolve.py`、`test_depth_meet_cards.py`、`test_events.py`、`test_extract_quality.py`、`test_item_read.py`、`test_kg.py`、`test_link_precision.py`、`test_map_limits.py`、`test_mapgrav.py`、`test_mapgrav_meteor.py`、`test_measure_connect.py`、`test_measure_store.py`、`test_news_extract_budget.py`、`test_post_extract.py`、`test_retrieval.py`、`test_search_storage.py`、`test_things.py`、`test_watch_bench.py`、`test_writer.py`
 - E2E（9 件）: `entities.spec.ts`、`knowledge.spec.ts`、`look.spec.ts`、`map-first.spec.ts`、`map-shell.spec.ts`、`map-zoom.spec.ts`、`milkyway.spec.ts`、`pc-layout.spec.ts`、`shell.spec.ts`
 - ルートマップ（3 本）: `ui-api-news`、`fetch-wikidata`、`llm-callers`
@@ -322,7 +322,7 @@
 
 基盤。画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）
 
-- ファイル（22 件）: `frontend/src/`（3）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（8）、`frontend/src/lib/`（2）、`frontend/src/stores/`（1）、`frontend/src/styles/`（1）
+- ファイル（25 件）: `frontend/src/`（3）、`frontend/src/api/`（1）、`frontend/src/components/`（5）、`frontend/src/features/models/`（1）、`frontend/src/layouts/`（9）、`frontend/src/lib/`（2）、`frontend/src/stores/`（1）、`frontend/src/styles/`（3）
 
 ### ルートマップ・機能マップ（`maps`）
 
@@ -335,6 +335,6 @@
 
 ## 持ち主が決まらないもの（不合格にはしない）
 
-- 資料（4）: `docs/PLAN-board.md`、`docs/UI-REDESIGN.md`、`docs/design-map-performance.md`、`docs/design-pc-layout.md`
+- 資料（5）: `docs/PLAN-board.md`、`docs/UI-REDESIGN.md`、`docs/design-lux-desktop.md`、`docs/design-map-performance.md`、`docs/design-pc-layout.md`
 - backend の試験（`noesis` を import していない）（9）: `test_board_duo.py`、`test_eval_measure_flow.py`、`test_peer_nodes_cleanup.py`、`test_qpkg_ram_stage.py`、`test_replication_files_duo.py`、`test_replication_loop.py`、`test_replication_outbox.py`、`test_replication_switch_duo.py`、`test_sources_manage_wire.py`
-- E2E（画面を開かず、名前でも決まらない）（1）: `peer-howto.spec.ts`
+- E2E（画面を開かず、名前でも決まらない）（2）: `lux-desktop.spec.ts`、`peer-howto.spec.ts`

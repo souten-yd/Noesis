@@ -67,7 +67,7 @@ FEATURES: tuple[Feature, ...] = (
                                  "NewsPresetPanel.tsx", "TranslatedMark.tsx", "digestText.ts", "newsTheme.ts")],
        docs=["DESIGN.md", "research-free-llm-batch.md"]),
     _f("find", "探す", "read", "記事・物・資料をまとめて探す画面（/find）と、殻の探す欄（携帯は下の入力欄・PC は上の検索欄）。既存の検索 API（/news/items・/entities・/knowledge/search）だけを使う",
-       code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx"]),
+       code=[_F + "pages/Find.tsx", _F + "layouts/FindBox.tsx", _F + "features/find/FindDesk.tsx"]),
     _f("analytics", "分析", "read", "ニュースの集計・話題の動き・変化点・比較", api=["/analytics"],
        code=[_B + n for n in ("analytics.py", "analytics_router.py", "trend.py", "changepoint.py")]
              + [_F + "pages/Analytics.tsx", _F + "api/analytics.ts", _F + "features/analytics/**"]),
@@ -134,7 +134,7 @@ FEATURES: tuple[Feature, ...] = (
        code=[_B + n for n in ("__init__.py", "main.py", "config.py", "db.py", "writer.py", "memtrim.py", "filecache.py", "timeutil.py", "secretbox.py", "hubconf.py", "cli.py")],
        docs=["ARCHITECTURE.md", "PLAN.md", "HANDOFF.md"]),
     _f("shell", "画面の土台", "core", "画面の骨組み（ルート表・ナビゲーション・共通の部品・状態・スタイル・API クライアント）",
-       code=[_F + "App.tsx", _F + "routes.ts", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "api/client.ts",
+       code=[_F + "App.tsx", _F + "routes.ts", _F + "main.tsx", _F + "layouts/**", _F + "components/**", _F + "stores/**", _F + "lib/**", _F + "styles/index.css", _F + "styles/lux.css", _F + "styles/study.css", _F + "api/client.ts",
              _F + "features/models/**"]),
     _f("maps", "ルートマップ・機能マップ", "core", "情報の伝達ルートと機能の置き場の地図と、関所の検査", api=["/route-map", "/feature-map"],
        code=[_B + n for n in ("route_map.py", "route_verify.py", "feature_map.py")], docs=["ROUTE-MAP.md", "FEATURE-MAP.md"]),
