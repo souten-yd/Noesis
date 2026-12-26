@@ -69,8 +69,9 @@ for (const vp of SIZES) {
 
       test("設定: 予算と割り当て（合計の検査）・次のモデルと有料の注意", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;
         await mockApi(page, state);
-        await openSetting(page, "llm");
+        await openSetting(page, "ai");
         const budget = page.locator("section", { has: page.locator("#news-budget") });
         await expect(budget.getByTestId("quota-sum")).toContainText("合計 800 / 1 日の上限 800");
         await expect(budget.getByTestId("quota-prep")).toHaveValue("300");
@@ -101,14 +102,15 @@ for (const vp of SIZES) {
 
       test("ゲートウェイ: 接続を試してモデルを選べ、鍵は伏せ字で値が画面に残らない。順番と行き先ごとの成績が出る", async ({ page }) => {
         const state = newState();
+        state.prefs.ui.expert = true;
         await mockApi(page, state);
-        await openSetting(page, "llm");
+        await openSetting(page, "ai");
         const card = page.locator("section", { has: page.locator("#news-gateway") });
         await card.getByTestId("gateway-url").fill("http://gateway.example.test:8765/api/v1/llm/v1");
         await card.getByTestId("gateway-test").click();
         await expect(card.getByTestId("gateway-result")).toContainText("つながりました");
         await expect(card.getByTestId("gateway-result")).toContainText("モデル 3 件");
-        await expect(card.locator("#gateway-models option")).toHaveCount(3);
+        await expect(page.locator("#ai-aonexis-model-list option")).toHaveCount(3);      // 候補は「AONEXIS のモデル」の欄に出る
         const keyInput = card.locator('input[name="gateway-key"]');
         await expect(keyInput).toHaveAttribute("type", "password");
         await keyInput.fill("gw-e2e-0123456789");

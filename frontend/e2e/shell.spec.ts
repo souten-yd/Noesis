@@ -196,7 +196,7 @@ test.describe("案 B（下のタブ）", () => {
   test("設定の「移動の仕方」で切り替えると下のタブが出て、押すと移り、読み直しても残る。メニューも残る", async ({ page }) => {
     const state = newState({ diagProblems: true });
     await mockApi(page, state);
-    await openSetting(page, "display");      // 移動の仕方は「文字の大きさ」の項目の画面
+    await openSetting(page, "display");      // 移動の仕方は「表示」の画面
     await expect(page.getByTestId("bottom-tabs")).toHaveCount(0);      // 既定は案 A
     await page.getByTestId("nav-style").getByRole("radio", { name: "下のタブ" }).click();
     await expect.poll(() => state.prefs.ui.nav_style).toBe("tabs");
@@ -248,27 +248,6 @@ test.describe("案 B（下のタブ）", () => {
     await expect(page.getByTestId("bottom-tabs")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-short-webview", "");
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--cd-safe-area-bottom").trim())).toBe("0px");
-  });
-});
-
-// 目的: 1 版のあいだ、エキスパートに「前のメニューに戻す」を置く（段 1 の戻し方）。切のときは出ない。
-test.describe("前のメニューに戻す", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-
-  test("エキスパートのときだけ出て、入れると 9 つのメニューに戻る", async ({ page }) => {
-    await mockApi(page, newState());
-    await openSetting(page, "display");
-    await expect(page.getByTestId("legacy-menu")).toHaveCount(0);
-    await expertOn(page);
-    await openSetting(page, "display");
-    await page.getByTestId("legacy-menu").check();
-    await expect(page.getByTestId("section-switch")).toHaveCount(0);
-    await page.getByRole("button", { name: "メニューを開く" }).click();
-    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["ニュース", "分析", "出来事", "物", "見張り", "知識の地図", "取得先の管理", "診断", /^設定/]);
-    await page.keyboard.press("Escape");
-    await page.getByTestId("legacy-menu").uncheck();
-    await page.getByRole("button", { name: "メニューを開く" }).click();
-    await expect(page.getByTestId("nav-drawer").getByRole("link")).toHaveText(["今週", "探す", "知識", "動き", /^設定/]);
   });
 });
 

@@ -1,4 +1,4 @@
-/** 診断の画面・お休みモードの設定。E2E の目的: 診断の 4 区分と自己点検・診断の束・お休みの節が、320 と 1280・ライト／ダークではみ出さず、
+/** 診断の画面・お休みモードの設定。E2E の目的: 診断の 4 区分と自己点検・診断の束・ディスクを休ませる時間の節が、320 と 1280・ライト／ダークではみ出さず、
  *  お休みの説明（停電で消えうる）・未保存の件数・要対応の印が出ること。根拠: ARCHITECTURE 9・9.5、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
@@ -65,17 +65,17 @@ for (const vp of SIZES) {
         expect(state.unhandled).toEqual([]);
       });
 
-      test("お休みモードの節: 入れると時刻と 3 つの動きと停電の説明が出て、保存できる", async ({ page }) => {
+      test("ディスクを休ませる時間の節: 入れると時刻と 3 つの動きと停電の説明が出て、保存できる", async ({ page }) => {
         const state = newState({ restActive: true });
         await mockApi(page, state);
         await openSetting(page, "rest");
         await expect(page.getByTestId("rest-active")).toBeVisible();
         const card = page.locator("section", { has: page.locator("#news-rest") });
-        await card.getByText("お休みモードを使う").click();
+        await card.getByText("ディスクを休ませる時間を使う").click();
         await expect(card.getByTestId("rest-warning")).toContainText("停電");
         await expect(card.getByRole("radio")).toHaveCount(3);
-        await card.getByLabel("お休みの開始").fill("23:00");
-        await card.getByLabel("お休みの終わり").fill("05:30");
+        await card.getByLabel("休ませる開始").fill("23:00");
+        await card.getByLabel("休ませる終わり").fill("05:30");
         await card.getByRole("radio", { name: "集める・分析・保存をすべて休む" }).check();
         await card.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);

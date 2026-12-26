@@ -783,7 +783,7 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
       const p = body as AiPatch;
       const on = { ...Object.fromEntries(state.ai.tasks.map((t) => [t.id, t.enabled])), ...p.tasks } as Record<string, boolean>;
       state.ai = { ...state.ai, paused: p.paused ?? state.ai.paused, route: p.route ?? state.ai.route, tasks: state.ai.tasks.map((t) => ({ ...t, enabled: on[t.id], blocked: !!t.parent && !on[t.parent] })),
-        aonexis: { ...state.ai.aonexis, model: p.aonexis_model ?? state.ai.aonexis.model }, openrouter: { ...state.ai.openrouter, key_set: state.keySet, model: p.openrouter_model ?? state.ai.openrouter.model } };
+        aonexis: { ...state.ai.aonexis, model: p.aonexis_model ?? state.ai.aonexis.model }, openrouter: { ...state.ai.openrouter, key_set: state.keySet, ...(p.openrouter_model ? { model: p.openrouter_model, digest_model: p.openrouter_model, gist_model: p.openrouter_model } : {}) } };
       return json(route, state.ai);
     }
     if (is("GET", "/news/openrouter-key")) return json(route, { set: state.keySet });

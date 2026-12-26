@@ -19,17 +19,16 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("key-status")).toContainText("未設定");
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-ai-${vp.name}-${scheme}`);
-        await openSetting(page, "llm");
-        await expect(page.getByTestId("llm-stats")).toContainText("14 / 800");
+        await expect(page.getByTestId("llm-stats")).toContainText("14 / 800");      // 細かい値は同じ画面の下
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-llm-${vp.name}-${scheme}`);
-        await openSetting(page, "body");
+        await page.goto("/sources?tab=body");
         await expect(page.getByTestId("body-limits-now")).toContainText("1 日 200 件");
         await expect(page.getByTestId("body-per-day")).toHaveValue("200");
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-body-${vp.name}-${scheme}`);
-        await openSetting(page, "rest");
-        await expect(page.getByTestId("compress-years")).toHaveValue("1");      // 圧縮の年数はお休みの項目の中
+        await openSetting(page, "archive");
+        await expect(page.getByTestId("compress-years")).toHaveValue("1");      // 圧縮の年数は「保存」の中
         expect(state.unhandled).toEqual([]);
       });
     });
@@ -68,10 +67,12 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
 
   test("モデル・上限・まとめの重点を保存でき、今日の呼び出しと失敗の理由が見える", async ({ page }) => {
     const state = newState();
+    state.prefs.ui.expert = true;
     await mockApi(page, state);
-    await openSetting(page, "llm");
+    await openSetting(page, "ai");
     await expect(page.getByTestId("llm-stats")).toContainText("下ごしらえ 12");
     await expect(page.getByTestId("llm-stats")).toContainText("混み合っています");
+    await page.getByTestId("split-models").click();
     await page.getByLabel("まとめのモデル").fill("example/other-model:free");
     await page.getByLabel("1 日の上限").fill("120");
     await page.getByTestId("digest-focus").fill("AI 技術の最新動向");
@@ -98,15 +99,15 @@ test.describe("LLM・更新・表示・待ち受けの保存", () => {
     expect(put.map.limits).toMatchObject({ nodes: 20000, edges: 30000 });
   });
 
-  test("測定値: 普段は今の設定だけ・切り替えはエキスパートのときだけ、保存できる", async ({ page }) => {
+  test("測定値（AI の画面の下）: 普段は今の設定だけ・切り替えはエキスパートのときだけ、保存できる", async ({ page }) => {
     // 目的: 測定値の取り出しの入切と 2 つの読む元（claims／measurements）を、設定の画面（エキスパート）から切り替えられる。MEASUREMENT.md 6.3
     const state = newState();
     await mockApi(page, state);
-    await openSetting(page, "measure");      // 道を直接開けば、エキスパートが切でも「いまの設定」は見える
+    await page.goto("/settings/measure");      // 前の道を直接開けば、エキスパートが切でも「いまの設定」は見える
     await expect(page.getByTestId("measure-now")).toContainText("取り出し 入");
     await expect(page.getByTestId("measure-read_compare")).toHaveCount(0);
     await expertOn(page);
-    await openSetting(page, "measure");
+    await openSetting(page, "ai");
     await page.getByTestId("measure-read_compare").selectOption("measurements");
     await page.getByRole("checkbox", { name: /数値の取り出し（規則）/ }).click();
     await page.locator("#news-measure").locator("xpath=..").getByRole("button", { name: "保存" }).click();

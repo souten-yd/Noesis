@@ -67,7 +67,7 @@ for (const vp of SIZES) {
         expect(state.unhandled).toEqual([]);
       });
 
-      test("前回の結果（成功・失敗とログ）と、お休み中・Linux の表示", async ({ page }) => {
+      test("前回の結果（成功・失敗とログ）と、休ませている間・Linux の表示", async ({ page }) => {
         const ok = newState({ update: { ...structuredClone(UPDATE_BASE), last: { kind: "update", from: "0.1.0", to: "0.1.1", rc: 10, at: new Date().toISOString(), ok: true, message: "更新しました（0.1.0 → 0.1.1）", log: "" } } });
         await mockApi(page, ok);
         await page.goto("/settings/update");

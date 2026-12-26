@@ -1,6 +1,6 @@
 /** 取得先の管理の「connector」の節の E2E。
  *  目的: connector の一覧（種類・入切・利用条件の状態）・今日の使用（件数と通信量）・予算で止めている知らせ・利用条件の詳細（ライセンス・保存・再配布・レート・公式の URL・確かめた日）・
- *  保存の段（L0〜L4）の数・昇格の規則・未確認の connector は確認の明示がないと入れられないこと・鍵の値が画面に残らないことが、320 と 1280・ライト／ダークではみ出さず、API へ正しく送られること。
+ *  保存の段（L0〜L4）の数・くわしく残す条件・未確認の connector は確認の明示がないと入れられないこと・鍵の値が画面に残らないことが、320 と 1280・ライト／ダークではみ出さず、API へ正しく送られること。
  *  根拠: 利用者の指示（v0.7 前半・2026-11-25「取得先の管理の画面に connector の節」）、ControlDeck の PLAN-integrated-knowledge 8 章、AGENTS.md「実画面（320px と PC の幅、ライト・ダーク）」。 */
 import { expect, test } from "@playwright/test";
 import { mockApi, newState } from "./mock";
@@ -17,7 +17,7 @@ for (const vp of SIZES) {
       test("一覧・予算の使用・止めている知らせ・段の数・昇格の規則", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         await expect(page.getByTestId("connector-row")).toHaveCount(12);
         const disc = page.locator('[data-testid="connector-row"][data-id="github_discover"]');
@@ -38,7 +38,7 @@ for (const vp of SIZES) {
       test("利用条件の詳細・予算の保存・鍵（値は残らない）", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         const row = page.locator('[data-testid="connector-row"][data-id="openalex"]');
         await row.getByTestId("connector-open").click();
@@ -61,7 +61,7 @@ for (const vp of SIZES) {
       test("新しい connector が一覧に出て、鍵の要るものは「鍵が要る」と出て、鍵を入れるまで入れられない", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         await expect(page.locator('[data-testid="connector-row"][data-id="boj"]')).toBeVisible();
         await expect(page.locator('[data-testid="connector-row"][data-id="boj"]').getByTestId("connector-key-badge")).toHaveCount(0);
@@ -86,7 +86,7 @@ for (const vp of SIZES) {
       test("未確認の connector は確認の明示がないと入れられない", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         const row = page.locator('[data-testid="connector-row"][data-id="npm"]');
         await expect(row.getByTestId("connector-enabled")).toBeDisabled();
@@ -101,7 +101,7 @@ for (const vp of SIZES) {
       test("sitemap の候補（RSS の有る無しを問わない）を調べて追加できる・GDELT の関心の設定が出る", async ({ page }) => {
         const state = newState();
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         const row = page.locator('[data-testid="connector-row"][data-id="sitemap"]');
         await row.getByTestId("connector-open").click();
@@ -129,7 +129,7 @@ for (const vp of SIZES) {
         state.connectors.find((c) => c.id === "openalex")!.has_key = false;
         state.connectors.find((c) => c.id === "openalex")!.enabled = false;
         await mockApi(page, state);
-        await page.goto("/sources");
+        await page.goto("/sources?tab=connector");
         await page.getByTestId("news-tab-connector").click();
         const row = page.locator('[data-testid="connector-row"][data-id="openalex"]');
         await expect(row.getByTestId("connector-key-needed")).toContainText("2026-02");

@@ -112,7 +112,7 @@ test.describe("探す（操作）", () => {
   });
 
   // 目的: 「たずねる」は ControlDeck の URL を知っているときだけ出る。問いがあれば新しいタブで <URL>/assistant?ask=<問い> を開く（符号化・noopener）。問いが空なら押せない。
-  test("たずねる: URL を知っているときだけ札が出て、問いを ControlDeck のアシスタントへ渡す", async ({ page }) => {
+  test("たずねる: URL を知っているときだけ札が出て、問いを AONEXIS のアシスタントへ渡す", async ({ page }) => {
     await mockApi(page, newState({ askUrl: "https://deck.example.ts.net" }));
     await page.goto("/find?q=" + encodeURIComponent("R9700 & <b>速さ</b>は?"));
     const ask = page.getByTestId("find-ask");

@@ -73,5 +73,5 @@ export async function expertOn(page: Page) {
   const on = page.getByTestId("expert-mode").getByRole("radio", { name: "入" });
   await on.click();
   await expect(on).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("settings-group-集める")).toBeVisible();
+  await expect(page.getByTestId("setting-listen")).toBeVisible();      // エキスパートの行が出るまで
 }
