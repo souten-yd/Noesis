@@ -108,7 +108,15 @@ export default function DiagnosticsPage() {
     <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="diag-page">
       <PageHeader title="診断" lead="取得・LLM・保存・機械の今の状態です。気づいた問題は上にまとめて出します。"
         actions={<a href="/api/v1/diagnostics/bundle" download className={`${ghost} nh-press inline-flex min-h-11 items-center rounded-full px-4`} data-testid="bundle-link">診断の束を書き出す</a>} />
-      <Problems d={d} />
+      {/* PC は要対応を主役の盤に（数を大きく・知らせを横に並べる）。携帯は前のまま（数の欄は出さない） */}
+      <section className="nh-diag-hero" data-span data-ok={d.problems.length === 0 || undefined} aria-label="要対応">
+        <div className="nh-diag-count" aria-hidden>
+          <p className="lx-eyebrow">要対応</p>
+          <p className="nh-diag-n num">{d.problems.length}<small>件</small></p>
+          <p className="nh-diag-sub num">取得先 {d.fetch.total} 件 · 止まった可能性 {d.fetch.stalled} 件 · 間隔を延長 {d.fetch.backoff} 件</p>
+        </div>
+        <Problems d={d} />
+      </section>
 
       <Card id="diag-fetch" title="取得" hint="取得先ごとの成否・理由・最終成功。止まった可能性のあるものを先に並べます。">
         <dl><Row k="有効な取得先" v={`${d.fetch.total} 件`} /><Row k="止まった可能性" v={`${d.fetch.stalled} 件`} id="fetch-stalled" />

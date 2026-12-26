@@ -308,3 +308,36 @@
   .nh-map-side li button > .num { color: var(--lx-ink-3); font-size: 11px; }
   .nh-map-side-note { font-size: 11px; color: var(--lx-ink-3); padding-top: 10px; border-top: 1px solid var(--lx-line); }
 }
+
+/* ============ 8. 動き・診断 ============ */
+.nh-diag-count { display: none; }
+@media (min-width: 1024px) {
+  /* 診断: 要対応が主役。数を大きく、知らせは横に並べる。下の区画は脇役（段組み） */
+  .nh-diag-hero { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: clamp(20px, 2.4vw, 48px); align-items: start; padding: clamp(20px, 1.8vw, 32px); border: 1px solid var(--lx-line-2); border-radius: var(--lx-r-panel); background: var(--lx-bg-2); box-shadow: var(--lx-shadow-2); position: relative; }
+  .nh-diag-hero::before { content: ""; position: absolute; inset: -1px 18% auto; height: 1px; background: linear-gradient(90deg, transparent, var(--lx-metal), transparent); opacity: .55; }
+  .nh-diag-count { display: grid; gap: 6px; }
+  .nh-diag-n { font-size: clamp(56px, 4.4vw, 88px); font-weight: 200; line-height: 1; letter-spacing: -.03em; color: var(--color-amber-500); }
+  .nh-diag-hero[data-ok] .nh-diag-n { color: var(--color-emerald-500); }
+  .nh-diag-n small { font-size: 14px; font-weight: 500; margin-left: 8px; letter-spacing: 0; color: var(--lx-ink-3); }
+  .nh-diag-sub { font-size: var(--lx-fs-small); line-height: 1.7; color: var(--lx-ink-3); }
+  .nh-diag-hero > ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 8px; margin: 0; }
+  .nh-diag-hero > ul > li { margin: 0 !important; } .nh-diag-hero > ul > li > a, .nh-diag-hero > ul > li:not(:has(a)) { height: 100%; font-size: 13px; }
+  /* 見張り: 足す欄は左、見張っている物と前回からの差は右へ */
+  .nh-watch { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(0, 2.2fr); gap: var(--lx-gap) calc(var(--lx-gap) * 1.5); align-items: start; }
+  .nh-watch > * { margin: 0 !important; min-width: 0; grid-column: 2; } .nh-watch > header { grid-column: 1 / -1; }
+  .nh-watch > [aria-labelledby="watch-add"] { grid-column: 1; grid-row: 2 / span 4; }
+}
+
+/* ============ 9. ログイン（PC）: 左に書斎の扉・右に鍵 ============ */
+.nh-auth-side { display: none; }
+@media (min-width: 1024px) {
+  .nh-auth { max-width: none !important; display: grid !important; grid-template-columns: minmax(0, 1.25fr) minmax(420px, 1fr); padding: 0 !important; min-height: 100dvh; background: var(--lx-bg-1); }
+  .nh-auth-side { display: flex; flex-direction: column; justify-content: flex-end; gap: 22px; padding: clamp(40px, 5vw, 96px); color: #e9e6dc; position: relative; overflow: hidden;
+    background: radial-gradient(120% 90% at 18% 8%, #1a2140 0%, transparent 60%), radial-gradient(90% 70% at 85% 95%, #2a1f3a 0%, transparent 60%), #070912; }
+  .nh-auth-side::before { content: ""; position: absolute; inset: 0; opacity: .7; pointer-events: none;
+    background-image: radial-gradient(1.2px 1.2px at 12% 22%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 31% 61%, #cdd6ff 50%, transparent 51%), radial-gradient(1.4px 1.4px at 58% 18%, #ffe9b8 50%, transparent 51%), radial-gradient(1px 1px at 73% 44%, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 86% 12%, #cdd6ff 50%, transparent 51%), radial-gradient(1px 1px at 44% 35%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 66% 72%, #ffe9b8 50%, transparent 51%), radial-gradient(1.2px 1.2px at 22% 80%, #fff 50%, transparent 51%); }
+  .nh-auth-mark { position: absolute; top: clamp(32px, 4vw, 64px); left: clamp(40px, 5vw, 96px); font-size: 13px; font-weight: 700; letter-spacing: .28em; text-transform: uppercase; color: #d9c48a; }
+  .nh-auth-t { font-size: clamp(36px, 3.6vw, 72px); font-weight: 700; line-height: 1.3; letter-spacing: -.01em; position: relative; }
+  .nh-auth-side ul { list-style: none; margin: 0; padding: 18px 0 0; display: grid; gap: 8px; border-top: 1px solid rgb(217 196 138 / .35); max-width: 30em; font-size: 14px; color: #b9b6ad; position: relative; }
+  .nh-auth-form { align-self: center; justify-self: center; width: min(100%, 400px); padding: 24px; }
+}
