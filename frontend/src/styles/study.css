@@ -341,3 +341,31 @@
   .nh-auth-side ul { list-style: none; margin: 0; padding: 18px 0 0; display: grid; gap: 8px; border-top: 1px solid rgb(217 196 138 / .35); max-width: 30em; font-size: 14px; color: #b9b6ad; position: relative; }
   .nh-auth-form { align-self: center; justify-self: center; width: min(100%, 400px); padding: 24px; }
 }
+
+/* ============ 10. 設定（PC）: 入口は「今の様子」の盤、項目は 左＝分類・中＝設定・右＝目次 ============ */
+.nh-set-search { display: none; }
+@media (min-width: 1024px) {
+  .nh-setboard { columns: auto !important; display: grid; gap: var(--lx-gap) calc(var(--lx-gap) * 1.4); align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+  .nh-setboard > * { margin: 0 !important; min-width: 0; }
+  .nh-setboard > header, .nh-setboard > [data-span] { grid-column: 1 / -1; }
+  .nh-set-search { display: block; max-width: 560px; }
+  .nh-set-search input { width: 100%; height: 44px; padding: 0 16px; border-radius: var(--lx-r-ctl); border: 1px solid var(--lx-line-2); background: var(--lx-bg-2); color: var(--lx-ink); font-size: 14px; }
+  .nh-set-search input:focus-visible { outline: 2px solid var(--lx-accent); outline-offset: 1px; }
+  /* 要対応は主役（2 列分）。その隣に「すぐ変える」 */
+  .nh-setboard > section[aria-labelledby="settings-attention"] { grid-column: span 2; border-color: color-mix(in srgb, var(--color-amber-500) 45%, var(--lx-line)); box-shadow: var(--lx-shadow-2); }
+  .nh-setboard > section[aria-labelledby="settings-attention"] ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0 16px; }
+  .nh-setboard > section > h2 { font-size: 11px; letter-spacing: .12em; color: var(--lx-metal); }
+}
+@media (min-width: 1280px) {
+  .nh-set { display: grid; grid-template-columns: clamp(200px, 15vw, 280px) minmax(0, 1fr) clamp(200px, 16vw, 320px); align-items: start; min-height: 100%; }
+  .nh-set-nav, .nh-set-aside { position: sticky; top: 0; max-height: calc(100dvh - 80px); overflow-y: auto; display: grid; gap: 20px; align-content: start; padding: clamp(20px, 2vw, 40px) 16px 32px 20px; }
+  .nh-set-nav { border-right: 1px solid var(--lx-line); } .nh-set-aside { border-left: 1px solid var(--lx-line); padding-left: 20px; }
+  .nh-set-nav ul, .nh-set-aside ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 1px; }
+  .nh-set-nav a, .nh-set-aside a, .nh-set-aside button { display: block; width: 100%; text-align: left; padding: 7px 10px; margin-left: -10px; border-radius: 8px; font-size: 13px; line-height: 1.4; color: var(--lx-ink-2); transition: background var(--lx-t1), color var(--lx-t1); }
+  .nh-set-nav a:hover, .nh-set-aside a:hover, .nh-set-aside button:hover { background: color-mix(in srgb, var(--lx-ink) 6%, transparent); color: var(--lx-ink); }
+  .nh-set-nav a[aria-current="page"] { background: color-mix(in srgb, var(--lx-accent) 14%, transparent); color: var(--lx-accent-ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--lx-accent); }
+  .nh-set-aside small { display: block; margin-top: 2px; font-size: 11px; color: var(--lx-ink-3); }
+  .nh-set-main > .nh-page { max-width: none !important; }
+  .nh-set-main > .nh-page > * { max-width: 52rem; }
+}
+@media (min-width: 2000px) { .nh-set-main > .nh-page { columns: 2 34rem; column-gap: 2rem; } .nh-set-main > .nh-page > * { break-inside: avoid; margin-top: 0 !important; margin-bottom: 1rem; } .nh-set-main > .nh-page > header { column-span: all; } }

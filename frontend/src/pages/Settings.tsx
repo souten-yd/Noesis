@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { AI_ROUTES, useAi } from "../api/ai";
 import { useLink } from "../api/link";
@@ -51,16 +51,29 @@ export default function SettingsPage() {
   const [expert] = useExpert();
   const values = useValues();
   if (hash === "#app-update") return <Navigate to="/settings/update" replace />;      // 前の道（#付き）は新しい道へ
+  const [find, setFind] = useState("");      // PC の入口だけ: 項目の名前と説明から探す（手元の一覧を絞るだけ。問い合わせはしない）
+  const needle = find.trim().toLowerCase();
+  const shown = ITEMS.filter((i) => expert || !i.expert);
+  const found = needle ? shown.filter((i) => `${i.title} ${i.hint ?? ""}`.toLowerCase().includes(needle)) : [];
   const row = (i: SettingItem) => <ListRow key={i.id} testId={`setting-${i.id}`} title={i.title} hint={i.hint} to={itemPath(i)} chevron value={values[i.id]} />;
   return (
-    <div className="nh-page pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
+    <div className="nh-page nh-setboard pc-cols mx-auto max-w-3xl space-y-4 p-3 md:p-6" data-testid="settings-list">
       <PageHeader title="設定" />
+      <label className="nh-set-search" data-span>
+        <span className="sr-only">設定を探す</span>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="設定を探す（例: 翻訳・保存・更新）" data-testid="settings-find" />
+      </label>
       <AttentionCard />
       <section aria-label="すぐ変える" data-testid="settings-quick" className="space-y-1.5">
         <h2 className="px-1 text-[13px] font-semibold text-zinc-500">すぐ変える</h2>
         <List><ThemeRow /><ExpertRow /></List>
       </section>
-      {GROUPS.map((g) => <Group key={g.id} title={g.title}>{ITEMS.filter((i) => i.group === g.id && (expert || !i.expert)).map(row)}</Group>)}
+      {needle
+        ? <section aria-label="見つかった設定" data-testid="settings-found" data-span className="space-y-1.5">
+            <h2 className="px-1 text-[13px] font-semibold text-zinc-500">見つかった設定（{found.length}）</h2>
+            {found.length > 0 ? <List>{found.map(row)}</List> : <p className="px-1 text-xs text-zinc-500">その語の設定は見つかりません。</p>}
+          </section>
+        : GROUPS.map((g) => <Group key={g.id} title={g.title}>{shown.filter((i) => i.group === g.id).map(row)}</Group>)}
     </div>
   );
 }
