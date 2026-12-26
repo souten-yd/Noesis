@@ -51,7 +51,7 @@ def _forum(group: str, domain: str, name: str, lang: str = "en") -> dict:
 
 def _reddit(group: str, sub: str) -> dict:
     return {"group": group, "kind": "reddit", "name": f"r/{sub}", "value": sub, "lang": "en",
-            "note": "API キーが要る（設定 → API キー。RSS は 404/429 で読めなかった）", "key": True}
+            "note": "API キーが要る（RSS は 404/429 で読めなかった）", "key": True}
 
 
 _ENTRIES: list[dict] = [

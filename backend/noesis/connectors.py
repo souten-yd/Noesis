@@ -499,13 +499,13 @@ def gate(cid: str, *, manual: bool = False) -> tuple[bool, str]:
 
     c = conf(cid)
     if not c["enabled"]:
-        return False, "connector が切になっています（設定 → connector）"
+        return False, "connector が切になっています（取得先 › コネクタ）"
     if needs_ack(cid) and not c["terms_ack"]:
         return False, "利用条件が未確認のため取りません"
     if SPECS[cid].key_required and not has_key(cid):
         return False, KEY_NEEDED
     if rest.blocks_fetch():
-        return False, "お休みモードのため取りません"
+        return False, "ディスクを休ませる時間のため取りません"
     why = _budget_reason(cid)
     if why:
         st = state(cid)

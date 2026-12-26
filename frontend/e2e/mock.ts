@@ -1,6 +1,7 @@
 /** E2E の API の模擬（page.route）。画面は本物のバックエンドが配る build をそのまま使い、/api/v1 だけを差し替える。
  *  模擬に無い API が呼ばれたら 404 を返して unhandled に記録する（試験の終わりに空であることを確かめる）。 */
 import type { AiPatch, AiView } from "../src/api/ai";
+import type { BackupView } from "../src/api/backup";
 import type { Page, Route } from "@playwright/test";
 import type { UpdateStatus, UpdateRelease } from "../src/api/update";
 import type { LinkStatus } from "../src/api/link";
@@ -414,6 +415,7 @@ export interface MockState {
   /** 画像の無い記事だけの一覧にしたいとき等、一覧を差し替える */
   items: NewsItem[];
   restActive: boolean; diagProblems: boolean; update: UpdateStatus; analyticsEmpty?: boolean; /** 取得していない取得先（Reddit の鍵なし）を出さない＝「要対応が 0 件」の状態を作る */ noSkipped?: boolean; gatewayKeySet: boolean; gatewayDown: boolean; ai: AiView;
+  backup: BackupView; /** 診断の知らせに足す行 */ extraNotices?: { area: string; level: string; text: string }[];
   /** データの移行（取り込みの予約） */
   migPending?: boolean;
   /** ControlDeck との連携（つなぐ画面） */
@@ -482,9 +484,15 @@ const BOARD_THREAD = (key: string): BoardThread => ({
   ],
 });
 
+const BACKUP_BASE: BackupView = {
+  dir: "",
+  diagnostics: { configured: false, enabled: true, time: "03:30", daily_keep: 7, weekly_keep: 4, include_secrets: true, last_success: null, last_attempt: null, last_ok: null, last_error: "", last_size: null, last_seconds: null, total_bytes: 0, test: { at: null, ok: null, error: "", name: null } },
+  generations: [{ name: "gen-20261225-033000-abcdef.tar.gz", kind: "gen", at: "2026-12-25T03:30:00", size: 1048576, source: "abcdef" }],
+};
+
 export function newState(over: Partial<MockState> = {}): MockState {
   return { authenticated: true, setupNeeded: false, username: "admin", keySet: false, prefs: structuredClone(PREFS), settings: structuredClone(SETTINGS),
-    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, ai: structuredClone(AI_BASE), link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), repl: structuredClone(replScenario("none")), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
+    hidden: new Set(), calls: [], unhandled: [], items: ITEMS, restActive: false, diagProblems: false, trModel: false, update: structuredClone(UPDATE_BASE), gatewayKeySet: false, gatewayDown: false, ai: structuredClone(AI_BASE), backup: structuredClone(BACKUP_BASE), link: structuredClone(LINK_BASE), peer: structuredClone(PEER_BASE), repl: structuredClone(replScenario("none")), qnap: structuredClone(QNAP_BASE), qnapUpdate: structuredClone(QNAP_UPDATE_IDLE), bench: { address: "", polls: 0, running: null, runs: [structuredClone(BENCH_PAST)] }, shards: structuredClone(SHARDS_BASE), connectors: structuredClone(CONNECTORS), decidedMentions: [], ...over };
 }
 
 const WATCH_CHANGES = (rows: WatchRow[], seen: boolean): WatchChanges => ({ generated_at: ago(0), watched: true, llm: false, changed: seen ? 0 : rows.length,
@@ -523,7 +531,7 @@ const diagnostics = (state: MockState) => ({
   fetch: { total: 3, stalled: state.diagProblems ? 1 : 0, budget_blocked: 1, hit_rate: 80, hits_304: 8, conditional: 10, backoff: 1, sources: [
     { key: "rss:https://feed2.example.test/rss", name: "失敗中の取得先", kind: "rss", ok: false, reason: "http", error: "HTTP 500", last_ok_at: ago(30), last_at: ago(0.2), interval_min: 240, interval_auto: false, backoff: true, hit_rate: null, hits_304: 0, conditional: 0, new_7d: 0, fail_streak: 5, stalled: true, problems: ["失敗が 5 回続いています"], budget_blocked: false, budget_problems: [], budget_skips_7d: 0, fix: "取得先の管理で URL を確かめるか、無効にしてください" },
     { key: "rss:https://feed1.example.test/rss", name: "見本の取得先 1", kind: "rss", ok: true, reason: "", error: "", last_ok_at: ago(0.2), last_at: ago(0.2), interval_min: 45, interval_auto: true, backoff: false, hit_rate: 80, hits_304: 8, conditional: 10, new_7d: 24, fail_streak: 0, stalled: false, problems: [], budget_blocked: false, budget_problems: [], budget_skips_7d: 0, fix: "" },
-    { key: "rss:https://feed3.example.test/rss", name: "予算で止まった取得先", kind: "rss", ok: true, reason: "", error: "", last_ok_at: ago(30), last_at: ago(1), interval_min: 60, interval_auto: true, backoff: false, hit_rate: null, hits_304: 0, conditional: 0, new_7d: 0, fail_streak: 0, stalled: false, problems: [], budget_blocked: true, budget_problems: ["予算の上限で 40 回見送ったため、7 日新着が取れていません（予算を上げるか、取得先を減らしてください）"], budget_skips_7d: 40, fix: "設定の connector で 1 日の予算を上げてください" }] },
+    { key: "rss:https://feed3.example.test/rss", name: "予算で止まった取得先", kind: "rss", ok: true, reason: "", error: "", last_ok_at: ago(30), last_at: ago(1), interval_min: 60, interval_auto: true, backoff: false, hit_rate: null, hits_304: 0, conditional: 0, new_7d: 0, fail_streak: 0, stalled: false, problems: [], budget_blocked: true, budget_problems: ["予算の上限で 40 回見送ったため、7 日新着が取れていません（予算を上げるか、取得先を減らしてください）"], budget_skips_7d: 40, fix: "取得先 › コネクタで 1 日の予算を上げてください" }] },
   funnel: FUNNEL,
   llm: { day: new Date(NOW).toLocaleDateString("en-CA"), calls: { prep: 12, digest: 2, gist: 0 }, total: 14, daily_limit: 800, minute_limit: 15, failed: 1, last_error: "HTTP 429", key_set: state.keySet,
     models: [{ model: "gateway:auto", ok: 5, fail: 1, success_pct: 83, rate_limited: 0, avg_ms: 38000, ja_pct: 95, quality_fail: 0, paid: false, provider: "gateway", last_ok_at: ago(0.3) },
@@ -921,8 +929,19 @@ export async function mockApi(page: Page, state: MockState): Promise<void> {
     if (is("PUT", "/replication/settings")) { const b = body as { preferred?: string; promote_minutes?: number }; const st = state.repl.state; state.repl.state = { ...st, preferred: b.preferred === "auto" ? "" : b.preferred ? "set" : st.preferred, i_am_preferred: b.preferred === "self" ? true : b.preferred === "peer" ? false : st.i_am_preferred, promote_seconds: b.promote_minutes ? b.promote_minutes * 60 : st.promote_seconds }; return json(route, state.repl.state); }
     if (is("DELETE", "/replication/notice")) { state.repl.state = { ...state.repl.state, notice: null, attention: [] }; return json(route, { ok: true }); }
     if (is("GET", "/diagnostics")) return json(route, diagnostics(state));
+    if (is("GET", "/backup")) return json(route, state.backup);
+    if (is("PUT", "/backup/config")) {
+      const p = body as Partial<typeof state.backup.diagnostics> & { dir?: string };
+      if (p.dir === "/same-disk") return json(route, { detail: "置き場はデータの置き場の外（別のディスク）にしてください" }, 422);
+      const { dir, ...rest } = p;
+      state.backup = { ...state.backup, dir: dir ?? state.backup.dir, diagnostics: { ...state.backup.diagnostics, ...rest, configured: !!(dir ?? state.backup.dir) } };
+      return json(route, { ...rest, dir: state.backup.dir });
+    }
+    if (is("POST", "/backup/run")) return json(route, { ok: true, name: "gen-20261226-033000-abcdef.tar.gz", size: 1048576 });
+    if (is("POST", "/backup/restore-test")) return json(route, { detail: "試す世代がありません" }, 409);
+    if (is("POST", "/backup/restore")) return json(route, { staged: (body as { name: string }).name, restart_hint: "予約しました。アプリを再起動すると戻ります" });
     if (is("GET", "/diagnostics/notice")) {
-      const items = [...(state.diagProblems ? [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] : []), ...state.repl.state.attention.map((text) => ({ area: "peer", level: "warn", text }))];
+      const items = [...(state.diagProblems ? [{ area: "fetch", level: "warn", text: "取得が止まった可能性のある取得先が 1 件あります" }] : []), ...state.repl.state.attention.map((text) => ({ area: "peer", level: "warn", text })), ...(state.extraNotices ?? [])];
       return json(route, items.length ? { message: items[0].text, level: "warn", count: items.length, items } : { message: null, level: null, count: 0 });
     }
     if (is("POST", "/diagnostics/selfcheck")) return json(route, { at: ago(0), ok: false, checks: [

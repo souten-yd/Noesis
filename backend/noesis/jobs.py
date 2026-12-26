@@ -265,7 +265,7 @@ def complete(token_id: int, results: list[dict]) -> dict:
                     continue
                 err = str(r.get("error") or "")[:300]
                 if r.get("status") == "failed":
-                    outcome, err = "failed", err or "ControlDeck が失敗を返しました"
+                    outcome, err = "failed", err or "AONEXIS が失敗を返しました"
                 else:
                     try:
                         _apply(db, job, r.get("result"), str(r.get("model") or "")[:200])

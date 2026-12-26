@@ -56,7 +56,7 @@ def admit(shard_id: str, scope: pool.Scope, policy: dict | None = None, *, via: 
     if sh.vault and not scope.vault:
         raise ShardError("守る資料の分野へ書くには、本人のログインか連携の鍵（vault）が要ります", 403)
     if sh.state == "dormant":
-        raise ShardError("その分野は休止中です。設定の「知識の分野」で状態を切り替えてください", 409)
+        raise ShardError("その分野は休止中です。設定 › 時間と保存 › 知識の置き場の分け方で状態を切り替えてください", 409)
     given = dict(policy or {})
     ai_use = given.get("ai_use")
     if ai_use is not None and ai_use not in kg.AI_USE:
@@ -70,7 +70,7 @@ def admit(shard_id: str, scope: pool.Scope, policy: dict | None = None, *, via: 
     if sh.needs_policy:
         # ControlDeck が判定済みの policy を連携の鍵で渡す。Noesis では判定しない
         if via != "link" or policy is None or ai_use is None or "store_fulltext" not in given or not basis:
-            raise ShardError(f"{sh.label}は ControlDeck の判定済みの policy（store_fulltext・ai_use・basis）を連携の鍵で渡す必要があります（Noesis 側では判定しません）")
+            raise ShardError(f"{sh.label}は AONEXIS の判定済みの policy（store_fulltext・ai_use・basis）を連携の鍵で渡す必要があります（Noesis 側では判定しません）")
         decided_by = "controldeck"
         if not sh.vault and ai_use != "allowed":
             raise ShardError(f"{sh.label}は公開の分野です。AI 利用が allowed と判定された文書だけを入れられます（規格の購入品などは金庫の standards へ）")

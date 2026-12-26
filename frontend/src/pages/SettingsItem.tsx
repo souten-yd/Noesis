@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { PageHeader } from "../components/ui";
 import { GROUPS, MOVED, itemById } from "../features/settings/items";
+import { SaveBar } from "../features/settings/saveBar";
 
 /** 道の # のカードまで送る（前の道・「〜で変える」から来たとき）。カードは読み込みのあとに現れるので、出るまで少し待つ。 */
 function useScrollToHash() {
@@ -32,6 +33,7 @@ export default function SettingsItemPage() {
       <PageHeader title={item.title} back={{ to: "/settings", label: "設定" }}
         lead={item.expert ? `${group?.title ?? ""}（エキスパートの項目）` : undefined} titleTestId="setting-title" />
       {item.render?.()}
+      <SaveBar />
     </div>
   );
 }

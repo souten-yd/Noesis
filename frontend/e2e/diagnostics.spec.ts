@@ -80,7 +80,7 @@ for (const vp of SIZES) {
         await card.scrollIntoViewIfNeeded();
         await expectNoHorizontalOverflow(page);
         await shot(page, `settings-rest-${vp.name}-${scheme}`);
-        await card.getByRole("button", { name: "保存" }).click();
+        await page.getByTestId("save-bar").getByRole("button", { name: "変更を保存" }).click();
         await expect(page.getByText("保存しました").first()).toBeVisible();
         const put = state.calls.find((c) => c.method === "PUT" && c.path === "/news/settings")?.body as { rest: unknown };
         expect(put.rest).toEqual({ enabled: true, start: "23:00", end: "05:30", mode: "stop_all" });

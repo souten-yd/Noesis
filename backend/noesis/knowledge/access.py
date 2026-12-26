@@ -29,7 +29,7 @@ def scope_of(user: AuthUser, include_vault: bool = False) -> pool.Scope:
     if not include_vault:
         return pool.PUBLIC
     if not vault_permitted(user):
-        raise ShardError("守る資料（金庫）を読む権限がありません。本人のログインか、ControlDeck の連携の鍵（vault）が要ります", 403)
+        raise ShardError("守る資料（金庫）を読む権限がありません。本人のログインか、AONEXIS の連携の鍵（vault）が要ります", 403)
     return pool.Scope(True)
 
 

@@ -610,5 +610,5 @@ def test_results_go_through_write_coordinator_and_rest_mode_stops(monkeypatch):
     monkeypatch.setattr(rest, "blocks_fetch", lambda: True)
     connectors.state("github_discover")["usage"]["items"] = 0
     res = run(connectors.run_one("github_discover"))
-    assert res["ran"] is False and "お休み" in res["reason"] and len(calls) == 1
+    assert res["ran"] is False and "休ませる時間" in res["reason"] and len(calls) == 1
     assert run(connectors.run_due()) == []
