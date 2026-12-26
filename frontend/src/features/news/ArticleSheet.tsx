@@ -64,7 +64,14 @@ function StarButton({ item, onToggle, className = "" }: { item: NewsItem; onTogg
 const kickerDot = (color?: string): CSSProperties => ({ backgroundColor: color ?? "currentColor" });
 
 /** 一覧の 1 行（ListRow の形）。押すと板・長押し／右クリックでメニュー。残すのは分野の点・出どころ・時刻・題・（広い画面では）要約 2 行・保存だけ。 */
-export function ArticleRow({ item, field, dimRead = false, testId = "article-row" }: { item: NewsItem; field?: ArticleField; dimRead?: boolean; testId?: string }) {
+/** 記事の小さな絵（PC の「今週」の新着）。読めなかった絵は出さない。元のサイトへ referrer は送らない（NewsCard と同じ）。 */
+function Thumb({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return null;
+  return <img src={url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="nh-thumb" />;
+}
+
+export function ArticleRow({ item, field, dimRead = false, testId = "article-row", thumb = false }: { item: NewsItem; field?: ArticleField; dimRead?: boolean; testId?: string; /** 絵があれば右に小さく出す */ thumb?: boolean }) {
   const open = useArticleView((s) => s.open);
   const ops = useArticleOps(item);
   const [at, setAt] = useState<MenuAnchor | null>(null);
@@ -79,6 +86,7 @@ export function ArticleRow({ item, field, dimRead = false, testId = "article-row
             <span className="truncate">{field && <>{field.name} · </>}{item.source} · {relativeTime(item.published_at)}</span></span>
           {item.summary && <span className="mt-0.5 hidden md:line-clamp-2">{item.summary}</span>}
         </>}
+        value={thumb && item.image_url ? <Thumb url={item.image_url} /> : undefined}
         action={<StarButton item={item} onToggle={() => ops.toggle("star")} className="mr-1" />} />
       {at && <MenuPanel label="記事の操作" items={ops.items} testId="article-menu" anchor={at} onClose={() => setAt(null)} />}
     </>

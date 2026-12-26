@@ -16,6 +16,7 @@
   --st-sky-0: #05060d; --st-sky-1: #0a0d1c; --st-sky-2: #131a36;   /* 地図の夜空（暗い側） */
   --st-star: #f5c518;                                /* 星: AI が書いた物・地図の光。構造には使わない */
   --lx-read: 40em;
+  --lx-board-max: none;                              /* Noesis は幅で止めない。広い幅では列を増やす（読む幅は列の中で守る） */
 }
 :root:not(.dark) { --st-star: #a8780a; }
 
@@ -50,4 +51,129 @@
   .lx-rail .nh-rail-move b { font-size: 13px; font-weight: 550; color: var(--lx-ink); }
   .lx-rail .lx-pulse { margin-top: 8px; }
   .lx-rail .lx-pulse > span { overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ---- 3. 今週（週刊紙の一面）。.nw[data-design="week"] の色を殻の面と線へ ---- */
+@media (min-width: 768px) {
+  .nw[data-design="week"], :root.dark .nw[data-design="week"] {
+    --nw-surface: var(--lx-bg-2); --nw-fg: var(--lx-ink); --nw-muted: var(--lx-ink-3); --nw-line: var(--lx-line-2); --nw-accent: var(--lx-ink); --nw-accent-fg: var(--lx-bg-1); --wk-link: var(--lx-accent-ink);
+  }
+  .wk-page { max-width: var(--lx-board-max); padding: clamp(18px, 1.6vw, 34px) var(--lx-pad) 48px; }
+  /* 題字: 大きな字と、週・切り替え。下に 2 本の罫（紙面の題字の下の線） */
+  .wk-bar { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 10px 20px; margin-bottom: var(--lx-gap); padding-bottom: 14px; position: relative; }
+  .wk-bar::after { content: ""; position: absolute; inset: auto 0 0; height: 4px; border-top: 1px solid var(--lx-ink-2); border-bottom: 1px solid var(--lx-line-2); opacity: .7; }
+  .wk-bar > :first-child { flex: 1 1 auto; align-items: baseline; }
+  .wk-title { font-size: var(--st-fs-head); font-weight: 700; letter-spacing: -.01em; line-height: 1; }
+  .wk-weekbtn { min-height: 36px; border-radius: var(--lx-r-ctl); font-size: 13px; color: var(--lx-ink-2); }
+  .wk-seg { align-self: flex-end; border-radius: 10px; background: color-mix(in srgb, var(--lx-ink) 6%, transparent); box-shadow: inset 0 0 0 1px var(--lx-line); }
+  .wk-seg button { border-radius: 7px; min-height: 38px; }
+  .wk-seg button[aria-selected="true"] { border-color: transparent; background: var(--lx-bg-2); box-shadow: 0 0 0 1px var(--lx-line), 0 1px 2px rgba(0, 0, 0, .18); }
+  .wk-search { flex-basis: 100%; border-radius: var(--lx-r-ctl); }
+  /* 区画の題: 真鍮の小さな字と、右へ伸びる細い線（lux の .lx-section-h と同じ姿） */
+  .wk-sec { align-items: center; gap: 12px; min-height: 28px; margin-bottom: 12px; }
+  .wk-sec::after { content: ""; flex: 1; order: 1; border-top: 1px solid var(--lx-line); }
+  .wk-sec h2 { font-size: var(--lx-fs-micro); font-weight: 600; letter-spacing: .16em; color: var(--lx-metal); white-space: nowrap; }
+  .wk-sec .wk-link { order: 2; min-height: 28px; font-size: var(--lx-fs-small); color: var(--lx-ink-2); }
+  .wk-sec .wk-link:hover { color: var(--lx-accent-ink); }
+  .nh-thumb { width: 64px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--lx-bg-3); }
+}
+@media (min-width: 1024px) {
+  /* 一面の組み。区画の置き場所は幅で変える */
+  .wk-front { display: grid; gap: calc(var(--lx-gap) * 1.4) var(--lx-gap); grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "brief brief" "fields fields" "latest aside" "foot foot"; align-items: start; }
+  .wk-front > .wk-brief { grid-area: brief; } .wk-area-fields { grid-area: fields; } .wk-area-latest { grid-area: latest; } .wk-area-aside { grid-area: aside; } .wk-area-foot { grid-area: foot; display: grid; gap: 12px; }
+
+  /* 要点: この画面の主役の盤。番号は細く大きい真鍮の字、行は大きな見出しの字 */
+  .wk-brief { border-color: var(--lx-line); border-radius: var(--lx-r-panel); padding: clamp(18px, 1.5vw, 30px) clamp(20px, 1.8vw, 36px); position: relative;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--lx-bg-3) 55%, var(--lx-bg-2)), var(--lx-bg-2) 62%); box-shadow: var(--lx-shadow-2); }
+  .wk-brief::before { content: ""; position: absolute; inset: -1px 18% auto; height: 1px; background: linear-gradient(90deg, transparent, var(--lx-metal), transparent); opacity: .55; pointer-events: none; }
+  .wk-brief-head { margin-bottom: 14px; }
+  .wk-brief-head h2 { font-size: var(--lx-fs-micro); font-weight: 600; letter-spacing: .16em; color: var(--lx-metal); }
+  .wk-brief-seg { border-radius: 9px; background: color-mix(in srgb, var(--lx-ink) 6%, transparent); }
+  .wk-brief-seg button::before { border-radius: 7px; }
+  .wk-brief-seg button[aria-checked="true"]::before { border-color: var(--lx-line); background: var(--lx-bg-2); box-shadow: 0 1px 2px rgba(0, 0, 0, .18); }
+  .wk-mark[data-kind="ai"] { background: transparent; color: var(--st-star); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-star) 45%, transparent); border-radius: 6px; }
+  .wk-brief-lines li { grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding: 4px clamp(16px, 1.4vw, 28px); border-left-color: var(--lx-line); }
+  .wk-brief-n { width: auto; height: auto; border-radius: 0; background: none; color: var(--lx-metal); font-size: clamp(30px, 2.4vw, 46px); font-weight: 300; line-height: .95; letter-spacing: -.03em; }
+  .wk-brief-lines p { font-size: clamp(16px, 1.02vw, 20px); line-height: 1.7; font-weight: 600; letter-spacing: .01em; }
+  .wk-brief-foot { margin: 14px 0 -6px; }
+  .wk-brief-foot .wk-link { min-height: 32px; color: var(--lx-ink-2); } .wk-brief-foot .wk-link:hover { color: var(--lx-accent-ink); }
+
+  /* 分野ごとの今週: 面を持たない。分野の札 → 今週の流れ（読む本文・2 段）→ トップの記事（先頭は大きく） */
+  .nw[data-design="week"] .nw-st-tabs { gap: 4px; padding-bottom: 14px; }
+  .nw[data-design="week"] .nw-st-tabs .nw-btn { border-radius: var(--lx-r-ctl); border-color: transparent; background: transparent; color: var(--lx-ink-2); font-weight: 500; padding: 0 12px; transition: background var(--lx-t1), color var(--lx-t1); }
+  .nw[data-design="week"] .nw-st-tabs .nw-btn:hover { background: color-mix(in srgb, var(--lx-ink) 6%, transparent); color: var(--lx-ink); }
+  .nw[data-design="week"] .nw-st-tabs .nw-btn[aria-selected="true"] { background: var(--lx-bg-2); color: var(--lx-ink); font-weight: 650; border-color: transparent; box-shadow: 0 0 0 1px var(--lx-line), inset 0 -2px 0 var(--ch); }
+  .nw-st-grid { gap: calc(var(--lx-gap) * 1.2) var(--lx-gap); grid-template-columns: repeat(auto-fill, minmax(max(280px, calc((100% - 4 * var(--lx-gap)) / 5)), 1fr)); }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card { border: 0; border-top: 1px solid var(--lx-line-2); border-radius: 0; background: transparent; box-shadow: none; padding: 14px 0 0; gap: 10px; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card[data-testid="station-flow"] { padding: 16px 0 6px; border-top: 2px solid var(--ch); }
+  .nw[data-design="week"] .nw-st-grid .nw-st-flow { font-size: var(--st-fs-lede); line-height: var(--st-lh); columns: 3 28em; column-gap: clamp(32px, 2.6vw, 56px); column-rule: 1px solid var(--lx-line); max-width: none; color: var(--lx-ink); }
+  .nw[data-design="week"] .nw-st-grid .nw-kicker { font-size: var(--lx-fs-micro); letter-spacing: .06em; color: var(--lx-ink-3); font-weight: 500; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-headline { font-size: 17px; line-height: 1.45; font-weight: 700; letter-spacing: .005em; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-summary { font-size: 13.5px; line-height: 1.8; color: var(--lx-ink-2); }
+  /* 先頭の記事は 2 列ぶん・大きな見出し（強弱） */
+  .nw[data-design="week"] .nw-st-grid .nw-st-card[data-testid="station-card"]:nth-child(2) { grid-column: span 2; border-top-color: var(--lx-ink-2); }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card:nth-child(2) .nw-st-links { margin-top: 4px; }
+  .nw-st-grid { grid-auto-flow: dense; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card:nth-child(2) .nw-st-headline { font-size: var(--st-fs-head); line-height: 1.25; letter-spacing: -.01em; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-card:nth-child(2) .nw-st-summary { font-size: var(--st-fs-lede); line-height: var(--st-lh); max-width: var(--st-read); color: var(--lx-ink); }
+  /* 元の記事・同じ出来事は、札ではなく行き先の文字に */
+  .nw[data-design="week"] .nw-st-grid .nw-st-links { gap: 2px 16px; margin-top: auto; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-links .nw-btn { min-height: 32px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 12px; font-weight: 500; color: var(--lx-ink-2); max-width: 100%; }
+  .nw[data-design="week"] .nw-st-grid .nw-st-links .nw-btn::after { content: "›"; margin-left: 2px; transition: transform var(--lx-t1) var(--lx-ease); }
+  .nw[data-design="week"] .nw-st-grid .nw-st-links .nw-btn:hover { color: var(--lx-accent-ink); } .nw[data-design="week"] .nw-st-grid .nw-st-links .nw-btn:hover::after { transform: translateX(2px); }
+  .nw[data-design="week"] .nw-st-things .nw-badge.line { border-color: var(--lx-line-2); border-radius: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 11px; color: var(--lx-ink-2); }
+  .nw[data-design="week"] .nw-st-things .nw-badge.line:hover { color: var(--lx-accent-ink); border-color: var(--lx-accent); }
+
+  /* 新着: 面を持たない行の並び。絵は右に小さく */
+  .wk-area-latest > div:last-child { border: 0; border-radius: 0; background: transparent; }
+  .wk-area-latest .nh-row + .nh-row::before { left: 0; background: var(--lx-line); }
+  .wk-area-latest .nh-row > :first-child { padding-left: 0; border-radius: 8px; }
+  .wk-area-aside { position: sticky; top: 16px; }
+  /* 急に増えた語: 順位・語・線・増え方 */
+  .nh-hot { list-style: none; margin: 0; padding: 0; display: grid; }
+  .nh-hot a { display: grid; grid-template-columns: 22px minmax(0, 1fr) 64px auto; align-items: center; gap: 10px; min-height: 44px; padding: 0 6px; border-radius: 8px; transition: background var(--lx-t1); }
+  .nh-hot li + li a { box-shadow: 0 -1px 0 var(--lx-line); }
+  .nh-hot a:hover { background: color-mix(in srgb, var(--lx-ink) 5%, transparent); }
+  .nh-hot .n { font-size: 15px; font-weight: 300; color: var(--lx-metal); text-align: center; }
+  .nh-hot .t { font-size: 13.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nh-hot .s { color: var(--lx-accent); }
+  .nh-hot .g { font-size: 12px; color: var(--lx-ink-2); min-width: 4.5em; text-align: right; }
+}
+@media (min-width: 1024px) {
+  /* 新着・検索の一覧: 面を持たない行。広い幅では列を増やす（1 行の題は読む幅のまま） */
+  .wk-page .nw-tabs { gap: 4px; flex-wrap: wrap; }
+  .wk-page .nw-tabs .nw-btn { border-radius: var(--lx-r-ctl); border-color: transparent; background: transparent; color: var(--lx-ink-2); font-weight: 500; padding: 0 12px; }
+  .wk-page .nw-tabs .nw-btn:hover { background: color-mix(in srgb, var(--lx-ink) 6%, transparent); color: var(--lx-ink); }
+  .wk-page .nw-tabs .nw-btn[aria-pressed="true"] { background: var(--lx-bg-2); color: var(--lx-ink); font-weight: 650; box-shadow: 0 0 0 1px var(--lx-line), var(--lx-shadow-1); }
+  .wk-list { border: 0; border-radius: 0; background: transparent; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); column-gap: var(--lx-gap); overflow: visible; }
+  .wk-list > .nh-row { border-bottom: 1px solid var(--lx-line); } .wk-list > .nh-row::before { display: none; }
+  .wk-list > .nh-row > :first-child { padding-left: 4px; border-radius: 8px; }
+  /* アーカイブ: 左にまとめ（保存した記事への入口つき）、右に日付。日付は入るだけ並べる */
+  .wk-archive { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); gap: var(--lx-gap) calc(var(--lx-gap) * 1.6); align-items: start; }
+  .wk-archive .wk-saved { width: auto !important; border-radius: var(--lx-r-ctl); margin-bottom: 18px !important; }
+  .wk-archive .nw-sec-title { font-size: var(--lx-fs-micro) !important; font-weight: 600; letter-spacing: .16em; color: var(--lx-metal); margin: 0 0 8px; }
+  .wk-archive .nw-digest-archive { display: grid; gap: 0; }
+  .wk-archive .nw-digest-row { border: 0; border-radius: 8px; background: transparent; padding: 6px 8px; box-shadow: 0 1px 0 var(--lx-line); transition: background var(--lx-t1); }
+  .wk-archive .nw-digest-row:hover { background: color-mix(in srgb, var(--lx-ink) 5%, transparent); }
+  .wk-archive .nw-archive-month { border: 0; border-radius: 0; background: transparent; margin: 0 0 18px; }
+  .wk-archive .nw-archive-month > summary { padding: 0; min-height: 32px; font-size: 15px; border-bottom: 1px solid var(--lx-line-2); }
+  .wk-archive .nw-archive-days { border-top: 0; padding: 8px 0 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 12px; }
+  .wk-archive .nw-archive-days button > span { white-space: nowrap; }
+  .wk-archive .nw-archive-days button { border-radius: 8px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+}
+@media (min-width: 1500px) {
+  .wk-front { grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); grid-template-rows: auto 1fr auto auto; grid-template-areas: "brief latest" "aside latest" "fields fields" "foot foot"; }
+  /* 要点は縦に 3 行（新着と並ぶ）。行の間は細い線 */
+  .wk-front .wk-brief-lines { grid-template-columns: minmax(0, 1fr); }
+  .wk-front .wk-brief-lines li { padding: 14px 0; border-left: 0; border-top: 1px solid var(--lx-line); }
+  .wk-front .wk-brief-lines li:first-child { border-top: 0; padding-top: 4px; }
+  .wk-front .wk-brief-lines p { font-size: clamp(18px, 1.12vw, 22px); max-width: 44em; }
+  .wk-area-aside { position: static; }
+  .wk-area-aside .nh-hot { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--lx-gap); }
+  .wk-area-aside .nh-hot li + li a { box-shadow: none; } .wk-area-aside .nh-hot a { box-shadow: 0 -1px 0 var(--lx-line) !important; }
+}
+@media (min-width: 1700px) { .nw[data-design="week"] .nw-st-grid .nw-st-card[data-testid="station-card"]:nth-child(2) { grid-row: span 2; } }
+@media (min-width: 2200px) {
+  .wk-front { grid-template-columns: minmax(0, 6fr) minmax(0, 3fr) minmax(0, 3fr); grid-template-rows: auto auto auto; grid-template-areas: "brief latest aside" "fields fields fields" "foot foot foot"; }
+  .wk-area-aside .nh-hot { grid-template-columns: minmax(0, 1fr); }
 }
