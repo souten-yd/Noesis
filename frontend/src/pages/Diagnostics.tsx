@@ -175,18 +175,18 @@ export default function DiagnosticsPage() {
           <Row k="プロセスの書き込み（起動後の合計）" v={bytes(s.io.write_bytes)} id="io-write" />
           <Row k="プロセスの読み込み（起動後の合計）" v={bytes(s.io.read_bytes)} />
           <Row k="最終保存" v={clock(s.last_flush_at)} id="last-flush" />
-          <Row k="次の保存の予定" v={s.rest.active && s.rest.mode !== "flush_at_limit" ? "お休みが明けたとき" : clock(s.next_flush_at)} />
+          <Row k="次の保存の予定" v={s.rest.active && s.rest.mode !== "flush_at_limit" ? "休みが明けたとき" : clock(s.next_flush_at)} />
           <Row k="未保存" v={`記事 ${s.unsaved.items} 件・更新 ${s.unsaved.updates + s.unsaved.patches} 件・取得の履歴 ${s.unsaved.fetchlog} 件（合計 ${s.unsaved.total} 件・約 ${bytes(s.unsaved.estimated_bytes ?? s.unsaved.bytes)}。上限 ${s.limits.items} 件・${s.limits.mb}MB）`} id="unsaved" />
           <Row k="まとめ書きの間隔" v={`${s.flush_minutes >= 60 ? `${s.flush_minutes / 60} 時間` : `${s.flush_minutes} 分`}（設定の「保存」で選べます）`} />
           <Row k="DB / WAL" v={`${bytes(s.files.db)} / ${bytes(s.files.wal)}`} id="db-size" />
           <Row k="ディスクの空き" v={`${bytes(s.disk.free)}（全体 ${bytes(s.disk.total)}）`} />
-          <Row k="お休みモード" v={s.rest.enabled ? (s.rest.active ? `お休み中（${s.rest.ends_at?.slice(11, 16) ?? ""} まで）` : `入（${s.rest.start}〜${s.rest.end}）`) : "切"} id="rest-state" />
+          <Row k="ディスクを休ませる時間" v={s.rest.enabled ? (s.rest.active ? `休み中（${s.rest.ends_at?.slice(11, 16) ?? ""} まで）` : `入（${s.rest.start}〜${s.rest.end}）`) : "切"} id="rest-state" />
         </dl>
         <Bars points={s.series} />
         <p className="text-[11px] text-zinc-500">直近 24 時間の書き込み量（5 分ごと。{s.series.length} 点）</p>
         {s.rest_writes.length > 0 && (
           <div data-testid="rest-writes" className="rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-700">
-            <p className="font-semibold">お休み中の書き込み（処理名）</p>
+            <p className="font-semibold">休んでいる間の書き込み（処理名）</p>
             <ul>{s.rest_writes.map((w, i) => <li key={i} className="num">{clock(w.at)} {w.name} <span className="text-zinc-500">{w.user ? "あなたの操作" : "アプリが原因"}</span></li>)}</ul>
           </div>
         )}
@@ -228,7 +228,7 @@ export default function DiagnosticsPage() {
       </Card>
 
       {d.link && (
-        <Card id="diag-link" title="つないだ ControlDeck" hint="つないだ相手が最後に来た時刻と、仕事の列の状態です。期限切れの仕事は、次に借りるときに列へ戻ります。">
+        <Card id="diag-link" title="つないだ AONEXIS" hint="つないだ相手が最後に来た時刻と、仕事の列の状態です。期限切れの仕事は、次に借りるときに列へ戻ります。">
           <dl data-testid="diag-link">
             <Row k="つないでいる相手" v={d.link.peers.length ? d.link.peers.map((p) => p.name).join("・") : "なし"} />
             <Row k="最後に来た時刻" v={clock(d.link.last_seen_at)} id="link-last-seen" />

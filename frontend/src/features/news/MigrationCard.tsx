@@ -44,7 +44,7 @@ export function MigrationCard() {
     <Card id="data-migration" title="データの移行" hint="記事・Things・イベント・地図・分析・知識・翻訳・画像・取得先・設定・利用者を、1 つのファイルにして別の機械へ移します（デスクトップ → QNAP）。待ち受けの設定（host・port）は移しません。">
       <section className="space-y-2" aria-label="書き出し">
         <h3 className="text-xs font-semibold">書き出し</h3>
-        <Toggle label="暗号化の鍵・秘密・API トークンを含める" hint="含めると OpenRouter の鍵や ControlDeck とのつなぎも移ります。ファイルの扱いに注意してください。切にすると、移した先で鍵とつなぎをもう一度設定します" value={secrets} onChange={setSecrets} disabled={make.isPending} />
+        <Toggle label="暗号化の鍵・秘密・API トークンを含める" hint="含めると OpenRouter の鍵や AONEXIS とのつなぎも移ります。ファイルの扱いに注意してください。切にすると、移した先で鍵とつなぎをもう一度設定します" value={secrets} onChange={setSecrets} disabled={make.isPending} />
         <button type="button" data-testid="migration-export" className={primary} disabled={make.isPending} onClick={exportNow}>{make.isPending ? "作っています…（データが大きいと数分かかります）" : "書き出す"}</button>
         <p className="text-xs text-zinc-500">ログインの状態は移しません。翻訳モデル（models/）は大きいので移しません。移した先の設定の「翻訳」で取得し直してください。</p>
       </section>

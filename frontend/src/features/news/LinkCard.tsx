@@ -35,16 +35,16 @@ export function LinkScope({ plain = false }: { plain?: boolean }) {
         <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_confidential} disabled={save.isPending} onChange={(e) => set("allow_confidential", e.target.checked)} data-testid="link-allow-confidential" />
           <span>機密（confidential）の記事・文書の読み取りを許す</span></label>
         <label className="flex items-start gap-2"><input type="checkbox" checked={lk.allow_vault} disabled={save.isPending} onChange={(e) => set("allow_vault", e.target.checked)} data-testid="link-allow-vault" />
-          <span>知識の金庫（vault）の分野の読み書きを許す（ControlDeck の機密の文書を金庫へ移すときに要ります。金庫の文書は Noesis の LLM には入りません）</span></label>
-        <p className="text-zinc-500">この範囲は、つなぐときの鍵に入ります。変えたら、ControlDeck 側で切断して、新しい番号でつなぎ直してください。</p>
+          <span>守る資料の置き場（金庫）の読み書きを許す（AONEXIS の機密の文書を金庫へ移すときに要ります。金庫の文書は Noesis の LLM には入りません）</span></label>
+        <p className="text-zinc-500">この範囲は、つなぐときの鍵に入ります。変えたら、AONEXIS 側で切断して、新しい番号でつなぎ直してください。</p>
       </div>
     </>
   );
   return plain ? <div data-testid="link-scope-plain" className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">{body}</div> : <ExpertBlock testId="link-scope">{body}</ExpertBlock>;
 }
 
-/** 「つなぐ番号を出す」ボタンと、出した番号（6 桁・残り時間・やめる）。ControlDeck とつなぐ画面と、同期の画面の両方で同じものを使う。 */
-export function PairingBox({ hint = "ControlDeck の「Noesisとつなぐ」に、この番号とNoesisの URL を入れてください。" }: { hint?: string }) {
+/** 「つなぐ番号を出す」ボタンと、出した番号（6 桁・残り時間・やめる）。AONEXIS とつなぐ画面と、同期の画面の両方で同じものを使う。 */
+export function PairingBox({ hint = "AONEXIS の「Noesisとつなぐ」に、この番号とNoesisの URL を入れてください。" }: { hint?: string }) {
   const toast = useToasts((s) => s.show);
   const [started, setStarted] = useState<PairingStart | null>(null);
   const q = useLink(started !== null);
@@ -70,8 +70,8 @@ export function PairingBox({ hint = "ControlDeck の「Noesisとつなぐ」に�
   );
 }
 
-/** 設定 → ControlDeck とつなぐ。6 桁の番号（10 分）とNoesisの公開鍵の指紋を出し、つないだ相手の一覧（最後に来た時刻・取り消し）・受け取った鍵の名前・仕事の数を見せる。
- *  番号と指紋は ControlDeck の画面と見比べる。鍵の値は画面に出さない。 */
+/** 設定 → AONEXIS とつなぐ。6 桁の番号（10 分）とNoesisの公開鍵の指紋を出し、つないだ相手の一覧（最後に来た時刻・取り消し）・受け取った鍵の名前・仕事の数を見せる。
+ *  番号と指紋は AONEXIS の画面と見比べる。鍵の値は画面に出さない。 */
 export function LinkCard() {
   const toast = useToasts((s) => s.show);
   const [confirm, setConfirm] = useState<number | null>(null);
@@ -82,28 +82,28 @@ export function LinkCard() {
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : "できませんでした", "error");
   const active = s?.peers.filter((p) => !p.revoked) ?? [];
   return (
-    <Card id="link-controldeck" title="ControlDeck とつなぐ" hint="ControlDeck が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします（同じ番号で、別の Noesis が追う側としてつなぐこともできます）。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
+    <Card id="link-controldeck" title="AONEXIS とつなぐ" hint="AONEXIS（旧 ControlDeck）が仕事（埋め込み・要約・画像）を借りたり、画像を送ったりできるようにします（同じ番号で、別の Noesis が追う側としてつなぐこともできます）。つないだ相手は読み取りと仕事の受け渡しだけで、Noesisの設定は変えられません。">
       {!s && <p className="text-xs text-zinc-500" role="status">読み込み中…</p>}
       {s && (
         <>
           {platformLabel(own.data?.platform) && <p className="text-xs text-zinc-600 dark:text-zinc-300" data-testid="link-platform">この Noesis は {platformLabel(own.data?.platform)} で動いています。</p>}
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-            <p className="text-xs text-zinc-500">Noesisの公開鍵の指紋（ControlDeck の画面に出る指紋と同じか、目で確かめてください）</p>
+            <p className="text-xs text-zinc-500">Noesisの公開鍵の指紋（AONEXIS の画面に出る指紋と同じか、目で確かめてください）</p>
             <p data-testid="link-fingerprint" className="num mt-1 break-all font-mono text-base font-semibold tracking-wide">{s.fingerprint}</p>
           </div>
           <div className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-700" data-testid="link-lan">
-            <p className="text-xs text-zinc-500">この機器の LAN の URL（ControlDeck の「ハブの URL」に写せます）</p>
+            <p className="text-xs text-zinc-500">この機器の LAN の URL（AONEXIS の「ハブの URL」に写せます）</p>
             {s.lan.urls.length > 0 ? (
               <ul className="mt-1 space-y-1">
                 {s.lan.urls.map((u) => <li key={u} data-testid="link-lan-url" className="break-all font-mono text-sm font-semibold select-all">{u}</li>)}
               </ul>
             ) : <p className="mt-1 text-xs text-zinc-500" data-testid="link-lan-none">いまは 127.0.0.1 だけで待ち受けています（設定の「待ち受け」で LAN に出すと、ここに出ます）。</p>}
-            {s.lan.urls.length > 0 && <p className="mt-1 text-[11px] text-zinc-500" data-testid="link-lan-note">{s.lan.answering ? `ControlDeck の「探す」には自動で答えます（UDP ${s.lan.discovery_port}）。` : "発見の応答は切です。ControlDeck には上の URL を入れてください。"}</p>}
+            {s.lan.urls.length > 0 && <p className="mt-1 text-[11px] text-zinc-500" data-testid="link-lan-note">{s.lan.answering ? `AONEXIS の「探す」には自動で答えます（UDP ${s.lan.discovery_port}）。` : "発見の応答は切です。AONEXIS には上の URL を入れてください。"}</p>}
           </div>
           <PairingBox />
 
           <div>
-            <h3 className="text-xs font-semibold text-zinc-500">つないだ相手（ControlDeck・追う側の Noesis）</h3>
+            <h3 className="text-xs font-semibold text-zinc-500">つないだ相手（AONEXIS・追う側の Noesis）</h3>
             {active.length === 0 ? <p data-testid="link-empty" className="mt-1 text-xs text-zinc-500">まだつないでいません。</p> : (
               <ul className="mt-1 space-y-1.5" data-testid="link-peers">
                 {active.map((p) => (
@@ -132,8 +132,8 @@ export function LinkCard() {
       {confirm !== null && (
         <div role="dialog" aria-modal="true" aria-label="つないだ相手を取り消す" data-testid="link-confirm" className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
           <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
-            <p className="text-sm font-semibold">この ControlDeck の接続を取り消しますか</p>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-500">取り消すと、その ControlDeck のトークンはすぐに使えなくなります。借りている仕事の期限が切れたら列に戻ります。もう一度つなぐには、新しい番号が要ります。</p>
+            <p className="text-sm font-semibold">この AONEXIS の接続を取り消しますか</p>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-500">取り消すと、その AONEXIS のトークンはすぐに使えなくなります。借りている仕事の期限が切れたら列に戻ります。もう一度つなぐには、新しい番号が要ります。</p>
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={ghost} onClick={() => setConfirm(null)}>やめる</button>
               <button type="button" className={primary} disabled={revoke.isPending} onClick={() => revoke.mutate(confirm, { onSuccess: () => { setConfirm(null); toast("取り消しました", "success"); }, onError: fail })}>取り消す</button>

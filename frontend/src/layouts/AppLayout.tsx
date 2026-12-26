@@ -1,18 +1,18 @@
 import { Suspense, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 import { useLogout } from "../api/auth";
 import { useUpdateNotice } from "../api/update";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Attention, Menu } from "../components/ui";
 import { useAttention } from "../features/ui/useAttention";
 import { useNavStyle } from "../features/ui/useUiPrefs";
-import { DESTINATIONS, IconMenu, LEGACY_NAV, destinationOf } from "./nav";
+import { DESTINATIONS, IconMenu, destinationOf } from "./nav";
 import { FindBox } from "./FindBox";
 import { ReplicaBanner } from "./ReplicaBanner";
 import { SectionSwitch } from "./SectionSwitch";
 import { SPLIT, isSplitPath } from "./SplitView";
 import { useDrawerDrag } from "./useDrawerDrag";
-import { useLegacyMenu, useMediaQuery } from "./useShellHooks";
+import { useMediaQuery } from "./useShellHooks";
 import { useShellMetrics } from "./useShellMetrics";
 import { prefetchPath, prefetchWhenIdle } from "../routes";
 
@@ -33,7 +33,6 @@ function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavig
   const logout = useLogout();
   const update = useUpdateNotice();
   const attention = useAttention();
-  const legacy = useLegacyMenu();
   const { pathname } = useLocation();
   const here = destinationOf(pathname).id;
   const row = (active: boolean) => `nh-press group relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${active ? "bg-accent-600/10 font-semibold text-accent-700 dark:text-accent-300" : "text-zinc-700 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:bg-zinc-800"}`;
@@ -47,15 +46,7 @@ function NavPanel({ compact, onNavigate, username }: { compact: boolean; onNavig
   return (
     <div className="flex h-full flex-col">
       <nav aria-label="メニュー" className="flex-1 space-y-0.5 p-2">
-        {legacy ? LEGACY_NAV.map((n, i) => (
-          <div key={n.to}>
-            {n.group && (compact ? i > 0 && <div aria-hidden className="mx-3 my-1.5 h-px bg-zinc-200 dark:bg-zinc-800" />
-              : <p className="px-3 pb-1 pt-3 text-[10px] font-bold tracking-[0.18em] text-zinc-400 dark:text-zinc-500">{n.group}</p>)}
-            <NavLink to={n.to} end={n.end} onClick={onNavigate} title={n.label} {...warm(n.to)} className={({ isActive }) => row(isActive)}>
-              {({ isActive }) => (<>{bar(isActive)}{n.icon}<span className={compact ? "sr-only" : ""}>{n.label}</span>{marks(n.to)}</>)}
-            </NavLink>
-          </div>
-        )) : DESTINATIONS.map((d) => (
+        {DESTINATIONS.map((d) => (
           <Link key={d.id} to={d.to} onClick={onNavigate} title={d.label} {...warm(d.to)} aria-current={here === d.id ? "page" : undefined} className={row(here === d.id)}>
             {bar(here === d.id)}{d.icon}<span className={compact ? "sr-only" : ""}>{d.label}</span>{marks(d.to)}
           </Link>

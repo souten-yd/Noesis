@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   bulkCheck, checkNewsSource, relativeTime, useManageDetail, useManageList, useManageMutations, useNewsSources, useSaveNewsSources,
   type CheckResult, type GeneratedFeed, type ManagedSource,
@@ -11,6 +11,9 @@ import { FeedMaker } from "../features/news/FeedMaker";
 import { PresetPanel } from "../features/news/NewsPresetPanel";
 import { SourceImport } from "../features/news/SourceImport";
 import { ConnectorsPanel } from "../features/news/ConnectorsPanel";
+import { NewsRuntimeCards } from "../features/news/NewsRuntimeSettings";
+import { KindsCard } from "../features/news/NewsSourcesSettings";
+import { useExpertOn } from "../features/ui/useUiPrefs";
 import { INTERVAL_CHOICES, STATE_LABEL, failRate, intervalLabel, nextLabel, pollLabel, stateOf, type SourceState } from "../features/news/sourceUtil";
 
 /** 取得先の管理（/news/sources）。ニュースの取得先（RSS・Atom・一覧の巡回・GitHub・Steam・arXiv・Reddit など）の一覧・実績・通信確認・有効/無効・間隔・追加と削除。
@@ -159,6 +162,14 @@ function Detail({ s, canEdit, def, groupName, origins, onToggle, onInterval, onF
   );
 }
 
+/** expert のタブは、エキスパートモードが入のとき（か、道で直接開いたとき）だけ出す。普段は一覧・追加・取り込みだけ */
+const TABS = [
+  { id: "list", label: "取得先の一覧" }, { id: "add", label: "追加・目録" }, { id: "io", label: "取り込み・書き出し" },
+  { id: "kinds", label: "取得する種類", expert: true }, { id: "schedule", label: "更新のタイミング", expert: true },
+  { id: "body", label: "本文の取り出し", expert: true }, { id: "connector", label: "コネクタ", expert: true },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
+
 export default function NewsSourcesPage() {
   const { data } = useManageList();
   const cfg = useNewsSources();
@@ -166,8 +177,11 @@ export default function NewsSourcesPage() {
   const { bulk, add } = useManageMutations();
   const toast = useToasts((s) => s.show);
   const canEdit = true;      // Noesisの利用者はすべて管理者
-  // 設定から ?tab=connector で来ると、つなぎ口のタブから開く
-  const [tab, setTab] = useState<"list" | "add" | "io" | "connector">(() => (new URLSearchParams(window.location.search).get("tab") === "connector" ? "connector" : "list"));
+  // タブは URL（?tab=）が正。設定の前の道・要対応からその欄を直接開ける
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find((t) => t.id === params.get("tab"))?.id ?? "list";
+  const setTab = (id: TabId) => setParams(id === "list" ? {} : { tab: id }, { replace: true });
+  const expert = useExpertOn();
   const [q, setQ] = useState("");
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState<"" | SourceState>("");
@@ -237,7 +251,7 @@ export default function NewsSourcesPage() {
         ))}
       </div>
       <div role="tablist" aria-label="表示" className="flex flex-wrap gap-1.5">
-        {([["list", "取得先の一覧"], ["add", "追加・目録"], ["io", "取り込み・書き出し"], ["connector", "connector"]] as const).map(([id, label]) => (
+        {TABS.filter((t) => !("expert" in t) || expert || tab === t.id).map(({ id, label }) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`news-tab-${id}`}
             className={`nh-press min-h-11 whitespace-nowrap rounded-full border px-3.5 text-sm transition-colors sm:px-4 ${tab === id ? "border-accent-600 bg-accent-600 font-semibold text-white dark:border-accent-500 dark:bg-accent-500" : "border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900"}`}>{label}</button>
         ))}
@@ -328,6 +342,9 @@ export default function NewsSourcesPage() {
         </section>
       )}
       {tab === "connector" && <ConnectorsPanel />}
+      {tab === "kinds" && <KindsCard />}
+      {tab === "schedule" && <NewsRuntimeCards show={["news-update"]} />}
+      {tab === "body" && <NewsRuntimeCards show={["news-body"]} />}
       {tab === "io" && <SourceImport origins={data.origins} onDone={() => undefined} />}
     </div>
   );

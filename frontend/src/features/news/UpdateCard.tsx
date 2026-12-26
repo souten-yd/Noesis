@@ -92,7 +92,7 @@ export function UpdateCard() {
         </dl>
       </ExpertBlock>
       <Toggle label="試験版（prerelease）も対象にする" hint="既定は含めません。試験版は動作の確かめが足りないことがあります" value={s.include_prerelease} disabled={save.isPending || busy} onChange={(v) => save.mutate(v, { onError: err })} />
-      {s.rest.active && <p data-testid="update-rest" className="text-xs text-amber-800 dark:text-amber-300">お休みモードの間は更新しません{s.rest.ends_at ? `（${s.rest.ends_at.slice(11, 16)} に明けます）` : ""}。</p>}
+      {s.rest.active && <p data-testid="update-rest" className="text-xs text-amber-800 dark:text-amber-300">ディスクを休ませている間は更新しません{s.rest.ends_at ? `（${s.rest.ends_at.slice(11, 16)} に明けます）` : ""}。</p>}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className={ghost} disabled={check.isPending || busy} onClick={() => check.mutate(undefined, { onSuccess: (r) => toast(r.error ? "確かめられませんでした" : r.update_available ? `新しい版 ${r.latest?.version} があります` : "最新です", r.error ? "error" : "success"), onError: err })}>{check.isPending ? "確かめています…" : "今すぐ確認"}</button>

@@ -59,7 +59,7 @@ export default function PitfallsPage() {
       </div>
       {q.isLoading && <LoadingRows />}
       {q.isError && <ErrorNote onRetry={() => q.refetch()}>つまずきの一覧を読めませんでした</ErrorNote>}
-      {q.data && q.data.items.length === 0 && <EmptyState testId="pitfalls-empty" title="まだ記録がありません" hint="開発側（ControlDeck）が関門の不合格などを送ると、ここに束ねて出ます。" />}
+      {q.data && q.data.items.length === 0 && <EmptyState testId="pitfalls-empty" title="まだ記録がありません" hint="開発側（AONEXIS）が関門の不合格などを送ると、ここに束ねて出ます。" />}
       {q.data && q.data.items.length > 0 && <Card id="pitfall-list" title="つまずきの一覧"><ul className="space-y-2">{q.data.items.map((p) => <Item key={p.fingerprint} p={p} />)}</ul></Card>}
     </div>
   );

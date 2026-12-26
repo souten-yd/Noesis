@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Toggle } from "../models/formControls";
 import { useDeleteGatewayKey, useGatewayKey, useSaveGatewayKey, useTestGateway, type GatewaySettings, type GatewayTest, type ModelChainStatus } from "../../api/news";
 import { useDiagnostics } from "../../api/diag";
@@ -8,12 +9,13 @@ import { Card, field, ghost, primary } from "./settingsUi";
 const label = "block text-xs text-zinc-500";
 const clock = (iso: string) => (iso ? new Date(iso).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
-/** ControlDeck のゲートウェイ（OpenAI 互換のローカル LLM）。行き先の順番・鍵・接続の確認・行き先ごとの成績。
+/** AONEXIS のゲートウェイ（OpenAI 互換のローカル LLM）。行き先の順番・鍵・接続の確認・行き先ごとの成績。
  *  鍵は OpenRouter の鍵と同じく暗号化して保存し、入れたら入力欄を空にする（本文は返らない）。 */
 export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave }: {
   value: GatewaySettings; onChange: (g: GatewaySettings) => void; chain?: ModelChainStatus; disabled: boolean; onSave: () => void; canSave: boolean;
 }) {
   const toast = useToasts((s) => s.show);
+  const qc = useQueryClient();
   const keyStatus = useGatewayKey();
   const saveKey = useSaveGatewayKey();
   const removeKey = useDeleteGatewayKey();
@@ -27,20 +29,16 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
   const keySet = keyStatus.data?.set === true;
   const rows = (diag.data?.llm.models ?? []);
   return (
-    <Card id="news-gateway" title="AONEXIS のゲートウェイ" hint="AONEXIS とつなぐと、住所と鍵は AONEXIS の側から自動で入ります。手で入れるのは、つながずに使うときだけです。使う・使わないと順番は「AI」で決めます。1 日の上限・用途ごとの割り当ては OpenRouter にだけ掛かります。">
-      <label className={label}>基準の URL（例 http://（ControlDeck の PC）:8765/api/v1/llm/v1）
+    <Card id="news-gateway" title="AONEXIS の AI へのつなぎ先（ゲートウェイ）" hint="AONEXIS とつなぐと、住所と鍵は AONEXIS の側から自動で入ります。手で入れるのは、つながずに使うときだけです。使う・使わない・順番・モデルは上の欄で決めます。1 日の上限・用途ごとの割り当ては OpenRouter にだけ掛かります。">
+      <label className={label}>基準の URL（例 http://（AONEXIS の PC）:8765/api/v1/llm/v1）
         <input aria-label="ゲートウェイの URL" data-testid="gateway-url" value={value.base_url} disabled={disabled} spellCheck={false} autoComplete="off" inputMode="url"
           onChange={(e) => set({ base_url: e.target.value })} className={`${field} mt-1 w-full font-mono text-xs`} placeholder="http://…:8765/api/v1/llm/v1" /></label>
-      <label className={label}>モデル（接続を試すと一覧から選べます。auto はゲートウェイに任せる）
-        <input aria-label="ゲートウェイのモデル" data-testid="gateway-model" list="gateway-models" value={value.model} disabled={disabled} spellCheck={false} autoComplete="off"
-          onChange={(e) => set({ model: e.target.value })} className={`${field} mt-1 w-full font-mono text-xs`} />
-        <datalist id="gateway-models">{(result?.models ?? []).map((m) => <option key={m} value={m} />)}</datalist></label>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={test.isPending || !value.base_url.trim()} data-testid="gateway-test"
-          onClick={() => test.mutate(value.base_url.trim(), { onSuccess: setResult, onError: fail })} className={ghost}>{test.isPending ? "試しています…" : "接続を試す"}</button>
+          onClick={() => test.mutate(value.base_url.trim(), { onSuccess: (r) => { setResult(r); qc.setQueryData(["gateway-models"], r.models); }, onError: fail })} className={ghost}>{test.isPending ? "試しています…" : "接続を試す"}</button>
         {result && (
           <p role="status" data-testid="gateway-result" className={`num text-xs font-medium ${result.ok ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
-            {result.ok ? `つながりました（${result.ms} ms・モデル ${result.models.length} 件）` : `つながりません: ${result.error}`}
+            {result.ok ? `つながりました（${result.ms} ms・モデル ${result.models.length} 件。使うモデルは上の「AONEXIS のモデル」で選びます）` : `つながりません: ${result.error}`}
           </p>
         )}
       </div>
@@ -55,7 +53,7 @@ export function GatewayCard({ value, onChange, chain, disabled, onSave, canSave 
       </form>
       <Toggle label="モデルの思考を使う" hint="切（既定）なら、Radiance など思考するモデルの思考を止めて送ります（思考が出力枠を使い切ると、本文が空になります）" value={value.thinking} disabled={disabled} onChange={(on) => set({ thinking: on })} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>1 回に送る記事の件数（1〜30。ControlDeck を邪魔しない件数）
+        <label className={label}>1 回に送る記事の件数（1〜30。AONEXIS を邪魔しない件数）
           <input type="number" min={1} max={30} aria-label="ゲートウェイの 1 回の件数" value={value.batch} disabled={disabled} onChange={(e) => set({ batch: num(e.target.value, 1, 30, 10) })} className={`${field} mt-1 w-full`} /></label>
         <label className={label}>時間切れ（秒。30〜1800。初回はモデルの読み込みで遅い）
           <input type="number" min={30} max={1800} aria-label="ゲートウェイの時間切れ" value={value.timeout_seconds} disabled={disabled} onChange={(e) => set({ timeout_seconds: num(e.target.value, 30, 1800, 300) })} className={`${field} mt-1 w-full`} /></label>

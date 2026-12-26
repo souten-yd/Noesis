@@ -15,7 +15,7 @@ export function AnalysisCard({ value, onChange, gatewayReady, disabled, onSave, 
   const info = diag.data?.llm.analysis;
   const set = (patch: Partial<AnalysisSettings>) => onChange({ ...value, ...patch });
   return (
-    <Card id="news-analysis" title="くわしい分析" hint="ControlDeck のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。ControlDeck のチャット・開発が動いている間は走らず、始まったら譲ります。">
+    <Card id="news-analysis" title="くわしい分析" hint="AONEXIS のモデルが空いているときに、記事の物と関係の取り出しをまとめて行います。AONEXIS のチャット・開発が動いている間は走らず、始まったら譲ります。">
       {!gatewayReady && <p className="text-xs text-zinc-500">AONEXIS を使う設定のときだけ働きます（いまは働きません）</p>}
       {info && (
         <p className="num text-xs text-zinc-500" role="status" data-testid="analysis-status">

@@ -68,7 +68,7 @@ export function ReplicationCard() {
     </li>
   );
   return (
-    <Card id="replication-sync" title="同期（正本と写し）" hint="正本が取得・分析をして、写しが同じデータを受け取ります。役割の切り替え・落ちたときの昇格・戻ったときの突き合わせは自動です。">
+    <Card id="replication-sync" title="同期（正本と写し）" hint="正本が取得・分析をして、写しが同じデータを受け取ります。役割の切り替え・落ちたときの引き継ぎ・戻ったときの突き合わせは自動です。">
       <ul className="space-y-2" data-testid="repl-machines">
         {row("この機械", me, myRole, null, "repl-me")}
         {row("相手", otherName, otherRole, reachable, "repl-peer")}
@@ -115,8 +115,8 @@ export function ReplicationCard() {
       </div>
 
       <fieldset className="space-y-1 text-xs">
-        <legend className="font-medium">普段の正本</legend>
-        <div className="flex flex-wrap gap-x-4" role="radiogroup" aria-label="普段の正本" data-testid="repl-preferred">
+        <legend className="font-medium">ふだんの正本（データの元になる側）</legend>
+        <div className="flex flex-wrap gap-x-4" role="radiogroup" aria-label="ふだんの正本" data-testid="repl-preferred">
           {([["auto", "自動（QNAP）"], ["self", "この機械"], ["peer", "相手"]] as const).map(([v, label]) => {
             const cur = !s.preferred ? "auto" : s.i_am_preferred ? "self" : "peer";
             return (
@@ -124,9 +124,9 @@ export function ReplicationCard() {
             );
           })}
         </div>
-        <p className="text-zinc-500">落ちて役割が替わっても、普段の正本が戻って追いつくと、自動でそこへ戻します。</p>
+        <p className="text-zinc-500">落ちて役割が替わっても、ふだんの正本が戻って追いつくと、自動でそこへ戻します。</p>
       </fieldset>
-      <label className="block text-xs font-medium">自動で正本になるまで届かない時間（分）
+      <label className="block text-xs font-medium">相手に届かないとき、この機械が正本を引き継ぐまでの時間（分）
         <input type="number" min={3} max={1440} className={`${field} ml-2 w-24`} defaultValue={Math.round(s.promote_seconds / 60)} key={s.promote_seconds} data-testid="repl-promote-minutes"
           onBlur={(e) => { const v = Number(e.target.value); if (v >= 3 && v <= 1440 && v !== Math.round(s.promote_seconds / 60)) set.mutate({ promote_minutes: v }, { onError: fail }); }} />
       </label>
@@ -141,7 +141,7 @@ export function ReplicationCard() {
             <dt className="text-zinc-500">floor</dt><dd>{num(s.me.floor)}</dd>
             <dt className="text-zinc-500">fence</dt><dd data-testid="repl-fence">{s.fence ? `${s.fence.kind === "yield" ? "止まったまま（突き合わせ）" : "切り替えの止め"}${s.fence.until ? `（${when(new Date(s.fence.until * 1000).toISOString())} まで）` : ""}` : "なし"}</dd>
             <dt className="text-zinc-500">相手の世代</dt><dd>{other?.epoch ?? "—"}</dd>
-            <dt className="text-zinc-500">昇格した時刻</dt><dd>{s.promoted_at ? when(s.promoted_at) : "—"}</dd>
+            <dt className="text-zinc-500">引き継いだ時刻</dt><dd>{s.promoted_at ? when(s.promoted_at) : "—"}</dd>
             <dt className="text-zinc-500">版</dt><dd>{s.me.version}{other?.version ? `（相手 ${other.version}）` : ""}</dd>
           </dl>
           {s.peer_error && <p className="text-amber-700 dark:text-amber-300">相手への最後のエラー: {s.peer_error}</p>}
@@ -159,7 +159,7 @@ export function ReplicationCard() {
             <p className="font-medium">突き合わせの結果</p>
             {s.last ? (
               <>
-                <p className="text-zinc-500">{when(s.last.at)} {s.last.result ?? (s.last.kind === "promote" ? `正本へ昇格しました（${s.last.reason ?? ""}・世代 ${s.last.epoch ?? ""}）` : s.last.kind)}</p>
+                <p className="text-zinc-500">{when(s.last.at)} {s.last.result ?? (s.last.kind === "promote" ? `正本を引き継ぎました（${s.last.reason ?? ""}・世代 ${s.last.epoch ?? ""}）` : s.last.kind)}</p>
                 {s.last.report && <Report r={s.last.report} />}
               </>
             ) : <p className="text-zinc-500">まだありません</p>}

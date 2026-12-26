@@ -1,16 +1,14 @@
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { destinationOf, sectionOf } from "./nav";
-import { useLegacyMenu } from "./useShellHooks";
 import { prefetchPath, prefetchWhenIdle } from "../routes";
 
 /** まとめた行き先（知識・動き・設定）の上に出る「選ぶ並び」。道は変えず、同じ行き先の中のページを 1 手で行き来する（docs/UI-REDESIGN.md 2.1）。 */
 export function SectionSwitch({ compact = false }: { compact?: boolean }) {
   const { pathname } = useLocation();
-  const legacy = useLegacyMenu();
   const dest = destinationOf(pathname);
   useEffect(() => { if (dest.sections) prefetchWhenIdle(dest.sections.map((x) => x.to)); }, [dest]);      // 同じ行き先の中の画面を、手が空いたら先に読む
-  if (!dest.sections || legacy) return null;
+  if (!dest.sections) return null;
   const cur = sectionOf(pathname);
   return (
     <div className={`mx-auto w-full min-w-0 shrink-0 px-3 pt-1.5 md:px-7 md:pt-3 ${compact ? "pb-1.5" : cur?.max ?? "max-w-3xl"}`}>
